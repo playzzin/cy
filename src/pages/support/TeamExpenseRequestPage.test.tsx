@@ -77,6 +77,41 @@ test('청구팀 입력칸에서 검색하고 키보드로 선택하며 미선택
   expect(input).toHaveValue('B팀');
 });
 
+test('팀장 모바일에서 키보드가 열리면 청구팀 후보를 화면 안에 표시하고 눌러 선택한다', async () => {
+  const originalMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+  const originalViewport = Object.getOwnPropertyDescriptor(window, 'visualViewport');
+  const viewport = Object.assign(new EventTarget(), { height: 716, offsetTop: 20 });
+  Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({
+    matches: true, addEventListener: jest.fn(), removeEventListener: jest.fn()
+  }) });
+  Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+  const view = render(<TeamMobileProvider enabled><TeamExpenseRequestPage /></TeamMobileProvider>);
+  try {
+    const input = await screen.findByRole('combobox', { name: '청구팀' });
+    jest.spyOn(input, 'getBoundingClientRect').mockReturnValue({
+      top: 340, bottom: 390, left: 24, width: 336
+    } as DOMRect);
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: 'B팀' } });
+    const list = screen.getByRole('listbox', { name: '청구팀 검색 결과' });
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 54 });
+    expect(list).toHaveStyle({ top: '394px' });
+    viewport.height = 350;
+    act(() => { viewport.dispatchEvent(new Event('resize')); });
+    expect(list).toHaveStyle({ top: '280px', maxHeight: '56px' });
+    fireEvent.click(within(list).getByRole('option', { name: 'B팀' }));
+    expect(input).toHaveValue('B팀');
+    expect(input).not.toHaveFocus();
+    expect(screen.queryByRole('listbox')).toBeNull();
+  } finally {
+    view.unmount();
+    if (originalMedia) Object.defineProperty(window, 'matchMedia', originalMedia);
+    else Reflect.deleteProperty(window, 'matchMedia');
+    if (originalViewport) Object.defineProperty(window, 'visualViewport', originalViewport);
+    else Reflect.deleteProperty(window, 'visualViewport');
+  }
+});
+
 test('사용팀의 경비카드를 결제수단으로 선택해 카드 ID와 이름을 제출한다', async () => {
   service.list.mockResolvedValue({ ...data, paymentCards: [
     { id: 'card-a', label: '현장 경비 · 테스트카드 · •••• 1234', teamId: 'team-a' },
