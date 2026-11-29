@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 
 import { accommodationService } from '../../services/accommodationService';
+import { getVehicleMonthlyFee } from '../../utils/vehicleMonthlyFee';
 import MonthNavigator from '../../components/common/MonthNavigator';
 import CardStatementFilesDialog from '../../components/card/CardStatementFilesDialog';
 import TeamCardStatementDetails, { type CardUsageDateRange } from '../../components/card/TeamCardStatementDetails';
@@ -977,7 +978,7 @@ const TeamResourceDetailPage: React.FC = () => {
             0
         );
         const vehicleFixedTotal = selectedVehicleResources.reduce(
-            (sum, resource) => sum + asNumber(resource.vehicle?.contract?.monthlyFee),
+            (sum, resource) => sum + getVehicleMonthlyFee(resource.vehicle, selectedMonth),
             0
         );
         const assignedBillingTotal = accommodationRentTotal + vehicleFixedTotal;
@@ -995,7 +996,7 @@ const TeamResourceDetailPage: React.FC = () => {
             cardCount: selectedCardResources.length,
             expenseCount: selectedClaims.length,
         };
-    }, [selectedAccommodationResources, selectedCardResources.length, selectedClaims.length, selectedSummary, selectedVehicleResources]);
+    }, [selectedAccommodationResources, selectedCardResources.length, selectedClaims.length, selectedMonth, selectedSummary, selectedVehicleResources]);
 
     const handleTeamSelect = (teamId: string) => {
         setSelectedTeamId(teamId);
@@ -1038,7 +1039,7 @@ const TeamResourceDetailPage: React.FC = () => {
                     자원: vehicle?.licensePlate || firstAssignment?.vehiclePlate || '',
                     항목: [vehicle?.model, vehicle?.type].filter(Boolean).join(' / '),
                     상태: firstAssignment ? '배정중' : '현재 배정',
-                    금액: asNumber(vehicle?.contract?.monthlyFee),
+                    금액: getVehicleMonthlyFee(vehicle, selectedMonth),
                     메모: '',
                 };
             }),
@@ -1621,7 +1622,7 @@ const TeamResourceDetailPage: React.FC = () => {
                                                                     <td data-label="모델">{vehicle?.model || EMPTY_TEXT}</td>
                                                                     <td data-label="계약구분">{vehicle?.type || EMPTY_TEXT}</td>
                                                                     <td data-label="배정기간">{firstAssignment?.startDate || EMPTY_TEXT} ~ {firstAssignment?.endDate || '현재'}</td>
-                                                                    <td data-label="월 고정비" className="tw-number">{formatCurrency(vehicle?.contract?.monthlyFee)}</td>
+                                                                    <td data-label="월 고정비" className="tw-number">{formatCurrency(getVehicleMonthlyFee(vehicle, selectedMonth))}</td>
                                                                     <td data-label="월 청구액" className="tw-number">{formatCurrency(resource.monthlyBilling)}</td>
                                                                 </tr>
                                                             );

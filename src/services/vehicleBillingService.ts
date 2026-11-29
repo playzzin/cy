@@ -13,6 +13,7 @@ import { Timestamp } from 'firebase/firestore';
 import { DEFAULT_SUPPORT_BILLING_START_DATE, isSupportBillingMonthEnabled, maxIsoDate, minIsoDate } from '../utils/supportBillingPeriod';
 import { normalizeVehicleExpenseType } from '../utils/vehicleExpenseType';
 import { calculateVehicleBillingProration } from '../utils/vehicleBillingProration';
+import { getVehicleMonthlyFee } from '../utils/vehicleMonthlyFee';
 
 const normalizeKey = (value: unknown): string => String(value ?? '').trim();
 const POSTED_VEHICLE_BILLING_STATUSES = new Set(['CONFIRMED', 'PAID', 'OVERDUE']);
@@ -412,7 +413,7 @@ export const vehicleBillingService = {
         if (vehicle.type !== 'OWNED' && vehicle.contract) {
             const proration = calculateVehicleBillingProration({
                 yearMonth,
-                monthlyFee: vehicle.contract.monthlyFee,
+                monthlyFee: getVehicleMonthlyFee(vehicle, yearMonth),
                 startDate: vehicle.contract.startDate,
                 endDate: vehicle.contract.endDate
             });
@@ -666,7 +667,7 @@ export const vehicleBillingService = {
             });
         };
 
-        const monthlyFee = vehicle.type !== 'OWNED' ? Number(vehicle.contract?.monthlyFee ?? 0) : 0;
+        const monthlyFee = getVehicleMonthlyFee(vehicle, yearMonth);
         if (Number.isFinite(monthlyFee) && monthlyFee > 0) {
             const contractStart = parseYmdDate(vehicle.contract?.startDate) ?? month.start;
             const contractEnd = parseYmdDate(vehicle.contract?.endDate) ?? month.end;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { VEHICLE_LEASE_MONTH_PATTERN } from '../../utils/vehicleMonthlyFee';
 
 // Vehicle Enum values
 export const VehicleTypeSchema = z.enum(['RENT', 'LEASE', 'OWNED']);
@@ -17,6 +18,7 @@ export const VehicleContractSchema = z.object({
     endDate: z.string(),
     deposit: z.number().default(0),
     monthlyFee: z.number().default(0),
+    leaseFeeByStartMonth: z.record(z.string().regex(VEHICLE_LEASE_MONTH_PATTERN), z.number().int().nonnegative()).optional(),
     paymentDay: z.number().min(1).max(31).default(1),
     financeCompany: z.object({
         name: z.string().default(''),
