@@ -6,6 +6,10 @@ import { useOrganizationTree } from './hooks/useOrganizationTree';
 import type { OrganizationData } from './organizationModel';
 
 jest.mock('./hooks/useOrganizationTree', () => ({ useOrganizationTree: jest.fn() }));
+jest.mock('./OrganizationOverviewPlayer', () => ({
+    __esModule: true,
+    default: ({ overview }: { overview: { companyName: string } }) => <p>{overview.companyName} 모션 미리보기</p>,
+}));
 const mockHook = useOrganizationTree as jest.MockedFunction<typeof useOrganizationTree>;
 const refresh = jest.fn();
 const fixture = (): OrganizationData => ({
@@ -34,6 +38,23 @@ it('switches companies without leaking teams and can inspect unassigned colleagu
     fireEvent.change(screen.getByRole('combobox', { name: '조회할 회사' }), { target: { value: 'c2' } });
     expect(screen.getByText('아직 연결된 팀이 없습니다')).toBeVisible();
     expect(screen.queryByRole('button', { name: '전기팀 팀 상세 보기' })).not.toBeInTheDocument();
+});
+
+it('shows the selected company’s hierarchy immediately and resets its motion when changing company', async () => {
+    const state = ready();
+    state.data.teams.push({ id: 't4', name: '설비팀', type: '시공팀', companyId: 'c2' });
+    mockHook.mockReturnValue(state);
+    render(<CheongyeonOrgChartPage />);
+    expect(screen.getByRole('heading', { name: '조직도', level: 1 })).toBeVisible();
+    expect(screen.getAllByText('전기팀')).toHaveLength(2);
+    expect(screen.queryByText('청연 모션 미리보기')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '모션 재생' }));
+    expect(await screen.findByText('청연 모션 미리보기')).toBeVisible();
+    fireEvent.change(screen.getByRole('combobox', { name: '조회할 회사' }), { target: { value: 'c2' } });
+    expect(screen.queryByText('청연 모션 미리보기')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '모션 재생' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByText('전기팀')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '설비팀 팀 상세 보기' })).toBeVisible();
 });
 
 it('finds a member by Korean initials, keeps parent context, and opens the right team', () => {
