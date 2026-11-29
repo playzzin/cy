@@ -1,4 +1,5 @@
 // Shared by the team dashboard, request hub and registered team menu.
+export const TEAM_HISTORY_LABEL = '작업자별 출력일보';
 export const TEAM_HISTORY_PATH = '/manpower/team-worker-history';
 export const TEAM_SITE_PATH = '/manpower/site-responsible-detail';
 export const TEAM_REQUESTS_PATH = '/team/requests';

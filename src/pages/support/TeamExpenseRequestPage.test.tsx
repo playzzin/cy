@@ -164,6 +164,7 @@ test('현재 소속팀을 사용팀으로 표시하고 별도 청구팀과 영�
   expect(within(screen.getByLabelText('현재 소속팀')).getByText('A팀')).toHaveStyle({ borderColor: '#ef4444' });
   expect(screen.queryByRole('button', { name: '승인 및 반영' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '등록 전 미리보기' }));
+  expect(screen.getByRole('dialog')).toHaveTextContent('사용팀 A팀청구팀 (경비 부담) B팀');
   fireEvent.click(screen.getByRole('button', { name: '확인 후 승인 요청' }));
   await waitFor(() => expect(service.submit).toHaveBeenCalledWith(expect.objectContaining({ teamId: 'team-a', chargeToTeamId: 'team-b', amount: 25000, receiptIds: [expect.any(String)] })));
   expect(service.upload).toHaveBeenCalledTimes(1);

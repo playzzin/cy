@@ -1,4 +1,5 @@
 import { MENU_PATHS } from '../constants/menuPaths';
+import { TEAM_HISTORY_LABEL, TEAM_HISTORY_PATH } from '../constants/teamWorkflowActions';
 import type { MenuItem } from '../types/menu';
 import { teamAccountApprovalEnabled } from './teamAccountApprovalFeature';
 const key = (value: unknown) => String(value ?? '').toLowerCase().replace(/[\s_-]/g, '');
@@ -32,6 +33,8 @@ export function filterTeamWorkflowMenu(items: (MenuItem | string)[]): MenuItem[]
         if (hideTeamWorkflowLink(item) || (item.path?.split(/[?#]/)[0] === '/manpower/team-account-approvals' && !teamAccountApprovalEnabled())) return [];
         const sub = item.sub ? filterTeamWorkflowMenu(item.sub) : undefined;
         if (item.sub?.length && sub && !sub.length && !item.path) return [];
-        return [{ ...item, ...(sub ? { sub } : {}) }];
+        const path = (item.path || MENU_PATHS[item.text] || '').split(/[?#]/)[0];
+        const history = path === TEAM_HISTORY_PATH && ['근무내역', '근무내역확인', '작업자근무내역'].includes(key(item.text));
+        return [{ ...item, ...(history ? { text: TEAM_HISTORY_LABEL } : {}), ...(sub ? { sub } : {}) }];
     });
 }

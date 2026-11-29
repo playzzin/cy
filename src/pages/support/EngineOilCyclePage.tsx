@@ -1,4 +1,4 @@
-import { TeamPageActions, TeamMobileDisclosure } from '../../components/team-mobile/TeamMobileUI';
+import { TeamPageActions, TeamMobileDisclosure, useTeamMobile } from '../../components/team-mobile/TeamMobileUI';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -341,6 +341,8 @@ const inputClassName = (changed = false) => (
 
 const EngineOilCyclePage: React.FC = () => {
     const restricted = useRestrictedTeamWorkflow();
+    const mobile = useTeamMobile();
+    const [expandedVehicle, setExpandedVehicle] = useState<string | null>(null);
     const navigate = useNavigate();
     const [oilState, setOilState] = useState<{ records: EngineOilRecord[]; drafts: Record<string, EngineOilDraft> }>({
         records: [],
@@ -678,6 +680,7 @@ const EngineOilCyclePage: React.FC = () => {
         { filter: 'warning' as const, label: '교체예정', value: counts.warning, icon: faClock, className: statusClasses.warning.border },
         { filter: 'danger' as const, label: '즉시교체', value: counts.danger, icon: faTriangleExclamation, className: statusClasses.danger.border }
     ];
+    const statusGuide = '즉시교체는 남은거리 1,000km 이하, 교체예정은 1,001~3,000km, 정상은 3,001km 이상입니다.';
 
     return (
         <div className="tm-page engine-oil-page min-h-screen w-full min-w-0 max-w-full bg-slate-50 px-3 py-4 text-slate-900 sm:p-6 xl:p-8">
@@ -694,7 +697,7 @@ const EngineOilCyclePage: React.FC = () => {
                                 </h1>
                                 <TeamMobileDisclosure title="기록 안내"><p className="mt-2 max-w-3xl text-xs font-medium leading-5 text-slate-500 sm:text-sm sm:leading-6">
                                     차량번호와 팀은 차량 관리 데이터에서 자동으로 가져오고, 비고와 엔진오일 거리 기록은 차량별로 저장합니다.
-                                </p></TeamMobileDisclosure>
+                                </p>{mobile && <p>{statusGuide}</p>}</TeamMobileDisclosure>
                             </div>
                         </div>
 
@@ -722,11 +725,12 @@ const EngineOilCyclePage: React.FC = () => {
                     </div>
                 </header>
 
-                <section aria-label="차량 상태 요약" className="grid grid-cols-4 gap-1.5 sm:gap-3">
-                    {summaryCards.map((card) => (
+                <section aria-label="차량 상태 요약" className={`grid grid-cols-4 gap-1.5 sm:gap-3 ${mobile ? 'engine-oil-mobile-counts' : ''}`}>
+                    {(mobile ? [...summaryCards].reverse() : summaryCards).map((card) => (
                         <button
                             type="button"
                             key={card.filter}
+                            data-status={card.filter}
                             onClick={() => setActiveFilter(card.filter)}
                             aria-pressed={activeFilter === card.filter}
                             className={`min-w-0 rounded-xl border bg-white px-1 py-2 text-center shadow-sm transition-colors sm:px-3 sm:text-left ${card.className} ${
@@ -738,7 +742,7 @@ const EngineOilCyclePage: React.FC = () => {
                                 {card.label}
                             </span>
                             <strong className="mt-0.5 block text-xl font-black tabular-nums tracking-tight text-slate-950 sm:text-2xl">
-                                {card.value.toLocaleString('ko-KR')}
+                                {card.value.toLocaleString('ko-KR')}{mobile && '대'}
                             </strong>
                         </button>
                     ))}
@@ -756,12 +760,12 @@ const EngineOilCyclePage: React.FC = () => {
                             />
                         </label>
 
-                        <div className="flex flex-wrap gap-2">
+                        {!mobile && <div className="flex flex-wrap gap-2">
                             <button type="button" onClick={() => setActiveFilter('all')} className={filterButtonClassName('all')}>전체</button>
                             <button type="button" onClick={() => setActiveFilter('danger')} className={filterButtonClassName('danger')}>즉시교체</button>
                             <button type="button" onClick={() => setActiveFilter('warning')} className={filterButtonClassName('warning')}>교체예정</button>
                             <button type="button" onClick={() => setActiveFilter('normal')} className={filterButtonClassName('normal')}>정상</button>
-                        </div>
+                        </div>}
 
                         {!restricted && <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
                             <span className="whitespace-nowrap text-xs font-black text-slate-500">전체교체주기</span>
@@ -787,7 +791,7 @@ const EngineOilCyclePage: React.FC = () => {
                             </button>
                         </div>}
 
-                        <button
+                        {(!mobile || changedIds.size > 0) && <button
                             type="button"
                             onClick={saveChangedRecords}
                             disabled={changedIds.size === 0 || saving}
@@ -799,7 +803,7 @@ const EngineOilCyclePage: React.FC = () => {
                         >
                             <FontAwesomeIcon icon={faFloppyDisk} />
                             {changedIds.size > 0 ? `변경 ${changedIds.size.toLocaleString('ko-KR')}건 저장` : '일괄 저장'}
-                        </button>
+                        </button>}
 
                         {!restricted && <button
                             type="button"
@@ -812,9 +816,9 @@ const EngineOilCyclePage: React.FC = () => {
                         </button>}
                     </div>
 
-                    <div className="mt-3 text-xs font-semibold leading-5 text-slate-500">
+                    {!mobile && <div className="mt-3 text-xs font-semibold leading-5 text-slate-500">
                         상태 기준: 즉시교체 = 남은거리 1,000km 이하 / 교체예정 = 1,001~3,000km / 정상 = 3,001km 이상
-                    </div>
+                    </div>}
 
                     {loadError && (
                         <div role="alert" className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-bold text-red-700">
@@ -822,7 +826,7 @@ const EngineOilCyclePage: React.FC = () => {
                         </div>
                     )}
 
-                    {emergencyRecords.length > 0 && (
+                    {!mobile && emergencyRecords.length > 0 && (
                         <section className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4">
                             <h2 className="mb-3 flex items-center gap-2 text-base font-black text-red-800">
                                 <FontAwesomeIcon icon={faTriangleExclamation} />
@@ -882,6 +886,7 @@ const EngineOilCyclePage: React.FC = () => {
                                     const status = getOilStatus(record);
                                     const changed = changedIds.has(record.id);
                                     const classes = statusClasses[status.type];
+                                    const expanded = expandedVehicle === record.id;
 
                                     return (
                                         <tr role="row" key={record.id} className={`engine-oil-record ${classes.row} border-b border-white`}>
@@ -892,11 +897,17 @@ const EngineOilCyclePage: React.FC = () => {
                                                 </span>
                                             </td>
                                             <td role="cell" className="engine-oil-plate px-3 py-2 font-black text-slate-900">
-                                                <span className="inline-flex items-center gap-2">
+                                                {mobile ? <button type="button" className="engine-oil-toggle" aria-expanded={expanded}
+                                                    onClick={() => setExpandedVehicle(expanded ? null : record.id)}>
+                                                    <strong>{record.plate}</strong>
+                                                    <small>{changed ? '수정 중 · ' : ''}남은거리 {formatKm(status.remainKm)}</small>
+                                                    <span aria-hidden="true">{expanded ? '▴' : '▾'}</span>
+                                                </button> : <span className="inline-flex items-center gap-2">
                                                     <FontAwesomeIcon icon={faCar} className="text-slate-400" />
                                                     {record.plate}
-                                                </span>
+                                                </span>}
                                             </td>
+                                            {(!mobile || expanded) && <>
                                             <td role="cell" className="engine-oil-field px-3 py-2 font-bold text-slate-800">
                                                 <span className="engine-oil-field-label">팀</span>
                                                 <span className="inline-flex items-center gap-2">
@@ -975,6 +986,7 @@ const EngineOilCyclePage: React.FC = () => {
                                                     </button>
                                                 </div>
                                             </td>
+                                            </>}
                                         </tr>
                                     );
                                 })}

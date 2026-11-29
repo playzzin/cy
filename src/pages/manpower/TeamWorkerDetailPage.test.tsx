@@ -160,7 +160,7 @@ test('팀장 작업자정보와 별도 근무내역 화면에 중복 탭이나 �
     expect(screen.queryByLabelText('작업자 근무내역')).not.toBeInTheDocument();
     view.unmount();
     render(<TeamWorkerDetailPage view="workHistory" />);
-    expect(screen.getByRole('heading', { name: '근무내역' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '작업자별 출력일보' })).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: /가상하나.*검증팀/ }));
     expect(await screen.findByLabelText(/가상하나의 .* 출력일보 달력/)).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '작업자 정보' })).not.toBeInTheDocument();

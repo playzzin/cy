@@ -15,13 +15,14 @@ test('저장된 메뉴를 조회할 때 독립 근무내역과 출력일보 메�
     jest.clearAllMocks();
     const stored: SiteDataType = { pos_leader: { name: '팀장', icon: '', menu: [{ text: '인원관리', sub: [
         { text: '인원현황', path: '/manpower/team-worker-detail' },
+        { id: 'saved-history', text: '근무내역' },
         { text: '신규 작업자 등록', path: '/manpower/team-worker-requests' },
     ] }] } };
     (getDoc as jest.Mock).mockResolvedValue({ exists: () => true, data: () => stored });
     const config = await menuServiceV11.getMenuConfig();
     expect(config?.pos_leader.menu[0].sub).toEqual([
         expect.objectContaining({ text: '작업자정보', path: '/manpower/team-worker-detail' }),
-        expect.objectContaining({ text: '근무내역', path: '/manpower/team-worker-history' }),
+        expect.objectContaining({ id: 'saved-history', text: '작업자별 출력일보', path: '/manpower/team-worker-history' }),
         expect.objectContaining({ text: '급여명세서', path: '/manpower/team-worker-payslip' }),
         expect.objectContaining({ text: '신규작업자등록', path: '/manpower/team-worker-requests' }),
         expect.objectContaining({ text: '작업자 요약', path: '/manpower/summary' }),
@@ -31,7 +32,7 @@ test('저장된 메뉴를 조회할 때 독립 근무내역과 출력일보 메�
         expect.objectContaining({ text: '현장정보', path: '/manpower/site-responsible-detail' }),
         expect.objectContaining({ text: '출력일보', path: '/manpower/site-daily-report' }),
     ]);
-    expect(stored.pos_leader.menu[0].sub).toHaveLength(2);
+    expect(stored.pos_leader.menu[0].sub).toHaveLength(3);
     expect(config?.pos_leader.menu).toContainEqual(expect.objectContaining({ path: '/support/vehicles/oil-cycle' }));
     expect(setDoc).not.toHaveBeenCalled();
     expect(runTransaction).not.toHaveBeenCalled();

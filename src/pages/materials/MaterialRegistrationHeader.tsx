@@ -27,9 +27,9 @@ const MaterialRegistrationHeader: React.FC<MaterialRegistrationHeaderProps> = ({
                 </button>
             </div>
         </div>
-        <div className="material-registration-header__extras" role="group" aria-label={`${title} 부가 기능`}>
+        {additionalControls && <div className="material-registration-header__extras" role="group" aria-label={`${title} 부가 기능`}>
             {additionalControls}
-        </div>
+        </div>}
     </section>;
 };
 

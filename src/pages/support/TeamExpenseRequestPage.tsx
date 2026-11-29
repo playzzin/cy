@@ -294,6 +294,17 @@ export default function TeamExpenseRequestPage() {
   };
   const receiptLocked = saving || loading || preparing || !payerTeam || Boolean(analysisReceipt) || confirmOpen;
 
+  const dateField = <label>사용일<input type="date" required value={form.date} onChange={event => change('date', event.target.value)} /></label>;
+  const amountField = <label>금액 (원)<input type="number" inputMode="numeric" required min="1" max="1000000000" step="1" placeholder="0" value={form.amount} onChange={event => change('amount', event.target.value)} /></label>;
+  const descriptionField = <label>사용 내용<input required maxLength={500} placeholder="예: 현장 작업자 점심 식대" value={form.description} onChange={event => change('description', event.target.value)} /></label>;
+  const categoryField = <label>경비 구분<select required value={form.category} onChange={event => change('category', event.target.value)}>{data?.categories.map(category => <option key={category.id} value={category.id}>{category.label}</option>)}</select></label>;
+  const cardField = <div><label>배정된 카드<select aria-label="배정된 카드" required value={form.paymentCardId ? `card:${form.paymentCardId}` : ''} onChange={event => changePayment(event.target.value)} aria-describedby="expense-payment-help"><option value="">배정된 카드 선택</option>{paymentCards.map(card => <option key={card.id} value={`card:${card.id}`}>{card.label}</option>)}</select></label><p id="expense-payment-help" className="expense-request-note">{paymentCards.length ? '사용한 카드를 선택해 주세요.' : '사용팀에 배정된 카드가 없습니다. 사무실에 카드 배정을 요청해 주세요.'}</p></div>;
+
+  const instructions = <TeamMobileDisclosure title="경비 신청 안내">
+    <ol className="expense-request-steps"><li><span>1</span>팀·경비 입력</li><li><span>2</span>영수증 첨부</li><li><span>3</span>사무실 승인 후 반영</li></ol>
+    <p className="expense-request-note">사무실이 승인하면 청구팀의 경비에서 차감하고, 먼저 돈을 낸 사용팀에는 같은 금액을 환급합니다. 환급은 팀 정산에 반영됩니다.</p>
+    </TeamMobileDisclosure>;
+
   return <main className={`team-expense-request ${data && !data.canReview ? 'expense-quick-entry' : ''}`}>
     <header className="expense-request-header expense-page-header"><div className="expense-page-heading"><span className="expense-page-icon"><ReceiptText size={25} aria-hidden="true" /></span><div><span className="expense-request-eyebrow">팀장 메뉴 · 경비관리</span><h1>{data?.canReview ? '팀장 경비 승인' : '팀 경비 신청'}</h1>{!tabs.active && <p>{data?.canReview ? '사용팀·청구팀과 영수증을 확인한 뒤 승인해 주세요.' : '영수증 첨부부터 승인 확인까지, 팀 경비를 한곳에서 관리하세요.'}</p>}</div></div><TeamPageActions><div className="expense-page-actions">{data && !data.canReview && <a href="#expense-request-history" onClick={tabs.showHistory}><FileText size={16} aria-hidden="true" />신청 내역</a>}<button type="button" onClick={() => void load(true)} disabled={loading || saving}><RefreshCw size={16} className={loading ? 'animate-spin' : undefined} aria-hidden="true" />새로고침</button></div></TeamPageActions></header>
     <TeamRequestTabs tabs={tabs} disabled={saving || confirmOpen} />
@@ -303,10 +314,7 @@ export default function TeamExpenseRequestPage() {
       <div><dt><CheckCircle2 size={16} aria-hidden="true" />승인 완료</dt><dd>{data ? summary.approved.toLocaleString('ko-KR') : '—'}<span>건</span></dd><small>경비·팀 정산 반영</small></div>
       <div><dt><ClipboardCheck size={16} aria-hidden="true" />반려</dt><dd>{data ? summary.rejected.toLocaleString('ko-KR') : '—'}<span>건</span></dd><small>처리 사유를 확인해 주세요</small></div>
     </dl>
-    <TeamMobileDisclosure title="경비 신청 안내">
-    <ol className="expense-request-steps"><li><span>1</span>팀·경비 입력</li><li><span>2</span>영수증 첨부</li><li><span>3</span>사무실 승인 후 반영</li></ol>
-    <p className="expense-request-note">사무실이 승인하면 청구팀의 경비에서 차감하고, 먼저 돈을 낸 사용팀에는 같은 금액을 환급합니다. 환급은 팀 정산에 반영됩니다.</p>
-    </TeamMobileDisclosure>
+    {!mobile && instructions}
     {error && !confirmOpen && <div className="expense-request-error" role="alert" style={review ? { position: 'fixed', bottom: 20, left: '10%', right: '10%', zIndex: 1001 } : undefined}>{error}</div>}
     {notice && <div className="expense-request-success" role="status"><CheckCircle2 size={18} />{notice}</div>}
     {hasDraft && <RequestDraftNotice onDiscard={discardDraft} disabled={saving || preparing || confirmOpen} />}
@@ -315,19 +323,26 @@ export default function TeamExpenseRequestPage() {
       {!data.canReview && <section id={`${tabs.id}-entry`} {...tabs.panel('entry')} className="expense-request-panel"><h2><Plus size={19} />새 경비 신청</h2><p className="expense-request-note">승인 전에는 경비와 정산 금액에 포함되지 않습니다.</p>
         {!data.payerTeams.length && <p role="alert">연결된 소속팀이 없습니다. 사무실에 작업자·소속 팀 연결을 요청해 주세요.</p>}
         <form aria-label="새 경비 신청" onSubmit={submit}><fieldset disabled={saving || loading || !data.payerTeams.length || Boolean(analysisReceipt) || confirmOpen}>
+          {mobile && <>
+            <div className="expense-request-fields expense-entry-primary">{dateField}{amountField}</div>
+            {descriptionField}
+          </>}
           <div className="expense-request-team-fields">
             <div className="expense-current-team"><span className="expense-field-label">사용팀 (현재 소속)</span>
               {data.payerTeams.length > 1 ? <select aria-label="사용팀 (현재 소속)" required value={form.teamId} onChange={event => change('teamId', event.target.value)}><option value="">소속팀 선택</option>{data.payerTeams.map(team => <option key={team.id} value={team.id} style={{ color: team.color }}>{team.name}</option>)}</select> : null}
-              <div aria-label="현재 소속팀">{payerTeam ? <TeamTag name={payerTeam.name} color={payerTeam.color} icon={payerTeam.icon} /> : '소속팀을 확인해 주세요.'}</div><small>경비를 먼저 낸 팀 · 승인 후 환급</small>
+              {(!mobile || data.payerTeams.length < 2) && <div aria-label="현재 소속팀">{payerTeam ? <TeamTag name={payerTeam.name} color={payerTeam.color} icon={payerTeam.icon} /> : '소속팀을 확인해 주세요.'}</div>}<small>경비를 먼저 낸 팀 · 승인 후 환급</small>
             </div>
             <div className="expense-billing-team">
               <ExpenseTeamSelect teams={data.teams} value={form.chargeToTeamId} onChange={id => change('chargeToTeamId', id)} />
               {chargeToTeam && <TeamTag name={chargeToTeam.name} color={chargeToTeam.color} icon={chargeToTeam.icon} />}<small>경비를 부담할 팀 · 승인 후 차감</small>
             </div>
           </div>
-          <div className="expense-request-fields"><label>사용일<input type="date" required value={form.date} onChange={event => change('date', event.target.value)} /></label><label>경비 구분<select required value={form.category} onChange={event => change('category', event.target.value)}>{data.categories.map(category => <option key={category.id} value={category.id}>{category.label}</option>)}</select></label></div>
-          <div className="expense-request-fields"><label>금액 (원)<input type="number" inputMode="numeric" required min="1" max="1000000000" step="1" placeholder="0" value={form.amount} onChange={event => change('amount', event.target.value)} /></label><div><label>배정된 카드<select aria-label="배정된 카드" required value={form.paymentCardId ? `card:${form.paymentCardId}` : ''} onChange={event => changePayment(event.target.value)} aria-describedby="expense-payment-help"><option value="">배정된 카드 선택</option>{paymentCards.map(card => <option key={card.id} value={`card:${card.id}`}>{card.label}</option>)}</select></label><p id="expense-payment-help" className="expense-request-note">{paymentCards.length ? '사용한 카드를 선택해 주세요.' : '사용팀에 배정된 카드가 없습니다. 사무실에 카드 배정을 요청해 주세요.'}</p></div></div>
-          <label>사용 내용<input required maxLength={500} placeholder="예: 현장 작업자 점심 식대" value={form.description} onChange={event => change('description', event.target.value)} /></label>
+          {mobile ? <div className="expense-request-fields">{categoryField}{cardField}</div> : <>
+            <div className="expense-request-fields">{dateField}{categoryField}</div>
+            <div className="expense-request-fields">{amountField}{cardField}</div>
+            {descriptionField}
+          </>}
+          {mobile && instructions}
           <details className="expense-optional-fields" open={detailsOpen} onToggle={event => setDetailsOpen(event.currentTarget.open)}><summary>메모 추가 <span className="optional">선택</span></summary><label>메모<textarea maxLength={1000} rows={2} value={form.memo} onChange={event => change('memo', event.target.value)} placeholder="확인이 필요한 내용을 남겨 주세요." /></label></details>
           <div role="group" aria-label="영수증 등록" aria-disabled={receiptLocked} className={`expense-request-upload ${dragging ? 'dragging' : ''}`}
             onDragEnter={event => { event.preventDefault(); if (!receiptLocked && Array.from(event.dataTransfer.types).includes('Files')) { dragDepth.current++; setDragging(true); } }}
@@ -359,7 +374,7 @@ export default function TeamExpenseRequestPage() {
     {confirmOpen && <div className="expense-request-modal" role="dialog" aria-modal="true" aria-labelledby="expense-confirm-title" onKeyDown={event => { if (event.key === 'Escape' && !saving) setConfirmOpen(false); }}><div className="expense-preview-panel">
       <h2 id="expense-confirm-title">등록 전 최종 확인</h2><p>영수증과 입력 항목이 일치하는지 확인한 뒤 승인 요청을 보내세요.</p>
       <div className="expense-preview-grid"><div className="expense-confirm-receipts"><Suspense fallback={<p role="status">영수증 미리보기를 준비하고 있습니다.</p>}>{receipts.map(receipt => <ExpenseReceiptDocument key={receipt.id} receipt={receipt} />)}</Suspense></div><div>
-        <div className="expense-team-route"><span>사용팀 {payerTeam && <TeamTag name={payerTeam.name} color={payerTeam.color} icon={payerTeam.icon} />}</span><span>청구팀 {chargeToTeam && <TeamTag name={chargeToTeam.name} color={chargeToTeam.color} icon={chargeToTeam.icon} />}</span></div>
+        <div className="expense-team-route"><span>사용팀 {payerTeam && <TeamTag name={payerTeam.name} color={payerTeam.color} icon={payerTeam.icon} />}</span><span>청구팀 (경비 부담) {chargeToTeam && <TeamTag name={chargeToTeam.name} color={chargeToTeam.color} icon={chargeToTeam.icon} />}</span></div>
         <dl className="expense-confirm-fields"><dt>사용일</dt><dd>{form.date}</dd><dt>금액</dt><dd>{money(Number(form.amount))}</dd><dt>배정된 카드</dt><dd>{form.paymentMethod}</dd><dt>경비 구분</dt><dd>{data?.categories.find(category => category.id === form.category)?.label}</dd><dt>사용 내용</dt><dd>{form.description}</dd>{form.memo && <><dt>메모</dt><dd>{form.memo}</dd></>}</dl>
         <p className="expense-request-note">사무실 승인 후 청구팀의 경비를 차감하고 사용팀에 환급 정산합니다.</p>
         {error && <p role="alert" className="expense-request-error">{error}</p>}

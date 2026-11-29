@@ -1,4 +1,4 @@
-import { TeamRequestTabs, TeamMobileDisclosure, TeamMobileSummary, useTeamRequestTabs } from '../../components/team-mobile/TeamMobileUI';
+import { TeamRequestTabs, TeamMobileDisclosure, useTeamRequestTabs } from '../../components/team-mobile/TeamMobileUI';
 import { getRequestWorkers } from '../../services/requestWorkerService';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -350,12 +350,12 @@ export default function WorkerAdvanceRequestPage() {
     }, [loadBaseData]);
 
     useEffect(() => {
-        if (selectedWorkerId) return;
+        if (selectedWorkerId || isMobile) return;
         const firstLinked = linkedWorkerCandidates.find((worker) => worker.id);
         if (firstLinked?.id) {
             setSelectedWorkerId(firstLinked.id);
         }
-    }, [linkedWorkerCandidates, selectedWorkerId]);
+    }, [linkedWorkerCandidates, selectedWorkerId, isMobile]);
 
     const loadWorkerSummary = useCallback(async () => {
         const requestId = ++summaryRequestId.current;
@@ -645,12 +645,10 @@ export default function WorkerAdvanceRequestPage() {
                         </div>
                     </div>}
 
-                    {tabs.active && <TeamMobileSummary label={`${selectedWorker?.name || '작업자 선택'} 신청 가능액`} value={displaySummaryAmount(summary.availableAmount)}>
-                        <span>{selectedWorker?.bankName || '입금 은행 미등록'} · {selectedWorker?.accountNumber || '계좌 미등록'}</span>
-                        <span>예금주 {selectedWorker?.accountHolder || selectedWorker?.name || '—'}</span>
-                    </TeamMobileSummary>}
                     <div className="p-4">
                         {isMobile ? <AdvanceRequestMobileInput workers={filteredWorkers} selectedWorkerId={selectedWorkerId}
+                            availableAmount={displaySummaryAmount(summary.availableAmount)}
+                            accountSummary={tabs.active && <p className="advance-mobile-account">{selectedWorker?.bankName || '입금 은행 미등록'} · {selectedWorker?.accountNumber || '계좌 미등록'} · 예금주 {selectedWorker?.accountHolder || selectedWorker?.name || '—'}</p>}
                             category={category} onCategory={setCategory} onSelect={setSelectedWorkerId} onHistory={openRequestHistory}
                             amountFor={id => amountDrafts[draftKeyFor(id)] || ''} onAmount={(id, value) => {
                                 setSelectedWorkerId(id);
@@ -658,7 +656,11 @@ export default function WorkerAdvanceRequestPage() {
                             }} onAmountBlur={(id, value) => {
                                 setAmountDrafts(current => ({ ...current, [draftKeyFor(id)]: formatAmountInput(parseAmountInput(value)) }));
                             }} onSubmit={() => void handleSubmit()} canSubmit={canSubmit} saving={saving} loading={loading}
-                            search={workerSearch} onSearch={setWorkerSearch} /> : workerPool.length > 1 || linkedWorkerCandidates.length === 0 ? (
+                            search={workerSearch} onSearch={value => {
+                                setWorkerSearch(value);
+                                const exact = workerPool.filter(worker => normalizeKey(worker.name) === normalizeKey(value));
+                                if (value.trim() && exact.length === 1) setSelectedWorkerId(exact[0].id || '');
+                            }} /> : workerPool.length > 1 || linkedWorkerCandidates.length === 0 ? (
                             <>
                                 <div className="relative">
                                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
