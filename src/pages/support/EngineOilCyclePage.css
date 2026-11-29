@@ -105,3 +105,9 @@
         justify-content: center;
     }
 }
+.engine-oil-mobile-counts button, .engine-oil-toggle { scroll-margin-top: calc(var(--header-height, 60px) + 8px); }
+.engine-oil-mobile-counts [data-status="danger"] strong { color: #b91c1c; }
+.engine-oil-mobile-counts [data-status="warning"] strong { color: #92400e; }
+.engine-oil-toggle { display: grid; grid-template-columns: 1fr auto; align-items: center; width: 100%; min-height: 44px; text-align: left; }
+.engine-oil-toggle small { grid-row: 2; color: #475569; font-weight: 500; }
+.engine-oil-toggle > span { grid-column: 2; grid-row: 1 / 3; padding: 0 8px; }
