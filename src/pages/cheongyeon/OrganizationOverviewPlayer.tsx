@@ -5,24 +5,22 @@ import { OrganizationOverviewDiagram, type OrganizationOverviewData } from './Or
 
 const MotionDiagram = ({ overview }: { overview: OrganizationOverviewData }) => {
     const frame = useCurrentFrame();
-    const { fps, width } = useVideoConfig();
+    const { fps } = useVideoConfig();
     const reveal = (seconds: number) => {
         const progress = interpolate(frame, [seconds * fps, (seconds + .55) * fps], [0, 1], {
             easing: Easing.out(Easing.cubic), extrapolateLeft: 'clamp', extrapolateRight: 'clamp',
         });
         return { opacity: .08 + .92 * progress, translate: `0 ${(1 - progress) * 7}px` };
     };
-    return <div className={width === 360 ? 'cy-org-overview-frame is-compact' : 'cy-org-overview-frame'}>
-        <OrganizationOverviewDiagram overview={overview} reveal={reveal} />
-    </div>;
+    return <OrganizationOverviewDiagram overview={overview} reveal={reveal} />;
 };
 
-export default function OrganizationOverviewPlayer({ overview, compact }: { overview: OrganizationOverviewData; compact: boolean }) {
-    return <Player
+export default function OrganizationOverviewPlayer({ overview, width, height }: { overview: OrganizationOverviewData; width: number; height: number }) {
+    return <div className="cy-org-overview-playback"><Player
         component={MotionDiagram}
         inputProps={{ overview }}
-        compositionWidth={compact ? 360 : 560}
-        compositionHeight={compact ? 220 : 250}
+        compositionWidth={width}
+        compositionHeight={height}
         durationInFrames={96}
         fps={30}
         autoPlay
@@ -30,8 +28,8 @@ export default function OrganizationOverviewPlayer({ overview, compact }: { over
         controls
         showVolumeControls={false}
         allowFullscreen={false}
-        style={{ width: '100%' }}
+        style={{ width: '100%', height: '100%' }}
         errorFallback={() => <OrganizationOverviewDiagram overview={overview} />}
         overflowVisible={false}
-    />;
+    /></div>;
 }
