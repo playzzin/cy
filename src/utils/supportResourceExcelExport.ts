@@ -2,6 +2,8 @@ import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import type { Vehicle, VehicleExpenseType } from '../types/vehicle';
 import type { Card, CardTransactionCategory } from '../types/card';
+import { getDefaultSupportManagementYearMonth } from './supportManagementState';
+import { getVehicleMonthlyFee } from './vehicleMonthlyFee';
 
 export interface SupportExportContext {
     yearMonth?: string;
@@ -116,11 +118,12 @@ function buildWorkbook(
 }
 
 export function buildVehicleStatusWorkbook(context: SupportExportContext, rows: Array<StatusDetails & { vehicle: Vehicle; fineTarget: string }>) {
+    const feeMonth = context.yearMonth ?? getDefaultSupportManagementYearMonth();
     return buildWorkbook('차량 배정·정비현황', context,
         ['차량번호', '차종/모델', '구분', '상태', '운전자/배정자', '청구대상', '청구방식', '과태료 대상', '월 고정비용', '보증금', '결제일', '계약시작', '계약만료', '렌트사(금융사)', '메모'],
         rows.map(({ vehicle: v, billingTarget, billingMode, fineTarget }) => [
             v.licensePlate, v.model, vehicleType(v.type), vehicleStatus(v.status), v.currentAssigneeName || '', billingTarget, billingMode, fineTarget,
-            amount(v.contract?.monthlyFee), amount(v.contract?.deposit), v.contract?.paymentDay || '', v.contract?.startDate || '', v.contract?.endDate || '',
+            amount(getVehicleMonthlyFee(v, feeMonth)), amount(v.contract?.deposit), v.contract?.paymentDay || '', v.contract?.startDate || '', v.contract?.endDate || '',
             v.contract?.financeCompany?.name || v.insurance?.company || '', v.memo || '',
         ]), [9, 10], ['월 고정비용은 계약 금액이며, 상태 필터가 적용된 현재 목록의 합계입니다. 월별 대장의 기간별 배분 금액과 구분됩니다.']);
 }

@@ -13,6 +13,8 @@ import {
 import { iconMap } from '../../constants/iconMap';
 import { OFFICE_ASSIGNMENT_TEAM_NAME, isOfficeStaffAssignmentReference } from '../../utils/supportAssignmentTargets';
 import { getContrastingTextColor } from '../../utils/color';
+import { getDefaultSupportManagementYearMonth } from '../../utils/supportManagementState';
+import { getVehicleMonthlyFee } from '../../utils/vehicleMonthlyFee';
 import { SupportExcelDownloadButton } from '../support/SupportExcelDownloadButton';
 import type { SupportExportContext } from '../../utils/supportResourceExcelExport';
 
@@ -91,6 +93,7 @@ export const VehicleStatusBoard: React.FC<VehicleStatusBoardProps> = ({
     const [officeStaffRows, setOfficeStaffRows] = useState<OfficeStaff[]>([]);
     const [fineTargetOverrides, setFineTargetOverrides] = useState<Record<string, VehicleFineChargeTarget>>({});
     const [savingFineTargetVehicleId, setSavingFineTargetVehicleId] = useState('');
+    const feeMonth = exportContext?.yearMonth ?? getDefaultSupportManagementYearMonth();
 
     React.useEffect(() => {
         let mounted = true;
@@ -211,10 +214,10 @@ export const VehicleStatusBoard: React.FC<VehicleStatusBoardProps> = ({
         const active = vehicles.filter(v => (v.status || 'AVAILABLE') !== 'DISPOSED').length;
         const work = vehicles.filter(hasVehicleWorkItem).length;
 
-        const totalMonthlyCost = vehicles.reduce((sum, v) => sum + (v.contract?.monthlyFee || 0), 0);
+        const totalMonthlyCost = vehicles.reduce((sum, v) => sum + getVehicleMonthlyFee(v, feeMonth), 0);
 
         return { total, operating, available, maintenance, active, work, totalMonthlyCost };
-    }, [vehicles, hasVehicleWorkItem]);
+    }, [vehicles, hasVehicleWorkItem, feeMonth]);
 
     const statusFilteredVehicles = useMemo(() => {
         if (statusFilter === 'work') return vehicles.filter(hasVehicleWorkItem);
@@ -819,6 +822,7 @@ export const VehicleStatusBoard: React.FC<VehicleStatusBoardProps> = ({
                             </thead>
                             <tbody className="divide-y divide-slate-100">
                                 {sortedVehicles.map((vehicle, rowIdx) => {
+                                    const monthlyFee = getVehicleMonthlyFee(vehicle, feeMonth);
                                     const teamInfo = getAssigneeTeamInfo(vehicle);
                                     const isOfficeAssignee = isOfficeStaffAssignee(vehicle.currentAssigneeId, vehicle.currentAssigneeName);
                                     const tc = teamInfo?.color;
@@ -937,8 +941,8 @@ export const VehicleStatusBoard: React.FC<VehicleStatusBoardProps> = ({
                                                 </div>
                                             </td>
                                             <td className="px-4 py-3 text-right font-bold text-slate-700">
-                                                {vehicle.contract?.monthlyFee
-                                                    ? <>{vehicle.contract.monthlyFee.toLocaleString()}<span className="text-slate-400 font-normal">원</span></>
+                                                {monthlyFee
+                                                    ? <>{monthlyFee.toLocaleString()}<span className="text-slate-400 font-normal">원</span></>
                                                     : <span className="text-xs text-slate-300">-</span>}
                                             </td>
                                             <td className="px-4 py-3 text-center">
@@ -1015,7 +1019,7 @@ export const VehicleStatusBoard: React.FC<VehicleStatusBoardProps> = ({
                         </span>
                         <span className="text-slate-500 font-bold">
                             월 고정비용 합계: {vehicles
-                                .reduce((sum, v) => sum + (v.contract?.monthlyFee || 0), 0)
+                                .reduce((sum, v) => sum + getVehicleMonthlyFee(v, feeMonth), 0)
                                 .toLocaleString()}원
                         </span>
                     </div>
@@ -1024,6 +1028,7 @@ export const VehicleStatusBoard: React.FC<VehicleStatusBoardProps> = ({
                 /* ── 카드형 (Grid) ── */
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
                     {sortedVehicles.map(vehicle => {
+                        const monthlyFee = getVehicleMonthlyFee(vehicle, feeMonth);
                         const teamInfo = getAssigneeTeamInfo(vehicle);
                         const isOfficeAssignee = isOfficeStaffAssignee(vehicle.currentAssigneeId, vehicle.currentAssigneeName);
                         const tc = teamInfo?.color;
@@ -1198,7 +1203,7 @@ export const VehicleStatusBoard: React.FC<VehicleStatusBoardProps> = ({
                                         <div className="flex justify-between items-center text-sm">
                                             <span className="text-slate-400 font-medium text-xs">월 고정비용</span>
                                             <span className="font-bold text-slate-700">
-                                                {vehicle.contract?.monthlyFee ? `${vehicle.contract.monthlyFee.toLocaleString()}원` : '-'}
+                                                {monthlyFee ? `${monthlyFee.toLocaleString()}원` : '-'}
                                             </span>
                                         </div>
 

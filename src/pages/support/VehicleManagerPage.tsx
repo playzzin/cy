@@ -22,6 +22,7 @@ import { faPlus, faCar, faChartPie, faTableCellsLarge, faRotateRight, faCircleEx
 import { VehicleMonthlyLedger } from '../../components/vehicle/VehicleMonthlyLedger';
 import { buildCheongyeonEngTeams } from '../../utils/cheongyeonTeams';
 import { getVehiclePaymentDay, matchesVehiclePaymentDay } from '../../utils/vehiclePaymentDay';
+import { getVehicleMonthlyFee } from '../../utils/vehicleMonthlyFee';
 import { appendOfficeAssignmentTeam, isOfficeAssignmentReference, isOfficeAssignmentTeam, isOfficeStaffAssignmentReference } from '../../utils/supportAssignmentTargets';
 import './VehicleManagerPage.css';
 
@@ -378,7 +379,7 @@ export const VehicleManagerPage: React.FC<VehicleManagerPageProps> = ({
                     billingTargetName: vehicle.billingTargetName,
                     contractStartDate: vehicle.contract?.startDate,
                     contractEndDate: vehicle.contract?.endDate,
-                    monthlyFee: vehicle.contract?.monthlyFee,
+                    monthlyFee: getVehicleMonthlyFee(vehicle, form.processedDate.slice(0, 7)),
                     financeCompany: vehicle.contract?.financeCompany?.name
                 }
             });

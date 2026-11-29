@@ -33,6 +33,7 @@ import {
 } from '../../utils/supportManagementState';
 import { normalizeVehicleExpenseType } from '../../utils/vehicleExpenseType';
 import { matchesVehiclePaymentDay } from '../../utils/vehiclePaymentDay';
+import { getVehicleMonthlyFee } from '../../utils/vehicleMonthlyFee';
 import { SUPPORT_WRITE_RETRY_USER_MESSAGE } from '../../utils/supportWriteErrorReporting';
 import { formatNumberForDisplay } from '../../utils/zeroDisplay';
 import { SupportExcelDownloadButton } from '../support/SupportExcelDownloadButton';
@@ -827,7 +828,7 @@ export const VehicleMonthlyLedger: React.FC<VehicleMonthlyLedgerProps> = ({
 
             const activeVehicles = vehicles.filter((vehicle) => (vehicle.status || 'AVAILABLE') !== 'DISPOSED');
             const newRows: VehicleLedgerRow[] = activeVehicles.flatMap(v => {
-                const fixed = v.contract?.monthlyFee ?? 0;
+                const fixed = getVehicleMonthlyFee(v, yearMonth);
                 const segments = buildSegmentsForVehicle(v, assignmentList, billingTargetList);
                 const fixedShares = allocateFixedCostByBillingTargets(fixed, segments);
 
