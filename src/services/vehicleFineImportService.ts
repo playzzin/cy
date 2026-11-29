@@ -102,8 +102,10 @@ export const vehicleFineImportService = {
         }
         return items;
     },
-    async removeAttachment(expenseId: string): Promise<void> {
-        await httpsCallable(functions, 'deleteVehicleFineNoticeAttachment', { timeout: 60_000 })({ expenseId });
+    async removeAttachment(expenseId: string, attachmentExpenseId?: string): Promise<void> {
+        await httpsCallable(functions, 'deleteVehicleFineNoticeAttachment', { timeout: 60_000 })({
+            expenseId, ...(attachmentExpenseId ? { attachmentExpenseId } : {})
+        });
     },
     async getAttachment(expenseId: string, attachmentExpenseId?: string): Promise<{ base64: string; mimeType: string; fileName: string }> {
         const callable = httpsCallable<{ expenseId: string; attachmentExpenseId?: string }, { base64: string; mimeType: string; fileName: string }>(

@@ -1,13 +1,13 @@
 import React from 'react';
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import VehicleFinePhotos from './VehicleFinePhotos';
 import { vehicleFineImportService } from '../../services/vehicleFineImportService';
 import type { VehicleExpenseRecord } from '../../types/vehicle';
 
 jest.mock('../../services/vehicleFineImportService', () => ({ vehicleFineImportService: { getDetails: jest.fn(), getAttachment: jest.fn(), removeAttachment: jest.fn() } }));
 jest.mock('../common/OriginalDocumentThumbnail', () => ({ VehicleFineThumbnail: ({ label }: { label: string }) => <span role="img" aria-label={label} /> }));
-const expenses = ['first', 'second'].map((id, index) => ({ id, vehicleId: 'test', date: `2026-11-0${index + 1}`, type: 'FINE', amount: 32000, payer: 'COMPANY', fineNotice: { sourceFileName: `${id}.png` } } as VehicleExpenseRecord));
+const expenses = ['first', 'second'].map((id, index) => ({ id, vehicleId: 'test', date: `2026-11-0${index + 1}`, type: 'FINE', amount: 32000, payer: 'COMPANY', fineNotice: { sourceFileName: `${id}.png`, sourceSha256: 'a'.repeat(64) } } as VehicleExpenseRecord));
 
 test('월대장의 고지서 상세는 자동 표시하고 남아 있는 사진은 연결된 원본으로 바로 연다', async () => {
     const anchor = { ...expenses[0], id: 'vehicle-ledger__sample', fineNotice: undefined, amount: 64000 };
@@ -37,12 +37,36 @@ test('selected notice deletion is confirmed, failure is retryable and the second
     expect(await screen.findByRole('alert')).toHaveTextContent('다시 시도');
     fireEvent.click(screen.getByRole('button', { name: '확인, 파일 삭제' }));
     await waitFor(() => expect(screen.queryByRole('option', { name: /first.png/ })).not.toBeInTheDocument());
-    expect(remove).toHaveBeenLastCalledWith('first');
+    expect(remove).toHaveBeenLastCalledWith('first', undefined);
     expect(screen.queryByRole('option', { name: /first.png/ })).not.toBeInTheDocument();
     expect(screen.getByRole('option', { name: /second.png/ })).toBeInTheDocument();
     await waitFor(() => expect(vehicleFineImportService.getAttachment).toHaveBeenLastCalledWith('second'));
     expect(expenses.map(expense => expense.amount)).toEqual([32000, 32000]);
 });
+
+test('월별대장 관리자 화면에서는 확인한 연결 고지서만 첨부 목록에서 삭제한다', async () => {
+    const anchor = { ...expenses[0], id: 'vehicle-ledger__sample', fineNotice: undefined, amount: 70000 };
+    jest.mocked(vehicleFineImportService.getDetails).mockResolvedValue([{ expenseId: anchor.id,
+        notices: expenses.map(expense => ({ ...expense, attachmentExpenseId: anchor.id, originalAvailable: true })),
+    }]);
+    const remove = jest.mocked(vehicleFineImportService.removeAttachment);
+    remove.mockResolvedValueOnce(undefined);
+    render(<VehicleFinePhotos expenses={[anchor]} vehiclePlate="검증차량" />);
+    await screen.findByText('사진 보기 · 2건');
+    fireEvent.click(screen.getByRole('button', { name: '검증차량 과태료 사진 보기' }));
+    await screen.findByRole('option', { name: /second.png/ });
+    fireEvent.change(screen.getByRole('combobox', { name: '과태료 고지서 선택' }), { target: { value: 'second' } });
+    fireEvent.click(screen.getByRole('button', { name: '선택한 파일 삭제' }));
+    const confirmation = within(screen.getByRole('group', { name: '고지서 파일 삭제 확인' }));
+    expect(confirmation.getByText('second.png')).toBeVisible();
+    fireEvent.click(confirmation.getByRole('button', { name: '확인, 파일 삭제' }));
+    await waitFor(() => expect(screen.queryByRole('option', { name: /second.png/ })).not.toBeInTheDocument());
+    expect(remove).toHaveBeenCalledWith('second', anchor.id);
+    expect(screen.getByRole('option', { name: /first.png/ })).toBeInTheDocument();
+    await screen.findByAltText('과태료 고지서 원본');
+    expect(vehicleFineImportService.getAttachment).toHaveBeenLastCalledWith('first', anchor.id);
+});
+
 beforeEach(() => {
     jest.clearAllMocks();
     URL.createObjectURL = jest.fn(() => 'blob:test-preview');
