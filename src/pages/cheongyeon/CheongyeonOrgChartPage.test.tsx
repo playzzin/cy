@@ -48,6 +48,8 @@ it('shows the selected company’s hierarchy immediately and resets its motion w
     expect(screen.getByRole('heading', { name: '조직도', level: 1 })).toBeVisible();
     expect(screen.getAllByText('전기팀')).toHaveLength(2);
     expect(screen.queryByText('청연 모션 미리보기')).not.toBeInTheDocument();
+    const stage = document.querySelector('.cy-org-overview-stage')!;
+    Object.defineProperties(stage, { clientWidth: { value: 360 }, clientHeight: { value: 300 } });
     fireEvent.click(screen.getByRole('button', { name: '모션 재생' }));
     expect(await screen.findByText('청연 모션 미리보기')).toBeVisible();
     fireEvent.change(screen.getByRole('combobox', { name: '조회할 회사' }), { target: { value: 'c2' } });
