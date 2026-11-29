@@ -1,0 +1,112 @@
+.cy-org-overview {
+    justify-self: end;
+    width: 100%;
+    max-width: 620px;
+    min-width: 0;
+    border: 1px solid #365060;
+    border-radius: 18px;
+    background: #0b1925;
+    box-shadow: 0 18px 44px #040a12a0;
+    overflow: hidden;
+}
+.cy-org-overview-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px 12px;
+    min-height: 49px;
+    padding: 4px 14px 4px 17px;
+    background: #132634;
+    border-bottom: 1px solid #294351;
+}
+.cy-org-overview-header > span { display: flex; align-items: center; gap: 9px; color: #dae7ed; font-size: 12px; font-weight: 700; }
+.cy-org-overview-header > span svg { color: var(--org-accent); }
+.cy-org .cy-org-overview-header button {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 38px;
+    padding: 0 11px;
+    border-radius: 7px;
+    border: 0;
+    background: #24453f;
+    color: #bdffed;
+    font-size: 12px;
+    font-weight: 700;
+}
+.cy-org-overview-header button:hover { background: #31554e; }
+.cy-org-overview-header button svg { font-size: 9px; }
+.cy-org-overview-stage, .cy-org-overview-playback {
+    background: radial-gradient(ellipse at 50% 2%, #184044 0, transparent 72%), radial-gradient(#31515d 1px, transparent 1px) 0 0 / 16px 16px, #0b1925;
+}
+.cy-org-overview-stage { position: relative; }
+.cy-org-overview-playback { position: absolute; inset: 0; }
+.cy-org-overview-stage:has(> .cy-org-overview-playback) > .cy-org-overview-diagram { visibility: hidden; }
+.cy-org-overview-diagram {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 210px;
+    min-width: 0;
+    /* Leave room below the diagram for the two-row player controls. */
+    padding: 16px 21px 76px;
+    color: #eaf6f7;
+    line-height: 1.25;
+}
+.cy-org-overview-root {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-width: 0;
+    max-width: 95%;
+    padding: 8px 13px 8px 8px;
+    border: 1px solid #68a99c;
+    border-radius: 10px;
+    background: #183d3b;
+    box-shadow: 0 0 25px #6ae0c62e;
+}
+.cy-org-overview-root > span { display: grid; place-items: center; width: 32px; height: 32px; flex: 0 0 32px; border-radius: 6px; background: #90e9d3; color: #10332c; }
+.cy-org-overview-root > div { min-width: 0; }
+.cy-org-overview-root small { display: block; margin-bottom: 3px; color: #a8d6d1; font-size: 10px; }
+.cy-org-overview-root strong { display: block; color: #f2fffc; font-size: 16px; overflow-wrap: anywhere; }
+.cy-org-overview-connector { flex: 0 0 15px; border-inline-start: 1px solid #719c9d; }
+.cy-org-overview-branches { position: relative; display: flex; justify-content: center; width: 100%; }
+.cy-org-overview-bus { position: absolute; inset: 0 16.6667% auto; border-top: 1px solid #719c9d; }
+.cy-org-overview-branches[data-branches="2"] .cy-org-overview-bus { inset-inline: 25%; }
+.cy-org-overview-branches[data-branches="1"] .cy-org-overview-bus { display: none; }
+.cy-org-overview-branch { position: relative; flex: 0 1 33.3333%; min-width: 0; padding: 13px 5px 0; text-align: center; }
+.cy-org-overview-branches[data-branches="2"] .cy-org-overview-branch { flex-basis: 50%; }
+.cy-org-overview-branches[data-branches="1"] .cy-org-overview-branch { flex-basis: min(70%, 205px); }
+.cy-org-overview-branch::before { content: ""; position: absolute; top: 0; left: 50%; height: 13px; border-inline-start: 1px solid #719c9d; }
+.cy-org-overview-node { display: grid; grid-template-columns: 8px minmax(0, 1fr); align-items: center; text-align: left; gap: 5px 7px; border: 1px solid #385564; border-radius: 9px; background: #162b3a; padding: 10px 8px; }
+.cy-org-overview-node i { width: 7px; height: 7px; border: 1px solid #ffffff33; border-radius: 50%; }
+.cy-org-overview-node strong { min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+.cy-org-overview-node > span { grid-column: 2; color: #aac6d7; font-size: 10px; }
+.cy-org-overview-child { position: relative; display: flex; align-items: center; justify-content: center; gap: 5px; margin: 11px 3px 0; padding: 5px; border: 1px solid #344f5e; border-radius: 5px; background: #152735; color: #c4e5e6; font-size: 10px; }
+.cy-org-overview-child::before { content: ""; position: absolute; bottom: 100%; left: 50%; height: 12px; border-inline-start: 1px solid #719c9d; }
+.cy-org-overview-child span { min-width: 0; overflow-wrap: anywhere; }
+.cy-org-overview-child small { flex-shrink: 0; color: #a9c3d4; font-size: 9px; }
+.cy-org-overview-remaining { margin-top: 10px; color: #bfd7dc; font-size: 10px; }
+.cy-org-overview-error { position: absolute; inset: auto 8px 4px; margin: 0; color: #ffdec6; text-align: center; font-size: 11px; }
+
+@media (max-width: 600px) {
+    .cy-org-overview-header { min-height: 52px; }
+    .cy-org .cy-org-overview-header button { min-height: 44px; }
+    .cy-org-overview-diagram { min-height: 0; padding-inline: 12px; }
+    .cy-org-overview-root { align-self: stretch; max-width: none; }
+    .cy-org-overview-connector { align-self: flex-start; flex-basis: 9px; margin-inline-start: 15px; }
+    .cy-org-overview-branches { flex-direction: column; }
+    .cy-org-overview-bus { display: none; }
+    .cy-org-overview-branches[data-branches] .cy-org-overview-branch { flex: none; margin-inline-start: 15px; padding: 0 0 7px 13px; }
+    .cy-org-overview-branch::before { left: 0; height: 100%; }
+    .cy-org-overview-branch:last-child::before { height: 19px; }
+    .cy-org-overview-branch::after { content: ""; position: absolute; top: 19px; left: 0; width: 13px; border-top: 1px solid #719c9d; }
+    .cy-org-overview-node { min-height: 38px; grid-template-columns: 7px minmax(0, 1fr) auto; padding: 6px 8px; }
+    .cy-org-overview-node > span { grid-column: 3; white-space: nowrap; }
+    .cy-org-overview-child { justify-content: flex-start; margin: 8px 0 0 14px; padding: 6px 8px; text-align: left; font-size: 11px; }
+    .cy-org-overview-child::before { left: 9px; height: 9px; }
+    .cy-org-overview-remaining { margin-top: 6px; }
+}
+@media print { .cy-org-overview { display: none !important; } }
