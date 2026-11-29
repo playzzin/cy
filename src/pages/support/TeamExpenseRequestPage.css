@@ -203,3 +203,8 @@
 @media (max-width: 480px) {
   .expense-quick-entry .expense-request-fields { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
+@media screen and (max-width: 768px) {
+  html[data-team-mobile="true"] .team-expense-request .expense-entry-primary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  html[data-team-mobile="true"] .expense-entry-primary input { min-width: 0; width: 100%; }
+  html[data-team-mobile="true"] .expense-current-team { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 4px 0; background: transparent; border: 0; }
+}

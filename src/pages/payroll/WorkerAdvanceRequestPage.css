@@ -144,7 +144,13 @@
 .advance-mobile-rounds button[aria-pressed=true] { background: #2563eb; color: white; border-color: #2563eb; }
 .advance-mobile-input > input { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid #e2e8f0; border-radius: 8px; }
 .advance-mobile-workers { margin-top: 8px; }
-.advance-mobile-worker { display: grid; grid-template-columns: minmax(0,1fr) minmax(100px,1.2fr) 60px; gap: 6px; align-items: center; padding: 8px 0; border-bottom: 1px solid #e2e8f0; }
+.advance-mobile-worker { padding: 2px 6px; border-bottom: 1px solid #e2e8f0; }
+.advance-mobile-worker .advance-mobile-name { width: 100%; min-height: 44px; }
+.advance-mobile-chevron { margin-left: auto; color: #475569; }
+.advance-mobile-entry { display: grid; gap: 8px; padding: 0 4px 12px; }
+.advance-mobile-limit { display: flex; justify-content: space-between; }
+.advance-mobile-account { font-size: 13px; color: #475569; overflow-wrap: anywhere; }
+.advance-mobile-entry .advance-mobile-actions { grid-template-columns: 1fr 1fr; }
 .advance-mobile-worker.is-selected { background: #eff6ff; }
 .advance-mobile-name { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 14px; font-weight: 700; text-align: left; padding: 2px; }
 .advance-mobile-team-color { width: 8px; height: 28px; border-radius: 3px; flex-shrink: 0; }

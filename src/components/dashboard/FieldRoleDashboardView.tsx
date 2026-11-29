@@ -21,7 +21,7 @@ import {
 import { dailyReportService, type DailyReport } from '../../services/dailyReportService';
 import type { Worker } from '../../services/manpowerService';
 import { useRouteAction } from '../../hooks/useRouteAction';
-import { TEAM_HISTORY_PATH, TEAM_REQUESTS_PATH, TEAM_SITE_PATH } from '../../constants/teamWorkflowActions';
+import { TEAM_HISTORY_LABEL, TEAM_HISTORY_PATH, TEAM_REQUESTS_PATH, TEAM_SITE_PATH } from '../../constants/teamWorkflowActions';
 import { getDataLoadErrorMessage } from '../../utils/dataLoadError';
 
 export type FieldDashboardRole = 'teamLead' | 'foreman' | 'worker';
@@ -56,7 +56,7 @@ const ROLE_COPY: Record<FieldDashboardRole, {
         description: '팀 출역, 일보, 현장 흐름을 확인하고 필요한 업무로 바로 이어집니다.',
         gradient: 'from-cyan-950 via-cyan-800 to-teal-700',
         actions: [
-            { label: '근무내역 확인', description: '팀원의 출역 기록과 공수를 확인합니다.', path: TEAM_HISTORY_PATH, icon: faCalendarCheck, tone: 'bg-cyan-50 text-cyan-700 ring-cyan-100' },
+            { label: TEAM_HISTORY_LABEL, description: '팀원의 출역 기록과 공수를 확인합니다.', path: TEAM_HISTORY_PATH, icon: faCalendarCheck, tone: 'bg-cyan-50 text-cyan-700 ring-cyan-100' },
             { label: '팀 요청함', description: '작업자 등록·경비·가불 신청을 확인합니다.', path: TEAM_REQUESTS_PATH, icon: faClipboardCheck, tone: 'bg-indigo-50 text-indigo-700 ring-indigo-100' },
             { label: '현장 현황', description: '담당 현장의 정보와 출역을 확인합니다.', path: TEAM_SITE_PATH, icon: faLocationDot, tone: 'bg-emerald-50 text-emerald-700 ring-emerald-100' },
             { label: '팀 정산', description: '팀별 공수와 정산 흐름을 확인합니다.', path: '/payroll/team-settlement', icon: faHandHoldingDollar, tone: 'bg-amber-50 text-amber-700 ring-amber-100' },
@@ -173,7 +173,7 @@ export const FieldRoleDashboardView: React.FC<FieldRoleDashboardViewProps> = ({ 
     const [retryKey, setRetryKey] = useState(0);
     const config = ROLE_COPY[role];
     const historyPath = role === 'teamLead' ? TEAM_HISTORY_PATH : '/reports/daily?tab=list-v2';
-    const historyLabel = role === 'teamLead' ? '근무내역 보기' : '일보 목록';
+    const historyLabel = role === 'teamLead' ? TEAM_HISTORY_LABEL : '일보 목록';
     const today = useMemo(() => format(new Date(), 'yyyy-MM-dd'), []);
     const period = useMemo(() => ({ start: format(subDays(new Date(), 29), 'yyyy-MM-dd'), end: today }), [today]);
 

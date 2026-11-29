@@ -1,11 +1,11 @@
-import { TEAM_REQUESTS_PATH } from '../constants/teamWorkflowActions';
+import { TEAM_HISTORY_LABEL, TEAM_HISTORY_PATH, TEAM_REQUESTS_PATH } from '../constants/teamWorkflowActions';
 import type { MenuItem, SiteDataType } from '../types/menu';
 import { hideTeamWorkflowLink } from './teamWorkflowPolicy';
 import { teamAccountApprovalEnabled } from './teamAccountApprovalFeature';
 
 export const TEAM_PERSONNEL_MENU_ITEMS: MenuItem[] = [
     { text: '작업자정보', path: '/manpower/team-worker-detail', icon: 'fa-address-card' },
-    { text: '근무내역', path: '/manpower/team-worker-history', icon: 'fa-calendar-days' },
+    { text: TEAM_HISTORY_LABEL, path: TEAM_HISTORY_PATH, icon: 'fa-calendar-days' },
     { text: '급여명세서', path: '/manpower/team-worker-payslip', icon: 'fa-file-invoice-dollar' },
     { text: '신규작업자등록', path: '/manpower/team-worker-requests', icon: 'fa-user-plus' },
     { text: '작업자 요약', path: '/manpower/summary', icon: 'fa-users' },
@@ -57,6 +57,7 @@ export const ensureTeamPersonnelMenu = (config: SiteDataType): void => {
                 const children = (item.sub ?? []).map(child => typeof child === 'string' ? { text: child } : child);
                 const matches = (child: MenuItem, target: MenuItem) => child.path?.split(/[?#]/)[0] === target.path
                     || normalize(child.text) === normalize(target.text)
+                    || (target.path === TEAM_HISTORY_PATH && !child.path && normalize(child.text) === '근무내역')
                     || (target === TEAM_PERSONNEL_MENU_ITEMS[0] && normalize(child.text) === '인원현황');
                 const profile = children.find(child => matches(child, TEAM_PERSONNEL_MENU_ITEMS[0]));
                 item.sub = targets.map((target, index) => {

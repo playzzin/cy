@@ -1,10 +1,10 @@
 import React from 'react';
 import { CalendarCheck, ClipboardList, HandCoins, Receipt, MapPin, Wallet } from 'lucide-react';
 import { useRouteAction } from '../../hooks/useRouteAction';
-import { TEAM_HISTORY_PATH, TEAM_REQUESTS_PATH, TEAM_SITE_PATH, TEAM_REQUEST_ACTIONS } from '../../constants/teamWorkflowActions';
+import { TEAM_HISTORY_LABEL, TEAM_HISTORY_PATH, TEAM_REQUESTS_PATH, TEAM_SITE_PATH, TEAM_REQUEST_ACTIONS } from '../../constants/teamWorkflowActions';
 
 const actions = [
-    { label: '근무내역 확인', path: TEAM_HISTORY_PATH, icon: CalendarCheck },
+    { label: TEAM_HISTORY_LABEL, path: TEAM_HISTORY_PATH, icon: CalendarCheck },
     { ...TEAM_REQUEST_ACTIONS[1], icon: Receipt },
     { ...TEAM_REQUEST_ACTIONS[2], icon: HandCoins },
     { label: '팀 정산', path: '/payroll/team-settlement', icon: Wallet },
