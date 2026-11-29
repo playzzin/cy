@@ -24,7 +24,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { filterCheongyeonMaterialSites } from './materialSiteFilters';
 import { handleMaterialQuantityInputKeyDown } from './materialKeyboardNavigation';
 import { sortMaterialDisplayRows } from '../../utils/materialOrdering';
-import { getMaterialMasterCategory, getMaterialMasterDisplayGroupKey, MaterialMasterDisplayGroupKey } from './materialMasterGrouping';
+import { getMaterialMasterDisplayGroupKey, MaterialMasterDisplayGroupKey } from './materialMasterGrouping';
 import MaterialPhotoPicker, {
     deleteUploadedMaterialPhotos,
     MaterialPhotoAttachment,
@@ -34,6 +34,8 @@ import MaterialPhotoPicker, {
 } from './MaterialPhotoPicker';
 import MaterialSelectionActionBar, { SelectedMaterial } from './MaterialSelectionActionBar';
 import MaterialSearchSelect from './MaterialSearchSelect';
+import { useTeamMobile } from '../../components/team-mobile/TeamMobileUI';
+import TeamMaterialQuantityList, { matchesMaterialSearch, QUICK_QUANTITY_STEPS } from './TeamMaterialQuantityList';
 import MaterialRegistrationHeader from './MaterialRegistrationHeader';
 import {
     createOutboundCertificateDraftId,
@@ -62,7 +64,6 @@ type OutboundTempData = {
 type MobileMaterialGroup = MaterialMasterDisplayGroupKey;
 
 const ITEMS_PER_COLUMN = 10;
-const QUICK_QUANTITY_STEPS = [-1, -10, -100, 1, 10, 100];
 
 const createMaterialPhotoBatchId = (transactionType: 'inbound' | 'outbound') =>
     `matphoto_${transactionType}_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
@@ -97,6 +98,7 @@ const getQuantityAccentClasses = (colorClass: string) => {
 
 const MaterialOutboundPage: React.FC = () => {
     const navigate = useNavigate();
+    const teamMobile = useTeamMobile();
     const { currentUser } = useAuth();
     const [initialLoading, setInitialLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -435,18 +437,7 @@ const MaterialOutboundPage: React.FC = () => {
     const otherList: Material[] = [];
 
     materials.forEach(m => {
-        const cat = [getMaterialMasterCategory(m), m.category || ''].join(' ').trim();
-        const itemName = (m.itemName || '').trim();
-        const spec = (m.spec || '').trim();
-
-        // 검색 필터 적용 (수량이 입력된 품목은 검색 필터와 상관없이 항상 표시)
-        const hasQty = (quantities[m.id] || 0) > 0;
-        const matchesSearch = !searchFilter ||
-            itemName.toLowerCase().includes(searchFilter.toLowerCase()) ||
-            spec.toLowerCase().includes(searchFilter.toLowerCase()) ||
-            cat.toLowerCase().includes(searchFilter.toLowerCase());
-
-        if (!hasQty && !matchesSearch) return;
+        if (!(quantities[m.id] > 0) && !matchesMaterialSearch(m, searchFilter)) return;
 
         const groupKey = getMaterialMasterDisplayGroupKey(m);
 
@@ -819,57 +810,74 @@ const MaterialOutboundPage: React.FC = () => {
 
     if (initialLoading) return <div className="p-8 text-center">데이터 로딩 중...</div>;
 
+    const photoControls = <MaterialPhotoPicker
+        photos={photoAttachments}
+        onPhotosChange={setPhotoAttachments}
+        tone="orange"
+        maxPhotos={MAX_OUTBOUND_CERTIFICATE_PHOTOS}
+        disabled={saving}
+        uploadProgress={photoUploadProgress}
+        compact
+        leadingActions={<>
+            <button type="button" onClick={() => navigate('/materials/transactions')}
+                className="border border-slate-300 text-slate-600 hover:bg-slate-50">
+                <FontAwesomeIcon icon={faEdit} /> 수정
+            </button>
+            <MaterialSelectionActionBar materials={selectedMaterials} tone="orange"
+                title="출고 등록 품목" details={selectionActionDetails} />
+            <button type="button" onClick={handleReset} disabled={saving}
+                className="bg-slate-200 text-slate-700 hover:bg-slate-300 disabled:opacity-50">
+                <FontAwesomeIcon icon={faRotateRight} /> 초기화
+            </button>
+        </>}
+        trailingActions={<>
+            <button type="button" onClick={handleOpenOutboundCertificatePage}
+                disabled={sharingCertificate || selectedMaterials.length === 0}
+                className="border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-50">
+                <FontAwesomeIcon icon={faFileInvoice} /> 반출증 페이지
+            </button>
+            <button type="button" onClick={handleDownloadOutboundCertificate}
+                disabled={sharingCertificate || selectedMaterials.length === 0}
+                className="border border-orange-200 bg-white text-orange-700 hover:bg-orange-50 disabled:opacity-50">
+                <FontAwesomeIcon icon={faDownload} /> 반출증 저장
+            </button>
+            <button type="button" onClick={handleDownloadOutboundPhotos}
+                disabled={sharingCertificate || photoAttachments.length === 0}
+                title="첨부사진 최대 40장을 A4 최대 2장으로 저장"
+                className="border border-orange-200 bg-white text-orange-700 hover:bg-orange-50 disabled:opacity-50">
+                <FontAwesomeIcon icon={faDownload} /> 사진 PDF 저장
+            </button>
+            <button type="button" onClick={handleShareOutboundCertificate}
+                disabled={sharingCertificate || selectedMaterials.length === 0}
+                className="bg-orange-600 text-white hover:bg-orange-700 disabled:opacity-50">
+                <FontAwesomeIcon icon={faShareNodes} />
+                {sharingCertificate ? '준비 중...' : '카카오톡 공유'}
+            </button>
+        </>}
+    />;
+    const transportFields = <>
+        <div className="material-registration-header__field material-registration-header__vehicle">
+            <label htmlFor="outbound-vehicle">차량번호</label>
+            <input id="outbound-vehicle" value={vehicleNumber} onChange={event => setVehicleNumber(event.target.value)} placeholder="12가3456" />
+        </div>
+        <div className="material-registration-header__field material-registration-header__rental">
+            <label htmlFor="outbound-rental">임대사</label>
+            <MaterialSearchSelect id="outbound-rental" label="임대사" value={rentalCompanyId} selectedName={rentalCompanyName}
+                options={rentalCompanies} placeholder="임대사명 검색" onChange={handleRentalCompanyChange} disabled={saving} />
+        </div>
+        <div className="material-registration-header__field material-registration-header__recipient">
+            <label htmlFor="outbound-recipient">반출자</label>
+            <input id="outbound-recipient" value={recipient} onChange={event => setRecipient(event.target.value)} placeholder="반출자명" />
+        </div>
+    </>;
+
     return (
         <div className="material-page material-page--outbound mx-auto min-h-screen w-full max-w-[calc(100vw-30px)] space-y-3 overflow-x-hidden bg-slate-50 p-3 sm:max-w-[2100px] sm:p-4">
             <MaterialRegistrationHeader
                 kind="outbound"
                 saving={saving}
                 onSave={handleSave}
-                additionalControls={<MaterialPhotoPicker
-                    photos={photoAttachments}
-                    onPhotosChange={setPhotoAttachments}
-                    tone="orange"
-                    maxPhotos={MAX_OUTBOUND_CERTIFICATE_PHOTOS}
-                    disabled={saving}
-                    uploadProgress={photoUploadProgress}
-                    compact
-                    leadingActions={<>
-                        <button type="button" onClick={() => navigate('/materials/transactions')}
-                            className="border border-slate-300 text-slate-600 hover:bg-slate-50">
-                            <FontAwesomeIcon icon={faEdit} /> 수정
-                        </button>
-                        <MaterialSelectionActionBar materials={selectedMaterials} tone="orange"
-                            title="출고 등록 품목" details={selectionActionDetails} />
-                        <button type="button" onClick={handleReset} disabled={saving}
-                            className="bg-slate-200 text-slate-700 hover:bg-slate-300 disabled:opacity-50">
-                            <FontAwesomeIcon icon={faRotateRight} /> 초기화
-                        </button>
-                    </>}
-                    trailingActions={<>
-                        <button type="button" onClick={handleOpenOutboundCertificatePage}
-                            disabled={sharingCertificate || selectedMaterials.length === 0}
-                            className="border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-50">
-                            <FontAwesomeIcon icon={faFileInvoice} /> 반출증 페이지
-                        </button>
-                        <button type="button" onClick={handleDownloadOutboundCertificate}
-                            disabled={sharingCertificate || selectedMaterials.length === 0}
-                            className="border border-orange-200 bg-white text-orange-700 hover:bg-orange-50 disabled:opacity-50">
-                            <FontAwesomeIcon icon={faDownload} /> 반출증 저장
-                        </button>
-                        <button type="button" onClick={handleDownloadOutboundPhotos}
-                            disabled={sharingCertificate || photoAttachments.length === 0}
-                            title="첨부사진 최대 40장을 A4 최대 2장으로 저장"
-                            className="border border-orange-200 bg-white text-orange-700 hover:bg-orange-50 disabled:opacity-50">
-                            <FontAwesomeIcon icon={faDownload} /> 사진 PDF 저장
-                        </button>
-                        <button type="button" onClick={handleShareOutboundCertificate}
-                            disabled={sharingCertificate || selectedMaterials.length === 0}
-                            className="bg-orange-600 text-white hover:bg-orange-700 disabled:opacity-50">
-                            <FontAwesomeIcon icon={faShareNodes} />
-                            {sharingCertificate ? '준비 중...' : '카카오톡 공유'}
-                        </button>
-                    </>}
-                />}
+                additionalControls={teamMobile ? null : photoControls}
             >
                 <div className="material-registration-header__field">
                     <label htmlFor="outbound-date">출고일자 *</label>
@@ -881,22 +889,12 @@ const MaterialOutboundPage: React.FC = () => {
                         options={sites.map(site => ({ id: site.id, name: site.name, description: site.address || site.code, keywords: site.code }))}
                         placeholder="현장명 검색" onChange={handleSiteChange} disabled={saving} />
                 </div>
-                <div className="material-registration-header__field material-registration-header__vehicle">
-                    <label htmlFor="outbound-vehicle">차량번호</label>
-                    <input id="outbound-vehicle" value={vehicleNumber} onChange={event => setVehicleNumber(event.target.value)} placeholder="12가3456" />
-                </div>
-                <div className="material-registration-header__field material-registration-header__rental">
-                    <label htmlFor="outbound-rental">임대사</label>
-                    <MaterialSearchSelect id="outbound-rental" label="임대사" value={rentalCompanyId} selectedName={rentalCompanyName}
-                        options={rentalCompanies} placeholder="임대사명 검색" onChange={handleRentalCompanyChange} disabled={saving} />
-                </div>
-                <div className="material-registration-header__field material-registration-header__recipient">
-                    <label htmlFor="outbound-recipient">반출자</label>
-                    <input id="outbound-recipient" value={recipient} onChange={event => setRecipient(event.target.value)} placeholder="반출자명" />
-                </div>
+                {!teamMobile && transportFields}
             </MaterialRegistrationHeader>
 
             <section className="material-panel rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4" aria-label="자재 선택">
+                {teamMobile ? <TeamMaterialQuantityList materials={materials} quantities={quantities} search={searchFilter}
+                    onSearch={setSearchFilter} onQuantity={handleQuantityChange} onStep={handleQuantityStep} /> : <>
                         <div className="material-catalog-search mb-5 hidden flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:flex-row sm:items-center sm:justify-between md:flex">
                             <div className="relative flex-1">
                                 <FontAwesomeIcon icon={faSearch} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -986,6 +984,12 @@ const MaterialOutboundPage: React.FC = () => {
                                 </div>
                             )}
                         </div>
+                </>}
+                {teamMobile && <details className="team-material-extras">
+                    <summary>차량·거래 정보 및 사진·문서·공유{photoAttachments.length > 0 && ` · 사진 ${photoAttachments.length}장`}</summary>
+                    <div className="material-registration-header__fields">{transportFields}</div>
+                    {photoControls}
+                </details>}
                 <div className="material-notes mb-6 mt-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                     <label htmlFor="outbound-notes" className="block text-sm font-bold text-slate-700">
                         비고

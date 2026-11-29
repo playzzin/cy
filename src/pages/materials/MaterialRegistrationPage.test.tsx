@@ -9,6 +9,7 @@ import { settlementTargetService } from '../../services/settlementTargetService'
 import { uploadMaterialPhotoAttachments } from './MaterialPhotoPicker';
 import MaterialInboundPage from './MaterialInboundPage';
 import MaterialOutboundPage from './MaterialOutboundPage';
+import { TeamMobileProvider } from '../../components/team-mobile/TeamMobileUI';
 import * as inboundDraftStore from './materialInboundCertificateDraftStore';
 import * as outboundDraftStore from './materialOutboundCertificateDraftStore';
 import * as inboundCertificateExport from './materialInboundCertificateExport';
@@ -112,6 +113,29 @@ describe.each([
     ['입고', MaterialInboundPage, materialService.addInboundTransactionsBatch],
     ['출고', MaterialOutboundPage, materialService.addOutboundTransactionsBatch],
 ] as const)('%s 등록의 세 분류', (label, Page, saveTransactions) => {
+    it('팀장 모바일에서 규격 검색을 바꿔도 입력한 수량과 증감값을 유지한다', async () => {
+        const original = window.matchMedia;
+        Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({
+            matches: true, addEventListener: jest.fn(), removeEventListener: jest.fn()
+        }) });
+        const view = render(<MemoryRouter><TeamMobileProvider enabled><Page /></TeamMobileProvider></MemoryRouter>);
+        try {
+            const search = await screen.findByRole('searchbox', { name: '자재 검색' });
+            fireEvent.change(search, { target: { value: 'SYS-H18' } });
+            const qty = screen.getByRole('spinbutton', { name: '수평재 SYS-H18 수량' });
+            fireEvent.change(qty, { target: { value: '7' } });
+            fireEvent.click(screen.getByRole('button', { name: '수평재 SYS-H18 수량 +10' }));
+            fireEvent.change(search, { target: { value: '없는 규격' } });
+            expect(screen.getByText('표시할 자재가 없습니다.')).toBeVisible();
+            expect(screen.queryByRole('spinbutton')).toBeNull();
+            fireEvent.change(search, { target: { value: 'SYS-H18' } });
+            expect(screen.getByRole('spinbutton', { name: '수평재 SYS-H18 수량' })).toHaveValue(17);
+        } finally {
+            view.unmount();
+            Object.defineProperty(window, 'matchMedia', { configurable: true, value: original });
+        }
+    });
+
     it('기존 시스템 자재를 기타에서 선택하고 검색 후에도 원래 자재 정보와 수량으로 저장한다', async () => {
         render(<MemoryRouter><Page /></MemoryRouter>);
         await screen.findByRole('heading', { name: '기타' });

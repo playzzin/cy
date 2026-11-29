@@ -34,7 +34,6 @@ test('팀장 바로가기는 조회·신청 메뉴로 연결하고 일보 입력
     render(<><TeamLeadQuickActions /><FieldRoleDashboardView role="teamLead" linkedWorker={worker} /></>);
     await screen.findByText('오늘 팀 공수');
     for (const [label, path] of [
-        ['근무내역 확인', '/manpower/team-worker-history'],
         ['경비 신청', '/support/team-expense-requests'],
         ['가불 신청', '/payroll/advance-request'],
         ['현장 현황', '/manpower/site-responsible-detail'],
@@ -45,7 +44,7 @@ test('팀장 바로가기는 조회·신청 메뉴로 연결하고 일보 입력
         fireEvent.click(screen.getByRole('button', { name: new RegExp(label) }));
         expect(mockNavigate).toHaveBeenLastCalledWith(path);
     }
-    for (const button of screen.getAllByRole('button', { name: '근무내역 보기' })) {
+    for (const button of screen.getAllByRole('button', { name: '작업자별 출력일보' })) {
         fireEvent.click(button);
         expect(mockNavigate).toHaveBeenLastCalledWith('/manpower/team-worker-history');
     }

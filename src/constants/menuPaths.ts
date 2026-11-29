@@ -352,6 +352,7 @@ export const MENU_PATHS: { [key: string]: string } = {
     "신규작업자등록": "/manpower/team-worker-requests",
     "작업자정보": "/manpower/team-worker-detail",
     "근무내역": "/manpower/team-worker-history",
+    "작업자별 출력일보": "/manpower/team-worker-history",
     "현장 출력일보": "/manpower/site-daily-report",
     "급여명세서": "/manpower/team-worker-payslip",
     "출력일보": "/manpower/team-worker-daily-report",

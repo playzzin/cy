@@ -41,13 +41,15 @@ beforeEach(() => {
     (advanceRequestService.deleteRequest as jest.Mock).mockResolvedValue(undefined);
 });
 
-it('모바일은 팀 색상과 이름 옆 금액으로 회차별 신청하며 직책·당시 가능액을 숨긴다', async () => {
+it('모바일은 작업자를 선택하면 가능액과 회차별 신청 금액을 표시한다', async () => {
     const original = window.matchMedia;
     Object.defineProperty(window, 'matchMedia', { configurable: true, writable: true, value: () => ({ matches: true, addEventListener: jest.fn(), removeEventListener: jest.fn() }) });
     (getTeamScopedRows as jest.Mock).mockResolvedValue([{ ...worker, role: '표시하지 않을 직책', teamName: '색상 팀', color: '#ff3300' }]);
     (advanceRequestService.createRequest as jest.Mock).mockResolvedValue('saved');
     const view = render(<WorkerAdvanceRequestPage />);
     try {
+        expect(screen.queryByRole('textbox', { name: /신청 금액/ })).not.toBeInTheDocument();
+        fireEvent.click(await screen.findByRole('button', { name: worker.name }));
         const first = await screen.findByRole('textbox', { name: '테스트 팀장 1회차 신청 금액' });
         await screen.findAllByText('230,000원');
         expect(screen.getByRole('img', { name: '색상 팀' })).toHaveStyle({ backgroundColor: '#ff3300' });
@@ -93,6 +95,7 @@ it.each([false, true])('금액 편집과 전각 숫자 입력을 유지하고 �
     (advanceRequestService.createRequest as jest.Mock).mockResolvedValue('saved');
     const view = render(<WorkerAdvanceRequestPage />);
     try {
+        if (mobile) fireEvent.click(await screen.findByRole('button', { name: worker.name }));
         await screen.findAllByText('230,000원');
         const input = screen.getByRole('textbox', { name: mobile ? '테스트 팀장 1회차 신청 금액' : '신청 금액 원' }) as HTMLInputElement;
         const submit = screen.getByRole('button', { name: mobile ? '테스트 팀장 가불 신청' : '가불 신청' });
@@ -170,7 +173,7 @@ it('모바일 팀원 옆 내역·취소에서 전체 회차를 열고 대리 신
     }));
     const view = render(<WorkerAdvanceRequestPage />);
     try {
-        await screen.findByRole('button', { name: '팀원 테스트 신청 내역·취소' });
+        fireEvent.click(await screen.findByRole('button', { name: member.name }));
         fireEvent.change(screen.getByRole('combobox', { name: '신청 내역 분류' }), { target: { value: 'first' } });
         fireEvent.click(screen.getByRole('button', { name: '팀원 테스트 신청 내역·취소' }));
         expect(screen.getByRole('combobox', { name: '신청 내역 분류' })).toHaveValue('all');
@@ -382,6 +385,7 @@ it('팀장 모바일에서 가불 입력을 보존하고 내역 탭에서 같은
   Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: true, addEventListener: jest.fn(), removeEventListener: jest.fn() }) });
   const view = render(<TeamMobileProvider enabled><WorkerAdvanceRequestPage /></TeamMobileProvider>);
   try {
+    fireEvent.click(await screen.findByRole('button', { name: worker.name }));
     const amount = await screen.findByRole('textbox', { name: '테스트 팀장 1회차 신청 금액' });
     fireEvent.change(amount, { target: { value: '15000' } });
     fireEvent.click(screen.getByRole('tab', { name: '신청 내역' }));

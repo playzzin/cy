@@ -1,3 +1,4 @@
+import { TEAM_HISTORY_LABEL } from '../../constants/teamWorkflowActions';
 import { TeamPageActions, TeamMobileDisclosure, useTeamMobile } from '../../components/team-mobile/TeamMobileUI';
 import SecureSignature from '../../components/SecureSignature';
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -70,7 +71,7 @@ const VIEW_TITLES: Record<DetailView, string> = {
     profile: '작업자정보',
     payslip: '급여명세서',
     dailyReport: '출력일보',
-    workHistory: '근무내역',
+    workHistory: TEAM_HISTORY_LABEL,
 };
 type MobileView = 'list' | 'detail';
 type DailyReportDisplayMode = 'calendar' | 'list';
