@@ -106,18 +106,18 @@ export const getVehicleFineNoticeAttachment = functions
 export const deleteVehicleFineNoticeAttachment = functions
     .runWith({ timeoutSeconds: 60, memory: '256MB', maxInstances: 5 })
     .region('asia-northeast3')
-    .https.onCall(async (data: { expenseId?: unknown }, context) => {
+    .https.onCall(async (data: { expenseId?: unknown; attachmentExpenseId?: unknown }, context) => {
         const auth = await requireVehicleFineAccess(context);
         const profile = await admin.firestore().collection('users').doc(auth.uid).get();
         if (!profile.exists || (profile.data()?.status !== undefined && profile.data()?.status !== 'active')) throw new functions.https.HttpsError('permission-denied', '활성 사용자만 첨부파일을 삭제할 수 있습니다.');
-        const expenseId = asString(data?.expenseId);
-        if (!expenseId || expenseId.includes('/') || expenseId.length > 200) throw new functions.https.HttpsError('invalid-argument', '삭제할 고지서를 선택해 주세요.');
+        const expenseId = validateFineId(data?.expenseId);
+        const anchorId = data?.attachmentExpenseId === undefined ? expenseId : validateFineId(data.attachmentExpenseId);
         const db = admin.firestore();
         const ref = db.collection(VEHICLE_EXPENSE_COLLECTION).doc(expenseId);
         return db.runTransaction(async transaction => {
-            const snapshot = await transaction.get(ref);
-            const expense = snapshot.data();
-            if (!isActiveVehicleImportExpense(snapshot) || expense?.type !== 'FINE' || !expense.fineNotice?.sourceSha256) {
+            const [item] = await loadFineNoticeLinks([anchorId], transaction);
+            const expense = item.notices.find(notice => notice.id === expenseId);
+            if (!expense?.fineNotice?.sourceSha256) {
                 throw new functions.https.HttpsError('not-found', '연결된 고지서 파일을 찾을 수 없습니다.');
             }
             if (expense.fineNotice.attachmentRemoved === true) return { ok: true, alreadyRemoved: true };

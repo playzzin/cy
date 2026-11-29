@@ -31,7 +31,7 @@ export default function VehicleFinePhotos({ expenses, vehiclePlate, onRemoved, r
         return notices?.length ? notices : [expense];
     });
     const visibleExpenses = displayExpenses.filter(expense => !expense.fineNotice?.attachmentRemoved && !removedIds.includes(expense.id));
-    const [confirmId, setConfirmId] = useState('');
+    const [confirmation, setConfirmation] = useState<VehicleFineNoticeDetail | null>(null);
     const [removing, setRemoving] = useState(false);
     const [removeError, setRemoveError] = useState('');
     const removingRef = useRef(false);
@@ -65,20 +65,21 @@ export default function VehicleFinePhotos({ expenses, vehiclePlate, onRemoved, r
         return () => { disposed = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
     }, [open, activeId, attachmentExpenseId, retry]);
     const remove = async () => {
-        if (!confirmId || removingRef.current || removalDisabled) return;
+        if (!confirmation || removingRef.current || removalDisabled) return;
+        const { id, attachmentExpenseId: anchorId } = confirmation;
         removingRef.current = true; setRemoving(true); setRemoveError('');
         try {
-            await vehicleFineImportService.removeAttachment(confirmId);
-            setRemovedIds(ids => [...ids, confirmId]);
-            const next = originalExpenses.find(expense => expense.id !== confirmId);
-            setSelectedId(next?.id || ''); setConfirmId('');
+            await vehicleFineImportService.removeAttachment(id, anchorId);
+            setRemovedIds(ids => [...ids, id]);
+            const next = originalExpenses.find(expense => expense.id !== id);
+            setSelectedId(next?.id || ''); setConfirmation(null);
             if (!next) setOpen(false);
             onRemoved?.();
         } catch (cause) { setRemoveError(cause instanceof Error ? cause.message : '파일 삭제에 실패했습니다.'); }
         finally { removingRef.current = false; setRemoving(false); }
     };
     if (!visibleExpenses.length) return null;
-    return <Dialog.Root open={open} onOpenChange={value => { if (removingRef.current) return; setOpen(value); setConfirmId(''); if (value) setSelectedId(originalExpenses[0]?.id || ''); }}>
+    return <Dialog.Root open={open} onOpenChange={value => { if (removingRef.current) return; setOpen(value); setConfirmation(null); if (value) setSelectedId(originalExpenses[0]?.id || ''); }}>
         {!gallery && <Dialog.Trigger asChild><button type="button" className="fine-original-trigger" disabled={!originalExpenses.length} aria-label={originalExpenses.length ? `${vehiclePlate} 과태료 ${triggerLabel}` : `${vehiclePlate} 등록된 고지서 없음`}><FileText size={17} />{originalExpenses.length ? `${triggerLabel} · ${originalExpenses.length}건` : '등록된 고지서 없음'}</button></Dialog.Trigger>}
         {aggregateIds.length > 0 && !details && !detailsError && <p role="status">고지서 상세내역을 불러오는 중…</p>}
         {detailsError && <p role="alert">{detailsError} <button type="button" onClick={() => setDetailsRetry(value => value + 1)}>다시 시도</button></p>}
@@ -104,12 +105,12 @@ export default function VehicleFinePhotos({ expenses, vehiclePlate, onRemoved, r
                     <Dialog.Close disabled={removing}>닫기</Dialog.Close>
                 </div>
                 <div className="original-files-dialog__navigation" aria-label="과태료 고지서 목록">
-                    <select disabled={removing || !!confirmId} aria-label="과태료 고지서 선택" value={activeId} onChange={event => setSelectedId(event.target.value)}>
+                    <select disabled={removing || !!confirmation} aria-label="과태료 고지서 선택" value={activeId} onChange={event => setSelectedId(event.target.value)}>
                         {originalExpenses.map((expense, index) => <option key={expense.id} value={expense.id}>{index + 1}. {expense.date} · {expense.amount.toLocaleString('ko-KR')}원 · {expense.fineNotice?.sourceFileName || '수동 등록'}</option>)}
                     </select>
-                    <button type="button" aria-label="이전 고지서" disabled={removing || !!confirmId || activeIndex <= 0} onClick={() => setSelectedId(originalExpenses[activeIndex - 1].id)}><ChevronLeft size={17} />이전</button>
+                    <button type="button" aria-label="이전 고지서" disabled={removing || !!confirmation || activeIndex <= 0} onClick={() => setSelectedId(originalExpenses[activeIndex - 1].id)}><ChevronLeft size={17} />이전</button>
                     <span aria-live="polite">{activeIndex + 1} / {originalExpenses.length}</span>
-                    <button type="button" aria-label="다음 고지서" disabled={removing || !!confirmId || activeIndex >= originalExpenses.length - 1} onClick={() => setSelectedId(originalExpenses[activeIndex + 1].id)}>다음<ChevronRight size={17} /></button>
+                    <button type="button" aria-label="다음 고지서" disabled={removing || !!confirmation || activeIndex >= originalExpenses.length - 1} onClick={() => setSelectedId(originalExpenses[activeIndex + 1].id)}>다음<ChevronRight size={17} /></button>
                 </div>
                 <dl className="original-files-dialog__fine-summary" aria-label="선택한 과태료 정보">
                     <div><dt>금액</dt><dd>{selected.amount.toLocaleString('ko-KR')}원</dd></div>
@@ -118,9 +119,17 @@ export default function VehicleFinePhotos({ expenses, vehiclePlate, onRemoved, r
                     {selected.fineNotice?.violationLocation && <div><dt>위반장소</dt><dd>{selected.fineNotice.violationLocation}</dd></div>}
                     {selected.fineNotice?.violationDescription && <div><dt>위반내용</dt><dd>{selected.fineNotice.violationDescription}</dd></div>}
                 </dl>
-                {!gallery && !attachmentExpenseId && <button type="button" disabled={!activeId || removing || removalDisabled || !!confirmId} onClick={() => { setConfirmId(activeId); setRemoveError(''); }} className="self-start rounded border border-rose-200 px-3 py-2 text-sm font-bold text-rose-700 disabled:opacity-40">선택한 파일 삭제</button>}
+                {!gallery && selected.fineNotice?.sourceSha256 && <button type="button" disabled={removing || removalDisabled || !!confirmation} onClick={() => { setConfirmation(selected); setRemoveError(''); }} className="self-start rounded border border-rose-200 px-3 py-2 text-sm font-bold text-rose-700 disabled:opacity-40">선택한 파일 삭제</button>}
                 {removalDisabled && <p className="text-sm text-amber-800">변경사항을 저장한 뒤 파일을 삭제해 주세요.</p>}
-                {confirmId && <div role="group" aria-label="고지서 파일 삭제 확인" className="rounded border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900"><p className="break-all font-bold">{expenses.find(expense => expense.id === confirmId)?.fineNotice?.sourceFileName}</p><p>이 파일을 첨부 목록에서 삭제할까요? 다른 파일과 과태료 금액은 유지되며, 원본과 삭제 기록은 이력에 보관됩니다.</p>{removeError && <p role="alert">{removeError}</p>}<div className="mt-2 flex gap-2"><button type="button" disabled={removing} onClick={() => setConfirmId('')} className="rounded border bg-white px-3 py-2">돌아가기</button><button type="button" disabled={removing || removalDisabled} onClick={() => void remove()} className="rounded bg-rose-700 px-3 py-2 text-white">{removing ? '삭제 중…' : '확인, 파일 삭제'}</button></div></div>}
+                {confirmation && <div role="group" aria-label="고지서 파일 삭제 확인" className="rounded border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">
+                    <p className="break-all font-bold">{confirmation.fineNotice?.sourceFileName}</p>
+                    <p>이 파일을 첨부 목록에서 삭제할까요? 다른 파일과 과태료 금액은 유지되며, 원본과 삭제 기록은 이력에 보관됩니다.</p>
+                    {removeError && <p role="alert">{removeError}</p>}
+                    <div className="mt-2 flex gap-2">
+                        <button type="button" disabled={removing} onClick={() => setConfirmation(null)} className="rounded border bg-white px-3 py-2">돌아가기</button>
+                        <button type="button" disabled={removing || removalDisabled} onClick={() => void remove()} className="rounded bg-rose-700 px-3 py-2 text-white">{removing ? '삭제 중…' : '확인, 파일 삭제'}</button>
+                    </div>
+                </div>}
                 {error ? <div role="alert" className="original-files-dialog__message"><p>{error}</p><button type="button" onClick={() => setRetry(value => value + 1)}>다시 시도</button></div>
                     : !preview ? <p role="status" className="original-files-dialog__message">사진을 불러오는 중입니다…</p>
                     : <OriginalDocumentPreview key={`${activeId}:${preview.url}`} url={preview.url} fileName={preview.fileName}
