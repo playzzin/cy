@@ -26,9 +26,11 @@ export function sourceBelongsToFine(anchor: FineExpense, source: FineExpense, ex
 }
 
 /** Read provenance only. Archived source rows never become payable expenses again. */
-export async function loadFineNoticeLinks(ids: string[]) {
+export async function loadFineNoticeLinks(ids: string[], transaction?: FirebaseFirestore.Transaction) {
     const db = admin.firestore();
-    const anchors = await db.getAll(...ids.map(id => db.collection('vehicleExpenses').doc(id)));
+    const getAll = (...refs: FirebaseFirestore.DocumentReference[]) =>
+        transaction ? transaction.getAll(...refs) : db.getAll(...refs);
+    const anchors = await getAll(...ids.map(id => db.collection('vehicleExpenses').doc(id)));
     const operationCache = new Map<string, FineExpense[]>();
     const items: Array<{ expenseId: string; anchor: FineExpense; notices: FineExpense[] }> = [];
     for (const snapshot of anchors) {
@@ -46,13 +48,14 @@ export async function loadFineNoticeLinks(ids: string[]) {
                     throw new functions.https.HttpsError('failed-precondition', '고지서 연결 정보를 확인해 주세요.');
                 }
                 const unique = Array.from(new Set<string>(refs));
-                if (unique.length) notices = (await db.getAll(...unique.map(id => db.collection('vehicleExpenses').doc(id))))
+                if (unique.length) notices = (await getAll(...unique.map(id => db.collection('vehicleExpenses').doc(id))))
                     .filter(doc => doc.exists).map(doc => ({ ...doc.data(), id: doc.id }))
                     .filter(source => sourceBelongsToFine(anchor, source, true));
             } else if (anchor.lastOperationId === `vehicle-monthly-ledger:${anchor.date.slice(0, 7)}`) {
                 const op = anchor.lastOperationId as string;
                 if (!operationCache.has(op)) {
-                    const result = await db.collection('vehicleExpenses').where('lastOperationId', '==', op).limit(2000).get();
+                    const query = db.collection('vehicleExpenses').where('lastOperationId', '==', op).limit(2000);
+                    const result = transaction ? await transaction.get(query) : await query.get();
                     if (result.size === 2000) throw new functions.https.HttpsError('resource-exhausted', '연결할 고지서 내역을 확인해 주세요.');
                     operationCache.set(op, result.docs.map(doc => ({ ...doc.data(), id: doc.id })));
                 }
