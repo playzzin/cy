@@ -21,7 +21,8 @@ export interface VehicleContract {
     startDate: string; // YYYY-MM-DD
     endDate: string;   // YYYY-MM-DD
     deposit: number;
-    monthlyFee: number; // Monthly Rent/Lease fee (0 for OWNED)
+    monthlyFee: number; // Base monthly fee before any dated lease changes (0 for OWNED)
+    leaseFeeByStartMonth?: Record<string, number>; // YYYY-MM → monthly lease fee from that month
     paymentDay: number; // 1-31
     financeCompany: {
         name: string;
