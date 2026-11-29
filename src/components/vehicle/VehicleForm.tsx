@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
     faBuildingColumns,
@@ -13,6 +13,8 @@ import { Vehicle, VehicleType, VehicleContract, VehicleInsurance } from '../../t
 import { vehicleService } from '../../services/vehicleService';
 import Swal from 'sweetalert2';
 import { formatTypedDateInput, normalizeTypedDateInput } from '../../utils/typedDateInput';
+import { getDefaultSupportManagementYearMonth } from '../../utils/supportManagementState';
+import { getVehicleMonthlyFee, VEHICLE_LEASE_MONTH_PATTERN } from '../../utils/vehicleMonthlyFee';
 
 interface VehicleFormProps {
     initialData?: Vehicle | null;
@@ -161,6 +163,7 @@ const buildFormData = (initialData?: Vehicle | null): Partial<Vehicle> => {
 const buildSubmitPayload = (formData: Partial<Vehicle>): Omit<Vehicle, 'id' | 'createdAt' | 'updatedAt'> => {
     const type = normalizeVehicleType(formData.type ?? DEFAULT_FORM_DATA.type);
     const contract = normalizeContract(formData.contract, type);
+    delete contract.leaseFeeByStartMonth;
 
     if (type === 'OWNED') {
         contract.deposit = 0;
@@ -191,18 +194,23 @@ const sectionClassName = 'rounded-2xl border border-slate-200 bg-slate-50/70 p-4
 export const VehicleForm: React.FC<VehicleFormProps> = ({ initialData, onClose, onSuccess }) => {
     const [formData, setFormData] = useState<Partial<Vehicle>>(() => buildFormData(initialData));
     const [saving, setSaving] = useState(false);
+    const [leaseChange, setLeaseChange] = useState({ startMonth: '', amount: '' });
 
     useEffect(() => {
         setFormData(buildFormData(initialData));
+        setLeaseChange({ startMonth: '', amount: '' });
     }, [initialData]);
 
     const isOwnedVehicle = formData.type === 'OWNED';
+    const isLease = formData.type === 'LEASE';
+    const existingLease = isLease && initialData?.type === 'LEASE';
     const modalTitle = initialData ? '차량 정보 수정' : '신규 차량 등록';
 
-    const monthlyFeeText = useMemo(() => {
-        if (isOwnedVehicle) return '자가 차량';
-        return `${Number(formData.contract?.monthlyFee ?? 0).toLocaleString('ko-KR')}원`;
-    }, [formData.contract?.monthlyFee, isOwnedVehicle]);
+    const monthlyFee = getVehicleMonthlyFee({
+        type: formData.type ?? 'RENT',
+        contract: formData.contract ?? DEFAULT_CONTRACT
+    }, getDefaultSupportManagementYearMonth());
+    const monthlyFeeText = isOwnedVehicle ? '자가 차량' : `${monthlyFee.toLocaleString('ko-KR')}원`;
 
     const updateContract = (field: keyof VehicleContract, value: unknown) => {
         setFormData((prev) => {
@@ -271,6 +279,19 @@ export const VehicleForm: React.FC<VehicleFormProps> = ({ initialData, onClose, 
             if (!payload.licensePlate || !payload.model) {
                 await Swal.fire('오류', '차량번호와 차종은 필수입니다.', 'error');
                 return;
+            }
+            if (existingLease) {
+                payload.contract.monthlyFee = initialData?.contract?.monthlyFee ?? 0;
+            }
+            if (payload.type === 'LEASE' && (leaseChange.startMonth || leaseChange.amount)) {
+                const { startMonth, amount } = leaseChange;
+                const fee = Number(amount);
+                if (!VEHICLE_LEASE_MONTH_PATTERN.test(startMonth) || !amount || !Number.isSafeInteger(fee) || fee < 0) {
+                    await Swal.fire('입력 확인', '적용 시작 월과 0원 이상의 월 리스료를 입력해 주세요.', 'warning');
+                    return;
+                }
+                // The vehicle save merges fields, so send only the month being edited.
+                payload.contract.leaseFeeByStartMonth = { [startMonth]: fee };
             }
 
             setSaving(true);
@@ -436,16 +457,17 @@ export const VehicleForm: React.FC<VehicleFormProps> = ({ initialData, onClose, 
                                                 />
                                             </div>
                                         </div>
-                                        <div>
-                                            <label className={labelClassName}>월 이용료</label>
+                                        <label>
+                                            <span className={labelClassName}>{isLease ? '기본 월 이용료' : '월 이용료'}</span>
                                             <input
                                                 type="number"
                                                 min={0}
+                                                readOnly={existingLease}
                                                 className={fieldClassName}
-                                                value={formData.contract?.monthlyFee ?? 0}
+                                                value={(existingLease ? initialData?.contract?.monthlyFee : formData.contract?.monthlyFee) ?? 0}
                                                 onChange={(e) => updateContract('monthlyFee', toFiniteNumber(e.target.value, 0))}
                                             />
-                                        </div>
+                                        </label>
                                         <div>
                                             <label className={labelClassName}>결제일</label>
                                             <input
@@ -458,6 +480,35 @@ export const VehicleForm: React.FC<VehicleFormProps> = ({ initialData, onClose, 
                                             />
                                         </div>
                                     </div>
+
+                                    {isLease && (
+                                        <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3">
+                                            <div className="grid gap-3 sm:grid-cols-2">
+                                                <label>
+                                                    <span className={labelClassName}>적용 시작 월</span>
+                                                    <input type="month" className={fieldClassName} value={leaseChange.startMonth}
+                                                        onChange={(e) => setLeaseChange(change => ({ ...change, startMonth: e.target.value }))} />
+                                                </label>
+                                                <label>
+                                                    <span className={labelClassName}>변경할 월 리스료 (원)</span>
+                                                    <input type="number" inputMode="numeric" min={0} step={1} className={fieldClassName} value={leaseChange.amount}
+                                                        onChange={(e) => setLeaseChange(change => ({ ...change, amount: e.target.value }))} />
+                                                </label>
+                                            </div>
+                                            <p className="text-xs text-slate-600">선택한 달부터 다음 변경 월 전까지 적용됩니다. 첫 변경 월 이전에는 기본 월 이용료가 적용됩니다.</p>
+                                            {formData.contract?.leaseFeeByStartMonth && (
+                                                <details className="text-sm text-slate-700">
+                                                    <summary className="cursor-pointer font-semibold">리스료 변경 이력</summary>
+                                                    <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
+                                                        {Object.entries(formData.contract.leaseFeeByStartMonth).sort(([left], [right]) => right.localeCompare(left))
+                                                            .map(([month, amount]) => <React.Fragment key={month}>
+                                                                <dt>{month}부터</dt><dd>{amount.toLocaleString('ko-KR')}원</dd>
+                                                            </React.Fragment>)}
+                                                    </dl>
+                                                </details>
+                                            )}
+                                        </div>
+                                    )}
 
                                     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                                         <div>

@@ -220,6 +220,24 @@ function editAmount(id = 'A') {
   expect(screen.getByText('● 수정사항 있음')).toBeTruthy();
 }
 
+it.each([
+  ['2026-09', '586,344'],
+  ['2026-10', '520,100'],
+  ['2026-11', '520,100'],
+  ['2026-12', '505,000']
+])('리스 차량 월별대장에 %s에 적용되는 계약 금액을 표시한다', async (yearMonth, expected) => {
+  const lease = vehicle('LEASE');
+  lease.type = 'LEASE';
+  lease.contract = {
+    ...lease.contract, type: 'LEASE', monthlyFee: 586344,
+    leaseFeeByStartMonth: { '2026-12': 505000, '2026-10': 520100 }
+  };
+  window.sessionStorage.setItem('cy.support-management.year-month', yearMonth);
+  await ready([lease]);
+  const row = screen.getByRole('row', { name: /TEST-LEASE/ });
+  expect(within(row).getAllByText(expected).length).toBeGreaterThan(0);
+});
+
 it('exports only the searched vehicle with the visible totals and does not save', async () => {
   // Flush both the initial load and the load triggered by worker hydration.
   // eslint-disable-next-line testing-library/no-unnecessary-act
