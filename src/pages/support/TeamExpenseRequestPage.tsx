@@ -333,7 +333,7 @@ export default function TeamExpenseRequestPage() {
               {(!mobile || data.payerTeams.length < 2) && <div aria-label="현재 소속팀">{payerTeam ? <TeamTag name={payerTeam.name} color={payerTeam.color} icon={payerTeam.icon} /> : '소속팀을 확인해 주세요.'}</div>}<small>경비를 먼저 낸 팀 · 승인 후 환급</small>
             </div>
             <div className="expense-billing-team">
-              <ExpenseTeamSelect teams={data.teams} value={form.chargeToTeamId} onChange={id => change('chargeToTeamId', id)} />
+              <ExpenseTeamSelect teams={data.teams} value={form.chargeToTeamId} onChange={id => change('chargeToTeamId', id)} mobile={mobile} />
               {chargeToTeam && <TeamTag name={chargeToTeam.name} color={chargeToTeam.color} icon={chargeToTeam.icon} />}<small>경비를 부담할 팀 · 승인 후 차감</small>
             </div>
           </div>
