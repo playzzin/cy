@@ -2202,11 +2202,11 @@ export const VehicleMonthlyLedger: React.FC<VehicleMonthlyLedgerProps> = ({
                                 <col style={{ width: '5%' }} />
                                 <col style={{ width: '5%' }} />
                                 {EXPENSE_TYPES.map((type) => (
-                                    <col key={`vehicle-expense-col-${type}`} style={{ width: '4.2%' }} />
+                                    <col key={`vehicle-expense-col-${type}`} style={{ width: type === 'FINE' ? '7.2%' : '4.2%' }} />
                                 ))}
                                 <col style={{ width: '5.5%' }} />
                                 <col style={{ width: '7%' }} />
-                                <col style={{ width: '20%' }} />
+                                <col style={{ width: '17%' }} />
                             </colgroup>
                             <thead className={`bg-indigo-600 text-white font-bold text-xs uppercase shadow-md ${isStickyHeader ? 'sticky top-0 z-20' : ''}`}>
                                 <tr>
