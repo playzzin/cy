@@ -1,9 +1,8 @@
-import { doc, getDocFromServer, runTransaction, serverTimestamp, type DocumentSnapshot } from 'firebase/firestore';
-import { db } from '../config/firebase';
+import { doc, getDocFromServer, runTransaction, serverTimestamp, type DocumentSnapshot, type Firestore } from 'firebase/firestore';
 
 export const DAILY_ADVANCE_STATEMENT_MEMO_LIMIT = 3000;
 
-const memoRef = (month: string, teamKey: string) =>
+const memoRef = (db: Firestore, month: string, teamKey: string) =>
   doc(db, 'daily_advance_statement_memos', month, 'teams', encodeURIComponent(teamKey));
 
 const readMemo = (snapshot: DocumentSnapshot): string => {
@@ -13,11 +12,13 @@ const readMemo = (snapshot: DocumentSnapshot): string => {
 
 export const dailyAdvanceStatementMemoService = {
   async load(month: string, teamKey: string): Promise<string> {
-    return readMemo(await getDocFromServer(memoRef(month, teamKey)));
+    const { db } = await import('../config/firebase');
+    return readMemo(await getDocFromServer(memoRef(db, month, teamKey)));
   },
 
   async save(month: string, teamKey: string, memo: string, expectedMemo: string): Promise<boolean> {
-    const ref = memoRef(month, teamKey);
+    const { db } = await import('../config/firebase');
+    const ref = memoRef(db, month, teamKey);
     return runTransaction(db, async transaction => {
       const currentMemo = readMemo(await transaction.get(ref));
       if (currentMemo === memo) return true;
