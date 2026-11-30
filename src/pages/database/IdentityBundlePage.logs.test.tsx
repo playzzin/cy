@@ -92,6 +92,8 @@ it('loads the selected saved photo as an original and sends that file to documen
   expect(storageService.getAuthorizedObjectBlob).toHaveBeenCalledWith('id_cards/stored.jpg', 20 * 1024 * 1024);
   await analyze();
   fireEvent.click(screen.getByRole('button', { name: '묶음사진 미리보기' }));
+  const dialog = await screen.findByRole('dialog', { name: '묶음사진 미리보기' });
+  expect(dialog.closest('.identity-modal-backdrop')?.parentElement).toBe(document.body);
   fireEvent.change(await screen.findByLabelText('보정 전후 비교'), { target: { value: '0' } });
   expect(screen.getByAltText('보정 전 원본 사진')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'AI 상세 분석' }));
