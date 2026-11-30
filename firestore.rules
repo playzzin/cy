@@ -1,6 +1,7 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // daily_advance_statement_memos/{month}/teams/{teamKey}: memo text and server update time.
     // A reserved, short-lived identity reads as the selected user, never writes.
     function isPreviewIdentity() {
       return request.auth != null && (request.auth.uid.matches('^cy-preview-.*')
@@ -853,6 +854,7 @@ service cloud.firestore {
       // budget.
       return collectionId in [
         'office_staff_payroll',
+        'daily_advance_statement_memos',
         'gemini_usage_logs',
         'notification_user_states', 'notification_preferences', 'notice_notification_outbox', 'notices', 'notice_categories',
         'team_expense_requests',
@@ -1832,6 +1834,21 @@ service cloud.firestore {
     match /daily_advance_statement_recruiter_fees/{feeId} {
       allow read: if (canReadFinance()) && previewReadsAllowed();
       allow create, update, delete: if !isPreviewIdentity() && (canWriteFinance());
+    }
+
+    match /daily_advance_statement_memos/{month}/teams/{teamKey} {
+      function validStatementMemo() {
+        let data = request.resource.data;
+        return month.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+          && teamKey.size() <= 512
+          && data.keys().hasAll(['memo', 'updatedAt'])
+          && data.keys().hasOnly(['memo', 'updatedAt'])
+          && data.memo is string && data.memo.size() <= 3000
+          && data.updatedAt is timestamp && data.updatedAt == request.time;
+      }
+
+      allow get: if canReadFinance() && previewReadsAllowed();
+      allow create, update: if !isPreviewIdentity() && canWriteFinance() && validStatementMemo();
     }
 
     match /office_staff_payroll/{monthId} {

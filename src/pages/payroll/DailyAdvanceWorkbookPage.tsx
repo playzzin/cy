@@ -1,6 +1,7 @@
 import { applyServiceRecruiterFees, buildDailyAdvanceServiceRows, SERVICE_RECRUITER_FEE_PER_DAY } from '../../utils/dailyAdvanceServiceStatement';
 
 import ResponsiveDetailDialog from '../../components/common/ResponsiveDetailDialog';
+import DailyAdvanceStatementMemo from '../../components/payroll/DailyAdvanceStatementMemo';
 import { StatementRecruiterFeeDates } from '../../components/payroll/StatementRecruiterFeeDates';
 import { normalizeStatementRecruiterFeeDates } from '../../utils/statementRecruiterFeeDates';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -3576,6 +3577,9 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
             <div ref={activeTabCaptureRef} data-daily-advance-capture-root="true">
               {renderActiveTab()}
             </div>
+          )}
+          {!loading && activeTab === 'statement' && statementTeamKey && (
+            <DailyAdvanceStatementMemo key={`${month}:${statementTeamKey}`} month={month} teamKey={statementTeamKey} />
           )}
         </div>
       </div>

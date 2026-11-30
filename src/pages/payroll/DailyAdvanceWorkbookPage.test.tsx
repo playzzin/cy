@@ -1,6 +1,6 @@
 import React from 'react';
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import * as XLSX from 'xlsx-js-style';
 import DailyAdvanceWorkbookPage from './DailyAdvanceWorkbookPage';
 import { renderDayLookupCanvas } from './utils/dayLookupImage';
@@ -9,6 +9,7 @@ import { manpowerService } from '../../services/manpowerService';
 import { teamService } from '../../services/teamService';
 import { teamSettlementService } from '../../services/teamSettlementService';
 import { dailyAdvanceStatementRecruiterFeeService } from '../../services/dailyAdvanceStatementRecruiterFeeService';
+import { dailyAdvanceStatementMemoService } from '../../services/dailyAdvanceStatementMemoService';
 
 jest.mock('../../services/dailyReportService', () => ({ dailyReportService: { getWorkerRows: jest.fn() } }));
 jest.mock('../../services/manpowerService', () => ({ manpowerService: { getWorkers: jest.fn() } }));
@@ -25,6 +26,10 @@ jest.mock('../../services/dailyAdvanceStatementRecruiterFeeService', () => ({
     subscribeFeesByMonth: () => () => {},
     saveFees: jest.fn().mockResolvedValue(undefined),
   },
+}));
+jest.mock('../../services/dailyAdvanceStatementMemoService', () => ({
+  DAILY_ADVANCE_STATEMENT_MEMO_LIMIT: 3000,
+  dailyAdvanceStatementMemoService: { load: jest.fn(), save: jest.fn() },
 }));
 jest.mock('../../services/storageService', () => ({ storageService: {} }));
 jest.mock('../../utils/swal', () => ({ toast: {} }));
@@ -79,6 +84,8 @@ describe('대납출력부', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.mocked(dailyAdvanceStatementRecruiterFeeService.getFeesByMonth).mockResolvedValue([]);
+    jest.mocked(dailyAdvanceStatementMemoService.load).mockResolvedValue('');
+    jest.mocked(dailyAdvanceStatementMemoService.save).mockResolvedValue(true);
     window.localStorage.clear();
     (teamSettlementService.getTeamDisplayOrder as jest.Mock).mockResolvedValue([]);
     (dailyReportService.getWorkerRows as jest.Mock).mockResolvedValue(fixtureRows);
@@ -222,7 +229,7 @@ describe('대납출력부', () => {
     const teamB = screen.getByRole('button', { name: '검증팀 B 선택' });
     expect(teamB.style.getPropertyValue('--advance-team-color')).toBe('#16a34a');
     fireEvent.click(teamB);
-    fireEvent.click(screen.getByRole('button', { name: '청구서' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '청구서' })); });
     expect(teamB).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('2026년 2월 검증팀 B 청구서')).toBeInTheDocument();
     expect(screen.getByText('검증나')).toBeInTheDocument();
@@ -250,7 +257,7 @@ describe('대납출력부', () => {
   it('전체 팀에서 청구서를 열면 회사 공통 순서의 첫 팀을 선택한다', async () => {
     (teamSettlementService.getTeamDisplayOrder as jest.Mock).mockResolvedValue(['team-b', 'team-a']);
     await openDailyTeams();
-    fireEvent.click(screen.getByRole('button', { name: '청구서' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '청구서' })); });
     await screen.findByText('2026년 2월 검증팀 B 청구서');
     const buttons = within(screen.getByRole('group', { name: '팀 선택' })).getAllByRole('button');
     expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual(['검증팀 B 선택', '검증팀 A 선택']);
@@ -264,13 +271,65 @@ describe('대납출력부', () => {
     expect(screen.queryByRole('button', { name: /인력소개비 저장/ })).not.toBeInTheDocument();
   });
 
+  it('선택한 팀과 월의 청구메모를 저장하고 해당 청구서를 다시 열면 불러온다', async () => {
+    const saved = new Map<string, string>([[`${fixtureMonth}:team-b`, 'B팀에 저장된 메모']]);
+    jest.mocked(dailyAdvanceStatementMemoService.load).mockImplementation(async (month, teamKey) => saved.get(`${month}:${teamKey}`) ?? '');
+    jest.mocked(dailyAdvanceStatementMemoService.save).mockImplementation(async (month, teamKey, memo) => {
+      saved.set(`${month}:${teamKey}`, memo);
+      return true;
+    });
+
+    await openDailyTeams();
+    fireEvent.click(screen.getByRole('button', { name: '검증팀 A 선택' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '청구서' })); });
+    const memo = '단가 확인\n추가 확인 사항';
+    const editor = screen.getByRole('textbox', { name: '청구메모' });
+    await waitFor(() => expect(editor).not.toHaveAttribute('readonly'));
+    fireEvent.change(editor, { target: { value: memo } });
+    fireEvent.click(screen.getByRole('button', { name: '청구메모 저장' }));
+    await screen.findByText('청구메모를 저장했습니다.');
+    expect(dailyAdvanceStatementMemoService.save).toHaveBeenCalledWith(fixtureMonth, 'team-a', memo, '');
+    expect(editor.closest('[data-daily-advance-capture-root]')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '검증팀 B 선택' }));
+    expect(await screen.findByDisplayValue('B팀에 저장된 메모')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '검증팀 A 선택' }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '청구메모' })).toHaveValue(memo));
+
+    const nextMonth = '2026-03';
+    jest.mocked(dailyReportService.getWorkerRows).mockResolvedValue([
+      { ...fixtureRows[0], salaryModel: '일급제', date: `${nextMonth}-01` },
+    ] as Awaited<ReturnType<typeof dailyReportService.getWorkerRows>>);
+    fireEvent.change(screen.getByLabelText('조회월'), { target: { value: nextMonth } });
+    await screen.findByText('2026년 3월 검증팀 A 청구서');
+    await waitFor(() => expect(dailyAdvanceStatementMemoService.load).toHaveBeenCalledWith(nextMonth, 'team-a'));
+    expect(screen.getByRole('textbox', { name: '청구메모' })).toHaveValue('');
+  });
+
+  it('청구메모가 동시에 변경된 경우 입력을 유지하고 저장된 내용을 다시 불러올 수 있다', async () => {
+    jest.mocked(dailyAdvanceStatementMemoService.load).mockResolvedValue('먼저 불러온 메모');
+    jest.mocked(dailyAdvanceStatementMemoService.save).mockResolvedValue(false);
+    await openDailyTeams();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '청구서' })); });
+    const editor = await screen.findByDisplayValue('먼저 불러온 메모');
+    fireEvent.change(editor, { target: { value: '입력 중인 내용' } });
+    fireEvent.click(screen.getByRole('button', { name: '청구메모 저장' }));
+    await screen.findByText(/다른 사용자가 청구메모를 수정했습니다/);
+    expect(editor).toHaveValue('입력 중인 내용');
+    expect(screen.getByRole('button', { name: '청구메모 저장' })).toBeDisabled();
+
+    jest.mocked(dailyAdvanceStatementMemoService.load).mockResolvedValue('다른 사용자가 저장한 메모');
+    fireEvent.click(screen.getByRole('button', { name: '저장된 메모 불러오기' }));
+    expect(await screen.findByDisplayValue('다른 사용자가 저장한 메모')).toBeVisible();
+  });
+
   it('실제 소개비 청구일만 선택·해제하고 금액을 바꾸지 않아도 날짜를 저장한다', async () => {
     const alert = jest.spyOn(window, 'alert').mockImplementation(() => {});
     try {
       jest.mocked(dailyAdvanceStatementRecruiterFeeService.getFeesByMonth).mockResolvedValue([{ month: fixtureMonth, teamKey: 'team-a', workerId: 'a', amount: 120000, chargeDates: [`${fixtureMonth}-03`] }]);
       await openDailyTeams();
       fireEvent.click(screen.getByRole('button', { name: '검증팀 A 선택' }));
-      fireEvent.click(screen.getByRole('button', { name: '청구서' }));
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: '청구서' })); });
       fireEvent.click(screen.getByRole('button', { name: '검증가 소개비 발생일 지정' }));
       const dialog = within(screen.getByRole('dialog', { name: '검증가 소개비 발생일' }));
       expect(dialog.getByRole('button', { name: `${fixtureMonth}-03 소개비 발생일` })).toHaveAttribute('aria-pressed', 'true');
@@ -285,7 +344,7 @@ describe('대납출력부', () => {
       await waitFor(() => expect(screen.queryByRole('button', { name: '인력소개비 저장 (1)' })).not.toBeInTheDocument());
       fireEvent.click(screen.getByRole('button', { name: '검증팀 B 선택' }));
       expect(screen.getByRole('button', { name: '검증나 소개비 발생일 지정' })).toHaveTextContent('발생일 지정');
-      fireEvent.click(screen.getByRole('button', { name: '검증팀 A 선택' }));
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: '검증팀 A 선택' })); });
       expect(screen.getByRole('button', { name: '검증가 소개비 발생일 지정' })).toHaveTextContent('발생 1일');
     } finally { alert.mockRestore(); }
   });
@@ -295,7 +354,7 @@ describe('대납출력부', () => {
     try {
       await openDailyTeams();
       fireEvent.click(screen.getByRole('button', { name: '검증팀 A 선택' }));
-      fireEvent.click(screen.getByRole('button', { name: '청구서' }));
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: '청구서' })); });
       fireEvent.change(screen.getByPlaceholderText('0'), { target: { value: '12000' } });
       fireEvent.click(screen.getByRole('button', { name: '검증팀 B 선택' }));
       expect(screen.getByPlaceholderText('0')).toHaveValue('');
@@ -305,7 +364,7 @@ describe('대납출력부', () => {
         expect.objectContaining({ month: fixtureMonth, teamKey: 'team-b', workerId: 'b', amount: 34000 }),
       ]));
       await waitFor(() => expect(alert).toHaveBeenCalledWith('청구서 인력소개비를 저장했습니다.'));
-      fireEvent.click(screen.getByRole('button', { name: '검증팀 A 선택' }));
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: '검증팀 A 선택' })); });
       expect(screen.getByPlaceholderText('0')).toHaveValue('12000');
       expect(screen.getByRole('button', { name: '인력소개비 저장 (1)' })).toBeInTheDocument();
     } finally {
