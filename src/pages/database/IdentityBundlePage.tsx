@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import JSZip from 'jszip';
 import { Link } from 'react-router-dom';
 import {
@@ -1010,7 +1011,7 @@ const IdentityBundlePage: React.FC = () => {
           />
         )}
 
-        {registrationPreview && (
+        {registrationPreview && createPortal(
           <div className="identity-modal-backdrop" role="presentation" onMouseDown={(event) => {
             if (event.currentTarget === event.target) closeRegistrationPreview();
           }}>
@@ -1118,10 +1119,11 @@ const IdentityBundlePage: React.FC = () => {
                 </button>
               </footer>
             </section>
-          </div>
+          </div>,
+          document.body,
         )}
 
-        {pendingGroupAction && pendingSourceGroup && (
+        {pendingGroupAction && pendingSourceGroup && createPortal(
           <div className="identity-modal-backdrop" role="presentation" onMouseDown={(event) => {
             if (event.currentTarget === event.target) setPendingGroupAction(null);
           }}>
@@ -1185,7 +1187,8 @@ const IdentityBundlePage: React.FC = () => {
                 </button>
               </footer>
             </section>
-          </div>
+          </div>,
+          document.body,
         )}
       </section>
     </main>

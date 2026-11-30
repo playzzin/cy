@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   Crop,
@@ -134,7 +135,7 @@ const IdentityCropEditor: React.FC<IdentityCropEditorProps> = ({ item, onClose, 
   const polygonPoints = quad.map((point) => `${point.x * 1000},${point.y * 1000}`).join(' ');
   const modeLabel = mode === 'AUTO' ? 'AI 자동 영역' : mode === 'ORIGINAL' ? '원본 전체' : '수동 원근 보정';
 
-  return (
+  return createPortal(
     <div className="identity-modal-backdrop" role="presentation" onMouseDown={(event) => {
       if (event.currentTarget === event.target) onClose();
     }}>
@@ -230,7 +231,8 @@ const IdentityCropEditor: React.FC<IdentityCropEditorProps> = ({ item, onClose, 
           </div>
         </footer>
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 };
 
