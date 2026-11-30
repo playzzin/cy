@@ -529,11 +529,11 @@
 .identity-register-preview > header h2 { margin: 4px 0 0; color: #283249; font-size: 19px; letter-spacing: -.03em; }
 .identity-register-preview__icon { display: grid; width: 42px; height: 42px; place-items: center; border-radius: 12px; color: #087b68; background: #e6f8f3; }
 .identity-register-preview__body { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(330px, .65fr); align-content: start; gap: 20px; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 20px 22px; background: #f3f5f8; }
-.identity-register-preview__image { display: flex; min-width: 0; min-height: 420px; align-items: center; justify-content: center; flex-direction: column; margin: 0; padding: 15px; border: 1px solid #dce1e9; border-radius: 14px; background: #222a3a; }
+.identity-register-preview__image { display: grid; grid-template-columns: minmax(0, 1fr); align-self: start; justify-items: center; gap: 12px; min-width: 0; margin: 0; padding: 15px; border: 1px solid #dce1e9; border-radius: 14px; background: #222a3a; }
 .identity-register-preview__image img { display: block; width: 100%; height: auto; max-height: 62vh; object-fit: contain; border-radius: 5px; box-shadow: 0 14px 35px rgba(0,0,0,.28); }
-.identity-register-preview__image figcaption { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; color: #c3cbd9; font-size: 9px; }
-.identity-photo-comparison { display: flex; align-items: center; flex-wrap: wrap; width: 100%; gap: 6px 10px; margin-bottom: 12px; color: #f4f7ff; font-size: 13px; }
-.identity-photo-comparison select { flex: 1; min-width: min(100%, 140px); max-width: 100%; min-height: 40px; padding: 5px 8px; border: 1px solid #cdd8ef; border-radius: 6px; background: #fff; color: #202b43; }
+.identity-register-preview__image figcaption { display: inline-flex; align-items: center; gap: 6px; color: #c3cbd9; font-size: 9px; }
+.identity-photo-comparison { display: flex; align-items: center; flex-wrap: wrap; width: 100%; gap: 6px 10px; color: #f4f7ff; font-size: 13px; }
+.identity-photo-comparison select { flex: 1; min-width: min(100%, 140px); max-width: 100%; min-height: 44px; padding: 5px 8px; border: 1px solid #cdd8ef; border-radius: 6px; background: #fff; color: #202b43; }
 .identity-stored-photos { margin-top: 12px; }
 .identity-stored-photos__panel { display: grid; gap: 9px; margin-top: 8px; padding: 12px; border: 1px solid #dce3ef; border-radius: 10px; background: #f8faff; color: #283249; }
 .identity-stored-photos__panel label { display: grid; gap: 6px; font-size: 13px; font-weight: 650; }
@@ -660,7 +660,6 @@
   .identity-register-preview { border-radius: 14px; }
   .identity-register-preview > header { padding: 14px; }
   .identity-register-preview__body { grid-template-columns: 1fr; padding: 12px; }
-  .identity-register-preview__image { min-height: 250px; }
   .identity-register-preview > footer { align-items: stretch; flex-direction: column; padding: 12px 14px; }
   .identity-register-preview > footer > span { margin-bottom: 4px; }
 }
