@@ -13,9 +13,8 @@ import type {
   IdentityUploadItem,
 } from '../../types/identityBundle';
 import {
-  cropBoxToIdentityQuad,
   drawWarpedIdentityDocument,
-  getIdentityCropForOutput,
+  getIdentityDocumentQuadForOutput,
   getIdentityPerspectiveDimensions,
   isValidIdentityPerspectiveQuad,
 } from '../../utils/identityBundleComposer';
@@ -40,11 +39,7 @@ const cloneQuad = (quad: IdentityPerspectiveQuad): IdentityPerspectiveQuad => (
 const IdentityCropEditor: React.FC<IdentityCropEditorProps> = ({ item, onClose, onSave }) => {
   const analysis = item.analysis!;
 
-  const autoQuad = useMemo(() => cropBoxToIdentityQuad(getIdentityCropForOutput(
-    analysis.crop,
-    analysis.confidence,
-    analysis.warnings,
-  )), [analysis]);
+  const autoQuad = useMemo(() => getIdentityDocumentQuadForOutput({ ...analysis, correctionMode: 'AUTO' }), [analysis]);
   const initialMode = analysis.correctionMode || 'AUTO';
   const [mode, setMode] = useState<IdentityCorrectionMode>(initialMode);
   const [quad, setQuad] = useState<IdentityPerspectiveQuad>(() => {

@@ -178,16 +178,19 @@ export const storageService = {
      * a long-lived bearer token that can accidentally be persisted in a plan.
      * Callers must revoke the returned URL when it is no longer needed.
      */
-    getAuthorizedObjectUrl: async (fullPath: string): Promise<string> => {
+    getAuthorizedObjectBlob: async (fullPath: string, maxDownloadSizeBytes?: number): Promise<Blob> => {
         try {
             const fileRef = ref(storage, fullPath);
-            const blob = await getBlob(fileRef);
-            return URL.createObjectURL(blob);
+            return await getBlob(fileRef, maxDownloadSizeBytes);
         } catch (error) {
             console.error('Get private object failed:', error);
             throw error;
         }
     },
+
+    getAuthorizedObjectUrl: async (fullPath: string): Promise<string> => (
+        URL.createObjectURL(await storageService.getAuthorizedObjectBlob(fullPath))
+    ),
 
     /**
      * Create a folder (Simulation)

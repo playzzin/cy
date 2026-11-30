@@ -29,7 +29,8 @@ import {
   X,
 } from 'lucide-react';
 import IdentityCropEditor from '../../components/identity/IdentityCropEditor';
-import { identityBundleService } from '../../services/identityBundleService';
+import StoredIdentityPhotoPicker from '../../components/identity/StoredIdentityPhotoPicker';
+import { identityBundleService, type IdentityRegistrationDocumentInput } from '../../services/identityBundleService';
 import { identityBundleLogService, IDENTITY_LOG_PATH, type IdentityLogInput } from '../../services/identityBundleLogService';
 import { manpowerService, type Worker } from '../../services/manpowerService';
 import { storageService } from '../../services/storageService';
@@ -109,6 +110,8 @@ interface IdentityRegistrationPreview {
   groupId: string;
   blob: Blob;
   previewUrl: string;
+  sources: Array<IdentityRegistrationDocumentInput & { previewUrl: string }>;
+  originalIndex: number | null;
   name: string;
   idNumber: string;
   address: string;
@@ -117,6 +120,7 @@ interface IdentityRegistrationPreview {
   matchMessage: string;
   analysisComplete: boolean;
   analysisError: string;
+  addressConflict: boolean;
 }
 
 const normalizeIdentityNumber = (value: unknown): string =>
@@ -126,13 +130,14 @@ const resolveWorkerMatch = (
   workers: Worker[],
   name: string,
   idNumber: string,
-): { worker?: Worker; message: string } => {
+): { worker?: Worker; needsSelection?: boolean; message: string } => {
   const normalizedId = normalizeIdentityNumber(idNumber);
-  if (normalizedId.length >= 6) {
-    const worker = workers.find((candidate) => (
+  if (/^\d{13}$/.test(normalizedId)) {
+    const matches = workers.filter((candidate) => (
       normalizeIdentityNumber(candidate.idNumber || (candidate as Worker & { residentNumber?: string }).residentNumber) === normalizedId
     ));
-    if (worker) return { worker, message: '주민·외국인번호가 일치하는 기존 작업자를 찾았습니다.' };
+    if (matches.length === 1) return { worker: matches[0], message: '주민·외국인번호가 일치하는 기존 작업자를 찾았습니다.' };
+    if (matches.length > 1) return { needsSelection: true, message: '같은 번호의 작업자가 여러 명입니다. 원본과 기존 정보를 대조해 대상을 선택해 주세요.' };
   }
 
   const normalizedName = name.replace(/\s+/g, '').toLowerCase();
@@ -140,10 +145,10 @@ const resolveWorkerMatch = (
     ? workers.filter((candidate) => String(candidate.name || '').replace(/\s+/g, '').toLowerCase() === normalizedName)
     : [];
   if (nameMatches.length === 1) {
-    return { worker: nameMatches[0], message: '이름이 같은 기존 작업자 1명을 찾았습니다. 번호를 확인해 주세요.' };
+    return { needsSelection: true, message: '같은 이름의 작업자가 있습니다. 원본과 기존 정보를 대조해 대상을 선택해 주세요.' };
   }
   if (nameMatches.length > 1) {
-    return { message: `이름이 같은 작업자가 ${nameMatches.length}명 있습니다. 업데이트 대상을 직접 선택해 주세요.` };
+    return { needsSelection: true, message: `이름이 같은 작업자가 ${nameMatches.length}명 있습니다. 업데이트 대상을 직접 선택해 주세요.` };
   }
   return { message: '일치하는 기존 작업자가 없어 신규 등록으로 준비했습니다.' };
 };
@@ -173,6 +178,7 @@ const IdentityBundlePage: React.FC = () => {
   const [pendingGroupAction, setPendingGroupAction] = useState<PendingGroupAction | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [loadingStoredPhoto, setLoadingStoredPhoto] = useState(false);
   const [downloadingGroupId, setDownloadingGroupId] = useState('');
   const [previewLoadingGroupId, setPreviewLoadingGroupId] = useState('');
   const [registrationPreview, setRegistrationPreview] = useState<IdentityRegistrationPreview | null>(null);
@@ -231,7 +237,9 @@ const IdentityBundlePage: React.FC = () => {
   }, [analyzedDocuments, assignments, groupNames]);
 
   const resetAnalysis = (nextItems: IdentityUploadItem[]) => {
-    setItems(nextItems.map((item) => ({ ...item, status: 'queued', analysis: undefined, error: undefined })));
+    const queued: IdentityUploadItem[] = nextItems.map((item) => ({ ...item, status: 'queued', analysis: undefined, error: undefined }));
+    itemsRef.current = queued;
+    setItems(queued);
     setAssignments({});
     setGroupNames({});
     setVerifiedGroupIds({});
@@ -255,16 +263,17 @@ const IdentityBundlePage: React.FC = () => {
 
   const addFiles = (selected: File[]) => {
     if (selected.length === 0) return;
-    const existingKeys = new Set(items.map((item) => `${item.file.name}:${item.file.size}:${item.file.lastModified}`));
+    const currentItems = itemsRef.current;
+    const existingKeys = new Set(currentItems.map((item) => `${item.file.name}:${item.file.size}:${item.file.lastModified}`));
     const accepted = selected.filter((file) => !existingKeys.has(`${file.name}:${file.size}:${file.lastModified}`));
     if (accepted.length === 0) return;
-    if (items.length + accepted.length > 60) {
+    if (currentItems.length + accepted.length > 60) {
       recordLog({ action: 'files_added', status: 'failure', fileCount: accepted.length, reason: 'too_many_files' });
       setErrorMessage('한 번에 최대 60장까지 올릴 수 있습니다. 파일 수를 줄여 주세요.');
       return;
     }
     try {
-      identityBundleService.validateFiles([...items.map((item) => item.file), ...accepted]);
+      identityBundleService.validateFiles([...currentItems.map((item) => item.file), ...accepted]);
     } catch (error) {
       recordLog({ action: 'files_added', status: 'failure', fileCount: accepted.length, reason: 'invalid_files' });
       setErrorMessage(error instanceof Error ? error.message : '파일을 추가하지 못했습니다.');
@@ -276,12 +285,12 @@ const IdentityBundlePage: React.FC = () => {
       previewUrl: URL.createObjectURL(file),
       status: 'queued',
     }));
-    resetAnalysis([...items, ...created]);
+    resetAnalysis([...currentItems, ...created]);
     recordLog({ action: 'files_added', status: 'success', fileNames: accepted.map((file) => file.name), fileCount: accepted.length });
   };
 
   const removeItem = (id: string) => {
-    if (busy) return;
+    if (busy || loadingStoredPhoto) return;
     const target = items.find((item) => item.id === id);
     if (!target) return;
     if (target) URL.revokeObjectURL(target.previewUrl);
@@ -290,13 +299,14 @@ const IdentityBundlePage: React.FC = () => {
   };
 
   const clearAll = () => {
-    if (busy || items.length === 0) return;
+    if (busy || loadingStoredPhoto || items.length === 0) return;
     recordLog({ action: 'files_removed', status: 'success', fileNames: items.map((item) => item.file.name), fileCount: items.length });
     items.forEach((item) => URL.revokeObjectURL(item.previewUrl));
     resetAnalysis([]);
   };
 
   const analyze = async () => {
+    if (busy || loadingStoredPhoto) return;
     setBusy(true);
     setErrorMessage('');
     setSuccessMessage('');
@@ -306,7 +316,7 @@ const IdentityBundlePage: React.FC = () => {
         items.map((item) => item.file),
         (progress) => {
           const percent = Math.round((progress.completedFiles / Math.max(1, progress.totalFiles)) * 100);
-          setProgressText(`Gemini가 이름과 문서 영역만 빠르게 확인하고 있습니다 · ${percent}%`);
+          setProgressText(`문서 경계와 이름을 확인하고 있습니다 · ${percent}%`);
         },
       );
       const byIndex = new Map(documents.map((document) => [document.fileIndex, document]));
@@ -412,20 +422,28 @@ const IdentityBundlePage: React.FC = () => {
     setPreviewLoadingGroupId(group.id);
     setErrorMessage('');
     try {
+      const sources = group.documents.map((analysis) => {
+        const item = items[analysis.fileIndex];
+        if (!item) throw new Error('보정할 원본 사진을 찾지 못했습니다.');
+        return { file: item.file, previewUrl: item.previewUrl, analysis };
+      });
       const blob = await renderIdentityBundleBlob(group, filesByIndex, outputOptions);
       const name = group.personName === '이름 미확인' ? '' : group.personName;
       setRegistrationPreview({
         groupId: group.id,
         blob,
         previewUrl: URL.createObjectURL(blob),
+        sources,
+        originalIndex: null,
         name,
         idNumber: '',
         address: '',
         mode: 'new',
         workerId: '',
-        matchMessage: '2단계 AI 상세 분석 전입니다. 묶음사진을 먼저 확인해 주세요.',
+        matchMessage: '보정본을 확인한 뒤 상세 분석을 시작해 주세요.',
         analysisComplete: false,
         analysisError: '',
+        addressConflict: false,
       });
       recordLog({ action: 'preview_created', status: 'success', ...groupLogDetails(group) });
     } catch (error) {
@@ -451,16 +469,11 @@ const IdentityBundlePage: React.FC = () => {
     const preview = registrationPreview;
     setRegistrationAnalyzing(true);
     setErrorMessage('');
-    setRegistrationProgress('AI가 묶음사진에서 이름·주민번호·주소를 분석하고 있습니다.');
+    setRegistrationProgress('보정한 원본 문서에서 이름·번호·주소를 비교하고 있습니다.');
     updateRegistrationPreview({ analysisError: '' });
     try {
-      const analysisFile = new File(
-        [preview.blob],
-        `${sanitizeIdentityBundleFileName(preview.name)}_신분증묶음.jpg`,
-        { type: 'image/jpeg' },
-      );
       const [analysis, workerRows] = await Promise.all([
-        identityBundleService.analyzeRegistrationPreview(analysisFile),
+        identityBundleService.analyzeRegistrationDocuments(preview.sources),
         manpowerService.getWorkers(),
       ]);
       const name = analysis.name || preview.name;
@@ -474,9 +487,10 @@ const IdentityBundlePage: React.FC = () => {
         name,
         idNumber: analysis.idNumber,
         address: analysis.address,
-        mode: match.worker ? 'update' : 'new',
+        mode: match.worker || match.needsSelection ? 'update' : 'new',
         workerId: String(match.worker?.id || ''),
         matchMessage: match.message,
+        addressConflict: analysis.addressConflict,
         analysisComplete: true,
         analysisError: '',
       } : current);
@@ -666,6 +680,7 @@ const IdentityBundlePage: React.FC = () => {
   };
 
   const analysisComplete = analyzedDocuments.length > 0 && analyzedDocuments.length === items.length;
+  const uploadLocked = busy || loadingStoredPhoto;
   const reviewCount = groups.filter((group) => !verifiedGroupIds[group.id]).length;
   const editingItem = editingFileIndex === null ? undefined : items[editingFileIndex];
   const pendingSourceGroup = pendingGroupAction
@@ -741,7 +756,7 @@ const IdentityBundlePage: React.FC = () => {
           <section className="identity-panel identity-upload-panel">
             <div className="identity-panel__heading">
               <div><span className="identity-section-kicker">UPLOAD</span><h2>신분증 사진 올리기</h2></div>
-              {items.length > 0 && <button className="identity-text-button" onClick={clearAll} disabled={busy}><Trash2 size={14} /> 전체 비우기</button>}
+              {items.length > 0 && <button className="identity-text-button" onClick={clearAll} disabled={uploadLocked}><Trash2 size={14} /> 전체 비우기</button>}
             </div>
 
             <input
@@ -751,6 +766,7 @@ const IdentityBundlePage: React.FC = () => {
               aria-label="신분증 사진 선택"
               accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
               multiple
+              disabled={uploadLocked}
               onChange={(event) => {
                 addFiles(Array.from(event.target.files || []));
                 event.target.value = '';
@@ -766,15 +782,17 @@ const IdentityBundlePage: React.FC = () => {
               onDrop={(event) => {
                 event.preventDefault();
                 setIsDragging(false);
-                addFiles(Array.from(event.dataTransfer.files || []));
+                if (!uploadLocked) addFiles(Array.from(event.dataTransfer.files || []));
               }}
-              disabled={busy}
+              disabled={uploadLocked}
             >
               <span className="identity-dropzone__icon"><UploadCloud size={28} /></span>
               <strong>사진을 여기로 끌어오세요</strong>
               <span>또는 눌러서 여러 장 선택</span>
               <small>주민등록증 · 안전교육이수증 · 운전면허증 · 비계교육이수증 · 여권 등</small>
             </button>
+            <StoredIdentityPhotoPicker disabled={uploadLocked || items.length >= 60}
+              onFile={(file) => addFiles([file])} onLoadingChange={setLoadingStoredPhoto} />
 
             {items.length > 0 && (
               <div className="identity-file-list">
@@ -792,7 +810,7 @@ const IdentityBundlePage: React.FC = () => {
                         <span>{formatBytes(item.file.size)}{item.analysis ? ` · ${item.analysis.documentLabel || DOCUMENT_TYPE_LABELS[item.analysis.documentType]}` : ''}</span>
                       </div>
                       <span className={`identity-status-dot is-${item.status}`} title={item.status} />
-                      <button onClick={() => removeItem(item.id)} disabled={busy} aria-label={`${item.file.name} 삭제`}><X size={16} /></button>
+                      <button onClick={() => removeItem(item.id)} disabled={uploadLocked} aria-label={`${item.file.name} 삭제`}><X size={16} /></button>
                     </div>
                   ))}
                 </div>
@@ -801,10 +819,10 @@ const IdentityBundlePage: React.FC = () => {
 
             <div className="identity-internal-mode">
               <ShieldCheck size={17} />
-              <span><strong>두 번으로 나눈 빠른 분석</strong><small>1차는 이름·문서영역만 확인하고, 미리보기에서 DB 등록할 묶음만 주민번호·주소를 2차 분석합니다.</small></span>
+              <span><strong>자동 배경 정리·원근 보정</strong><small>문서 경계를 찾고, 등록할 묶음은 보정한 원본 문서에서 이름·번호·주소를 다시 읽습니다.</small></span>
             </div>
 
-            <button className="identity-primary-button" onClick={analyze} disabled={busy || items.length === 0}>
+            <button className="identity-primary-button" onClick={analyze} disabled={uploadLocked || items.length === 0}>
               {busy ? <><Loader2 className="identity-spin" size={19} /> 빠르게 묶는 중</> : <><WandSparkles size={19} /> 1단계 · 빠르게 분석하고 묶기</>}
             </button>
           </section>
@@ -926,7 +944,7 @@ const IdentityBundlePage: React.FC = () => {
                         </div>
                       );
                     })}
-                    <button className="identity-add-more" onClick={() => fileInputRef.current?.click()}><Plus size={18} /><span>사진 추가</span></button>
+                    <button className="identity-add-more" disabled={uploadLocked} onClick={() => fileInputRef.current?.click()}><Plus size={18} /><span>사진 추가</span></button>
                   </div>
 
                   {getPersonnelDetails(group).length > 0 && (
@@ -1008,8 +1026,16 @@ const IdentityBundlePage: React.FC = () => {
 
               <div className="identity-register-preview__body">
                 <figure className="identity-register-preview__image">
-                  <img src={registrationPreview.previewUrl} alt={`${registrationPreview.name || '작업자'} 신분증 묶음 미리보기`} />
-                  <figcaption><ImageDown size={14} /> 화면에서 압축 후 Firebase Storage에 한 번만 업로드</figcaption>
+                  <label className="identity-photo-comparison"><span>보정 전후 비교</span><select aria-label="보정 전후 비교"
+                    value={registrationPreview.originalIndex ?? 'corrected'} onChange={(event) => updateRegistrationPreview({
+                      originalIndex: event.target.value === 'corrected' ? null : Number(event.target.value),
+                    })}>
+                    <option value="corrected">보정본 · 묶음사진</option>
+                    {registrationPreview.sources.map((source, index) => <option value={index} key={source.analysis.fileIndex}>원본 {index + 1} · {source.analysis.documentLabel}</option>)}
+                  </select></label>
+                  <img src={registrationPreview.originalIndex === null ? registrationPreview.previewUrl : registrationPreview.sources[registrationPreview.originalIndex].previewUrl}
+                    alt={registrationPreview.originalIndex === null ? '보정한 신분증 묶음' : '보정 전 원본 사진'} />
+                  <figcaption><ImageDown size={14} /> 등록할 때 선택한 묶음의 보정본이 저장됩니다.</figcaption>
                 </figure>
 
                 <div className="identity-register-preview__form">
@@ -1017,7 +1043,7 @@ const IdentityBundlePage: React.FC = () => {
                     {registrationAnalyzing ? <Loader2 className="identity-spin" size={18} /> : registrationPreview.analysisComplete ? <CheckCircle2 size={18} /> : <ScanLine size={18} />}
                     <span>
                       <strong>{registrationPreview.analysisComplete ? '2단계 인적정보 분석 완료' : '2단계 · DB 등록용 인적정보 분석'}</strong>
-                      <small>{registrationPreview.analysisComplete ? '아래 이름·주민번호·주소를 확인한 뒤 등록하세요.' : '현재 보이는 묶음사진 한 장만 AI가 분석합니다.'}</small>
+                      <small>{registrationPreview.analysisComplete ? '아래 이름·주민번호·주소를 확인한 뒤 등록하세요.' : '문서별 원본을 보정해 이름·번호·주소를 읽습니다.'}</small>
                     </span>
                     {!registrationPreview.analysisComplete && (
                       <button type="button" onClick={() => { void analyzeRegistrationPreview(); }} disabled={registrationAnalyzing || registering}>
@@ -1026,6 +1052,7 @@ const IdentityBundlePage: React.FC = () => {
                     )}
                   </div>
                   {registrationPreview.analysisError && <div className="identity-register-analysis-error"><AlertCircle size={14} /> {registrationPreview.analysisError}</div>}
+                  {registrationPreview.addressConflict && <p className="identity-register-analysis-error"><AlertCircle size={14} /> 문서의 주소가 서로 다릅니다. 원본에서 사용할 주소를 확인해 입력해 주세요.</p>}
                   {registrationPreview.analysisComplete && (
                     <div className="identity-register-match">
                       <Database size={17} />

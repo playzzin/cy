@@ -265,15 +265,18 @@ export const expandIdentityCropForSafety = (
   return { x, y, width: right - x, height: bottom - y };
 };
 
+const hasBoundaryWarning = (warnings: string[] = []): boolean => (
+  warnings.some((warning) => (
+    /잘림|잘렸|모서리|경계|일부만|누락|cropp?ed|cut\s*off|edge/i.test(String(warning || ''))
+  ))
+);
+
 export const getIdentityCropForOutput = (
   crop: IdentityCropBox,
   confidence: number,
   warnings: string[] = [],
 ): IdentityCropBox => {
-  const boundaryWarning = warnings.some((warning) => (
-    /잘림|잘렸|모서리|경계|일부만|누락|cropp?ed|cut\s*off|edge/i.test(String(warning || ''))
-  ));
-  if (confidence < 0.35 || boundaryWarning) {
+  if (confidence < 0.35 || hasBoundaryWarning(warnings)) {
     return { x: 0, y: 0, width: 1, height: 1 };
   }
   return expandIdentityCropForSafety(crop, confidence < 0.72 ? 0.07 : CROP_SAFETY_PADDING_RATIO);
@@ -318,8 +321,31 @@ export const isValidIdentityPerspectiveQuad = (quad: IdentityPerspectiveQuad): b
   return signs.every((sign) => sign !== 0 && sign === signs[0]);
 };
 
+export const readIdentityAutoQuad = (value: unknown): IdentityPerspectiveQuad | undefined => {
+  if (!Array.isArray(value) || value.length !== 4 || !value.every((point) => point
+    && Number.isFinite(point.x) && Number.isFinite(point.y) && point.x > 0 && point.x < 1 && point.y > 0 && point.y < 1)) return undefined;
+  const quad = value as IdentityPerspectiveQuad;
+  if (signedPolygonArea(quad) <= 0 || !isValidIdentityPerspectiveQuad(quad)) return undefined;
+  if (quad[0].x >= quad[1].x || quad[3].x >= quad[2].x || quad[0].y >= quad[3].y || quad[1].y >= quad[2].y) return undefined;
+  return quad;
+};
+
+const padMatchingAutoQuad = (quad: IdentityPerspectiveQuad, crop: IdentityCropBox): IdentityPerspectiveQuad | undefined => {
+  const bounds = normalizeCrop(crop);
+  const xs = quad.map((point) => point.x);
+  const ys = quad.map((point) => point.y);
+  if (Math.abs(Math.min(...xs) - bounds.x) > bounds.width * 0.13
+    || Math.abs(Math.max(...xs) - bounds.x - bounds.width) > bounds.width * 0.13
+    || Math.abs(Math.min(...ys) - bounds.y) > bounds.height * 0.13
+    || Math.abs(Math.max(...ys) - bounds.y - bounds.height) > bounds.height * 0.13) return undefined;
+  const centerX = xs.reduce((sum, x) => sum + x, 0) / 4;
+  const centerY = ys.reduce((sum, y) => sum + y, 0) / 4;
+  const padded = quad.map(({ x, y }) => clampPoint({ x: x + (x - centerX) * 0.04, y: y + (y - centerY) * 0.04 })) as IdentityPerspectiveQuad;
+  return isValidIdentityPerspectiveQuad(padded) ? padded : quad;
+};
+
 export const getIdentityDocumentQuadForOutput = (
-  document: Pick<IdentityDocumentAnalysis, 'crop' | 'confidence' | 'warnings' | 'correctionMode' | 'perspectiveQuad'>,
+  document: Pick<IdentityDocumentAnalysis, 'crop' | 'confidence' | 'warnings' | 'correctionMode' | 'perspectiveQuad' | 'autoPerspectiveQuad' | 'containsMultipleDocuments'>,
 ): IdentityPerspectiveQuad => {
   if (document.correctionMode === 'ORIGINAL') {
     return cropBoxToIdentityQuad({ x: 0, y: 0, width: 1, height: 1 });
@@ -330,6 +356,12 @@ export const getIdentityDocumentQuadForOutput = (
     && isValidIdentityPerspectiveQuad(document.perspectiveQuad)
   ) {
     return document.perspectiveQuad.map(clampPoint) as IdentityPerspectiveQuad;
+  }
+  if (document.containsMultipleDocuments) return cropBoxToIdentityQuad({ x: 0, y: 0, width: 1, height: 1 });
+  const autoQuad = readIdentityAutoQuad(document.autoPerspectiveQuad);
+  if (autoQuad && document.confidence >= 0.72 && !hasBoundaryWarning(document.warnings)) {
+    const padded = padMatchingAutoQuad(autoQuad, document.crop);
+    return padded || cropBoxToIdentityQuad({ x: 0, y: 0, width: 1, height: 1 });
   }
   return cropBoxToIdentityQuad(getIdentityCropForOutput(
     document.crop,
@@ -504,6 +536,29 @@ export const drawWarpedIdentityDocument = (
     }
   }
   context.restore();
+};
+
+export const renderIdentityDocumentForAnalysis = async (file: File, analysis: IdentityDocumentAnalysis, maxEdge: number): Promise<HTMLCanvasElement> => {
+  const image = await loadImage(file);
+  const quad = getIdentityDocumentQuadForOutput(analysis);
+  const dimensions = getIdentityPerspectiveDimensions(quad, image.naturalWidth, image.naturalHeight);
+  const scale = Math.min(1, maxEdge / Math.max(dimensions.width, dimensions.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(dimensions.width * scale));
+  canvas.height = Math.max(1, Math.round(dimensions.height * scale));
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('문서 보정에 필요한 이미지 기능을 사용할 수 없습니다.');
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.imageSmoothingQuality = 'high';
+  const [topLeft, topRight, bottomRight, bottomLeft] = quad;
+  if (topLeft.y === topRight.y && bottomLeft.y === bottomRight.y && topLeft.x === bottomLeft.x && topRight.x === bottomRight.x) {
+    context.drawImage(image, topLeft.x * image.naturalWidth, topLeft.y * image.naturalHeight,
+      (topRight.x - topLeft.x) * image.naturalWidth, (bottomLeft.y - topLeft.y) * image.naturalHeight, 0, 0, canvas.width, canvas.height);
+  } else {
+    drawWarpedIdentityDocument(context, image, image.naturalWidth, image.naturalHeight, quad, { x: 0, y: 0, width: canvas.width, height: canvas.height });
+  }
+  return canvas;
 };
 
 export const renderIdentityBundleBlob = async (

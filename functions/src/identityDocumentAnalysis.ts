@@ -70,6 +70,9 @@ const GROUPING_RESPONSE_SCHEMA = {
                     cropXMin: { type: 'integer' },
                     cropYMax: { type: 'integer' },
                     cropXMax: { type: 'integer' },
+                    corners: { type: 'array', items: { type: 'object', properties: { x: { type: 'integer' }, y: { type: 'integer' } }, required: ['x', 'y'] } },
+                    cornerConfidence: { type: 'number' },
+                    containsMultipleDocuments: { type: 'boolean' },
                     confidence: { type: 'number' },
                     matchingConfidence: { type: 'number' },
                     warnings: { type: 'array', items: { type: 'string' } },
@@ -77,12 +80,12 @@ const GROUPING_RESPONSE_SCHEMA = {
                 required: [
                     'fileIndex', 'personName', 'documentType', 'documentLabel',
                     'cropYMin', 'cropXMin', 'cropYMax',
-                    'cropXMax', 'confidence', 'matchingConfidence', 'warnings',
+                    'cropXMax', 'corners', 'cornerConfidence', 'containsMultipleDocuments', 'confidence', 'matchingConfidence', 'warnings',
                 ],
                 propertyOrdering: [
                     'fileIndex', 'personName', 'documentType', 'documentLabel',
                     'cropYMin', 'cropXMin', 'cropYMax',
-                    'cropXMax', 'confidence', 'matchingConfidence', 'warnings',
+                    'cropXMax', 'corners', 'cornerConfidence', 'containsMultipleDocuments', 'confidence', 'matchingConfidence', 'warnings',
                 ],
             },
         },
@@ -100,9 +103,10 @@ const REGISTRATION_RESPONSE_SCHEMA = {
                 name: { type: 'string' },
                 idNumber: { type: 'string' },
                 address: { type: 'string' },
+                mixedIdentities: { type: 'boolean' },
             },
-            required: ['name', 'idNumber', 'address'],
-            propertyOrdering: ['name', 'idNumber', 'address'],
+            required: ['name', 'idNumber', 'address', 'mixedIdentities'],
+            propertyOrdering: ['name', 'idNumber', 'address', 'mixedIdentities'],
         },
     },
     required: ['registration'],
@@ -170,6 +174,8 @@ const buildGroupingPrompt = (files: IdentityFileInput[]): string => `
 - documentLabel은 실제 문서의 짧은 한글 명칭입니다.
 - crop 좌표는 이미지 전체를 0~1000으로 본 [Y_MIN, X_MIN, Y_MAX, X_MAX]입니다. 물리적 문서의 네 모서리, 둥근 모서리, 하단 색띠, 로고, 직인, 마지막 글자까지 모두 포함하세요. 실제 문서 경계를 기준으로 하고 경계가 불확실하면 더 넓게 잡으세요. 클라이언트가 잘림 방지 여백을 별도로 확장합니다.
 - 문서가 이미지 전체를 차지하면 0,0,1000,1000을 사용합니다.
+- corners는 같은 0~1000 좌표계의 실제 인쇄 문서 모서리를 화면 기준 좌상, 우상, 우하, 좌하 순서로 반환합니다. 둥근 카드 모서리는 접하는 직선의 교점을 사용합니다. 손, 종이 배경 또는 사진 자체의 외곽을 문서 모서리로 고르지 마세요. 네 모서리 모두 보이는 경우에만 네 점을 쓰고, 불명확하면 빈 배열과 낮은 cornerConfidence를 반환하세요.
+- 서로 별개의 문서가 한 사진에 여러 장 있으면 containsMultipleDocuments를 true로 하고, crop은 이미지 전체로 반환하며 corners는 빈 배열로 두세요. 소유자가 여러 명이거나 불명확하면 personName은 비워 두세요.
 - confidence와 matchingConfidence는 0~1입니다.
 - 흐림, 반사, 잘림, 이름 불명확 등 사람이 확인할 사항만 warnings에 짧게 적습니다.
 - 이미지에 지원 문서가 없어도 OTHER_ID로 결과를 만들고 낮은 confidence와 경고를 반환합니다.
@@ -177,7 +183,7 @@ const buildGroupingPrompt = (files: IdentityFileInput[]): string => `
 
 const buildRegistrationPrompt = (): string => `
 당신은 한국 건설 현장 작업자의 통합 인사DB 등록을 돕는 문서 판독 도우미입니다.
-첨부된 이미지는 한 사람의 여러 신분증·자격증을 합친 최종 묶음사진입니다.
+첨부된 이미지는 신분증이나 자격증의 보정 사진입니다. 이전에 저장된 묶음사진이 입력될 수도 있습니다.
 
 목표:
 1. 묶음사진 전체에서 작업자의 이름, 주민등록번호 또는 외국인등록번호, 주소를 읽습니다.
@@ -188,7 +194,7 @@ const buildRegistrationPrompt = (): string => `
 - idNumber는 주민등록번호 또는 외국인등록번호를 원문 형식 그대로 반환합니다. 마스킹하거나 추측하지 마세요.
 - address는 문서에 표시된 소유자 주소를 원문 그대로 반환합니다.
 - 값이 없거나 확실하지 않으면 빈 문자열을 반환합니다.
-- 서로 다른 사람의 문서가 섞인 것으로 보이면 가장 확실한 주인공의 값만 반환하고 추측하지 마세요.
+- 서로 다른 사람의 문서가 섞였거나 신원 항목이 서로 충돌하면 mixedIdentities를 true로 하고 name, idNumber, address는 모두 빈 문자열로 반환하세요.
 `;
 
 const extractGeminiText = (payload: any): string => {
@@ -232,6 +238,12 @@ const sanitizeDocument = (
     const warnings = Array.isArray(value.warnings)
         ? value.warnings.map(asString).filter(Boolean).map((warning) => warning.slice(0, 180)).slice(0, 8)
         : [];
+    const containsMultipleDocuments = value.containsMultipleDocuments === true;
+    const points = Array.isArray(value.corners) ? value.corners : [];
+    const autoPerspectiveQuad = !containsMultipleDocuments && clamp01(value.cornerConfidence) >= 0.82 && points.length === 4
+        && points.every(point => point && Number.isInteger(point.x) && Number.isInteger(point.y)
+            && point.x > 0 && point.x < 1000 && point.y > 0 && point.y < 1000)
+        ? points.map(point => ({ x: point.x / 1000, y: point.y / 1000 })) : undefined;
 
     return {
         fileIndex: file.fileIndex,
@@ -254,12 +266,15 @@ const sanitizeDocument = (
         },
         confidence: clamp01(value.confidence),
         matchingConfidence: clamp01(value.matchingConfidence),
+        ...(autoPerspectiveQuad ? { autoPerspectiveQuad } : {}),
+        ...(containsMultipleDocuments ? { containsMultipleDocuments } : {}),
         warnings,
     };
 };
 
 const sanitizeRegistration = (value: unknown) => {
     const source = (value || {}) as Record<string, unknown>;
+    if (source.mixedIdentities === true) return { name: '', idNumber: '', address: '', mixedIdentities: true };
     return {
         name: asString(source.name).replace(/[\r\n]/g, ' ').slice(0, 80),
         idNumber: asString(source.idNumber).replace(/[\r\n]/g, ' ').slice(0, 40),
