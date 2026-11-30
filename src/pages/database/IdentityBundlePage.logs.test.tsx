@@ -10,10 +10,10 @@ import { storageService } from '../../services/storageService';
 import { renderIdentityBundleBlob } from '../../utils/identityBundleComposer';
 import { compressIdentityImageForStorage } from '../../utils/identityImageCompression';
 
-jest.mock('../../services/identityBundleService', () => ({ identityBundleService: { validateFiles: jest.fn(), analyzeFiles: jest.fn(), analyzeRegistrationPreview: jest.fn() } }));
+jest.mock('../../services/identityBundleService', () => ({ identityBundleService: { validateFiles: jest.fn(), analyzeFiles: jest.fn(), analyzeRegistrationDocuments: jest.fn() } }));
 jest.mock('../../services/identityBundleLogService', () => ({ IDENTITY_LOG_PATH: '/database/identity-logs', identityBundleLogService: { log: jest.fn() } }));
 jest.mock('../../services/manpowerService', () => ({ manpowerService: { getWorkers: jest.fn(), addWorker: jest.fn(), updateWorker: jest.fn() } }));
-jest.mock('../../services/storageService', () => ({ storageService: { uploadFileInfo: jest.fn(), deleteFile: jest.fn() } }));
+jest.mock('../../services/storageService', () => ({ storageService: { uploadFileInfo: jest.fn(), deleteFile: jest.fn(), getAuthorizedObjectBlob: jest.fn() } }));
 jest.mock('../../utils/identityBundleComposer', () => ({ renderIdentityBundleBlob: jest.fn() }));
 jest.mock('../../utils/identityImageCompression', () => ({ compressIdentityImageForStorage: jest.fn(async () => ({ file: new File(['compressed'], 'sample.jpg'), width: 100, height: 100 })) }));
 jest.mock('../../components/identity/IdentityCropEditor', () => () => null);
@@ -27,11 +27,12 @@ beforeEach(() => {
   URL.createObjectURL = jest.fn(() => 'blob:test');
   URL.revokeObjectURL = jest.fn();
   (identityBundleService.analyzeFiles as jest.Mock).mockResolvedValue([analysis]);
-  (identityBundleService.analyzeRegistrationPreview as jest.Mock).mockResolvedValue({ name: '테스트 대상', idNumber: '', address: '테스트 주소' });
+  (identityBundleService.analyzeRegistrationDocuments as jest.Mock).mockResolvedValue({ name: '테스트 대상', idNumber: '', address: '테스트 주소', addressConflict: false });
   (manpowerService.getWorkers as jest.Mock).mockResolvedValue([]);
   (manpowerService.addWorker as jest.Mock).mockResolvedValue('created-worker');
   (manpowerService.updateWorker as jest.Mock).mockResolvedValue(undefined);
   (storageService.uploadFileInfo as jest.Mock).mockResolvedValue({ fullPath: 'id_cards/test.jpg' });
+  (storageService.getAuthorizedObjectBlob as jest.Mock).mockResolvedValue(new Blob(['stored-photo'], { type: 'image/jpeg' }));
   (renderIdentityBundleBlob as jest.Mock).mockResolvedValue(new Blob(['test'], { type: 'image/jpeg' }));
   (compressIdentityImageForStorage as jest.Mock).mockResolvedValue({ file: new File(['compressed'], 'sample.jpg'), width: 100, height: 100 });
   jest.spyOn(window, 'confirm').mockReturnValue(true);
@@ -79,6 +80,36 @@ it('records the committed worker ID after DB registration without copying OCR da
   await waitFor(() => expect(log).toHaveBeenCalledWith(expect.objectContaining({ action: 'worker_created', status: 'success', workerId: 'created-worker' })));
   expect(JSON.stringify(log.mock.calls)).not.toContain('테스트 주소');
   expect(JSON.stringify(log.mock.calls)).not.toContain('id_cards/test.jpg');
+});
+
+it('loads the selected saved photo as an original and sends that file to document analysis', async () => {
+  (manpowerService.getWorkers as jest.Mock).mockResolvedValue([{ id: 'stored-worker', name: '가상 저장 작업자', fileNameSaved: 'id_cards/stored.jpg' }]);
+  render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><IdentityBundlePage /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: '저장된 신분증 불러오기' }));
+  fireEvent.change(screen.getByRole('searchbox', { name: '작업자 이름' }), { target: { value: '가상 저장' } });
+  fireEvent.click(await screen.findByRole('button', { name: /가상 저장 작업자.*불러오기/ }));
+  await screen.findByText('가상_저장_작업자_저장신분증.jpg');
+  expect(storageService.getAuthorizedObjectBlob).toHaveBeenCalledWith('id_cards/stored.jpg', 20 * 1024 * 1024);
+  await analyze();
+  fireEvent.click(screen.getByRole('button', { name: '묶음사진 미리보기' }));
+  fireEvent.change(await screen.findByLabelText('보정 전후 비교'), { target: { value: '0' } });
+  expect(screen.getByAltText('보정 전 원본 사진')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'AI 상세 분석' }));
+  await waitFor(() => expect(identityBundleService.analyzeRegistrationDocuments).toHaveBeenCalledWith([
+    expect.objectContaining({ file: expect.objectContaining({ name: '가상_저장_작업자_저장신분증.jpg' }), analysis }),
+  ]));
+  expect(storageService.uploadFileInfo).not.toHaveBeenCalled();
+});
+
+it('requires an explicit worker selection when only the name matches', async () => {
+  (manpowerService.getWorkers as jest.Mock).mockResolvedValue([{ id: 'same-name', name: '테스트 대상' }]);
+  openWithFile();
+  await previewForRegistration();
+  const worker = await screen.findByRole('combobox', { name: '업데이트 대상' });
+  expect(worker).toHaveValue('');
+  fireEvent.click(screen.getByRole('button', { name: '선택 작업자에 바로 등록' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('기존 작업자를 선택');
+  expect(manpowerService.updateWorker).not.toHaveBeenCalled();
 });
 
 it('records DB failure, cleans the uncommitted image and does not record successful registration', async () => {
