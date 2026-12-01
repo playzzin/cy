@@ -1705,7 +1705,8 @@ export const TeamSettlementPage: React.FC = () => {
   }, [canWrite, confirmBeforeDiscard, doc?.confirmedAt, loadSettlement, selectedTeamId, yearMonth]);
 
   const handleConfirm = useCallback(async () => {
-    if (!canWrite || !doc || doc.confirmedAt || saveStateRef.current === 'saving') return;
+    const isSaving = () => saveStateRef.current === 'saving';
+    if (!canWrite || !doc || doc.confirmedAt || isSaving()) return;
     const scope = settlementScope.current;
 
     if (confirmationIssues.length > 0) {
@@ -1733,7 +1734,7 @@ export const TeamSettlementPage: React.FC = () => {
       cancelButtonText: '취소'
     });
 
-    if (!result.isConfirmed || scope !== settlementScope.current || saveStateRef.current === 'saving') return;
+    if (!result.isConfirmed || scope !== settlementScope.current || isSaving()) return;
 
     saveStateRef.current = 'saving';
     setSaveState('saving');
