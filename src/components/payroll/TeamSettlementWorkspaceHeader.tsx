@@ -9,7 +9,7 @@ type TeamSettlementWorkspaceHeaderProps = {
   year: number;
   month: number;
   confirmedAt: string | null;
-  confirmationState?: 'loading' | 'unavailable';
+  confirmationState?: 'loading' | 'error' | 'unavailable';
   updatedAt: string | null;
   isDirty: boolean;
   issueCount: number;
@@ -67,8 +67,10 @@ export const TeamSettlementWorkspaceHeader: React.FC<TeamSettlementWorkspaceHead
   const compactMonthBar = mobile && Boolean(onMonthChange);
   const currentTeam = teamName || '팀 선택';
   const confirmationLabel = confirmationState === 'loading' ? '조회 중'
+    : confirmationState === 'error' ? '조회 실패'
     : confirmationState === 'unavailable' ? '미조회' : confirmedAt ? '확정' : '미확정';
-  const confirmationColors = confirmationState ? 'bg-slate-100 text-slate-600'
+  const confirmationColors = confirmationState === 'error' ? 'bg-rose-100 text-rose-700'
+    : confirmationState ? 'bg-slate-100 text-slate-600'
     : confirmedAt ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800';
   const confirmationBadge = (
     <span className={`team-settlement-page__confirmation rounded-full px-2 py-0.5 text-xs font-bold ${confirmationColors}`} aria-live="polite">
@@ -96,7 +98,7 @@ export const TeamSettlementWorkspaceHeader: React.FC<TeamSettlementWorkspaceHead
             {!canWrite && <p className="team-settlement-page__read-only mt-2 text-sm text-amber-800" role="status">팀 정산 조회 화면입니다. 수정·확정이 필요하면 사무실에 요청해 주세요.</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
-            {canWrite && (isDirty ? (
+            {canWrite && !confirmationState && (isDirty ? (
               <span className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-amber-800">변경사항 있음</span>
             ) : (
               <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-emerald-700">변경 없음</span>
@@ -107,7 +109,7 @@ export const TeamSettlementWorkspaceHeader: React.FC<TeamSettlementWorkspaceHead
             {saveState === 'error' && (
               <span className="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-rose-700">저장 실패</span>
             )}
-            <span className="text-slate-500">최근 반영 {formatTimestamp(updatedAt)}</span>
+            {!confirmationState && <span className="text-slate-500">최근 반영 {formatTimestamp(updatedAt)}</span>}
           </div>
         </div>
       </header>

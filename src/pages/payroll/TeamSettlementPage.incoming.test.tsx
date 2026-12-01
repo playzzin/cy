@@ -83,6 +83,8 @@ beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 });
 beforeEach(() => {
+  jest.useFakeTimers('modern');
+  jest.setSystemTime(new Date(2026, 7, 15, 12));
   jest.clearAllMocks();
   jest.mocked(useTeamSettlementAccess).mockReturnValue({ loading: false, canWrite: true });
   jest.mocked(teamExpenseCategoryService.getCategories).mockResolvedValue([]);
@@ -108,6 +110,8 @@ beforeEach(() => {
       workerTeamId: 'visitor', workerTeamName: '지원 방문팀', manDay: 0.5, unitPrice: 230000, amount: 115000 }
   ]);
 });
+
+afterEach(() => jest.useRealTimers());
 
 async function expandOriginalDetails(siteName: string) {
   fireEvent.click(await screen.findByRole('button', { name: /^상세$/ }));
@@ -185,11 +189,67 @@ it('03 추가에는 경비 구분 이름을 표시하고 내부 코드는 노출
   expect(teamSettlementService.saveTeamSettlement).not.toHaveBeenCalled();
 });
 
-it('다른 월의 이전 정산이 남아 있는 동안에는 청구서를 만들 수 없다', async () => {
+it('다른 월의 응답을 받으면 정산 금액과 청구서 버튼을 표시하지 않는다', async () => {
   jest.mocked(teamSettlementService.getTeamSettlement).mockResolvedValue({ ...document(), yearMonth: '2000-01' });
   render(<TeamSettlementPage />);
-  expect(await screen.findByRole('button', { name: '대납청구서 보기' })).toBeDisabled();
+  expect(await screen.findByRole('alert')).toHaveTextContent('선택한 팀과 월에 해당하는 정산을 받지 못했습니다.');
+  expect(screen.queryByRole('button', { name: '대납청구서 보기' })).not.toBeInTheDocument();
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+it('PC 조회월 전환에서 이전 금액을 감추고 실패한 월을 재조회한다', async () => {
+  let rejectNextMonth: (error: Error) => void = () => {};
+  jest.mocked(teamSettlementService.getTeamSettlement)
+    .mockResolvedValueOnce(document())
+    .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectNextMonth = reject; }))
+    .mockImplementation(async ({ yearMonth }) => ({ ...document(), yearMonth, confirmedAt: null }));
+
+  render(<TeamSettlementPage />);
+  expect(await screen.findByRole('region', { name: '정산 요약' })).toBeVisible();
+  const actions = within(screen.getByRole('region', { name: '정산 상태와 실행 작업' }));
+  expect(actions.getByText('확정')).toBeInTheDocument();
+  fireEvent.click(actions.getByRole('button', { name: '이전 달' }));
+  expect(await actions.findByText('조회 중')).toBeVisible();
+  expect(screen.queryByRole('region', { name: '정산 요약' })).not.toBeInTheDocument();
+  await waitFor(() => expect(teamSettlementService.getTeamSettlement).toHaveBeenCalledTimes(2));
+  await act(async () => rejectNextMonth(new Error('unavailable')));
+  expect(actions.getByText('조회 실패')).toBeVisible();
+  expect(screen.queryByRole('region', { name: '정산 요약' })).not.toBeInTheDocument();
+
+  fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: '다시 조회' }));
+  expect(await screen.findByRole('region', { name: '정산 요약' })).toBeVisible();
+  expect(actions.getByText('미확정')).toBeVisible();
+  expect(teamSettlementService.getTeamSettlement).toHaveBeenLastCalledWith(expect.objectContaining({ yearMonth: '2026-07' }));
+});
+
+it('팀 목록 조회에 실패하면 조회 실패 상태를 표시하고 화면에서 다시 요청한다', async () => {
+  jest.mocked(teamService.getTeams).mockRejectedValueOnce(new Error('unavailable'));
+  render(<TeamSettlementPage />);
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('정산 팀 목록을 불러오지 못했습니다.');
+  expect(screen.getByText('조회 실패')).toBeVisible();
+  expect(teamSettlementService.getTeamSettlement).not.toHaveBeenCalled();
+  fireEvent.click(within(alert).getByRole('button', { name: '다시 조회' }));
+  expect(await screen.findByRole('region', { name: '정산 요약' })).toBeVisible();
+});
+
+it('정산 메모 입력과 저장에는 일보 상세를 재조회하지 않고 새로고침에서 갱신한다', async () => {
+  const { dailyReportService } = require('../../services/dailyReportService');
+  jest.mocked(teamSettlementService.getTeamSettlement).mockResolvedValue({ ...document(), confirmedAt: null });
+  render(<TeamSettlementPage />);
+  const memo = await screen.findByLabelText('정산 메모');
+  await waitFor(() => expect(dailyReportService.getReportWorkerRowsByRange).toHaveBeenCalledTimes(1));
+  fireEvent.change(memo, { target: { value: '확인' } });
+  fireEvent.change(memo, { target: { value: '확인 완료' } });
+  expect(memo).toHaveValue('확인 완료');
+  expect(dailyReportService.getReportWorkerRowsByRange).toHaveBeenCalledTimes(1);
+  expect(teamSettlementService.getSupportSettlementDetailRows).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: '변경사항 저장' }));
+  await screen.findByRole('button', { name: '변경사항 없음' });
+  expect(dailyReportService.getReportWorkerRowsByRange).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(screen.getByRole('button', { name: '새로고침' }));
+  await waitFor(() => expect(dailyReportService.getReportWorkerRowsByRange).toHaveBeenCalledTimes(2));
 });
 
 it('모바일 조회월을 변경하면 이전 월의 확정 상태를 표시하지 않는다', async () => {
@@ -209,6 +269,7 @@ it('모바일 조회월을 변경하면 이전 월의 확정 상태를 표시하
     fireEvent.click(bar.getByRole('button', { name: '이전 달' }));
     expect(await bar.findByText('조회 중')).toBeInTheDocument();
     expect(bar.queryByText('확정')).not.toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: '도급/직영 매출' })).not.toBeInTheDocument();
     await waitFor(() => expect(teamSettlementService.getTeamSettlement).toHaveBeenCalledTimes(2));
     await act(async () => resolveNextMonth());
     expect(await bar.findByText('미확정')).toBeInTheDocument();
