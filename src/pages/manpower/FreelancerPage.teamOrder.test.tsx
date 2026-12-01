@@ -6,6 +6,7 @@ import FreelancerPage from './FreelancerPage';
 import { freelancerService } from '../../services/freelancerService';
 import { teamSettlementService } from '../../services/teamSettlementService';
 
+const mockRenderGrid = jest.fn();
 const mockMaster = {
     loading: false, companies: [{ id: 'co', name: '청연 검증' }],
     teams: ['a', 'b', 'hidden'].map(id => ({ id, legacyId: 'legacy-' + id, name: id + '팀', companyId: 'co' })),
@@ -15,7 +16,10 @@ jest.mock('../../services/freelancerService', () => ({ freelancerService: { getF
 jest.mock('../../services/teamSettlementService', () => ({ teamSettlementService: {
     getTeamDisplayOrder: jest.fn(), saveTeamDisplayOrder: jest.fn(), resetTeamDisplayOrder: jest.fn(),
 } }));
-jest.mock('@handsontable/react', () => ({ HotTable: jest.requireActual('react').forwardRef(() => null) }));
+jest.mock('@handsontable/react', () => ({ HotTable: jest.requireActual('react').forwardRef((props: unknown) => {
+    mockRenderGrid(props);
+    return null;
+}) }));
 jest.mock('handsontable/registry', () => ({ registerAllModules: jest.fn() }));
 jest.mock('sweetalert2', () => ({ fire: jest.fn() }));
 let mockDragEnd: (event: { active: { id: string }; over: { id: string } }) => void;
@@ -86,4 +90,30 @@ test('공통 순서 조회가 실패해도 캐시 기준으로 신고 팀을 선
     expect(screen.getByRole('button', { name: '순서 변경' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'a팀 선택' }));
     await screen.findByRole('heading', { name: 'a팀' });
+});
+
+test('월별 상태 문구를 표시하면서 지급명세 금액과 합계는 숫자로 유지한다', async () => {
+    (teamSettlementService.getTeamDisplayOrder as jest.Mock).mockResolvedValue(['a']);
+    (freelancerService.getFreelancerYearlyData as jest.Mock).mockResolvedValue({
+        freelancers: [{ id: 'worker-a', name: '검증 작업자', teamId: 'a',
+            m10: 0, m10_statusLabel: '미신고', m11: 180_000, m11_statusLabel: '미신고', m12: 0, m12_statusLabel: '퇴사' }],
+    });
+    render(<FreelancerPage />);
+    await screen.findByRole('heading', { name: 'a팀' });
+    const grid = mockRenderGrid.mock.calls.at(-1)?.[0];
+    const workerIndex = grid.data.findIndex((row: { id?: string }) => row.id === 'worker-a');
+    const worker = grid.data[workerIndex];
+
+    const renderMonth = (prop: string) => {
+        const cell = document.createElement('td');
+        cell.className = 'htRight';
+        const value = worker[prop];
+        cell.textContent = value?.toLocaleString() ?? '';
+        grid.afterRenderer(cell, workerIndex, 0, prop, value, {});
+        return cell.textContent;
+    };
+    expect(renderMonth('m10')).toBe('미신고');
+    expect(renderMonth('m11')).toBe((180_000).toLocaleString());
+    expect(renderMonth('m12')).toBe('퇴사');
+    expect(worker).toMatchObject({ m10: null, m11: 180_000, m12: null, total: 180_000 });
 });
