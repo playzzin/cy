@@ -1169,13 +1169,15 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
             font-size: var(--tm-input-font-size);
           }
           .labor-statement-table :is(.labor-statement-day, [data-capture-bank-flat]) { --statement-table-font-size: 12px; }
-          .labor-statement-table th.labor-statement-day { padding-inline: 1px; }
+          .labor-statement-table th.labor-statement-day { width: 38px; padding-inline: 1px; }
           .labor-statement-table .labor-statement-day > :is(input, div) { padding-inline: 1px; }
           .labor-statement-table .labor-statement-contact input { padding-inline: 2px; }
           .labor-statement-table [data-capture-bank-flat] input { min-width: 0; padding-inline: 3px; }
           .labor-statement-table .labor-statement-payment-options { font-size: 12px; }
           .labor-statement-table .labor-statement-table-note { font-size: 11px; }
-          .labor-statement-preview-surface.with-bank .labor-statement-name-column { width: 80px; }
+          .labor-statement-table .labor-statement-name-column { width: 144px; }
+          .labor-statement-table .labor-statement-contact-column { width: 128px; }
+          .labor-statement-preview-surface.with-bank .labor-statement-address-column { width: 324px; }
           .labor-statement-preview-surface.with-bank .labor-statement-total-column { width: 54px; padding-inline: 2px; }
           .labor-statement-toolbar > div { height: auto; min-height: 56px; flex-wrap: wrap; padding-block: 12px; }
           .labor-statement-toolbar > div > div,
@@ -1593,13 +1595,13 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
                       {showTeamUnderName && <span className="labor-statement-table-note text-[9px] font-medium text-slate-500 mt-0.5">(소속팀)</span>}
                     </div>
                   </th>
-                  <th className={`${getStatementHeaderCellClass('ssn')} ${widthClassByColumn.ssn}`} rowSpan={isSplitView ? 2 : 1}>
+                  <th className={`labor-statement-contact-column ${getStatementHeaderCellClass('ssn')} ${widthClassByColumn.ssn}`} rowSpan={isSplitView ? 2 : 1}>
                     <div className="flex flex-col items-center justify-center p-1">
                       <span>주민등록번호</span>
                       <span className="labor-statement-table-note text-[9px] font-medium text-slate-500">(연락처)</span>
                     </div>
                   </th>
-                  <th className={`${getStatementHeaderCellClass('address')} ${widthClassByColumn.address}`} rowSpan={isSplitView ? 2 : 1}>
+                  <th className={`labor-statement-address-column ${getStatementHeaderCellClass('address')} ${widthClassByColumn.address}`} rowSpan={isSplitView ? 2 : 1}>
                     <div className="flex flex-col items-center justify-center p-1">
                       <span>주소</span>
                       {showBankUnderAddress && <span className="labor-statement-table-note text-[9px] font-medium text-slate-500 mt-0.5">(개인 계좌정보)</span>}
@@ -1619,7 +1621,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
                     {secondaryDayNumbers.map((dayNumber) => (
                       <th key={dayNumber} className={`${getStatementDayHeaderClass(dayNumber)} ${widthClassByColumn.day}`}>{String(dayNumber).padStart(2, '0')}</th>
                     ))}
-                    {secondarySpacerColumns.map(idx => <th key={`blank-${idx}`} className={`border border-black bg-slate-50 ${widthClassByColumn.day}`} />)}
+                    {secondarySpacerColumns.map(idx => <th key={`blank-${idx}`} className={`labor-statement-day border border-black bg-slate-50 ${widthClassByColumn.day}`} />)}
                   </tr>
                 )}
               </thead>
