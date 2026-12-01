@@ -15,7 +15,7 @@
     }
     html[data-team-mobile='true'] :is(.team-expense-request:not(.expense-portal-root), .team-worker-request, .advance-request-page, .team-settlement-page) { padding: 0; }
     html[data-team-mobile='true'] :is(#main-content, .preview-workspace, .cy-detail-dialog, .expense-portal-root) :is(input:not([type='checkbox']):not([type='radio']):not([type='file']), select, textarea) {
-        font-size: 16px;
+        font-size: var(--tm-input-font-size, 16px);
         min-height: 44px;
         min-width: 0;
         max-width: 100%;
