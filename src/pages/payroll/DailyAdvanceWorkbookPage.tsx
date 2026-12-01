@@ -1334,42 +1334,40 @@ function DailyAdvanceDayLookup({ selectedDate, entries, drafts, getEntryManDay, 
           </div>
         </div>
       </section>
-      {showDayLookupColumnSettings && (
-        <ResponsiveDetailDialog
-          open
-          title="일자별조회 열 순서"
-          description="목록의 위쪽 열부터 표 왼쪽에 표시됩니다. 순서는 이 브라우저에 저장됩니다."
-          onOpenChange={setShowDayLookupColumnSettings}
-        >
-          <ol className="space-y-1.5">
-            {dayLookupColumns.map((column, index) => (
-              <li key={column.key} className="flex min-h-[48px] items-center justify-between gap-2 rounded-lg border border-[#e3dcc4] bg-white pl-3">
-                <span className="text-sm font-bold text-slate-800">{column.label}</span>
-                <div className="flex">
-                  <button
-                    type="button"
-                    aria-label={`${column.label} 앞으로 이동`}
-                    disabled={index === 0}
-                    onClick={() => moveDayLookupColumn(index, index - 1)}
-                    className="min-h-[44px] min-w-[44px] rounded text-slate-700 hover:bg-[#fff9dd] disabled:text-slate-300"
-                  ><FontAwesomeIcon icon={faArrowUp} /></button>
-                  <button
-                    type="button"
-                    aria-label={`${column.label} 뒤로 이동`}
-                    disabled={index === dayLookupColumns.length - 1}
-                    onClick={() => moveDayLookupColumn(index, index + 1)}
-                    className="min-h-[44px] min-w-[44px] rounded text-slate-700 hover:bg-[#fff9dd] disabled:text-slate-300"
-                  ><FontAwesomeIcon icon={faArrowDown} /></button>
-                </div>
-              </li>
-            ))}
-          </ol>
-          <div className="mt-3 flex flex-wrap justify-between gap-2">
-            <button type="button" className="min-h-[44px] rounded-lg border border-slate-300 px-3 text-sm font-bold" onClick={resetDayLookupColumns}>기본 순서</button>
-            <button type="button" className="min-h-[44px] rounded-lg bg-[#4F6228] px-4 text-sm font-bold text-white" onClick={() => setShowDayLookupColumnSettings(false)}>완료</button>
-          </div>
-        </ResponsiveDetailDialog>
-      )}
+      <ResponsiveDetailDialog
+        open={showDayLookupColumnSettings}
+        title="일자별조회 열 순서"
+        description="목록의 위쪽 열부터 표 왼쪽에 표시됩니다. 순서는 이 브라우저에 저장됩니다."
+        onOpenChange={setShowDayLookupColumnSettings}
+      >
+        <ol className="space-y-1.5">
+          {dayLookupColumns.map((column, index) => (
+            <li key={column.key} className="flex min-h-[48px] items-center justify-between gap-2 rounded-lg border border-[#e3dcc4] bg-white pl-3">
+              <span className="text-sm font-bold text-slate-800">{column.label}</span>
+              <div className="flex">
+                <button
+                  type="button"
+                  aria-label={`${column.label} 앞으로 이동`}
+                  disabled={index === 0}
+                  onClick={() => moveDayLookupColumn(index, index - 1)}
+                  className="min-h-[44px] min-w-[44px] rounded text-slate-700 hover:bg-[#fff9dd] disabled:text-slate-300"
+                ><FontAwesomeIcon icon={faArrowUp} /></button>
+                <button
+                  type="button"
+                  aria-label={`${column.label} 뒤로 이동`}
+                  disabled={index === dayLookupColumns.length - 1}
+                  onClick={() => moveDayLookupColumn(index, index + 1)}
+                  className="min-h-[44px] min-w-[44px] rounded text-slate-700 hover:bg-[#fff9dd] disabled:text-slate-300"
+                ><FontAwesomeIcon icon={faArrowDown} /></button>
+              </div>
+            </li>
+          ))}
+        </ol>
+        <div className="mt-3 flex flex-wrap justify-between gap-2">
+          <button type="button" className="min-h-[44px] rounded-lg border border-slate-300 px-3 text-sm font-bold" onClick={resetDayLookupColumns}>기본 순서</button>
+          <button type="button" className="min-h-[44px] rounded-lg bg-[#4F6228] px-4 text-sm font-bold text-white" onClick={() => setShowDayLookupColumnSettings(false)}>완료</button>
+        </div>
+      </ResponsiveDetailDialog>
     </div>
   );
 }
@@ -3731,16 +3729,14 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
               <p className="mt-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{statementMemos.teamMemo}</p>
             </details>
           )}
-          {memoEditor && activeTab === 'statement' && memoEditor.month === month && memoEditor.teamKey === statementTeamKey && (
-            <DailyAdvanceStatementMemo
-              key={JSON.stringify([month, statementTeamKey, memoEditor.workerId])}
-              {...memoEditor}
-              initialMemo={statementMemos.workerMemos.get(memoEditor.workerId) ?? ''}
-              onClose={() => setMemoEditor(null)}
-              onMemoChange={memo => statementMemos.updateWorkerMemo(memoEditor.workerId, memo)}
-              onSaved={() => toast.success('청구메모를 저장했습니다.')}
-            />
-          )}
+          <DailyAdvanceStatementMemo
+            editor={memoEditor && activeTab === 'statement' && memoEditor.month === month && memoEditor.teamKey === statementTeamKey
+              ? { ...memoEditor, initialMemo: statementMemos.workerMemos.get(memoEditor.workerId) ?? '' }
+              : null}
+            onClose={() => setMemoEditor(null)}
+            onMemoChange={statementMemos.updateWorkerMemo}
+            onSaved={() => toast.success('청구메모를 저장했습니다.')}
+          />
         </div>
       </div>
     </div>
