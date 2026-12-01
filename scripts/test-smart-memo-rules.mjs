@@ -37,6 +37,49 @@ try {
     const other = await client('memo-other');
     const dev = await client('memo-dev', { role: 'user', position: 'DEV', status: 'active' });
     const inactive = await client('memo-inactive', { role: 'user', status: 'suspended' });
+    const finance = await client('statement-finance', { role: 'FINANCE', status: 'active' });
+    const suspendedFinance = await client('statement-suspended-finance', { role: 'FINANCE', status: 'suspended' });
+    const anonymousApp = initializeApp({ apiKey: 'demo-key', projectId }, 'statement-anonymous');
+    apps.push(anonymousApp);
+    const anonymousDb = getFirestore(anonymousApp);
+    connectFirestoreEmulator(anonymousDb, host, Number(port));
+    const teamMemo = 'daily_advance_statement_memos/2026-09/teams/qa-team';
+    const workerMemos = teamMemo + '/workers';
+    const workerMemo = workerMemos + '/qa-worker';
+    const memoData = { memo: '가상 청구메모', updatedAt: serverTimestamp() };
+
+    await check('finance can save and list worker statement memos while preserving the legacy team memo', async () => {
+        await setDoc(doc(finance.db, workerMemo), memoData);
+        await setDoc(doc(finance.db, teamMemo), { ...memoData, memo: '가상 기존 팀 메모' });
+        await setDoc(doc(finance.db, workerMemos, 'qa-other-worker'), { ...memoData, memo: '가상 다른 작업자 메모' });
+        await updateDoc(doc(finance.db, workerMemo), { ...memoData, memo: '가상 수정 메모' });
+        const saved = await getDocsFromServer(collection(finance.db, workerMemos));
+        assert.deepEqual(saved.docs.map(entry => entry.data().memo).sort(), ['가상 다른 작업자 메모', '가상 수정 메모']);
+        assert.equal((await getDocFromServer(doc(finance.db, teamMemo))).data().memo, '가상 기존 팀 메모');
+    });
+    await check('worker statement memos are private to finance and require a valid memo and timestamp', async () => {
+        for (const firestore of [owner.db, suspendedFinance.db, anonymousDb]) {
+            await denied(getDocFromServer(doc(firestore, workerMemo)));
+            await denied(getDocsFromServer(collection(firestore, workerMemos)));
+            await denied(setDoc(doc(firestore, workerMemos, 'qa-no-access'), memoData));
+            await denied(updateDoc(doc(firestore, workerMemo), memoData));
+        }
+        for (const bad of [
+            { ...memoData, memo: 'a'.repeat(3001) },
+            { ...memoData, memo: 42 },
+            { memo: '가상 메모' },
+            { ...memoData, updatedAt: new Date('2026-01-01') },
+            { ...memoData, extra: true },
+        ]) {
+            await denied(setDoc(doc(finance.db, workerMemos, 'qa-invalid'), bad));
+            await denied(setDoc(doc(finance.db, workerMemo), bad));
+        }
+        await denied(setDoc(doc(finance.db, 'daily_advance_statement_memos/2026-13/teams/qa-team/workers/qa-worker'), memoData));
+        await denied(deleteDoc(doc(finance.db, workerMemo)));
+        await updateDoc(doc(finance.db, workerMemo), { ...memoData, memo: '' });
+        assert.equal((await getDocFromServer(doc(finance.db, workerMemo))).data().memo, '');
+    });
+
     await db.doc('smart_memos/private').set({ userId: owner.uid, title: '테스트 메모', scope: 'private' });
     await db.doc('smart_memos/public').set({ userId: owner.uid, title: '공통 테스트', scope: 'public' });
     const schedule = (uid, memoId = 'private', repeat = 'none') => saveMemoReminder(db, uid, { memoId, remindAt: due, repeat }, now);

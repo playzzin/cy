@@ -2,6 +2,7 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     // daily_advance_statement_memos/{month}/teams/{teamKey}: memo text and server update time.
+    // Subcollection workers/{workerKey}: worker-specific memo text (up to 3000) and server update time.
     // A reserved, short-lived identity reads as the selected user, never writes.
     function isPreviewIdentity() {
       return request.auth != null && (request.auth.uid.matches('^cy-preview-.*')
@@ -1849,6 +1850,12 @@ service cloud.firestore {
 
       allow get: if canReadFinance() && previewReadsAllowed();
       allow create, update: if !isPreviewIdentity() && canWriteFinance() && validStatementMemo();
+
+      match /workers/{workerKey} {
+        allow read: if canReadFinance() && previewReadsAllowed();
+        allow create, update: if !isPreviewIdentity() && canWriteFinance()
+          && workerKey.size() <= 1500 && validStatementMemo();
+      }
     }
 
     match /office_staff_payroll/{monthId} {
