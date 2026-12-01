@@ -1105,7 +1105,7 @@ const FreelancerPage: React.FC = () => {
                 <span className="freelancer-salary-legend-chip is-monthly">월급제</span>
                 <span className="freelancer-salary-legend-chip is-agency">용역팀</span>
                 <span className="freelancer-ledger-description">
-                    월별 금액은 전체법인 정산에 저장된 세전 금액입니다. 팀을 이동해도 이전 신고액은 당시 팀에서 조회하며, 수정값은 선택한 팀에만 반영됩니다.
+                    전체법인은 세전 금액, 전체 노무는 미신고로 표시합니다. 퇴사한 달에는 신고 결과를, 다음 달부터는 퇴사를 표시합니다. 이전 신고액은 정산 당시 팀에서 조회할 수 있습니다.
                 </span>
             </div>
 
@@ -1149,7 +1149,7 @@ const FreelancerPage: React.FC = () => {
                             if (headerText.includes('신고 잔액')) TH.classList.add('header-green');
                             if (headerText.includes('신고 가능 금액')) TH.classList.add('header-orange');
                         }}
-                        afterRenderer={(TD, row, _col, prop, _value, cellProperties) => {
+                        afterRenderer={(TD, row, _col, prop, value, cellProperties) => {
 
                             if (cellProperties?.isFooter) {
                                 TD.classList.add('ht-footer-row');
@@ -1159,6 +1159,19 @@ const FreelancerPage: React.FC = () => {
                             if (typeof prop !== 'string' || !/^m\d{2}$/.test(prop)) return;
 
                             const rowData = displayData[row];
+                            const statusLabel = rowData?.[`${prop}_statusLabel`];
+                            const hasAmount = toFiniteAmount(value) !== 0;
+                            if (statusLabel && (!hasAmount || statusLabel === '퇴사')) {
+                                const label = document.createElement('span');
+                                label.className = 'freelancer-month-status';
+                                label.textContent = statusLabel;
+                                if (hasAmount) {
+                                    TD.prepend(label);
+                                } else {
+                                    TD.classList.replace('htRight', 'htCenter');
+                                    TD.replaceChildren(label);
+                                }
+                            }
                             const salaryModel = normalizeSalaryModel(rowData?.[`${prop}_salaryModel`]);
 
                             TD.classList.remove('freelancer-salary-daily-cell', 'freelancer-salary-monthly-cell', 'freelancer-salary-agency-cell');

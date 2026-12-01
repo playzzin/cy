@@ -192,7 +192,7 @@ export const freelancerService = {
         const { teamService } = await import('./teamService');
         const { manpowerService } = await import('./manpowerService');
 
-        // 월별 신고 금액은 통합급여관리에서 "전체법인"으로 정산 저장한 세전 금액만 사용한다.
+        // 통합급여의 월별 지급 구분과 인력 마스터의 퇴사일을 함께 조회한다.
         const [freelancersRaw, paymentsRaw, allTeams, workersRaw, savedSettlements] = await Promise.all([
             this.getFreelancers(),
             this.getPayments(undefined, year),
