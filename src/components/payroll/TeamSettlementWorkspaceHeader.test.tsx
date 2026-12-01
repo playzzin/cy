@@ -4,6 +4,14 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { TeamMobileProvider } from '../team-mobile/TeamMobileUI';
 import { TeamSettlementWorkspaceHeader } from './TeamSettlementWorkspaceHeader';
 
+jest.mock('../common/YearMonthPicker', () => ({
+  YearMonthPicker: ({ value, onChange, disabled, ariaLabel }: {
+    value: string; onChange: (next: string) => void; disabled?: boolean; ariaLabel?: string;
+  }) => (
+    <input value={value} aria-label={ariaLabel} disabled={disabled} onChange={event => onChange(event.target.value)} />
+  ),
+}));
+
 test('확정 후 수정이 잠겨도 취소할 수 있고 처리 중에는 중복 취소를 막는다', () => {
   const onUnconfirm = jest.fn();
   const props = { teamName: '테스트팀', year: 2026, month: 9, confirmedAt: '2026-09-30T00:00:00.000Z', updatedAt: null,
@@ -27,8 +35,7 @@ test('고정 작업줄에서 연도를 넘어 월을 이동하며 저장 중에�
   const { rerender } = render(<TeamSettlementWorkspaceHeader {...props} />);
   fireEvent.click(screen.getByRole('button', { name: '이전 달' }));
   expect(onMonthChange).toHaveBeenCalledWith('2025-12');
-  fireEvent.click(screen.getByRole('textbox', { name: '정산월 직접 선택' }));
-  fireEvent.click(screen.getByRole('option', { name: /6월 2026/ }));
+  fireEvent.change(screen.getByRole('textbox', { name: '정산월 직접 선택' }), { target: { value: '2026-06' } });
   expect(onMonthChange).toHaveBeenLastCalledWith('2026-06');
   rerender(<TeamSettlementWorkspaceHeader {...props} saveState="saving" />);
   expect(screen.getByRole('button', { name: '다음 달' })).toBeDisabled();
@@ -64,7 +71,7 @@ test('모바일 정산은 같은 조회월 바에 팀과 월별 확정 상태를
     expect(bar.getByText('조회 중')).toBeInTheDocument();
     expect(bar.queryByText('미확정')).not.toBeInTheDocument();
     rerender(<TeamMobileProvider enabled><TeamSettlementWorkspaceHeader {...props} month={10} confirmedAt="2026-10-31" /></TeamMobileProvider>);
-    expect(bar.getByDisplayValue('2026년 10월')).toBeInTheDocument();
+    expect(bar.getByDisplayValue('2026-10')).toBeInTheDocument();
     expect(bar.getByText('확정')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '정산 상태와 실행 작업' })).not.toHaveTextContent('검증팀');
   } finally { window.matchMedia = original; }
