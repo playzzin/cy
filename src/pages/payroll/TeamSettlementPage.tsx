@@ -2943,7 +2943,7 @@ export const TeamSettlementPage: React.FC = () => {
                               <th scope="col" className="text-center px-2 py-2 border">상세</th>
                             </tr>
                           </thead>
-                          <tbody role="rowgroup">
+                          <tbody>
                             {siteSummaries.map((site) => {
                               const siteKey = `${line.id}__${site.key}`;
                               const isSiteExpanded = accordion.isOpen([...linePath, siteKey]);
@@ -3037,7 +3037,7 @@ export const TeamSettlementPage: React.FC = () => {
                                                   <th scope="col" className="text-right px-2 py-2 border">{lineIsSupportOrigin ? '노임총액' : '금액'}</th>
                                                 </tr>
                                               </thead>
-                                              <tbody role="rowgroup">
+                                              <tbody>
                                                 {workerSummaries.map((w) => {
                                                   const avgUnit = safeAverage(w.amount, w.manDay);
                                                   return (
