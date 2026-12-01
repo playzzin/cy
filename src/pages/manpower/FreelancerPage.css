@@ -38,6 +38,7 @@
 .freelancer-page-container .htCore .htRight { font-weight: 650; }
 .freelancer-page-container .htCore .freelancer-name-cell { font-weight: 700; }
 .freelancer-page-container .htCore .ht-total-red { color: #172b46; font-weight: 700; }
+.freelancer-page-container .freelancer-month-status { display: block; color: #475569; font-size: 12px; font-weight: 600; line-height: 1.2; }
 .freelancer-page-container .htCore td.freelancer-salary-daily-cell { color: #8e542c; box-shadow: inset 0 -2px #fed7aa; }
 .freelancer-page-container .htCore td.freelancer-salary-monthly-cell { color: #3d6188; box-shadow: inset 0 -2px #bfdbfe; }
 .freelancer-page-container .htCore td.freelancer-salary-agency-cell { color: #6d5691; box-shadow: inset 0 -2px #ddd6fe; }

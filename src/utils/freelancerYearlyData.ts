@@ -1,5 +1,6 @@
 import type { Freelancer, FreelancerPayment } from '../types/freelancer';
 import type { MonthlyPayrollSettlement } from '../services/monthlyPayrollSettlementService';
+import { isEmploymentDate } from './workerEmploymentPeriod';
 
 interface WorkerMaster extends Partial<Omit<Freelancer, 'status'>> {
     status?: string;
@@ -7,6 +8,7 @@ interface WorkerMaster extends Partial<Omit<Freelancer, 'status'>> {
     payType?: string;
     idNumber?: string;
     gridNo?: number;
+    retirementDate?: string | null;
 }
 interface TeamMaster {
     id?: string;
@@ -21,6 +23,7 @@ interface TeamBucket {
     name: string;
     amounts: Record<number, number>;
     salaryModels: Record<number, string>;
+    laborMonths: Set<number>;
     payments: FreelancerPayment[];
 }
 
@@ -83,27 +86,34 @@ export function buildFreelancerYearlyRows(
         const key = freelancerReportRowKey({ id: workerId, teamId });
         let bucket = buckets.get(key);
         if (!bucket) {
-            bucket = { workerId, teamId, name, teamName, amounts: {}, salaryModels: {}, payments: [] };
+            bucket = { workerId, teamId, name, teamName, amounts: {}, salaryModels: {}, laborMonths: new Set(), payments: [] };
             buckets.set(key, bucket);
         }
         return bucket;
     };
 
+    const yearMonthPattern = new RegExp(`^${year}-(0[1-9]|1[0-2])$`);
     settlements.forEach(settlement => settlement.rows.forEach(row => {
-        if (row.manualInput?.allocationMode !== 'corporate') return;
+        const allocationMode = row.manualInput?.allocationMode;
+        if (allocationMode !== 'corporate' && allocationMode !== 'labor') return;
         const period = text(row.yearMonth || settlement.yearMonth);
-        if (!new RegExp(`^${year}-(0[1-9]|1[0-2])$`).test(period)) return;
+        if (!yearMonthPattern.test(period)) return;
         const month = Number(period.slice(5, 7));
         const workerId = normalizeWorker(row.workerId);
         const sourceAmount = amount(row.invoiceGrossAmount === undefined ? row.grossAmount : row.invoiceGrossAmount);
-        if (!workerId || sourceAmount <= 0) return;
+        if (!workerId || (allocationMode === 'corporate' && sourceAmount <= 0)) return;
         const teamId = normalizeTeam(row.teamId || settlement.teamId);
         const bucket = ensureBucket(workerId, teamId, row.workerName, row.teamName || settlement.teamName);
+        if (allocationMode === 'labor') {
+            bucket.laborMonths.add(month);
+            return;
+        }
         bucket.amounts[month] = (bucket.amounts[month] || 0) + sourceAmount;
         bucket.salaryModels[month] = salaryModel(row.salaryModel, bucket.salaryModels[month]);
     }));
 
-    const savedBuckets = Array.from(buckets.values());
+    // 팀이 없는 기존 수기 신고의 귀속은 전체법인 신고 이력으로 판단한다.
+    const savedBuckets = Array.from(buckets.values()).filter(bucket => Object.keys(bucket.amounts).length > 0);
     const resolvePaymentTeam = (payment: FreelancerPayment, workerId: string): string => {
         if (text(payment.teamId)) return normalizeTeam(payment.teamId);
         const history = savedBuckets.filter(bucket => bucket.workerId === workerId);
@@ -136,6 +146,8 @@ export function buildFreelancerYearlyRows(
         const master = masterById.get(bucket.workerId);
         const team = teamById.get(bucket.teamId);
         const baseSalaryModel = salaryModel(master?.salaryModel, master?.payType);
+        const retirementDate = text(master?.retirementDate);
+        const retirementMonth = isEmploymentDate(retirementDate) ? retirementDate.slice(0, 7) : '';
         const sortedPayments = [...bucket.payments].sort((a, b) => b.month - a.month || a.id.localeCompare(b.id));
         const summaries = sortedPayments.filter(payment => ['performanceBonus', 'reportingBalance', 'reportableAmount', 'depositDate', 'memo', 'dailyRate']
             .some(key => Object.prototype.hasOwnProperty.call(payment, key)));
@@ -170,6 +182,12 @@ export function buildFreelancerYearlyRows(
             row[`${key}_sourceAmount`] = sourceAmount;
             row[`${key}_id`] = override?.id || sortedPayments.find(payment => payment.month === month)?.id || null;
             row[`${key}_salaryModel`] = row[key] > 0 ? salaryModel(bucket.salaryModels[month], baseSalaryModel) : '';
+            const period = `${year}-${key.slice(1)}`;
+            if (retirementMonth && period > retirementMonth) {
+                row[`${key}_statusLabel`] = '퇴사';
+            } else if (period === retirementMonth || bucket.laborMonths.has(month)) {
+                row[`${key}_statusLabel`] = '미신고';
+            }
             if (bucket.salaryModels[month]) row.salaryModel = bucket.salaryModels[month];
             row.total += row[key];
         }
