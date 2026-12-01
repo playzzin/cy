@@ -81,6 +81,7 @@ it('CEO 새로고침은 최신 일보 구분을 요청하고 정산 표를 도�
 });
 beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  Element.prototype.scrollIntoView = jest.fn();
 });
 beforeEach(() => {
   jest.useFakeTimers('modern');
@@ -195,6 +196,15 @@ it('다른 월의 응답을 받으면 정산 금액과 청구서 버튼을 표�
   expect(await screen.findByRole('alert')).toHaveTextContent('선택한 팀과 월에 해당하는 정산을 받지 못했습니다.');
   expect(screen.queryByRole('button', { name: '대납청구서 보기' })).not.toBeInTheDocument();
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+it('정산 항목 바로가기는 현재 정산의 매출·공제·메모 제목 위치와 연결된다', async () => {
+  render(<TeamSettlementPage />);
+  const links = within(await screen.findByRole('navigation', { name: '정산 항목 바로가기' }));
+  for (const [name, id] of [['매출·매입', 'settlement-transactions'], ['공제·추가', 'settlement-deductions'], ['정산 메모', 'settlement-memo']]) {
+    expect(links.getByRole('link', { name })).toHaveAttribute('href', `#${id}`);
+    expect(document.getElementById(id)).toHaveAttribute('tabindex', '-1');
+  }
 });
 
 it('PC 조회월 전환에서 이전 금액을 감추고 실패한 월을 재조회한다', async () => {
@@ -317,7 +327,6 @@ it('누락된 카드와 주고받는 경비를 알리고 조회만으로 저장 
     { id: 'in', yearMonth: '2026-08', status: 'charged', claimType: 'teamCharge', payerTeamId: 'own', chargeToTeamId: 'other', amount: 500, category: 'meal' }
   ]);
   render(<TeamSettlementPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '8월' }));
   fireEvent.click(await screen.findByRole('button', { name: /^정산 검증/ }));
   const status = within(await screen.findByRole('status', { name: '경비 원본 검증' }));
   await waitFor(() => expect(status.getByText('카드비 낼 금액 1건이 저장 정산에 없습니다.')).toBeVisible());
@@ -357,7 +366,6 @@ it('같은 차량의 청구 두 건을 상세에서 한 번씩만 합산해 차�
   jest.mocked(teamSettlementService.getTeamSettlement).mockResolvedValue(saved);
   require('../../services/vehicleBillingService').vehicleBillingService.getBillingsByMonth.mockResolvedValue(billings);
   render(<TeamSettlementPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '8월' }));
   fireEvent.click(await screen.findByRole('button', { name: /^정산 검증/ }));
   await waitFor(() => expect(within(screen.getByRole('status', { name: '경비 원본 검증' })).getByText('경비 원본과 저장 내역이 일치합니다.')).toBeVisible());
   await screen.findByRole('group', { name: '경비 합계' });
@@ -595,7 +603,8 @@ it('도급·직영 금액은 빈칸으로 시작하고 직접 입력 후 저장�
   inputs.forEach(input => { expect(input).toHaveValue(''); expect(input).toHaveAttribute('placeholder', '금액 입력'); });
   fireEvent.change(inputs[0], { target: { value: '600000' } });
   fireEvent.change(inputs[1], { target: { value: '900000' } });
-  expect(screen.getByText('정산 검증 완료')).toBeVisible();
+  expect(await screen.findByRole('button', { name: '정산 검증 0건' })).toBeVisible();
+  expect(screen.getByRole('button', { name: '정산 누락 0건' })).toBeVisible();
   expect(screen.getByRole('table', { name: '현장별 쓰꾸미' })).toHaveTextContent('300,000원');
   fireEvent.click(screen.getByRole('button', { name: '변경사항 저장' }));
   await waitFor(() => expect(teamSettlementService.saveTeamSettlement).toHaveBeenCalledWith(expect.objectContaining({
@@ -784,7 +793,6 @@ it('숙소 상세는 주소별 합계를 보여주고 더상세에서 전기·�
     ]
   }]);
   render(<TeamSettlementPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '8월' }));
   fireEvent.click(await screen.findByRole('button', { name: /^정산 검증/ }));
   await waitFor(() => expect(within(screen.getByRole('status', { name: '경비 원본 검증' })).getByText('경비 원본과 저장 내역이 일치합니다.')).toBeVisible());
   fireEvent.click(within(getAdjustmentRow('숙소 전체')).getByRole('button', { name: '상세' }));
@@ -824,7 +832,6 @@ it('공제의 인원별 청구금액·소개비가 대납청구서와 일치하�
     { month: '2026-08', teamKey: 'own', workerId: 'person', amount: 120000 }
   ]);
   render(<TeamSettlementPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '8월' }));
   const table = await screen.findByRole('table', { name: '대납청구비 요약' });
   expect(within(table).getByRole('row', { name: /^인력소개비 1명 120,000원/ })).toBeVisible();
   expect(within(table).getByRole('row', { name: /^일급제 1공수 100,000원/ })).toBeVisible();
@@ -884,7 +891,7 @@ it('정산누락과 정산검증은 상호 배타적으로 열고 동일한 누�
   saved.deductions = [{ id: 'unknown-card', source: 'auto', origin: 'card_billing', category: '이전 카드', amount: 1000 }];
   jest.mocked(teamSettlementService.getTeamSettlement).mockResolvedValue(saved);
   render(<TeamSettlementPage />);
-  const missing = await screen.findByRole('button', { name: '정산누락 1건 확인 필요' });
+  const missing = await screen.findByRole('button', { name: '정산 누락 1건 확인 필요' });
   const validation = screen.getByRole('button', { name: /^정산 검증/ });
   expect(missing).toHaveAttribute('aria-expanded', 'false');
   expect(validation).toHaveAttribute('aria-expanded', 'false');
@@ -941,9 +948,8 @@ it('누락 오류로 확정을 막고 첫 오류로 이동하면 접힌 정산�
   saved.sales = [{ id: 'missing', source: 'auto', origin: 'daily_report', kind: '직영', siteName: '확정 검증 현장', manDay: 1, amount: 0 }];
   jest.mocked(teamSettlementService.getTeamSettlement).mockResolvedValue(saved);
   require('sweetalert2').fire.mockResolvedValue({ isConfirmed: true });
-  Element.prototype.scrollIntoView = jest.fn();
   render(<TeamSettlementPage />);
-  const missing = await screen.findByRole('button', { name: '정산누락 1건 확인 필요' });
+  const missing = await screen.findByRole('button', { name: '정산 누락 1건 확인 필요' });
   await waitFor(() => expect(screen.getByRole('button', { name: '저장 후 확정' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: '저장 후 확정' }));
   await waitFor(() => expect(missing).toHaveAttribute('aria-expanded', 'true'));
@@ -962,8 +968,9 @@ it('지원단가 누락과 같은 지원건의 0원 오류는 한 번만 보여�
     outgoing: { items: [] }, incoming: { items: [{ siteId: 'site', siteName: '담당 현장', workerTeamId: 'visitor', workerTeamName: '지원 방문팀', supportRate: 0, manDay: 2 }] }
   }]);
   render(<TeamSettlementPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '정산누락 2건 확인 필요' }));
-  const missing = within(screen.getByRole('region', { name: '정산누락' }));
+  fireEvent.click(await screen.findByRole('button', { name: '지원단가 미등록 1건' }));
+  const missing = within(screen.getByRole('region', { name: '정산 누락' }));
+  await waitFor(() => expect(document.activeElement).toHaveAttribute('id', 'settlement-rate-validation'));
   expect(missing.getByText('현장 지원단가 미등록')).toBeVisible();
   expect(missing.getAllByText(/매입의 공수는 있지만/)).toHaveLength(1);
   expect(missing.getByText(/별도 누락 현장.*매입의 공수는 있지만/)).toBeVisible();
