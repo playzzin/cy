@@ -13,6 +13,7 @@ import { useTeamSettlementAccess } from '../../hooks/useTeamSettlementAccess';
 jest.mock('../../hooks/useTeamSettlementAccess', () => ({ useTeamSettlementAccess: jest.fn() }));
 
 jest.mock('../../components/common/CompanyTeamSelector', () => ({ __esModule: true, default: () => null, readCompanyTeamOrder: () => [] }));
+jest.mock('../../components/common/YearMonthPicker', () => ({ YearMonthPicker: () => null }));
 jest.mock('../../services/teamService', () => ({ teamService: { getTeams: jest.fn().mockResolvedValue([{ id: 'own', name: '조회팀', companyId: 'company', type: '시공팀' }]) } }));
 jest.mock('../../services/companyService', () => ({ companyService: { getCompaniesByType: jest.fn().mockResolvedValue([{ id: 'company', name: '시공사' }]) } }));
 // The leader's ordinary report query has no visiting workers or other teams.
