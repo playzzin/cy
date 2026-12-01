@@ -102,6 +102,32 @@ it('다른 연도와 전체법인 이외 정산은 신고액에 포함하지 않
     expect(freelancers[0]).toMatchObject({ m08: 100.5, m09: 0, total: 100.5 });
 });
 
+it('전체 노무만 저장된 작업자도 정산 당시 팀에 미신고로 표시하고 신고액에는 합산하지 않는다', async () => {
+    const labor = settlement(11, 'b', 900, 'labor-only');
+    labor.rows[0].manualInput.allocationMode = 'labor';
+    (monthlyPayrollSettlementService.getSettlementsByYear as jest.Mock).mockResolvedValue([labor]);
+
+    const { freelancers } = await freelancerService.getFreelancerYearlyData(2026);
+    expect(freelancers.find(row => row.id === 'labor-only')).toMatchObject({
+        teamId: 'b', isSettlementOnly: true, m11: 0, m11_statusLabel: '미신고', total: 0,
+    });
+    expect(freelancers.find(row => row.id === 'worker').m11_statusLabel).toBeUndefined();
+});
+
+it.each([180_000, 0])('11월 20일 퇴사자의 11월 신고액 %i와 12월 퇴사 표시를 구분한다', async grossAmount => {
+    (manpowerService.getWorkers as jest.Mock).mockResolvedValue([
+        { id: 'worker', name: '검증 작업자', status: '퇴사', retirementDate: '2026-11-20' },
+    ]);
+    (monthlyPayrollSettlementService.getSettlementsByYear as jest.Mock).mockResolvedValue([settlement(11, 'a', grossAmount)]);
+
+    const { freelancers: currentYear } = await freelancerService.getFreelancerYearlyData(2026);
+    expect(currentYear[0]).toMatchObject({ m11: grossAmount, m11_statusLabel: '미신고', m12: 0, m12_statusLabel: '퇴사', total: grossAmount });
+    expect(currentYear[0].m10_statusLabel).toBeUndefined();
+
+    const { freelancers: nextYear } = await freelancerService.getFreelancerYearlyData(2027);
+    expect(nextYear[0]).toMatchObject({ m01: 0, m01_statusLabel: '퇴사', m12_statusLabel: '퇴사', total: 0 });
+});
+
 it('인력과 프리랜서 문서 ID가 달라도 공통 legacyId로 저장본을 연결한다', async () => {
     (manpowerService.getWorkers as jest.Mock).mockResolvedValue([{ id: 'manpower-worker', legacyId: 'old-worker', name: '검증 작업자' }]);
     (monthlyPayrollSettlementService.getSettlementsByYear as jest.Mock).mockResolvedValue([
