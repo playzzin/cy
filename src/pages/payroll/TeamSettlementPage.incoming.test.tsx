@@ -203,7 +203,7 @@ it('정산 항목 바로가기는 현재 정산의 매출·공제·메모 제목
   const links = within(await screen.findByRole('navigation', { name: '정산 항목 바로가기' }));
   for (const [name, id] of [['매출·매입', 'settlement-transactions'], ['공제·추가', 'settlement-deductions'], ['정산 메모', 'settlement-memo']]) {
     expect(links.getByRole('link', { name })).toHaveAttribute('href', `#${id}`);
-    expect(document.getElementById(id)).toHaveAttribute('tabindex', '-1');
+    expect(window.document.getElementById(id)).toHaveAttribute('tabindex', '-1');
   }
 });
 
@@ -970,7 +970,7 @@ it('지원단가 누락과 같은 지원건의 0원 오류는 한 번만 보여�
   render(<TeamSettlementPage />);
   fireEvent.click(await screen.findByRole('button', { name: '지원단가 미등록 1건' }));
   const missing = within(screen.getByRole('region', { name: '정산 누락' }));
-  await waitFor(() => expect(document.activeElement).toHaveAttribute('id', 'settlement-rate-validation'));
+  await waitFor(() => expect(window.document.activeElement).toHaveAttribute('id', 'settlement-rate-validation'));
   expect(missing.getByText('현장 지원단가 미등록')).toBeVisible();
   expect(missing.getAllByText(/매입의 공수는 있지만/)).toHaveLength(1);
   expect(missing.getByText(/별도 누락 현장.*매입의 공수는 있지만/)).toBeVisible();
