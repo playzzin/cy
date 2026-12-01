@@ -367,7 +367,8 @@
     font-size: 12px;
   }
   .team-settlement-page table:is([data-compact="support"], [data-compact="transaction"]) > tbody > tr > td[data-label] input:not(:focus) {
-    font-size: 12px;
+    --tm-input-font-size: 12px;
+    font-size: var(--tm-input-font-size);
     font-variant-numeric: tabular-nums;
   }
   .team-settlement-page table:is([data-compact="support"], [data-compact="transaction"]) > tbody > tr > td[data-label="비고"]::before,
