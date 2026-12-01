@@ -41,6 +41,8 @@ export interface IdentityDocumentAnalysis {
   documentType: IdentityDocumentType;
   documentLabel: string;
   crop: IdentityCropBox;
+  autoPerspectiveQuad?: IdentityPerspectiveQuad;
+  containsMultipleDocuments?: boolean;
   correctionMode?: IdentityCorrectionMode;
   perspectiveQuad?: IdentityPerspectiveQuad;
   confidence: number;
@@ -72,6 +74,7 @@ export interface IdentityRegistrationAnalysis {
   name: string;
   idNumber: string;
   address: string;
+  mixedIdentities?: boolean;
 }
 
 export interface IdentityAnalysisProgress {
