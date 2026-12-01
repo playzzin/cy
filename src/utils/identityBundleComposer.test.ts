@@ -10,6 +10,7 @@ import {
   isValidIdentityPerspectiveQuad,
   mapIdentityPerspectivePoint,
 } from './identityBundleComposer';
+import type { IdentityPerspectiveQuad } from '../types/identityBundle';
 
 describe('identityBundleComposer', () => {
   it('고화질 출력의 최대 규격을 유지한다', () => {
@@ -127,6 +128,23 @@ describe('identityBundleComposer', () => {
 
     expect(quad).toEqual(manualQuad);
     expect(isValidIdentityPerspectiveQuad(quad)).toBe(true);
+  });
+
+  it('자동 모서리가 문서 영역과 일치하면 기울기를 보존하고 안전 여백을 더한다', () => {
+    const autoPerspectiveQuad: IdentityPerspectiveQuad = [
+      { x: 0.18, y: 0.22 }, { x: 0.74, y: 0.15 }, { x: 0.83, y: 0.70 }, { x: 0.12, y: 0.78 },
+    ];
+    const document = { crop: { x: 0.12, y: 0.15, width: 0.71, height: 0.63 }, confidence: 0.92, warnings: [], autoPerspectiveQuad };
+    const padded = getIdentityDocumentQuadForOutput(document);
+    expect(padded[0].x).toBeLessThan(autoPerspectiveQuad[0].x);
+    expect(padded[0].y).toBeGreaterThan(padded[1].y);
+    expect(padded[2].x).toBeGreaterThan(autoPerspectiveQuad[2].x);
+    expect(getIdentityDocumentQuadForOutput({ ...document, containsMultipleDocuments: true }))
+      .toEqual(cropBoxToIdentityQuad({ x: 0, y: 0, width: 1, height: 1 }));
+    expect(getIdentityDocumentQuadForOutput({ ...document, warnings: ['문서 모서리 잘림'] }))
+      .toEqual(cropBoxToIdentityQuad({ x: 0, y: 0, width: 1, height: 1 }));
+    expect(getIdentityDocumentQuadForOutput({ ...document, crop: { x: 0.31, y: 0.31, width: 0.38, height: 0.38 } }))
+      .toEqual(cropBoxToIdentityQuad({ x: 0, y: 0, width: 1, height: 1 }));
   });
 
   it('교차되거나 면적이 지나치게 작은 원근 사각형을 거부한다', () => {

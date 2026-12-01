@@ -1,6 +1,7 @@
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../config/firebase';
 import { aiSettingsService } from './aiSettingsService';
+import { getIdentityDocumentQuadForOutput, readIdentityAutoQuad, renderIdentityDocumentForAnalysis } from '../utils/identityBundleComposer';
 import type {
   AnalyzeIdentityDocumentFileInput,
   AnalyzeIdentityDocumentsInput,
@@ -29,6 +30,7 @@ const MAX_ANALYSIS_EDGE = 1800;
 const ANALYSIS_JPEG_QUALITY = 0.86;
 const MAX_CONCURRENT_BATCHES = 2;
 const ANALYSIS_TIMEOUT_MS = 300_000;
+const MATCHING_CONFIDENCE = 0.72;
 
 const clamp = (value: unknown, fallback = 0): number => {
   const number = Number(value);
@@ -60,11 +62,11 @@ const blobToBase64 = (blob: Blob, fileName: string): Promise<string> => new Prom
   reader.readAsDataURL(blob);
 });
 
-const canvasToBlob = (canvas: HTMLCanvasElement, fileName: string): Promise<Blob> => new Promise((resolve, reject) => {
+const canvasToBlob = (canvas: HTMLCanvasElement, fileName: string, quality: number): Promise<Blob> => new Promise((resolve, reject) => {
   canvas.toBlob(
     (blob) => blob ? resolve(blob) : reject(new Error(`${fileName}: 이미지 축소에 실패했습니다.`)),
     'image/jpeg',
-    ANALYSIS_JPEG_QUALITY,
+    quality,
   );
 });
 
@@ -82,7 +84,7 @@ const loadImage = (file: File): Promise<HTMLImageElement> => new Promise((resolv
   image.src = url;
 });
 
-const prepareFile = async (file: File, fileIndex: number): Promise<AnalyzeIdentityDocumentFileInput> => {
+const renderWholePhoto = async (file: File): Promise<HTMLCanvasElement> => {
   const image = await loadImage(file);
   const scale = Math.min(1, MAX_ANALYSIS_EDGE / Math.max(image.naturalWidth, image.naturalHeight));
   const canvas = document.createElement('canvas');
@@ -93,7 +95,40 @@ const prepareFile = async (file: File, fileIndex: number): Promise<AnalyzeIdenti
   context.fillStyle = '#ffffff';
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
-  const blob = await canvasToBlob(canvas, file.name);
+  return canvas;
+};
+
+const enhanceForReading = (canvas: HTMLCanvasElement): void => {
+  const context = canvas.getContext('2d');
+  if (!context) return;
+  const image = context.getImageData(0, 0, canvas.width, canvas.height);
+  const { data } = image;
+  const grayscale = new Uint8Array(data.length / 4);
+  const histogram = new Uint32Array(256);
+  for (let pixel = 0; pixel < grayscale.length; pixel++) {
+    const offset = pixel * 4;
+    const value = Math.round(data[offset] * 0.299 + data[offset + 1] * 0.587 + data[offset + 2] * 0.114);
+    grayscale[pixel] = value;
+    histogram[value]++;
+  }
+  const percentile = (fraction: number): number => {
+    let sum = 0;
+    return histogram.findIndex((count) => (sum += count) >= grayscale.length * fraction);
+  };
+  const dark = percentile(0.05);
+  const light = percentile(0.95);
+  const width = Math.max(90, light - dark);
+  for (let pixel = 0; pixel < grayscale.length; pixel++) {
+    const adjusted = Math.round((grayscale[pixel] - dark) * 255 / width);
+    data[pixel * 4] = data[pixel * 4 + 1] = data[pixel * 4 + 2] = adjusted;
+  }
+  context.putImageData(image, 0, 0);
+};
+
+const prepareFile = async (file: File, fileIndex: number, analysis?: IdentityDocumentAnalysis, enhanced = false): Promise<AnalyzeIdentityDocumentFileInput> => {
+  const canvas = analysis ? await renderIdentityDocumentForAnalysis(file, analysis, MAX_ANALYSIS_EDGE) : await renderWholePhoto(file);
+  if (enhanced) enhanceForReading(canvas);
+  const blob = await canvasToBlob(canvas, file.name, analysis ? 0.92 : ANALYSIS_JPEG_QUALITY);
   return {
     fileIndex,
     originalFileName: file.name,
@@ -110,6 +145,9 @@ const normalizeDocument = (value: IdentityDocumentAnalysis): IdentityDocumentAna
   const width = Math.max(0.05, Math.min(1 - x, clamp(cropSource.width, 1)));
   const height = Math.max(0.05, Math.min(1 - y, clamp(cropSource.height, 1)));
   const documentType = DOCUMENT_TYPES.has(source.documentType) ? source.documentType : 'OTHER_ID';
+  const containsMultipleDocuments = source.containsMultipleDocuments === true;
+  const warnings = Array.isArray(source.warnings) ? source.warnings.map((warning) => String(warning || '').trim()).filter(Boolean).slice(0, 8) : [];
+  if (containsMultipleDocuments) warnings.push('한 사진에 여러 문서가 있어 원본 전체를 유지했습니다.');
   return {
     fileIndex: Math.max(0, Math.floor(Number(source.fileIndex) || 0)),
     originalFileName: String(source.originalFileName || ''),
@@ -124,19 +162,51 @@ const normalizeDocument = (value: IdentityDocumentAnalysis): IdentityDocumentAna
     documentType,
     documentLabel: String(source.documentLabel || '기타 신분증').trim().slice(0, 80),
     crop: { x, y, width, height },
+    autoPerspectiveQuad: readIdentityAutoQuad(source.autoPerspectiveQuad),
+    ...(containsMultipleDocuments ? { containsMultipleDocuments } : {}),
     confidence: clamp(source.confidence),
     matchingConfidence: clamp(source.matchingConfidence),
-    warnings: Array.isArray(source.warnings)
-      ? source.warnings.map((warning) => String(warning || '').trim()).filter(Boolean).slice(0, 8)
-      : [],
+    warnings,
   };
 };
 
-const normalizeRegistration = (value: IdentityRegistrationAnalysis | undefined): IdentityRegistrationAnalysis => ({
-  name: String(value?.name || '').trim().slice(0, 80),
-  idNumber: String(value?.idNumber || '').trim().slice(0, 40),
-  address: String(value?.address || '').trim().slice(0, 240),
-});
+const normalizeRegistration = (value: IdentityRegistrationAnalysis | undefined): IdentityRegistrationAnalysis => {
+  const digits = String(value?.idNumber || '').normalize('NFKC').replace(/[\s\-‐‑‒–—−]/g, '');
+  return {
+    name: String(value?.name || '').trim().slice(0, 80),
+    idNumber: /^\d{13}$/.test(digits) ? `${digits.slice(0, 6)}-${digits.slice(6)}` : '',
+    address: String(value?.address || '').trim().slice(0, 240),
+    ...(value?.mixedIdentities === true ? { mixedIdentities: true } : {}),
+  };
+};
+
+const comparisonValue = (value: string): string => value.normalize('NFKC').toUpperCase().replace(/[\s-]+/g, '');
+
+export interface IdentityRegistrationDocumentInput { file: File; analysis: IdentityDocumentAnalysis }
+export interface IdentityRegistrationDocumentResult extends IdentityRegistrationAnalysis { addressConflict: boolean }
+
+export const combineIdentityRegistrationReads = (readings: IdentityRegistrationAnalysis[]): IdentityRegistrationDocumentResult => {
+  if (readings.some(reading => reading.mixedIdentities)) throw new Error('한 사진에 서로 다른 사람의 문서가 있습니다. 묶음 구성을 먼저 확인해 주세요.');
+  const values = (field: 'name' | 'idNumber' | 'address') => {
+    const index = new Map<string, string>();
+    for (const reading of readings) {
+      const value = reading[field];
+      const key = field === 'address' ? value.normalize('NFKC').trim().replace(/\s+/g, ' ') : comparisonValue(value);
+      if (key && !index.has(key)) index.set(key, value);
+    }
+    return index;
+  };
+  const names = values('name');
+  const numbers = values('idNumber');
+  const addresses = values('address');
+  if (names.size > 1 || numbers.size > 1) throw new Error('문서별 이름 또는 번호가 서로 다릅니다. 원본과 묶음 구성을 확인해 주세요.');
+  return {
+    name: names.values().next().value || '',
+    idNumber: numbers.values().next().value || '',
+    address: addresses.size === 1 ? addresses.values().next().value || '' : '',
+    addressConflict: addresses.size > 1,
+  };
+};
 
 const getErrorMessage = (error: unknown): string => {
   const message = error instanceof Error ? error.message : String(error || '');
@@ -212,7 +282,35 @@ export const identityBundleService = {
       try {
         const prepared = await Promise.all(batch.map(({ file, fileIndex }) => prepareFile(file, fileIndex)));
         const response = await callable({ sessionId, files: prepared, mode: 'GROUPING' });
-        documents.push(...(response.data.documents || []).map(normalizeDocument));
+        const detected = (response.data.documents || []).map(normalizeDocument);
+        const retry = batch.flatMap(({ file, fileIndex }) => {
+          const document = detected.find(row => row.fileIndex === fileIndex);
+          if (!document || document.containsMultipleDocuments || (document.personName && document.matchingConfidence >= MATCHING_CONFIDENCE)) return [];
+          const quad = getIdentityDocumentQuadForOutput(document);
+          if (quad.every((point) => (point.x === 0 || point.x === 1) && (point.y === 0 || point.y === 1))) return [];
+          return [{ file, document }];
+        });
+        if (retry.length) {
+          try {
+            const crops = await Promise.all(retry.map(({ file, document }) => prepareFile(file, document.fileIndex, document, true)));
+            const second = await callable({ sessionId, files: crops, mode: 'GROUPING' });
+            const rereadByIndex = new Map((second.data.documents || []).map(normalizeDocument).map(row => [row.fileIndex, row]));
+            for (const { document } of retry) {
+              const reread = rereadByIndex.get(document.fileIndex);
+              if (!reread?.personName || reread.containsMultipleDocuments || reread.matchingConfidence < MATCHING_CONFIDENCE) continue;
+              if (document.personName && comparisonValue(document.personName) !== comparisonValue(reread.personName)) {
+                document.personName = '';
+                document.warnings.push('두 판독 결과의 이름이 다릅니다. 원본 이름을 확인해 주세요.');
+                continue;
+              }
+              document.personName = reread.personName;
+              document.matchingConfidence = reread.matchingConfidence;
+            }
+          } catch {
+            // Retain the first result when optional enhanced reading is unavailable.
+          }
+        }
+        documents.push(...detected);
       } catch (error) {
         throw new Error(getErrorMessage(error));
       } finally {
@@ -231,8 +329,8 @@ export const identityBundleService = {
     return documents.sort((left, right) => left.fileIndex - right.fileIndex);
   },
 
-  async analyzeRegistrationPreview(file: File): Promise<IdentityRegistrationAnalysis> {
-    this.validateFiles([file]);
+  async analyzeRegistrationDocuments(sources: IdentityRegistrationDocumentInput[]): Promise<IdentityRegistrationDocumentResult> {
+    this.validateFiles(sources.map(source => source.file));
     aiSettingsService.assertPathEnabled('/database/identity-bundle', '신분증 묶음사진 인적정보 분석');
 
     const callable = httpsCallable<AnalyzeIdentityDocumentsInput, AnalyzeIdentityDocumentsResult>(
@@ -241,13 +339,24 @@ export const identityBundleService = {
       { timeout: ANALYSIS_TIMEOUT_MS },
     );
     try {
-      const prepared = await prepareFile(file, 0);
-      const response = await callable({
-        sessionId: createSessionId(),
-        files: [prepared],
-        mode: 'REGISTRATION',
-      });
-      return normalizeRegistration(response.data.registration);
+      const sessionId = createSessionId();
+      const read = async ({ file, analysis }: IdentityRegistrationDocumentInput, enhanced = false) => {
+        const prepared = await prepareFile(file, analysis.fileIndex, analysis, enhanced);
+        const response = await callable({ sessionId, files: [prepared], mode: 'REGISTRATION' });
+        return normalizeRegistration(response.data.registration);
+      };
+      const results: IdentityRegistrationAnalysis[] = [];
+      for (let i = 0; i < sources.length; i += MAX_CONCURRENT_BATCHES) {
+        const reads = await Promise.all(sources.slice(i, i + MAX_CONCURRENT_BATCHES).map(async (source) => {
+          const color = await read(source);
+          const hasNumber = ['RESIDENT_CARD', 'DRIVERS_LICENSE', 'FOREIGN_REGISTRATION'].includes(source.analysis.documentType);
+          if (color.mixedIdentities || source.analysis.containsMultipleDocuments || (color.name && (!hasNumber || color.idNumber))) return [color];
+          const improved = await read(source, true).catch(() => undefined);
+          return improved ? [color, improved] : [color];
+        }));
+        results.push(...reads.flat());
+      }
+      return combineIdentityRegistrationReads(results);
     } catch (error) {
       throw new Error(getErrorMessage(error));
     }
