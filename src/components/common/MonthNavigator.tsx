@@ -25,6 +25,7 @@ interface MonthNavigatorProps {
     disabled?: boolean;
     ariaLabel?: string;
     caption?: React.ReactNode;
+    valueControl?: React.ReactNode;
 }
 
 const MonthNavigator: React.FC<MonthNavigatorProps> = ({
@@ -33,6 +34,7 @@ const MonthNavigator: React.FC<MonthNavigatorProps> = ({
     disabled = false,
     ariaLabel = '조회월',
     caption,
+    valueControl,
 }) => (
     <div className="month-navigator" role="group" aria-label={ariaLabel}>
         <button
@@ -46,9 +48,9 @@ const MonthNavigator: React.FC<MonthNavigatorProps> = ({
             <ChevronLeft size={18} aria-hidden="true" />
         </button>
         <div className="month-navigator__center">
-            <output className="month-navigator__value" aria-live="polite">
+            {valueControl ?? <output className="month-navigator__value" aria-live="polite">
                 {formatYearMonth(value)}
-            </output>
+            </output>}
             {caption}
         </div>
         <button
