@@ -77,8 +77,6 @@ const buildDefaultYearMonth = (): string => {
   return `${y}-${m}`;
 };
 
-const MONTH_BUTTON_OPTIONS = Array.from({ length: 12 }, (_, index) => index + 1);
-
 const parseYearMonthValue = (value: string): { year: number; month: number } => {
   const now = new Date();
   const fallback = { year: now.getFullYear(), month: now.getMonth() + 1 };
@@ -91,13 +89,6 @@ const parseYearMonthValue = (value: string): { year: number; month: number } => 
     year: Number.isFinite(year) ? year : fallback.year,
     month: Number.isFinite(month) && month >= 1 && month <= 12 ? month : fallback.month
   };
-};
-
-const buildYearMonthValue = (year: number, month: number): string => {
-  const now = new Date();
-  const safeYear = Number.isFinite(year) ? year : now.getFullYear();
-  const safeMonth = Number.isFinite(month) && month >= 1 && month <= 12 ? month : now.getMonth() + 1;
-  return `${safeYear}-${String(safeMonth).padStart(2, '0')}`;
 };
 
 const DEFAULT_TEAM_BUTTON_COLOR = '#a62332';
@@ -1460,7 +1451,9 @@ export const TeamSettlementPage: React.FC = () => {
     if (code?.startsWith('expense-source:')) {
       accordion.open(['validation']);
       targetId = 'settlement-validation';
-    } else if (targetId === 'settlement-rate-validation' || /^(sales-amount:|purchase-amount:|support-rate:)/.test(code || '')) {
+    } else if (targetId === 'settlement-rate-validation' || targetId === 'settlement-amount-validation' || targetId === 'settlement-extra-missing') {
+      accordion.open(['missing']);
+    } else if (/^(sales-amount:|purchase-amount:|support-rate:)/.test(code || '')) {
       accordion.open(['missing']);
       targetId = 'settlement-missing';
     } else if (code?.startsWith('manual-addition:')) {
@@ -1477,6 +1470,7 @@ export const TeamSettlementPage: React.FC = () => {
       const target = document.getElementById(destination);
       if (!target) return;
       target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (target.hasAttribute('tabindex')) target.focus({ preventScroll: true });
       target.classList.add('ring-2', 'ring-rose-400', 'ring-offset-2');
       window.setTimeout(() => target.classList.remove('ring-2', 'ring-rose-400', 'ring-offset-2'), 1800);
     });
@@ -1821,25 +1815,6 @@ export const TeamSettlementPage: React.FC = () => {
   const addButtonClassName =
     'team-settlement-page__add-button inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold border bg-slate-900 text-white hover:bg-slate-800 transition disabled:opacity-50 disabled:cursor-not-allowed';
   const selectedYearMonth = useMemo(() => parseYearMonthValue(yearMonth), [yearMonth]);
-
-  const handleSettlementYearChange = useCallback((delta: number) => {
-    void (async () => {
-      if (!(await confirmBeforeDiscard('정산 연도 이동'))) return;
-      setYearMonth((prev) => {
-        const current = parseYearMonthValue(prev);
-        return buildYearMonthValue(current.year + delta, current.month);
-      });
-    })();
-  }, [confirmBeforeDiscard]);
-
-  const handleSettlementMonthSelect = useCallback((month: number) => {
-    void (async () => {
-      const current = parseYearMonthValue(yearMonth);
-      if (current.month === month) return;
-      if (!(await confirmBeforeDiscard('정산월 이동'))) return;
-      setYearMonth(buildYearMonthValue(current.year, month));
-    })();
-  }, [confirmBeforeDiscard, yearMonth]);
 
   const handleTeamSelect = useCallback((teamId: string) => {
     void (async () => {
@@ -2341,11 +2316,12 @@ export const TeamSettlementPage: React.FC = () => {
     const missingCodes = new Set(missing.map(issue => issue.code));
     const extraMissing = unique(missing.filter(issue => !covered.has(issue.code)));
     const other = unique(confirmationIssues.filter(issue => !missingCodes.has(issue.code) && !issue.code.startsWith('expense-source:')));
-    const expense = [...new Set(expenseValidationMessages)];
-    const missingCount = supportRateMissingRows.length + settlementAmountMissingRows.length + extraMissing.length;
-    return { extraMissing, other, expense, missingCount, validationCount: other.length + expense.length,
+    const expense = expenseSourceResult.status === 'loading' ? [] : [...new Set(expenseValidationMessages)];
+    const amountMissingCount = settlementAmountMissingRows.length + extraMissing.length;
+    const missingCount = supportRateMissingRows.length + amountMissingCount;
+    return { extraMissing, other, expense, amountMissingCount, missingCount, validationCount: other.length + expense.length,
       totalCount: missingCount + other.length + expense.length };
-  }, [confirmationIssues, doc, expenseValidationMessages, settlementAmountMissingRows, supportRateMissingRows]);
+  }, [confirmationIssues, doc, expenseSourceResult.status, expenseValidationMessages, settlementAmountMissingRows, supportRateMissingRows]);
 
   const purchaseSupportLinesMerged = useMemo(() => {
     return mergeSupportLines(purchaseLines.filter((x) => x.kind === '지원'));
@@ -2956,7 +2932,7 @@ export const TeamSettlementPage: React.FC = () => {
                   {detail.length > 0 && (
                     <div className="mt-3 space-y-3">
                       <div className="overflow-auto">
-                        <table className="team-settlement-page__site-detail w-full text-sm border-collapse">
+                        <table role="table" aria-label="현장별 정산 상세" className="team-settlement-page__site-detail w-full text-sm border-collapse">
                           <thead>
                             <tr className="bg-slate-50 text-slate-600">
                               <th scope="col" className="text-left px-2 py-2 border">현장</th>
@@ -3001,7 +2977,7 @@ export const TeamSettlementPage: React.FC = () => {
 
                               return (
                                 <React.Fragment key={siteKey}>
-                                  <tr className="bg-white">
+                                  <tr role="row" className="bg-white">
                                     <td data-label="현장" className="px-2 py-2 border">{site.siteName}</td>
                                     <td data-label="작업자수" className="px-2 py-2 border text-right">{workerCount}</td>
                                     <td data-label="공수 합계" className="px-2 py-2 border text-right">{formatManDay1(site.manDay)}</td>
@@ -3045,12 +3021,12 @@ export const TeamSettlementPage: React.FC = () => {
                                   </tr>
 
                                   {isSiteExpanded && (
-                                    <tr className="bg-white">
+                                    <tr role="row" className="bg-white">
                                       <td className="px-3 py-3 border" colSpan={siteDetailColSpan}>
                                         <div className="rounded-lg border bg-slate-50 p-3">
                                           <div className="text-sm font-semibold text-slate-700">작업자 상세 ({site.siteName})</div>
                                           <div className="mt-2 overflow-auto">
-                                            <table className="team-settlement-page__worker-detail w-full text-sm border-collapse" aria-label={`작업자 상세 (${site.siteName})`}>
+                                            <table role="table" className="team-settlement-page__worker-detail w-full text-sm border-collapse" aria-label={`작업자 상세 (${site.siteName})`}>
                                               <thead>
                                                 <tr className="bg-white text-slate-600">
                                                   <th scope="col" className="text-left px-2 py-2 border">날짜</th>
@@ -3065,7 +3041,7 @@ export const TeamSettlementPage: React.FC = () => {
                                                 {workerSummaries.map((w) => {
                                                   const avgUnit = safeAverage(w.amount, w.manDay);
                                                   return (
-                                                    <tr key={JSON.stringify([siteKey, w.date, w.workerName, w.workerTeamName])} className="bg-white">
+                                                    <tr role="row" key={JSON.stringify([siteKey, w.date, w.workerName, w.workerTeamName])} className="bg-white">
                                                       <td data-label="날짜" className="px-2 py-2 border">{w.date.replace(/^\d{2}(\d{2}-\d{2}-\d{2})$/, '$1') || '-'}</td>
                                                       <td data-label="작업자" className="px-2 py-2 border">{w.workerName}</td>
                                                       <td data-label="소속팀" className="px-2 py-2 border">{w.workerTeamName}</td>
@@ -3634,52 +3610,7 @@ export const TeamSettlementPage: React.FC = () => {
         }}
       />
 
-      <div className="team-settlement-page__selectors mt-4 grid grid-cols-1 gap-3 sm:mt-6 sm:gap-4">
-        <div className="team-settlement-page__selector-card rounded-xl border bg-white p-3 sm:p-2.5">
-          <div className="text-sm font-semibold text-slate-700">정산월</div>
-          <div className="mt-2 flex flex-col gap-2 lg:flex-row lg:items-center">
-            <div className="inline-flex shrink-0 items-center rounded-lg border border-slate-200 bg-slate-50 p-1">
-              <button
-                type="button"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-md text-sm font-bold text-slate-600 hover:bg-white hover:text-slate-900 sm:h-6 sm:w-6"
-                aria-label={`${selectedYearMonth.year - 1}년으로 이동`}
-                onClick={() => handleSettlementYearChange(-1)}
-              >
-                {'<'}
-              </button>
-              <div className="min-w-[88px] px-2 text-center text-sm font-bold text-slate-800 sm:min-w-[58px] sm:px-1">{selectedYearMonth.year}년</div>
-              <button
-                type="button"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-md text-sm font-bold text-slate-600 hover:bg-white hover:text-slate-900 sm:h-6 sm:w-6"
-                aria-label={`${selectedYearMonth.year + 1}년으로 이동`}
-                onClick={() => handleSettlementYearChange(1)}
-              >
-                {'>'}
-              </button>
-            </div>
-
-            <div className="team-settlement-page__month-picker grid flex-1 grid-cols-6 gap-1 lg:grid-cols-12">
-              {MONTH_BUTTON_OPTIONS.map((month) => {
-                const isSelected = selectedYearMonth.month === month;
-                return (
-                  <button
-                    key={month}
-                    type="button"
-                    className={`h-9 min-w-0 whitespace-nowrap rounded border px-0 text-sm font-bold leading-none transition sm:h-6 lg:text-xs ${isSelected
-                      ? 'border-blue-600 bg-blue-600 text-white shadow-sm'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50'
-                      }`}
-                    aria-pressed={isSelected}
-                    onClick={() => handleSettlementMonthSelect(month)}
-                  >
-                    {month}월
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
+      <div className="team-settlement-page__selectors">
         <CompanyTeamSelector
           internalTeams={teams.filter((team) => team.id).map((team) => ({
             id: String(team.id),
@@ -3695,6 +3626,12 @@ export const TeamSettlementPage: React.FC = () => {
           compact
         />
       </div>
+
+      {doc && <nav aria-label="정산 항목 바로가기" className="team-settlement-page__section-links">
+        <a href="#settlement-transactions">매출·매입</a>
+        <a href="#settlement-deductions">공제·추가</a>
+        <a href="#settlement-memo">정산 메모</a>
+      </nav>}
 
       {confirmationState === 'unavailable' && teams.length === 0 && <p role="status" className="mt-3 rounded-xl border border-slate-200 bg-white p-4 text-sm leading-6 text-slate-600">
         조회할 정산 팀이 없습니다.{!canWrite && ' 사무실에 계정의 소속팀 연결과 정산 대상 팀 등록 여부를 확인해 주세요.'}
@@ -3715,7 +3652,8 @@ export const TeamSettlementPage: React.FC = () => {
         <div className="team-settlement-page__overview mt-4 space-y-4">
           {isTeamMobile && <TeamMobileSummary label="최종 정산" value={`${formatCurrency(totals.net)}원`}>
             <span>{doc.confirmedAt ? '확정' : '미확정'} · {yearMonth}</span>
-            <span>{validationDisplay.totalCount ? `확인 필요 ${validationDisplay.totalCount}건` : '검증 항목 확인 완료'}</span>
+            <span>{validationDisplay.totalCount ? `확인 필요 ${validationDisplay.totalCount}건`
+              : expenseSourceResult.status === 'loading' ? '경비 원본 확인 중' : '확인 필요 0건'}</span>
           </TeamMobileSummary>}
           <TeamMobileDisclosure title="정산 계산 내역">
           <section aria-label="정산 요약">
@@ -3753,7 +3691,23 @@ export const TeamSettlementPage: React.FC = () => {
           </section>
 
           </TeamMobileDisclosure>
+          {validationDisplay.totalCount > 0 && (
+            <section aria-label="정산 확인 항목" className="team-settlement-page__review-links">
+              <h2>{doc.confirmedAt ? '정산 확인 항목' : '확정 전 확인'}</h2>
+              {supportRateMissingRows.length > 0 && <button type="button" onClick={() => handleValidationIssueClick('settlement-rate-validation')}>
+                지원단가 미등록 {supportRateMissingRows.length}건 <span aria-hidden="true">›</span>
+              </button>}
+              {validationDisplay.amountMissingCount > 0 && <button type="button"
+                onClick={() => handleValidationIssueClick(settlementAmountMissingRows.length > 0 ? 'settlement-amount-validation' : 'settlement-extra-missing')}>
+                정산금액 누락 {validationDisplay.amountMissingCount}건 <span aria-hidden="true">›</span>
+              </button>}
+              {validationDisplay.validationCount > 0 && <button type="button" onClick={() => handleValidationIssueClick('settlement-validation')}>
+                원본·입력 확인 {validationDisplay.validationCount}건 <span aria-hidden="true">›</span>
+              </button>}
+            </section>
+          )}
           <TeamSettlementDisclosure id="settlement-validation" title="정산 검증" count={validationDisplay.validationCount}
+            checking={expenseSourceResult.status === 'loading'}
             open={accordion.isOpen(['validation'])} onToggle={() => accordion.toggle(['validation'])}>
                 <div id="settlement-source-validation" className={`mt-1 text-xs font-semibold ${validationDisplay.validationCount > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
                   {doc.sourceSnapshot
@@ -3821,7 +3775,7 @@ export const TeamSettlementPage: React.FC = () => {
               </div>
             )}
             <div role="status" aria-label="경비 원본 검증" className="team-settlement-page__expense-status mt-4 rounded-lg border p-3 text-xs">
-              {validationDisplay.expense.length ? (
+              {expenseSourceResult.status === 'loading' ? '경비 원본을 확인하고 있습니다.' : validationDisplay.expense.length ? (
                 <>
                   <div className="font-bold text-rose-700">경비 확인 필요</div>
                   <ul className="mt-1 list-inside list-disc">{validationDisplay.expense.map(message => <li key={message}>{message}</li>)}</ul>
@@ -3832,11 +3786,11 @@ export const TeamSettlementPage: React.FC = () => {
             </div>
           </TeamSettlementDisclosure>
 
-          <TeamSettlementDisclosure id="settlement-missing" title="정산누락" count={validationDisplay.missingCount}
+          <TeamSettlementDisclosure id="settlement-missing" title="정산 누락" count={validationDisplay.missingCount}
             open={accordion.isOpen(['missing'])} onToggle={() => accordion.toggle(['missing'])}>
             {validationDisplay.missingCount === 0 && <p className="text-sm text-emerald-800">누락된 정산 항목이 없습니다.</p>}
           {supportRateMissingRows.length > 0 && (
-            <div id="settlement-rate-validation" className="scroll-mt-36 rounded-2xl border border-amber-200 bg-amber-50 p-4 transition">
+            <div id="settlement-rate-validation" tabIndex={-1} className="scroll-mt-36 rounded-2xl border border-amber-200 bg-amber-50 p-4 transition">
               <div className="flex items-start justify-between gap-3 flex-wrap">
                 <div>
                   <div className="text-sm font-bold text-amber-900">지원단가 누락</div>
@@ -3877,7 +3831,7 @@ export const TeamSettlementPage: React.FC = () => {
           )}
 
           {settlementAmountMissingRows.length > 0 && (
-            <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4">
+            <div id="settlement-amount-validation" tabIndex={-1} className="scroll-mt-36 rounded-2xl border border-rose-200 bg-rose-50 p-4">
               <div className="flex items-start justify-between gap-3 flex-wrap">
                 <div>
                   <div className="text-sm font-bold text-rose-900">정산금액 누락</div>
@@ -3916,7 +3870,7 @@ export const TeamSettlementPage: React.FC = () => {
               </div>
             </div>
           )}
-            {validationDisplay.extraMissing.length > 0 && <ul className="mt-3 space-y-2 text-sm text-rose-900">
+            {validationDisplay.extraMissing.length > 0 && <ul id="settlement-extra-missing" tabIndex={-1} className="mt-3 scroll-mt-36 space-y-2 text-sm text-rose-900">
               {validationDisplay.extraMissing.map(issue => <li key={issue.code}>{issue.message}</li>)}
             </ul>}
           </TeamSettlementDisclosure>
@@ -3927,7 +3881,7 @@ export const TeamSettlementPage: React.FC = () => {
 
       {doc && (
         <div className="team-settlement-page__ledger-grid">
-          <section id="settlement-transactions" className="team-settlement-page__transaction-card scroll-mt-36 min-w-0 rounded-2xl border bg-white p-3 shadow-sm sm:p-5">
+          <section id="settlement-transactions" tabIndex={-1} className="team-settlement-page__transaction-card scroll-mt-36 min-w-0 rounded-2xl border bg-white p-3 shadow-sm sm:p-5">
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div>
                 <h2 className="team-settlement-page__transaction-title font-bold text-slate-900">
@@ -4146,7 +4100,7 @@ export const TeamSettlementPage: React.FC = () => {
               <div className="mt-2 text-right text-xs font-medium text-slate-500">
                 전체 변경사항은 상단 작업 표시줄에서 한 번에 저장됩니다.
               </div>
-              <div className="team-settlement-page__memo mt-4 overflow-hidden rounded-xl border border-amber-200 bg-amber-50/50 shadow-sm">
+              <div id="settlement-memo" tabIndex={-1} className="team-settlement-page__memo mt-4 scroll-mt-36 overflow-hidden rounded-xl border border-amber-200 bg-amber-50/50 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 px-4 py-3">
                   <label htmlFor="team-settlement-transaction-memo" className="text-sm font-bold text-slate-800">
                     정산 메모
@@ -4177,7 +4131,7 @@ export const TeamSettlementPage: React.FC = () => {
             </div>
           </section>
 
-          <section id="settlement-deductions" aria-label="공제 내역" className="min-w-0 scroll-mt-36 rounded-2xl border bg-white p-3 shadow-sm sm:p-5">
+          <section id="settlement-deductions" tabIndex={-1} aria-label="공제 내역" className="min-w-0 scroll-mt-36 rounded-2xl border bg-white p-3 shadow-sm sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-bold text-slate-900"><span className="mr-2 text-blue-600">02</span>공제</h2>
