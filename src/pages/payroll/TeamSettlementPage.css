@@ -356,6 +356,30 @@
   .team-settlement-page table[data-compact] > tbody > tr > td[colspan] { grid-column: 1 / -1; }
 }
 
+@media screen and (max-width: 767px) {
+  .team-settlement-page table[data-compact="support"] > :is(thead, tbody) > tr {
+    grid-template-columns: minmax(0, 1fr) 50px 66px 92px 36px;
+  }
+  .team-settlement-page table[data-compact="transaction"] > :is(thead, tbody) > tr {
+    grid-template-columns: 30px minmax(0, 1fr) 50px 92px 36px;
+  }
+  .team-settlement-page table:is([data-compact="support"], [data-compact="transaction"]) > :is(thead, tbody) > tr > :is(th, td[data-label]) {
+    font-size: 12px;
+  }
+  .team-settlement-page table:is([data-compact="support"], [data-compact="transaction"]) > tbody > tr > td[data-label] input:not(:focus) {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .team-settlement-page table:is([data-compact="support"], [data-compact="transaction"]) > tbody > tr > td[data-label="비고"]::before,
+  .team-settlement-page table[data-compact="transaction"] > tbody > tr > td[data-label="구분"] > span {
+    font-size: 11px;
+  }
+  .team-settlement-page table:is([data-compact="support"], [data-compact="transaction"]) > tbody > tr > td[data-label="상세"] button {
+    padding-inline: 2px;
+    font-size: 12px;
+  }
+}
+
 /* Keep site and worker details in single-line ledger rows on mobile. */
 @media screen and (max-width: 767px) {
   .team-settlement-page .overflow-auto > :is(.team-settlement-page__site-detail, .team-settlement-page__worker-detail) {
