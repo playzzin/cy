@@ -1180,7 +1180,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
           .labor-statement-table .labor-statement-contact-column { width: 128px; }
           .labor-statement-table .labor-statement-bank-column { width: 312px; }
           .labor-statement-preview-surface.with-bank .labor-statement-address-column { width: 324px; }
-          .labor-statement-table[data-bank-under-address='true'] .labor-statement-address-column { width: 360px; }
+          .labor-statement-table[data-bank-under-address='true'] .labor-statement-address-column { width: 400px; }
           .labor-statement-preview-surface.with-bank .labor-statement-total-column { width: 54px; padding-inline: 2px; }
           .labor-statement-toolbar > div { height: auto; min-height: 56px; flex-wrap: wrap; padding-block: 12px; }
           .labor-statement-toolbar > div > div,
