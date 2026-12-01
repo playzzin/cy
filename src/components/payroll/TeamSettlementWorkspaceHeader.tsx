@@ -1,5 +1,6 @@
 import React from 'react';
 import MonthNavigator from '../common/MonthNavigator';
+import { YearMonthPicker } from '../common/YearMonthPicker';
 import { useTeamMobile } from '../team-mobile/TeamMobileUI';
 
 export type TeamSettlementSaveState = 'idle' | 'saving' | 'error';
@@ -77,8 +78,13 @@ export const TeamSettlementWorkspaceHeader: React.FC<TeamSettlementWorkspaceHead
       {confirmationLabel}
     </span>
   );
-  const monthNavigator = onMonthChange && <MonthNavigator value={`${year}-${String(month).padStart(2, '0')}`}
+  const yearMonth = `${year}-${String(month).padStart(2, '0')}`;
+  const monthNavigator = onMonthChange && <MonthNavigator value={yearMonth}
     onChange={onMonthChange} disabled={isSaving} ariaLabel="정산 조회월"
+    valueControl={<YearMonthPicker value={yearMonth} onChange={onMonthChange} disabled={isSaving}
+      ariaLabel="정산월 직접 선택" portalId="team-settlement-month-portal"
+      className="team-settlement-page__month-control" inputClassName="month-navigator__value team-settlement-page__month-input"
+      popperClassName="team-settlement-page__month-popup" />}
     caption={compactMonthBar && (
       <div className="team-settlement-page__mobile-context">
         <strong title={currentTeam}>{currentTeam}</strong>
