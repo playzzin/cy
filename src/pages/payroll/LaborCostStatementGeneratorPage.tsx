@@ -29,6 +29,7 @@ import {
   type SharedLaborStatementDefaults,
 } from '../../utils/payrollLaborStatementDefaults';
 import { getLaborStatementSplitPoint } from '../../utils/laborCostStatementExcelStyles';
+import '../../components/layout/SidebarFonts.css';
 
 // --- Types ---
 
@@ -123,8 +124,8 @@ const W_INDEX = 'w-[45px]';
 
 const statementCellClass = 'border border-black align-middle text-center tabular-nums';
 const statementFixedHeaderClass = `${statementCellClass} bg-[#fffacd] px-2 py-2 text-[11px] font-bold text-black`;
-const statementPrimaryDayHeaderClass = `${statementCellClass} bg-[#008080] px-1 py-1.5 text-[10px] font-bold text-white`;
-const statementSecondaryDayHeaderClass = `${statementCellClass} bg-[#a52a2a] px-1 py-1.5 text-[10px] font-bold text-white`;
+const statementPrimaryDayHeaderClass = `${statementCellClass} labor-statement-day bg-[#008080] px-1 py-1.5 text-[10px] font-bold text-white`;
+const statementSecondaryDayHeaderClass = `${statementCellClass} labor-statement-day bg-[#a52a2a] px-1 py-1.5 text-[10px] font-bold text-white`;
 const statementSummaryHeaderClass = `${statementCellClass} bg-[#fffacd] px-2 py-2 text-[11px] font-extrabold text-black`;
 
 const getStatementHeaderCellClass = (
@@ -1155,11 +1156,27 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
   }, [isSitePickerOpen]);
 
   return (
-    <div className="labor-statement-page flex flex-col h-full bg-[#f8fafc] text-slate-800 font-sans">
+    <div className="labor-statement-page flex flex-col h-full bg-[#f8fafc] text-slate-800 print:font-sans">
       <style>{`
         /* html2canvas uses a hidden 1px image to measure text. Tailwind's block image reset shifts its baseline. */
         body > div[style*="visibility: hidden"] > img[width="1"][height="1"] { display: inline-block !important; }
         @media screen {
+          .labor-statement-page { font-family: 'CY Sidebar Pretendard', 'Malgun Gothic', sans-serif; }
+          .labor-statement-table th { font-size: var(--statement-table-font-size, 13px); }
+          .labor-statement-table td { font-size: var(--statement-table-font-size, 14px); }
+          .labor-statement-table input[type='text'] {
+            --tm-input-font-size: var(--statement-table-font-size, 14px);
+            font-size: var(--tm-input-font-size);
+          }
+          .labor-statement-table :is(.labor-statement-day, [data-capture-bank-flat]) { --statement-table-font-size: 12px; }
+          .labor-statement-table th.labor-statement-day { padding-inline: 1px; }
+          .labor-statement-table .labor-statement-day > :is(input, div) { padding-inline: 1px; }
+          .labor-statement-table .labor-statement-contact input { padding-inline: 2px; }
+          .labor-statement-table [data-capture-bank-flat] input { min-width: 0; padding-inline: 3px; }
+          .labor-statement-table .labor-statement-payment-options { font-size: 12px; }
+          .labor-statement-table .labor-statement-table-note { font-size: 11px; }
+          .labor-statement-preview-surface.with-bank .labor-statement-name-column { width: 80px; }
+          .labor-statement-preview-surface.with-bank .labor-statement-total-column { width: 54px; padding-inline: 2px; }
           .labor-statement-toolbar > div { height: auto; min-height: 56px; flex-wrap: wrap; padding-block: 12px; }
           .labor-statement-toolbar > div > div,
           .labor-statement-toolbar > div > div > div { min-width: 0; max-width: 100%; flex-wrap: wrap; }
@@ -1566,33 +1583,33 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
               </div>
             </div>
 
-            <table className="border-collapse border border-black bg-white shadow-sm table-fixed w-full" style={{ width: '100%', minWidth: `${previewSurfaceMinWidth}px` }}>
+            <table className="labor-statement-table border-collapse border border-black bg-white shadow-sm table-fixed w-full" style={{ width: '100%', minWidth: `${previewSurfaceMinWidth}px` }}>
               <thead className="sticky top-0 z-10 text-[11px] font-bold">
                 <tr>
                   <th className={`${getStatementHeaderCellClass('index')} ${W_INDEX}`} rowSpan={isSplitView ? 2 : 1}>No</th>
-                  <th className={`${getStatementHeaderCellClass('name')} ${widthClassByColumn.name}`} rowSpan={isSplitView ? 2 : 1}>
+                  <th className={`labor-statement-name-column ${getStatementHeaderCellClass('name')} ${widthClassByColumn.name}`} rowSpan={isSplitView ? 2 : 1}>
                     <div className="flex flex-col items-center justify-center p-1">
                       <span>성명</span>
-                      {showTeamUnderName && <span className="text-[9px] font-medium text-slate-500 mt-0.5">(소속팀)</span>}
+                      {showTeamUnderName && <span className="labor-statement-table-note text-[9px] font-medium text-slate-500 mt-0.5">(소속팀)</span>}
                     </div>
                   </th>
                   <th className={`${getStatementHeaderCellClass('ssn')} ${widthClassByColumn.ssn}`} rowSpan={isSplitView ? 2 : 1}>
                     <div className="flex flex-col items-center justify-center p-1">
                       <span>주민등록번호</span>
-                      <span className="text-[9px] font-medium text-slate-500">(연락처)</span>
+                      <span className="labor-statement-table-note text-[9px] font-medium text-slate-500">(연락처)</span>
                     </div>
                   </th>
                   <th className={`${getStatementHeaderCellClass('address')} ${widthClassByColumn.address}`} rowSpan={isSplitView ? 2 : 1}>
                     <div className="flex flex-col items-center justify-center p-1">
                       <span>주소</span>
-                      {showBankUnderAddress && <span className="text-[9px] font-medium text-slate-500 mt-0.5">(개인 계좌정보)</span>}
+                      {showBankUnderAddress && <span className="labor-statement-table-note text-[9px] font-medium text-slate-500 mt-0.5">(개인 계좌정보)</span>}
                     </div>
                   </th>
                   {primaryDayNumbers.map((dayNumber) => (
                     <th key={dayNumber} className={`${getStatementDayHeaderClass(dayNumber)} ${widthClassByColumn.day}`}>{String(dayNumber).padStart(2, '0')}</th>
                   ))}
                   {hasSplitSpacerColumn && <th className={`${getStatementDayHeaderClass(primaryDayNumbers.length + 1)} ${widthClassByColumn.day}`}></th>}
-                  <th className={`${getStatementHeaderCellClass('summary')} ${widthClassByColumn.total}`} rowSpan={isSplitView ? 2 : 1}>출역합계</th>
+                  <th className={`labor-statement-total-column ${getStatementHeaderCellClass('summary')} ${widthClassByColumn.total}`} rowSpan={isSplitView ? 2 : 1}>출역합계</th>
                   <th hidden={!showBillingColumns} className={`${getStatementHeaderCellClass('rate')} ${widthClassByColumn.unitPrice}`} rowSpan={isSplitView ? 2 : 1}>단가</th>
                   <th hidden={!showBillingColumns} className={`${getStatementHeaderCellClass('amount')} ${widthClassByColumn.amount}`} rowSpan={isSplitView ? 2 : 1}>인건비총액</th>
                   {showBankColumn && <th className={`${getStatementHeaderCellClass('bank')} ${widthClassByColumn.bank}`} rowSpan={isSplitView ? 2 : 1}>계좌번호 / 지급구분</th>}
@@ -1628,7 +1645,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
                           )}
                         </div>
                       </td>
-                      <td className="border-r border-black p-0" rowSpan={isSplitView ? 2 : 1}>
+                      <td className="labor-statement-contact border-r border-black p-0" rowSpan={isSplitView ? 2 : 1}>
                         <div className={`flex flex-col h-full justify-center ${spanningCellHeightClass} divide-y divide-black`}>
                           <input type="text" value={row.workerSsn} onChange={e => updateRow(row.id, { workerSsn: e.target.value })}
                             className={`w-full px-2 text-center text-[10px] font-semibold text-slate-700 bg-transparent outline-none focus:bg-indigo-50 tracking-tighter placeholder-slate-300 leading-tight ${splitRowSectionClass}`} placeholder="800101-1..."
@@ -1645,7 +1662,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
                           />
                           {showBankUnderAddress && (
                             <div data-capture-bank-flat="true" className={`flex items-center divide-x divide-slate-700 bg-slate-50/50 ${splitRowSectionClass}`}>
-                              {(row.workerName || row.workerId || row.bankAccount) && <span className="shrink-0 px-1 text-[9px] font-bold text-indigo-700">{getLaborStatementAccountLabel(row.payType, row.accountPurpose)}</span>}
+                              {(row.workerName || row.workerId || row.bankAccount) && <span className="labor-statement-table-note shrink-0 px-1 text-[9px] font-bold text-indigo-700">{getLaborStatementAccountLabel(row.payType, row.accountPurpose)}</span>}
                               <input type="text" value={row.bankName} onChange={e => updateRowBankInfo(row.id, { bankName: e.target.value })} className="w-[60px] h-full px-2 text-center text-[10px] leading-tight outline-none placeholder-slate-400 bg-transparent font-bold" placeholder="은행" />
                               <input type="text" value={row.bankOwner} onChange={e => updateRowBankInfo(row.id, { bankOwner: e.target.value })} className="w-[70px] h-full px-2 text-center text-[10px] leading-tight outline-none placeholder-slate-400 bg-transparent font-bold" placeholder="예금주" />
                               <input type="text" value={row.bankAccount} onChange={e => updateRowBankInfo(row.id, { bankAccount: e.target.value })} className="flex-1 h-full px-2 text-[10px] leading-tight outline-none placeholder-slate-400 bg-transparent font-bold" placeholder="계좌번호" />
@@ -1657,7 +1674,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
                         const dayIndex = dayNumber - 1;
                         const value = row.days[dayIndex] ?? '';
                         return (
-                          <td key={dayNumber} className="border-r border-black p-0">
+                          <td key={dayNumber} className="labor-statement-day border-r border-black p-0">
                             <input type="text" aria-label={`${row.workerName || row.id} ${dayNumber}일 공수`} value={value}
                               onChange={e => {
                                 const newDays = [...row.days];
@@ -1680,11 +1697,11 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
                       {showBankColumn && (
                         <td className={`border-black p-1 border-l ${row.payType === 'delegate' ? 'bg-yellow-200' : ''}`} rowSpan={isSplitView ? 2 : 1}>
                           <div className="flex flex-col gap-1 h-full justify-center">
-                            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] border-b border-black pb-1 mb-1">
+                            <div className="labor-statement-payment-options flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] border-b border-black pb-1 mb-1">
                               <label className="flex items-center gap-1 cursor-pointer"><input type="radio" checked={row.payType === 'direct' && row.accountPurpose === 'default'} onChange={() => setRowPayType(row.id, 'default')} className="accent-slate-600" /><span className="font-medium text-slate-700">기본</span></label>
                               <label className="flex items-center gap-1 cursor-pointer"><input type="radio" checked={row.payType === 'direct' && row.accountPurpose === 'directPay'} onChange={() => setRowPayType(row.id, 'direct')} className="accent-blue-600" /><span className="font-medium text-slate-700">직불</span></label>
                               <label className="flex items-center gap-1 cursor-pointer"><input type="radio" checked={row.payType === 'delegate'} onChange={() => setRowPayType(row.id, 'delegate')} className="accent-red-600" /><span className="font-bold text-red-600">위임</span></label>
-                              {(row.workerName || row.workerId || row.bankAccount) && <span className="rounded bg-indigo-50 px-1 text-[9px] font-bold text-indigo-700">{getLaborStatementAccountLabel(row.payType, row.accountPurpose)}</span>}
+                              {(row.workerName || row.workerId || row.bankAccount) && <span className="labor-statement-table-note rounded bg-indigo-50 px-1 text-[9px] font-bold text-indigo-700">{getLaborStatementAccountLabel(row.payType, row.accountPurpose)}</span>}
                             </div>
                             <div data-capture-bank-flat="true" className="flex h-[30px] items-center divide-x divide-black border border-black rounded bg-white/50">
                               <input type="text" value={row.bankName} onChange={e => updateRowBankInfo(row.id, { bankName: e.target.value })} className="w-[50px] h-full px-2 text-center text-[10px] leading-tight outline-none bg-transparent" placeholder="은행" />
@@ -1701,7 +1718,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
                           const dayIndex = dayNumber - 1;
                           const value = row.days[dayIndex] ?? '';
                           return (
-                            <td key={dayNumber} className="border-r border-black p-0">
+                            <td key={dayNumber} className="labor-statement-day border-r border-black p-0">
                               <input type="text" aria-label={`${row.workerName || row.id} ${dayNumber}일 공수`} value={value}
                                 onChange={e => {
                                   const newDays = [...row.days];
@@ -1725,7 +1742,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
                     <div className={`flex items-center justify-center px-2 ${footerSpanningRowHeightClass}`}>날짜별 공수합계</div>
                   </td>
                   {primaryDayNumbers.map((dayNumber) => (
-                    <td key={dayNumber} className="border border-black p-0 text-center text-[10px] text-[#7f1d1d] bg-[#fca5a5]">
+                    <td key={dayNumber} className="labor-statement-day border border-black p-0 text-center text-[10px] text-[#7f1d1d] bg-[#fca5a5]">
                       <div className={`flex items-center justify-center px-1 ${footerSingleRowHeightClass}`}>
                         {formatManDay(statementSummary.dailyTotals[dayNumber - 1])}
                       </div>
@@ -1750,7 +1767,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
                 {isSplitView && (
                   <tr>
                     {secondaryDayNumbers.map((dayNumber) => (
-                      <td key={dayNumber} className="border border-black p-0 text-center text-[10px] text-[#7f1d1d] bg-[#fca5a5]">
+                      <td key={dayNumber} className="labor-statement-day border border-black p-0 text-center text-[10px] text-[#7f1d1d] bg-[#fca5a5]">
                         <div className={`flex items-center justify-center px-1 ${footerSingleRowHeightClass}`}>
                           {formatManDay(statementSummary.dailyTotals[dayNumber - 1])}
                         </div>
