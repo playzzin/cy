@@ -64,8 +64,11 @@ import type { TeamExpenseClaim } from '../../types/teamExpenseLedger';
 
 type LoadState =
   | { status: 'idle' }
-  | { status: 'loading' }
-  | { status: 'error'; message: string };
+  | { status: 'loading'; scope: string }
+  | { status: 'error'; scope: string; message: string };
+
+const EMPTY_DAILY_DETAIL_ROWS: DailyReportWorkerRow[] = [];
+const EMPTY_SUPPORT_DETAIL_ROWS: TeamSettlementSupportDetailRow[] = [];
 
 const buildDefaultYearMonth = (): string => {
   const now = new Date();
@@ -666,9 +669,18 @@ export const TeamSettlementPage: React.FC = () => {
   const { canWrite, loading: accessLoading } = useTeamSettlementAccess();
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamListState, setTeamListState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [teamListRetry, setTeamListRetry] = useState(0);
   const [selectedTeamId, setSelectedTeamId] = useState<string>('');
   const [yearMonth, setYearMonth] = useState<string>(buildDefaultYearMonth());
-  const [doc, setDoc] = useState<TeamSettlementDocument | null>(null);
+  const scopeKey = `${selectedTeamId}:${yearMonth}`;
+  const settlementScope = useRef(scopeKey);
+  settlementScope.current = scopeKey;
+  const [loadedDoc, setDoc] = useState<TeamSettlementDocument | null>(null);
+  const [requestState, setLoadState] = useState<LoadState>({ status: 'idle' });
+  const loadState = requestState.status === 'idle' || requestState.scope === scopeKey
+    ? requestState : { status: 'idle' as const };
+  const doc = !accessLoading && loadState.status === 'idle' && loadedDoc?.teamId === selectedTeamId && loadedDoc.yearMonth === yearMonth
+    ? loadedDoc : null;
   const [invoiceOpen, setInvoiceOpen] = useState<'daily' | 'service' | null>(null);
   const [expenseCategoryLabels, setExpenseCategoryLabels] = useState<ReadonlyMap<string, string>>(() => new Map());
   useEffect(() => {
@@ -706,17 +718,28 @@ export const TeamSettlementPage: React.FC = () => {
   const [saveState, setSaveState] = useState<TeamSettlementSaveState>('idle');
   const saveStateRef = useRef<TeamSettlementSaveState>(saveState);
   saveStateRef.current = saveState;
-  const [loadState, setLoadState] = useState<LoadState>({ status: 'idle' });
-  const [detailRows, setDetailRows] = useState<DailyReportWorkerRow[]>([]);
-  const [supportDetailRows, setSupportDetailRows] = useState<TeamSettlementSupportDetailRow[]>([]);
-  const [supportDetailError, setSupportDetailError] = useState(false);
+  const [detailSourceRevision, setDetailSourceRevision] = useState(0);
+  const [settlementDetails, setSettlementDetails] = useState<{
+    scope: string;
+    revision: number;
+    dailyRows: DailyReportWorkerRow[];
+    supportRows: TeamSettlementSupportDetailRow[];
+    supportError: boolean;
+  } | null>(null);
+  const currentDetails = settlementDetails?.scope === scopeKey && settlementDetails.revision === detailSourceRevision ? settlementDetails : null;
+  const detailRows = currentDetails?.dailyRows ?? EMPTY_DAILY_DETAIL_ROWS;
+  const supportDetailRows = currentDetails?.supportRows ?? EMPTY_SUPPORT_DETAIL_ROWS;
+  const supportDetailError = currentDetails?.supportError ?? false;
   const [supportDetailRetry, setSupportDetailRetry] = useState(0);
+  const hasSettlement = Boolean(doc);
+  const snapshotSupportRows = doc?.sourceSnapshot?.supportDetails;
   const supportDetailData = useMemo(
     () => resolveTeamSettlementSupportDetails(doc?.sourceSnapshot, supportDetailRows),
     [doc?.sourceSnapshot, supportDetailRows]
   );
-  const [laborExchangeSummary, setLaborExchangeSummary] = useState<TeamExchangeSummary | null>(null);
-  const accordion = useTeamSettlementAccordion(`${selectedTeamId}:${yearMonth}`);
+  const [laborExchangeResult, setLaborExchangeResult] = useState<{ scope: string; summary: TeamExchangeSummary | null } | null>(null);
+  const laborExchangeSummary = laborExchangeResult?.scope === scopeKey ? laborExchangeResult.summary : null;
+  const accordion = useTeamSettlementAccordion(scopeKey);
   const [deductionSourceData, setDeductionSourceData] = useState<DeductionSourceData>(() => createEmptyDeductionSourceData());
   const [expenseSourceLoad, setExpenseSourceLoad] = useState<{ scope: string; status: 'loading' | 'ready' | 'error' }>({ scope: '', status: 'loading' });
   const [expenseSourceRevision, setExpenseSourceRevision] = useState(0);
@@ -786,16 +809,17 @@ export const TeamSettlementPage: React.FC = () => {
         setTeams(applySupportTeamOrder(rows, preferredOrder));
         setTeamListState('ready');
       } catch (error) {
+        if (cancelled) return;
         console.error(error);
         toast.error('팀 목록 로드 실패');
-        if (!cancelled) setTeamListState('error');
+        setTeamListState('error');
       }
     };
     void loadTeams();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [teamListRetry]);
 
   useEffect(() => {
     let cancelled = false;
@@ -852,18 +876,11 @@ export const TeamSettlementPage: React.FC = () => {
 
   useEffect(() => {
     let cancelled = false;
+    setSettlementDetails(null);
     const loadDetails = async () => {
-      if (!doc) {
-        setDetailRows([]);
-        setSupportDetailRows([]);
-        return;
-      }
+      if (!hasSettlement) return;
       try {
         const range = buildMonthRange(yearMonth);
-        const snapshotSupportRows = doc.sourceSnapshot?.supportDetails;
-        setDetailRows([]);
-        setSupportDetailRows([]);
-        setSupportDetailError(false);
         const [rows, supportRows] = await Promise.allSettled([
           dailyReportService.getReportWorkerRowsByRange({
             startDate: range.startDate,
@@ -876,14 +893,17 @@ export const TeamSettlementPage: React.FC = () => {
             : Promise.resolve([] as TeamSettlementSupportDetailRow[])
         ]);
         if (cancelled) return;
-        setDetailRows(rows.status === 'fulfilled' ? rows.value : []);
-        setSupportDetailRows(supportRows.status === 'fulfilled' ? supportRows.value : []);
-        setSupportDetailError(supportRows.status === 'rejected');
+        setSettlementDetails({
+          scope: scopeKey,
+          revision: detailSourceRevision,
+          dailyRows: rows.status === 'fulfilled' ? rows.value : EMPTY_DAILY_DETAIL_ROWS,
+          supportRows: supportRows.status === 'fulfilled' ? supportRows.value : EMPTY_SUPPORT_DETAIL_ROWS,
+          supportError: supportRows.status === 'rejected'
+        });
       } catch (error) {
-        console.error(error);
         if (cancelled) return;
-        setDetailRows([]);
-        setSupportDetailRows([]);
+        console.error(error);
+        setSettlementDetails({ scope: scopeKey, revision: detailSourceRevision, dailyRows: EMPTY_DAILY_DETAIL_ROWS, supportRows: EMPTY_SUPPORT_DETAIL_ROWS, supportError: true });
       }
     };
 
@@ -891,7 +911,7 @@ export const TeamSettlementPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [doc, selectedTeamId, yearMonth, supportDetailRetry]);
+  }, [hasSettlement, scopeKey, selectedTeamId, yearMonth, snapshotSupportRows, detailSourceRevision, supportDetailRetry]);
 
   useEffect(() => {
     let cancelled = false;
@@ -908,7 +928,7 @@ export const TeamSettlementPage: React.FC = () => {
 
     const loadLaborExchange = async () => {
       if (!selectedTeamId) {
-        setLaborExchangeSummary(null);
+        setLaborExchangeResult(null);
         return;
       }
 
@@ -919,11 +939,11 @@ export const TeamSettlementPage: React.FC = () => {
           preferSnapshot: Boolean(snapshotInfo?.confirmedAt)
         });
         if (cancelled) return;
-        setLaborExchangeSummary(reports.length > 0 ? reports[0] : null);
+        setLaborExchangeResult({ scope: scopeKey, summary: reports[0] ?? null });
       } catch (error) {
         console.error(error);
         if (cancelled) return;
-        setLaborExchangeSummary(null);
+        setLaborExchangeResult(null);
       }
     };
 
@@ -931,13 +951,12 @@ export const TeamSettlementPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [selectedTeamId, yearMonth]);
+  }, [scopeKey, selectedTeamId, yearMonth]);
 
-  const currentSettlement = doc?.teamId === selectedTeamId && doc.yearMonth === yearMonth ? doc : null;
   // Viewers can read the saved statement before loading its source documents.
   // Editors need those independent reads even when a draft is still being rebuilt.
-  const loadExpenseSources = !accessLoading && (canWrite || Boolean(currentSettlement));
-  const settlementUpdatedAt = canWrite ? doc?.updatedAt : currentSettlement?.updatedAt;
+  const loadExpenseSources = !accessLoading && (canWrite || hasSettlement);
+  const settlementUpdatedAt = loadedDoc?.teamId === selectedTeamId && loadedDoc.yearMonth === yearMonth ? loadedDoc.updatedAt : undefined;
   useEffect(() => {
     let cancelled = false;
 
@@ -986,26 +1005,31 @@ export const TeamSettlementPage: React.FC = () => {
   );
 
   const settlementLoadGeneration = useRef(0);
-  const settlementScope = useRef('');
-  settlementScope.current = `${selectedTeamId}:${yearMonth}`;
   const loadSettlement = useCallback(async () => {
+    if (accessLoading || !selectedTeamId || !yearMonth || settlementScope.current !== scopeKey) return;
     const sequence = ++settlementLoadGeneration.current;
-    if (accessLoading || !selectedTeamId || !yearMonth) return;
+    const isCurrentRequest = () => sequence === settlementLoadGeneration.current && settlementScope.current === scopeKey;
 
-    setLoadState({ status: 'loading' });
+    setLoadState({ status: 'loading', scope: scopeKey });
     try {
       const loaded = await teamSettlementService.getTeamSettlement({ yearMonth, teamId: selectedTeamId, selectedTeam, persistSnapshot: canWrite, refreshDraft: canWrite });
-      if (sequence !== settlementLoadGeneration.current) return;
+      if (!isCurrentRequest()) return;
+      if (loaded.teamId !== selectedTeamId || loaded.yearMonth !== yearMonth) {
+        setLoadState({ status: 'error', scope: scopeKey, message: '선택한 팀과 월에 해당하는 정산을 받지 못했습니다.' });
+        return;
+      }
       const nextDoc = stripSupportOriginalLines(loaded);
       setDoc(nextDoc);
       setSavedDocumentFingerprint(createTeamSettlementDraftFingerprint(nextDoc));
+      setDetailSourceRevision(value => value + 1);
       setSaveState('idle');
       setLoadState({ status: 'idle' });
     } catch (error) {
+      if (!isCurrentRequest()) return;
       console.error(error);
-      if (sequence === settlementLoadGeneration.current) setLoadState({ status: 'error', message: '팀정산 데이터를 불러오지 못했습니다.' });
+      setLoadState({ status: 'error', scope: scopeKey, message: '팀정산 데이터를 불러오지 못했습니다.' });
     }
-  }, [accessLoading, canWrite, selectedTeam, selectedTeamId, yearMonth]);
+  }, [accessLoading, canWrite, scopeKey, selectedTeam, selectedTeamId, yearMonth]);
 
   useEffect(() => {
     void loadSettlement();
@@ -1013,11 +1037,10 @@ export const TeamSettlementPage: React.FC = () => {
   }, [loadSettlement]);
 
   const selectedTeamName = selectedTeam?.name ?? '';
-  const headerSettlement = isTeamMobile ? currentSettlement : doc;
-  const confirmationState = isTeamMobile && !currentSettlement
-    ? (!selectedTeamId || loadState.status === 'error' ? 'unavailable' : 'loading')
-    : undefined;
-  const canPreviewInvoice = Boolean(currentSettlement && loadState.status === 'idle');
+  const confirmationState = teamListState === 'error' || loadState.status === 'error' ? 'error'
+    : accessLoading || teamListState === 'loading' || (!doc && Boolean(selectedTeamId)) ? 'loading'
+    : !doc ? 'unavailable' : undefined;
+  const canPreviewInvoice = hasSettlement;
   const teamSettlementAccentStyle = useMemo(
     () => getTeamSettlementAccentStyle(selectedTeam?.color),
     [selectedTeam?.color]
@@ -1601,6 +1624,7 @@ export const TeamSettlementPage: React.FC = () => {
   }, [canWrite, doc, selectedTeamName]);
 
   const confirmBeforeDiscard = useCallback(async (nextAction: string): Promise<boolean> => {
+    if (saveStateRef.current === 'saving') return false;
     if (!isDirty) return true;
 
     const result = await Swal.fire({
@@ -1626,9 +1650,14 @@ export const TeamSettlementPage: React.FC = () => {
 
   const handleRefresh = useCallback(async () => {
     if (!(await confirmBeforeDiscard('새로고침'))) return;
+    if (teamListState === 'error') {
+      setTeamListState('loading');
+      setTeamListRetry(value => value + 1);
+      return;
+    }
     setExpenseSourceRevision(value => value + 1);
     await loadSettlement();
-  }, [confirmBeforeDiscard, loadSettlement]);
+  }, [confirmBeforeDiscard, loadSettlement, teamListState]);
 
   const handleRecalculate = useCallback(async () => {
     if (!canWrite || !selectedTeamId || !yearMonth) return;
@@ -1676,7 +1705,9 @@ export const TeamSettlementPage: React.FC = () => {
   }, [canWrite, confirmBeforeDiscard, doc?.confirmedAt, loadSettlement, selectedTeamId, yearMonth]);
 
   const handleConfirm = useCallback(async () => {
-    if (!canWrite || !doc || doc.confirmedAt || saveStateRef.current === 'saving') return;
+    const isSaving = () => saveStateRef.current === 'saving';
+    if (!canWrite || !doc || doc.confirmedAt || isSaving()) return;
+    const scope = settlementScope.current;
 
     if (confirmationIssues.length > 0) {
       await Swal.fire({
@@ -1703,8 +1734,9 @@ export const TeamSettlementPage: React.FC = () => {
       cancelButtonText: '취소'
     });
 
-    if (!result.isConfirmed) return;
+    if (!result.isConfirmed || scope !== settlementScope.current || isSaving()) return;
 
+    saveStateRef.current = 'saving';
     setSaveState('saving');
     try {
       const confirmedDoc = await teamSettlementService.saveAndConfirmTeamSettlement({
@@ -3576,19 +3608,19 @@ export const TeamSettlementPage: React.FC = () => {
   return (
     <div className="team-settlement-page min-w-0 w-full" style={teamSettlementAccentStyle}>
       <TeamSettlementWorkspaceHeader
-        teamName={headerSettlement?.teamName || selectedTeamName || '팀 선택'}
+        teamName={selectedTeamName || doc?.teamName || '팀 선택'}
         year={selectedYearMonth.year}
         month={selectedYearMonth.month}
-        confirmedAt={headerSettlement?.confirmedAt ?? null}
+        confirmedAt={doc?.confirmedAt ?? null}
         confirmationState={confirmationState}
-        updatedAt={headerSettlement?.updatedAt ?? null}
+        updatedAt={doc?.updatedAt ?? null}
         isDirty={isDirty}
-        issueCount={headerSettlement ? validationDisplay.totalCount : 0}
+        issueCount={doc ? validationDisplay.totalCount : 0}
         saveState={saveState}
-        loading={loadState.status === 'loading'}
+        loading={confirmationState === 'loading'}
         canWrite={canWrite}
-        canEdit={Boolean(headerSettlement && canEdit)}
-        canRecalculate={Boolean(canWrite && selectedTeamId && yearMonth)}
+        canEdit={canEdit}
+        canRecalculate={Boolean(canWrite && doc)}
         onRefresh={handleRefresh}
         onRecalculate={handleRecalculate}
         onSave={handleSave}
@@ -3664,8 +3696,20 @@ export const TeamSettlementPage: React.FC = () => {
         />
       </div>
 
-      {!canWrite && teamListState === 'ready' && teams.length === 0 && <p role="status" className="mt-3 rounded-xl border border-slate-200 bg-white p-4 text-sm leading-6 text-slate-600">조회할 정산 팀이 없습니다. 사무실에 계정의 소속팀 연결과 정산 대상 팀 등록 여부를 확인해 주세요.</p>}
-      {teamListState === 'error' && <p role="alert" className="mt-3 rounded-xl bg-rose-50 p-4 text-sm text-rose-700">정산 팀 목록을 불러오지 못했습니다. 화면을 새로고침해 주세요.</p>}
+      {confirmationState === 'unavailable' && teams.length === 0 && <p role="status" className="mt-3 rounded-xl border border-slate-200 bg-white p-4 text-sm leading-6 text-slate-600">
+        조회할 정산 팀이 없습니다.{!canWrite && ' 사무실에 계정의 소속팀 연결과 정산 대상 팀 등록 여부를 확인해 주세요.'}
+      </p>}
+      {confirmationState === 'loading' && (
+        <div role="status" className="mt-3 rounded-xl border bg-white p-4 text-slate-600">
+          {selectedTeamId ? '선택한 정산을 불러오는 중입니다.' : '정산 팀을 불러오는 중입니다.'}
+        </div>
+      )}
+      {confirmationState === 'error' && (
+        <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-rose-50 p-4 text-sm text-rose-700">
+          <span>{teamListState === 'error' ? '정산 팀 목록을 불러오지 못했습니다.' : loadState.status === 'error' ? loadState.message : ''}</span>
+          <button type="button" className="min-h-10 rounded-lg border border-rose-200 bg-white px-3 font-bold" onClick={handleRefresh}>다시 조회</button>
+        </div>
+      )}
 
       {doc && (
         <div className="team-settlement-page__overview mt-4 space-y-4">
@@ -3879,14 +3923,6 @@ export const TeamSettlementPage: React.FC = () => {
 
 
         </div>
-      )}
-
-      {loadState.status === 'loading' && (
-        <div className="mt-6 rounded-xl border bg-white p-4 text-slate-600">불러오는 중...</div>
-      )}
-
-      {loadState.status === 'error' && (
-        <div className="mt-6 rounded-xl border bg-rose-50 p-4 text-rose-700">{loadState.message}</div>
       )}
 
       {doc && (
