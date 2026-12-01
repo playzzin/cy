@@ -8,21 +8,29 @@ export interface ColumnDefinition {
 
 export const useColumnSettings = (
     storageKeyId: string,
-    allColumns: ColumnDefinition[]
+    allColumns: readonly ColumnDefinition[]
 ) => {
     const { currentUser } = useAuth();
+    const storageScope = currentUser ? `${storageKeyId}_${currentUser.uid}` : '';
+    const [loadedStorageScope, setLoadedStorageScope] = useState('');
     const [visibleColumns, setVisibleColumns] = useState<string[]>(allColumns.map(c => c.key));
     const [columnOrder, setColumnOrder] = useState<string[]>(allColumns.map(c => c.key));
     const [showColumnSettings, setShowColumnSettings] = useState(false);
 
     // Load settings on mount or user change
     useEffect(() => {
-        if (currentUser) {
-            const visibleKey = `column_settings_${storageKeyId}_${currentUser.uid}`;
-            const orderKey = `column_order_${storageKeyId}_${currentUser.uid}`;
+        if (storageScope) {
+            const visibleKey = `column_settings_${storageScope}`;
+            const orderKey = `column_order_${storageScope}`;
 
-            const savedVisible = localStorage.getItem(visibleKey);
-            const savedOrder = localStorage.getItem(orderKey);
+            let savedVisible: string | null = null;
+            let savedOrder: string | null = null;
+            try {
+                savedVisible = localStorage.getItem(visibleKey);
+                savedOrder = localStorage.getItem(orderKey);
+            } catch {
+                // The table can still be configured for this visit.
+            }
             const allKeys = allColumns.map(c => c.key);
 
             let previousOrderKeys: string[] | null = null;
@@ -78,24 +86,31 @@ export const useColumnSettings = (
                 setColumnOrder(allColumns.map(c => c.key));
             }
         }
+        setLoadedStorageScope(storageScope);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [currentUser?.uid, storageKeyId]);
+    }, [storageScope]);
 
     // Save visible columns on change
     useEffect(() => {
-        if (currentUser) {
-            const key = `column_settings_${storageKeyId}_${currentUser.uid}`;
-            localStorage.setItem(key, JSON.stringify(visibleColumns));
+        if (storageScope && loadedStorageScope === storageScope) {
+            try {
+                localStorage.setItem(`column_settings_${storageScope}`, JSON.stringify(visibleColumns));
+            } catch {
+                // Keep session settings when storage is unavailable.
+            }
         }
-    }, [visibleColumns, currentUser?.uid, storageKeyId]);
+    }, [visibleColumns, loadedStorageScope, storageScope]);
 
     // Save column order on change
     useEffect(() => {
-        if (currentUser) {
-            const key = `column_order_${storageKeyId}_${currentUser.uid}`;
-            localStorage.setItem(key, JSON.stringify(columnOrder));
+        if (storageScope && loadedStorageScope === storageScope) {
+            try {
+                localStorage.setItem(`column_order_${storageScope}`, JSON.stringify(columnOrder));
+            } catch {
+                // Keep session settings when storage is unavailable.
+            }
         }
-    }, [columnOrder, currentUser?.uid, storageKeyId]);
+    }, [columnOrder, loadedStorageScope, storageScope]);
 
     const toggleColumn = (key: string) => {
         setVisibleColumns(prev =>

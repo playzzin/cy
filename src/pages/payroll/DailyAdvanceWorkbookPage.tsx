@@ -3,6 +3,9 @@ import { applyServiceRecruiterFees, buildDailyAdvanceServiceRows, SERVICE_RECRUI
 import ResponsiveDetailDialog from '../../components/common/ResponsiveDetailDialog';
 import DailyAdvanceStatementMemo from '../../components/payroll/DailyAdvanceStatementMemo';
 import { StatementRecruiterFeeDates } from '../../components/payroll/StatementRecruiterFeeDates';
+import { useColumnSettings } from '../../hooks/useColumnSettings';
+import { useDailyAdvanceStatementMemos } from '../../hooks/useDailyAdvanceStatementMemos';
+import { isDevPreviewFrame } from '../../utils/devPreviewRuntime';
 import { normalizeStatementRecruiterFeeDates } from '../../utils/statementRecruiterFeeDates';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx-js-style';
@@ -10,9 +13,12 @@ import html2canvas from 'html2canvas';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faBuilding,
+  faArrowDown,
+  faArrowUp,
   faCalendarAlt,
   faCopy,
   faDownload,
+  faEdit,
   faSave,
   faSearch,
   faSpinner,
@@ -154,6 +160,36 @@ const TAB_OPTIONS: Array<{ key: WorkbookTabKey; label: string }> = [
   { key: 'day-lookup', label: '일자별조회' },
   { key: 'daily-wage', label: '일급제' },
 ];
+
+type DayLookupColumnKey = 'teamName' | 'workerName' | 'siteName' | 'manDay' | 'actualAmount'
+  | 'claimAmount' | 'bankName' | 'accountHolder' | 'accountNumber' | 'note';
+
+const DAY_LOOKUP_COLUMNS: readonly {
+  key: DayLookupColumnKey;
+  label: string;
+  cellClassName?: string;
+  headerStyle?: React.CSSProperties;
+}[] = [
+  { key: 'teamName', label: '팀' },
+  { key: 'workerName', label: '이름', cellClassName: 'px-3 py-2 font-semibold' },
+  { key: 'siteName', label: '현장' },
+  { key: 'manDay', label: '공수', cellClassName: 'px-2 py-1.5 text-center' },
+  { key: 'actualAmount', label: '실지급금', cellClassName: 'px-3 py-2 text-right font-black text-[#4A452A]' },
+  {
+    key: 'claimAmount', label: '청구금액', cellClassName: 'px-3 py-2 text-right font-semibold text-sky-700',
+    headerStyle: { backgroundColor: COLORS.aqua, color: COLORS.blackBrown },
+  },
+  { key: 'bankName', label: '은행명' },
+  { key: 'accountHolder', label: '예금주명' },
+  {
+    key: 'accountNumber', label: '계좌번호', cellClassName: 'px-3 py-2 font-medium text-[#7a2c2c]',
+    headerStyle: { backgroundColor: COLORS.red },
+  },
+  { key: 'note', label: '비고' },
+];
+
+const STATEMENT_MEMO_COLUMN_WIDTH = 240;
+const STATEMENT_MEMO_EXCEL_WIDTH = 36;
 
 const CAPTURE_RENDER_TIMEOUT_MS = 45_000;
 const PNG_ENCODING_TIMEOUT_MS = 15_000;
@@ -892,6 +928,7 @@ type ExcelStyleOptions = {
   titleHeight?: number;
   headerHeight?: number;
   rowHeight?: number;
+  autoHeightRows?: ReadonlySet<number>;
   merges?: XLSX.Range[];
 };
 
@@ -916,7 +953,7 @@ const downloadAoaAsExcel = (
   }
   const titleRowIndex = options.titleRowIndex;
   const headerRowIndex = options.headerRowIndex ?? 0;
-  worksheet['!rows'] = rows.map((_, index) => ({
+  worksheet['!rows'] = rows.map((_, index) => options.autoHeightRows?.has(index) ? {} : ({
     hpt: index === titleRowIndex
       ? options.titleHeight ?? 28
       : index === headerRowIndex
@@ -1154,6 +1191,189 @@ const buildTeamOptionsFromEntries = (sourceEntries: WorkbookEntry[], teams: Team
   return Array.from(optionMap.values()).sort((left, right) => left.name.localeCompare(right.name, 'ko'));
 };
 
+function DailyAdvanceDayLookup({ selectedDate, entries, drafts, getEntryManDay, onManDayChange, copying }: {
+  selectedDate: string;
+  entries: WorkbookEntry[];
+  drafts: Record<string, string>;
+  getEntryManDay: (entry: WorkbookEntry) => number;
+  onManDayChange: (entryKey: string, value: string) => void;
+  copying: boolean;
+}) {
+  const {
+    columnOrder: dayLookupColumnOrder,
+    moveColumn: moveDayLookupColumn,
+    resetColumns: resetDayLookupColumns,
+    showColumnSettings: showDayLookupColumnSettings,
+    setShowColumnSettings: setShowDayLookupColumnSettings,
+  } = useColumnSettings('daily_advance_day_lookup', DAY_LOOKUP_COLUMNS);
+  const dayLookupColumns = dayLookupColumnOrder.flatMap(key => DAY_LOOKUP_COLUMNS.filter(column => column.key === key));
+  return (
+    <div className="space-y-2">
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => setShowDayLookupColumnSettings(true)}
+          disabled={copying}
+          className="min-h-[44px] rounded-md border border-[#d7cfb5] bg-white px-3 py-2 text-sm font-bold text-[#4A452A] hover:bg-[#fff9dd] disabled:opacity-60"
+        >
+          열 순서 설정
+        </button>
+      </div>
+      <section aria-label="일자별조회" className="overflow-hidden rounded-xl border border-[#d5ccb0] bg-white shadow-sm">
+        <div className="grid gap-0 lg:grid-cols-[260px_1fr]">
+          <div className="border-r border-[#d5ccb0] bg-[#f7f2df]">
+            <dl className="grid grid-cols-[88px_1fr] text-sm">
+              <dt className="border-b border-r border-[#d5ccb0] px-3 py-3 font-bold text-white" style={{ backgroundColor: COLORS.blue }}>
+                일자
+              </dt>
+              <dd className="border-b border-[#d5ccb0] px-3 py-3 font-bold text-[#4A452A]" style={{ backgroundColor: COLORS.paleYellow }}>
+                {selectedDate}
+              </dd>
+            </dl>
+            <div className="space-y-3 p-4 text-sm">
+              <dl className="rounded-md border border-[#d5ccb0] bg-white px-3 py-3">
+                <dt className="text-xs font-bold text-slate-500">선택일 공수</dt>
+                <dd className="mt-1 text-lg font-black text-[#4A452A]">
+                  {formatNumber(
+                    entries.reduce((sum, entry) => {
+                      const draftValue = drafts[entry.key];
+                      const nextManDay = draftValue === undefined ? entry.manDay : toNumber(draftValue);
+                      return sum + nextManDay;
+                    }, 0)
+                  )}
+                </dd>
+              </dl>
+              <dl className="rounded-md border border-[#d5ccb0] bg-white px-3 py-3">
+                <dt className="text-xs font-bold text-slate-500">선택일 실지급금</dt>
+                <dd className="mt-1 text-lg font-black text-[#4A452A]">
+                  {formatCurrency(
+                    entries.reduce(
+                      (sum, entry) => {
+                        const draftValue = drafts[entry.key];
+                        const nextManDay = draftValue === undefined ? entry.manDay : toNumber(draftValue);
+                        return sum + nextManDay * entry.actualUnitPrice;
+                      },
+                      0
+                    )
+                  )}
+                </dd>
+              </dl>
+              <dl className="rounded-md border border-[#d5ccb0] bg-white px-3 py-3">
+                <dt className="text-xs font-bold text-slate-500">선택일 청구금 합계</dt>
+                <dd className="mt-1 text-lg font-black text-[#4A452A]">
+                  {formatCurrency(
+                    entries.reduce((sum, entry) => {
+                      const draftValue = drafts[entry.key];
+                      const nextManDay = draftValue === undefined ? entry.manDay : toNumber(draftValue);
+                      return sum + getReportAmountForEntry(entry, nextManDay);
+                    }, 0)
+                  )}
+                </dd>
+              </dl>
+            </div>
+          </div>
+          <div className="min-w-0">
+            <div className="overflow-x-auto">
+              <table className="min-w-[1200px] border-collapse text-sm">
+                <thead>
+                  <tr style={{ backgroundColor: COLORS.olive }} className="day-lookup-header-row text-white">
+                    {dayLookupColumns.map(column => (
+                      <th key={column.key} scope="col" className="border border-[#d5ccb0] px-3 py-2 text-center font-bold" style={column.headerStyle}>
+                        {column.label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {entries.length === 0 ? (
+                    <tr>
+                      <td colSpan={dayLookupColumns.length} className="px-4 py-10 text-center text-sm text-slate-500">
+                        선택한 일자에 조회 결과가 없습니다.
+                      </td>
+                    </tr>
+                  ) : (
+                    entries.map((entry) => {
+                      const draftValue = drafts[entry.key];
+                      const nextManDay = getEntryManDay(entry);
+                      const values: Record<DayLookupColumnKey, React.ReactNode> = {
+                        teamName: entry.teamName,
+                        workerName: entry.workerName,
+                        siteName: entry.siteName || '-',
+                        manDay: (
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.5"
+                            aria-label={`${entry.workerName} 공수`}
+                            value={draftValue ?? String(entry.manDay)}
+                            onChange={event => onManDayChange(entry.key, event.target.value)}
+                            className="w-20 rounded border border-[#d7cfb5] px-2 py-1 text-right text-xs outline-none focus:border-[#948A54]"
+                          />
+                        ),
+                        actualAmount: formatCurrency(nextManDay * entry.actualUnitPrice),
+                        claimAmount: formatCurrency(getReportAmountForEntry(entry, nextManDay)),
+                        bankName: entry.bankName || '-',
+                        accountHolder: entry.accountHolder || '-',
+                        accountNumber: entry.accountNumber || '-',
+                        note: entry.note || '-',
+                      };
+                      return (
+                        <tr key={entry.key} className="odd:bg-white even:bg-[#faf8ef]">
+                          {dayLookupColumns.map(column => (
+                            <td key={column.key} className={`border border-[#e3dcc4] ${column.cellClassName ?? 'px-3 py-2'}`}>
+                              {values[column.key]}
+                            </td>
+                          ))}
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+      {showDayLookupColumnSettings && (
+        <ResponsiveDetailDialog
+          open
+          title="일자별조회 열 순서"
+          description="목록의 위쪽 열부터 표 왼쪽에 표시됩니다. 순서는 이 브라우저에 저장됩니다."
+          onOpenChange={setShowDayLookupColumnSettings}
+        >
+          <ol className="space-y-1.5">
+            {dayLookupColumns.map((column, index) => (
+              <li key={column.key} className="flex min-h-[48px] items-center justify-between gap-2 rounded-lg border border-[#e3dcc4] bg-white pl-3">
+                <span className="text-sm font-bold text-slate-800">{column.label}</span>
+                <div className="flex">
+                  <button
+                    type="button"
+                    aria-label={`${column.label} 앞으로 이동`}
+                    disabled={index === 0}
+                    onClick={() => moveDayLookupColumn(index, index - 1)}
+                    className="min-h-[44px] min-w-[44px] rounded text-slate-700 hover:bg-[#fff9dd] disabled:text-slate-300"
+                  ><FontAwesomeIcon icon={faArrowUp} /></button>
+                  <button
+                    type="button"
+                    aria-label={`${column.label} 뒤로 이동`}
+                    disabled={index === dayLookupColumns.length - 1}
+                    onClick={() => moveDayLookupColumn(index, index + 1)}
+                    className="min-h-[44px] min-w-[44px] rounded text-slate-700 hover:bg-[#fff9dd] disabled:text-slate-300"
+                  ><FontAwesomeIcon icon={faArrowDown} /></button>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <div className="mt-3 flex flex-wrap justify-between gap-2">
+            <button type="button" className="min-h-[44px] rounded-lg border border-slate-300 px-3 text-sm font-bold" onClick={resetDayLookupColumns}>기본 순서</button>
+            <button type="button" className="min-h-[44px] rounded-lg bg-[#4F6228] px-4 text-sm font-bold text-white" onClick={() => setShowDayLookupColumnSettings(false)}>완료</button>
+          </div>
+        </ResponsiveDetailDialog>
+      )}
+    </div>
+  );
+}
+
 export type DailyAdvanceStatementContext = { month: string; teamId: string; teamName: string; companyName?: string; kind?: 'daily' | 'service' };
 
 const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatementContext }> = ({ statementContext }) => {
@@ -1164,6 +1384,7 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
   const [selectedDate, setSelectedDate] = useState(monthToPeriod(currentMonth).endDate);
   const [selectedTeamKey, setSelectedTeamKey] = useState(statementContext?.teamId || 'ALL');
   const [activeTab, setActiveTab] = useState<WorkbookTabKey>(statementPreview ? servicePreview ? 'service-team' : 'statement' : 'workers');
+  const [memoEditor, setMemoEditor] = useState<{ month: string; teamKey: string; workerId: string; workerName: string } | null>(null);
   const [manDayDrafts, setManDayDrafts] = useState<Record<string, string>>({});
   const [statementRecruiterFeeValues, setStatementRecruiterFeeValues] = useState<Record<string, number>>({});
   const [statementRecruiterFeeDates, setStatementRecruiterFeeDates] = useState<Record<string, string[]>>({});
@@ -1591,6 +1812,12 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
     : statementTeamOptions.some((option) => option.key === selectedTeamKey)
     ? selectedTeamKey
     : '';
+  const showWorkerMemos = !statementPreview;
+  const statementMemos = useDailyAdvanceStatementMemos(
+    month,
+    showWorkerMemos && activeTab === 'statement' && !loading ? statementTeamKey : '',
+  );
+  const statementMemoPending = showWorkerMemos && Boolean(statementTeamKey) && statementMemos.status !== 'ready';
 
   useEffect(() => {
     // 청구서는 공통 선택기가 회사 공통 순서의 첫 팀을 선택한다.
@@ -1840,6 +2067,7 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
   }), [serviceRows, statementDayNumbers]);
 
   const handleDownloadStatementExcel = useCallback(() => {
+    if (statementMemoPending) return;
     if (statementRows.length === 0) {
       window.alert('엑셀로 다운로드할 청구서 데이터가 없습니다.');
       return;
@@ -1850,7 +2078,7 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
     const totalManDayColumn = dayStartColumn + statementDayNumbers.length;
     const recruiterFeeColumn = totalManDayColumn + 1;
     const amountColumn = recruiterFeeColumn + 1;
-    const totalColumnCount = amountColumn + 1;
+    const totalColumnCount = amountColumn + (showWorkerMemos ? 2 : 1);
     const dayColumns = statementDayNumbers.map((_, index) => dayStartColumn + index);
     const centerColumns = new Set([0, ...dayColumns]);
     const rightColumns = new Set([totalManDayColumn, recruiterFeeColumn, amountColumn]);
@@ -1877,6 +2105,7 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
         '출역',
         '인력소개비',
         '청구금액',
+        ...(showWorkerMemos ? ['청구메모'] : []),
       ],
       ...statementRows.map((row, index) => {
         const storageKey = buildStatementRecruiterFeeKey(month, statementTeamKey, row.workerId);
@@ -1892,6 +2121,7 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
           Number(row.totalManDay.toFixed(1)),
           recruiterFee ? Math.round(recruiterFee) : '',
           Math.round(row.selectedAmount + recruiterFee),
+          ...(showWorkerMemos ? [statementMemos.workerMemos.get(row.workerId) ?? ''] : []),
         ];
       }),
       [
@@ -1915,6 +2145,7 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
             : parseMoneyInput(recruiterFeeDraft);
           return sum + row.selectedAmount + recruiterFee;
         }, 0)),
+        ...(showWorkerMemos ? [''] : []),
       ],
     ];
 
@@ -1922,7 +2153,8 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
       `${month}_${statementTeamOption?.name || '청구서'}_${servicePreview ? '용역비청구서' : '청구서'}_${getTodayStamp()}`,
       '청구서',
       rows,
-      [8, 16, ...statementDayNumbers.map(() => DAILY_ADVANCE_DAY_EXCEL_WIDTH), 9, 12, 14],
+      [8, 16, ...statementDayNumbers.map(() => DAILY_ADVANCE_DAY_EXCEL_WIDTH), 9, 12, 14,
+        ...(showWorkerMemos ? [STATEMENT_MEMO_EXCEL_WIDTH] : [])],
       {
         titleRowIndex: 0,
         headerRowIndex: 1,
@@ -1939,10 +2171,13 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
         moneyColumns: new Set([recruiterFeeColumn, amountColumn]),
         manDayColumns: new Set([...dayColumns, totalManDayColumn]),
         totalRowIndex: rows.length - 1,
+        autoHeightRows: showWorkerMemos
+          ? new Set(statementRows.flatMap((row, index) => statementMemos.workerMemos.get(row.workerId) ? [index + 2] : []))
+          : undefined,
         merges: [
           {
             s: { r: 0, c: 0 },
-            e: { r: 0, c: amountColumn },
+            e: { r: 0, c: totalColumnCount - 1 },
           },
           {
             s: { r: rows.length - 1, c: 0 },
@@ -1962,6 +2197,9 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
     statementTeamOption?.name,
     statementTeamOption?.team?.companyName,
     servicePreview,
+    showWorkerMemos,
+    statementMemoPending,
+    statementMemos.workerMemos,
   ]);
 
   const handleDownloadServiceTeamExcel = useCallback(() => {
@@ -2235,7 +2473,7 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
   }, [allWorkerMasterRows, loadData, profileBaselineDrafts, profileDirtyWorkerIds, profileDrafts]);
 
   const handleCopyActiveTab = useCallback(async () => {
-    if (copyInFlightRef.current) return;
+    if (copyInFlightRef.current || (activeTab === 'statement' && statementMemoPending)) return;
     copyInFlightRef.current = true;
 
     const tabLabel = TAB_OPTIONS.find((tab) => tab.key === activeTab)?.label || '현재 탭';
@@ -2307,7 +2545,7 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
       setCopyingTab(null);
       copyInFlightRef.current = false;
     }
-  }, [activeTab]);
+  }, [activeTab, statementMemoPending]);
 
   const renderSheetTabs = () => (
     <div className="flex flex-wrap items-center gap-2 border-b border-[#d8cfb1] pb-3">
@@ -2335,7 +2573,7 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
       <button
         type="button"
         onClick={() => void handleCopyActiveTab()}
-        disabled={loading || copyingTab !== null}
+        disabled={loading || copyingTab !== null || (activeTab === 'statement' && statementMemoPending)}
         data-html2canvas-ignore="true"
         title={`${TAB_OPTIONS.find((tab) => tab.key === activeTab)?.label || '현재 탭'} 목록 전체를 이미지로 복사`}
         className="inline-flex items-center gap-2 rounded-md border border-sky-600 bg-sky-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:border-sky-700 hover:bg-sky-700 disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-300"
@@ -2596,13 +2834,24 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
             <button
               type="button"
               onClick={handleDownloadStatementExcel}
-              className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700"
+              disabled={statementMemoPending}
+              className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300"
             >
               <FontAwesomeIcon icon={faDownload} />
               <span>엑셀 다운로드</span>
             </button>
           </div>}
         </div>
+        {statementMemoPending && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-700" data-html2canvas-ignore="true">
+            {statementMemos.status === 'error' ? (
+              <>
+                <p role="alert" className="text-red-700">작업자 청구메모를 불러오지 못했습니다.</p>
+                <button type="button" className="min-h-[44px] font-bold underline" onClick={statementMemos.reload}>다시 불러오기</button>
+              </>
+            ) : <p role="status">작업자 청구메모를 불러오는 중입니다.</p>}
+          </div>
+        )}
       </div>
 
       <div className="border-b border-[#d5ccb0] p-4">
@@ -2628,7 +2877,7 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
         <table
           aria-label={servicePreview ? '용역비 청구 내역' : '팀 대납청구 내역'}
           className={`table-fixed border-collapse text-sm${statementPreview ? ' team-workbook-statement-table' : ''}`}
-          style={statementPreview ? { width: '100%', minWidth: 900 } : { minWidth: 64 + 132 + statementDayNumbers.length * DAILY_ADVANCE_DAY_COLUMN_WIDTH + 92 + 132 + 148 }}
+          style={statementPreview ? { width: '100%', minWidth: 900 } : { minWidth: 64 + 132 + statementDayNumbers.length * DAILY_ADVANCE_DAY_COLUMN_WIDTH + 92 + 132 + 148 + STATEMENT_MEMO_COLUMN_WIDTH }}
         >
           <colgroup>
             <col style={statementPreview ? { width: '4%' } : { width: 64, minWidth: 64 }} />
@@ -2639,6 +2888,7 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
             <col style={statementPreview ? { width: '5%' } : { width: 92, minWidth: 92 }} />
             <col style={statementPreview ? { width: '10%' } : { width: 132, minWidth: 132 }} />
             <col style={statementPreview ? { width: '12%' } : { width: 148, minWidth: 148 }} />
+            {showWorkerMemos && <col style={{ width: STATEMENT_MEMO_COLUMN_WIDTH }} />}
           </colgroup>
           <thead>
             <tr style={{ backgroundColor: COLORS.darkBrown }} className="text-white">
@@ -2660,13 +2910,14 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
               <th className="border border-[#d5ccb0] px-3 py-2 font-bold" style={{ backgroundColor: COLORS.wine }}>
                 청구금액
               </th>
+              {showWorkerMemos && <th className="border border-[#d5ccb0] px-3 py-2 text-left font-bold" scope="col">청구메모</th>}
             </tr>
           </thead>
           <tbody>
             {statementRows.length === 0 ? (
               <tr>
                 <td
-                  colSpan={statementDayNumbers.length + 5}
+                  colSpan={statementDayNumbers.length + (showWorkerMemos ? 6 : 5)}
                   className="px-4 py-10 text-center text-sm text-slate-500"
                 >
                   청구서로 만들 데이터가 없습니다.
@@ -2681,6 +2932,7 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
                   : parseMoneyInput(recruiterFeeDraft);
                 const chargeDates = statementPreview ? row.recruiterFeeDates || [] : statementRecruiterFeeDateDrafts[storageKey] ?? row.recruiterFeeDates ?? [];
                 const totalInvoiceAmount = row.selectedAmount + recruiterFee;
+                const workerMemo = statementMemos.workerMemos.get(row.workerId) ?? '';
 
                 return (
                   <React.Fragment key={row.workerId || row.workerName}><tr className="odd:bg-white even:bg-[#faf8ef]">
@@ -2716,6 +2968,25 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
                     <td className="border border-[#e3dcc4] px-3 py-2 text-right font-black text-[#7a2c2c]">
                       {formatCurrency(totalInvoiceAmount)}
                     </td>
+                    {showWorkerMemos && (
+                      <td className="border border-[#e3dcc4] px-2 py-1.5 align-middle">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{workerMemo}</span>
+                          {!isDevPreviewFrame && row.workerId && (
+                            <button
+                              type="button"
+                              aria-label={`${row.workerName} 청구메모 ${workerMemo ? '수정' : '입력'}`}
+                              data-html2canvas-ignore="true"
+                              disabled={statementMemoPending}
+                              onClick={() => setMemoEditor({ month, teamKey: statementTeamKey, workerId: row.workerId, workerName: row.workerName })}
+                              className="min-h-[44px] min-w-[44px] shrink-0 rounded border border-[#d7cfb5] bg-white px-2 text-xs font-bold text-[#4A452A] hover:bg-[#fff9dd] disabled:opacity-50"
+                            >
+                              {workerMemo ? <FontAwesomeIcon icon={faEdit} /> : '메모 입력'}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                   {!statementPreview && feeDateEditorKey === storageKey && <ResponsiveDetailDialog open
                     title={`${row.workerName} 소개비 발생일`} description="소개비를 실제 청구한 날짜를 지정합니다."
@@ -2767,139 +3038,13 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
                     return sum + row.selectedAmount + recruiterFee;
                   }, 0))}
                 </td>
+                {showWorkerMemos && <td className="border border-[#d5ccb0]" />}
               </tr>
             )}
           </tbody>
         </table>
       </div>
     </div>
-  );
-
-  const renderDayLookupTab = () => (
-    <section aria-label="일자별조회" className="overflow-hidden rounded-xl border border-[#d5ccb0] bg-white shadow-sm">
-      <div className="grid gap-0 lg:grid-cols-[260px_1fr]">
-        <div className="border-r border-[#d5ccb0] bg-[#f7f2df]">
-          <dl className="grid grid-cols-[88px_1fr] text-sm">
-            <dt className="border-b border-r border-[#d5ccb0] px-3 py-3 font-bold text-white" style={{ backgroundColor: COLORS.blue }}>
-              일자
-            </dt>
-            <dd className="border-b border-[#d5ccb0] px-3 py-3 font-bold text-[#4A452A]" style={{ backgroundColor: COLORS.paleYellow }}>
-              {selectedDate}
-            </dd>
-          </dl>
-
-          <div className="space-y-3 p-4 text-sm">
-            <dl className="rounded-md border border-[#d5ccb0] bg-white px-3 py-3">
-              <dt className="text-xs font-bold text-slate-500">선택일 공수</dt>
-              <dd className="mt-1 text-lg font-black text-[#4A452A]">
-                {formatNumber(
-                  selectedDateEntries.reduce((sum, entry) => {
-                    const draftValue = manDayDrafts[entry.key];
-                    const nextManDay = draftValue === undefined ? entry.manDay : toNumber(draftValue);
-                    return sum + nextManDay;
-                  }, 0)
-                )}
-              </dd>
-            </dl>
-            <dl className="rounded-md border border-[#d5ccb0] bg-white px-3 py-3">
-              <dt className="text-xs font-bold text-slate-500">선택일 실지급금</dt>
-              <dd className="mt-1 text-lg font-black text-[#4A452A]">
-                {formatCurrency(
-                  selectedDateEntries.reduce(
-                    (sum, entry) => {
-                      const draftValue = manDayDrafts[entry.key];
-                      const nextManDay = draftValue === undefined ? entry.manDay : toNumber(draftValue);
-                      return sum + nextManDay * entry.actualUnitPrice;
-                    },
-                    0
-                  )
-                )}
-              </dd>
-            </dl>
-            <dl className="rounded-md border border-[#d5ccb0] bg-white px-3 py-3">
-              <dt className="text-xs font-bold text-slate-500">선택일 청구금 합계</dt>
-              <dd className="mt-1 text-lg font-black text-[#4A452A]">
-                {formatCurrency(
-                  selectedDateEntries.reduce((sum, entry) => {
-                    const draftValue = manDayDrafts[entry.key];
-                    const nextManDay = draftValue === undefined ? entry.manDay : toNumber(draftValue);
-                    return sum + getReportAmountForEntry(entry, nextManDay);
-                  }, 0)
-                )}
-              </dd>
-            </dl>
-          </div>
-        </div>
-
-        <div className="flex-1">
-          <div className="overflow-x-auto">
-            <table className="min-w-[1200px] border-collapse text-sm">
-              <thead>
-                <tr style={{ backgroundColor: COLORS.olive }} className="day-lookup-header-row text-white">
-                  {['팀', '이름', '현장', '공수'].map((header) => (
-                    <th key={header} className="border border-[#d5ccb0] px-3 py-2 text-center font-bold">{header}</th>
-                  ))}
-                  <th className="border border-[#d5ccb0] px-3 py-2 text-center font-bold">실지급금</th>
-                  <th className="border border-[#d5ccb0] px-3 py-2 text-center font-bold" style={{ backgroundColor: COLORS.aqua, color: COLORS.blackBrown }}>청구금액</th>
-                  {['은행명', '예금주명'].map((header) => (
-                    <th key={header} className="border border-[#d5ccb0] px-3 py-2 text-center font-bold">{header}</th>
-                  ))}
-                  <th className="border border-[#d5ccb0] px-3 py-2 text-center font-bold" style={{ backgroundColor: COLORS.red }}>
-                    계좌번호
-                  </th>
-                  <th className="border border-[#d5ccb0] px-3 py-2 text-center font-bold">비고</th>
-                </tr>
-              </thead>
-              <tbody>
-                {selectedDateEntries.length === 0 ? (
-                  <tr>
-                    <td colSpan={10} className="px-4 py-10 text-center text-sm text-slate-500">
-                      선택한 일자에 조회 결과가 없습니다.
-                    </td>
-                  </tr>
-                ) : (
-                  selectedDateEntries.map((entry) => {
-                    const draftValue = manDayDrafts[entry.key];
-                    const nextManDay = draftValue === undefined ? entry.manDay : toNumber(draftValue);
-                    const actualAmount = nextManDay * entry.actualUnitPrice;
-                    const claimAmount = getReportAmountForEntry(entry, nextManDay);
-                    return (
-                      <tr key={entry.key} className="odd:bg-white even:bg-[#faf8ef]">
-                        <td className="border border-[#e3dcc4] px-3 py-2">{entry.teamName}</td>
-                        <td className="border border-[#e3dcc4] px-3 py-2 font-semibold">{entry.workerName}</td>
-                        <td className="border border-[#e3dcc4] px-3 py-2">{entry.siteName || '-'}</td>
-                        <td className="border border-[#e3dcc4] px-2 py-1.5 text-center">
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.5"
-                            value={draftValue ?? String(entry.manDay)}
-                            onChange={(event) => handleManDayDraftChange(entry.key, event.target.value)}
-                            className="w-20 rounded border border-[#d7cfb5] px-2 py-1 text-right text-xs outline-none focus:border-[#948A54]"
-                          />
-                        </td>
-                        <td className="border border-[#e3dcc4] px-3 py-2 text-right font-black text-[#4A452A]">
-                          {formatCurrency(actualAmount)}
-                        </td>
-                        <td className="border border-[#e3dcc4] px-3 py-2 text-right font-semibold text-sky-700">
-                          {formatCurrency(claimAmount)}
-                        </td>
-                        <td className="border border-[#e3dcc4] px-3 py-2">{entry.bankName || '-'}</td>
-                        <td className="border border-[#e3dcc4] px-3 py-2">{entry.accountHolder || '-'}</td>
-                        <td className="border border-[#e3dcc4] px-3 py-2 font-medium text-[#7a2c2c]">
-                          {entry.accountNumber || '-'}
-                        </td>
-                        <td className="border border-[#e3dcc4] px-3 py-2">{entry.note || '-'}</td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </section>
   );
 
   const renderDailyWageTab = () => (
@@ -3150,7 +3295,9 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
       case 'statement':
         return renderStatementTab();
       case 'day-lookup':
-        return renderDayLookupTab();
+        return <DailyAdvanceDayLookup selectedDate={selectedDate} entries={selectedDateEntries}
+          drafts={manDayDrafts} getEntryManDay={getEntryManDay} onManDayChange={handleManDayDraftChange}
+          copying={copyingTab !== null} />;
       case 'daily-wage':
         return renderDailyWageTab();
       case 'service-team':
@@ -3578,8 +3725,21 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
               {renderActiveTab()}
             </div>
           )}
-          {!loading && activeTab === 'statement' && statementTeamKey && (
-            <DailyAdvanceStatementMemo key={`${month}:${statementTeamKey}`} month={month} teamKey={statementTeamKey} />
+          {!loading && activeTab === 'statement' && statementMemos.teamMemo && (
+            <details className="rounded-lg border border-[#d7cfb5] bg-white px-4 py-3 text-sm text-slate-700">
+              <summary className="cursor-pointer font-bold">기존 팀 청구메모</summary>
+              <p className="mt-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{statementMemos.teamMemo}</p>
+            </details>
+          )}
+          {memoEditor && activeTab === 'statement' && memoEditor.month === month && memoEditor.teamKey === statementTeamKey && (
+            <DailyAdvanceStatementMemo
+              key={JSON.stringify([month, statementTeamKey, memoEditor.workerId])}
+              {...memoEditor}
+              initialMemo={statementMemos.workerMemos.get(memoEditor.workerId) ?? ''}
+              onClose={() => setMemoEditor(null)}
+              onMemoChange={memo => statementMemos.updateWorkerMemo(memoEditor.workerId, memo)}
+              onSaved={() => toast.success('청구메모를 저장했습니다.')}
+            />
           )}
         </div>
       </div>
