@@ -1,8 +1,11 @@
 import { teamSettlementService } from './teamSettlementService';
+import { doc, runTransaction } from 'firebase/firestore';
 import { listSystemConfigs } from './firestoreCrudCompat';
 import type { TeamSettlementDocument } from '../types/teamSettlement';
 
 jest.mock('../config/firebase', () => ({ db: {}, auth: {}, functions: {}, storage: {} }));
+jest.mock('firebase/firestore', () => ({ ...jest.requireActual('firebase/firestore'), doc: jest.fn(), runTransaction: jest.fn() }));
+jest.mock('./systemMessageService', () => ({ systemMessageService: { notifyTeamSettlementEvent: jest.fn() } }));
 jest.mock('../utils/swal', () => ({ toast: { error: jest.fn(), success: jest.fn(), warning: jest.fn() } }));
 jest.mock('./firestoreCrudCompat', () => ({ listSystemConfigs: jest.fn(), createSystemConfig: jest.fn(), updateSystemConfig: jest.fn() }));
 jest.mock('./teamService', () => ({ teamService: { getTeams: jest.fn().mockResolvedValue([{ id: 'team', name: '검증팀' }]) } }));
@@ -17,12 +20,44 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
+test('두 창에서 같은 정산을 연 뒤 한 창이 확정하면 이전 초안 저장을 거부한다', async () => {
+  const id = 'team_settlement_2026-10__team';
+  const original: TeamSettlementDocument = { ...autoDocument, transactionMemo: '원본',
+    sourceSnapshot: { version: 2, capturedAt: autoDocument.updatedAt, dailyReports: [],
+      totals: { sales: 0, purchases: 0, deductions: 0, additions: 0, net: 0 } }
+  };
+  let data = JSON.stringify(original);
+  jest.mocked(doc).mockReturnValue({ id } as never);
+  jest.mocked(listSystemConfigs).mockImplementation(async () => ({ data: { systemConfigs: [{ id, data }] } } as never));
+  jest.mocked(runTransaction).mockImplementation(async (_db, action) => {
+    let pending: string | undefined;
+    const result = await action({
+      get: async () => ({ exists: () => true, data: () => ({ data }) }),
+      set: (_ref: unknown, payload: { data: string }) => { pending = payload.data; },
+    } as never);
+    if (pending) data = pending;
+    return result;
+  });
+  jest.spyOn(teamSettlementService, 'calculateAutoSettlement').mockResolvedValue(original);
+  const [windowA, windowB] = await Promise.all([
+    teamSettlementService.getTeamSettlement(original), teamSettlementService.getTeamSettlement(original),
+  ]);
+  expect(windowA.revision).toBe(0);
+  expect(windowB.revision).toBe(0);
+  const confirmed = await teamSettlementService.saveAndConfirmTeamSettlement({ ...windowA, transactionMemo: 'A창 확정 메모' });
+  await expect(teamSettlementService.saveTeamSettlement({ ...windowB, transactionMemo: 'B창 이전 메모' })).rejects.toThrow('다른 화면');
+  await expect(teamSettlementService.recalculateAndSaveTeamSettlement({ ...original, expectedRevision: windowB.revision })).rejects.toThrow('다른 화면');
+  expect(await teamSettlementService.getTeamSettlement(original)).toMatchObject({
+    revision: 1, confirmedAt: confirmed.confirmedAt, transactionMemo: 'A창 확정 메모',
+  });
+});
+
 test.each([false, true])('신규·구형 정산 조회는 기본적으로 저장하지 않는다 (구형=%s)', async legacy => {
     if (legacy) jest.mocked(listSystemConfigs).mockResolvedValue({ data: { systemConfigs: [{
       id: 'team_settlement_2026-10__team', data: JSON.stringify(autoDocument)
     }] } } as any);
     jest.spyOn(teamSettlementService, 'calculateAutoSettlement').mockResolvedValue(autoDocument);
-    const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockResolvedValue(undefined);
+    const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockImplementation(async next => next);
     const result = await teamSettlementService.getTeamSettlement({ yearMonth: '2026-10', teamId: 'team' });
     expect(result.teamId).toBe('team');
     expect(save).not.toHaveBeenCalled();
@@ -52,7 +87,7 @@ test.each([false, true])('기존 정산을 읽을 때 미확정 자동금액만 
     id: 'team_settlement_2026-10__team', data: JSON.stringify(saved)
   }] } } as any);
   const calculate = jest.spyOn(teamSettlementService, 'calculateAutoSettlement');
-  const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockResolvedValue(undefined);
+  const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockImplementation(async next => next);
   const result = await teamSettlementService.getTeamSettlement({ yearMonth: '2026-10', teamId: 'team', persistSnapshot: true });
   expect(result.sales.map(row => row.amount)).toEqual([confirmed ? 400000 : 0, 900000]);
   expect(saved.sales[0].amount).toBe(400000);
@@ -74,7 +109,7 @@ test.each([false, true])('재집계는 직접 입력한 금액과 확정했던 �
     id: 'team_settlement_2026-10__team', data: JSON.stringify(saved)
   }] } } as any);
   jest.spyOn(teamSettlementService, 'calculateAutoSettlement').mockResolvedValue(generated);
-  const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockResolvedValue(undefined);
+  const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockImplementation(async next => next);
   await teamSettlementService.recalculateAndSaveTeamSettlement({ yearMonth: '2026-10', teamId: 'team', keepConfirmed: confirmed });
   expect(save).toHaveBeenCalledWith(expect.objectContaining({
     sales: [expect.objectContaining({ manDay: 5, amount: 900000, amountOverridden: true })],

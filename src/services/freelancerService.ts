@@ -1,5 +1,5 @@
 import { freelancerFirestoreService } from './freelancerFirestoreService';
-import { Freelancer, FreelancerPayment } from '../types/freelancer';
+import { Freelancer, FreelancerPayment, type FreelancerPaymentEdit } from '../types/freelancer';
 import { DailyReportWorkerRow } from './dailyReportService';
 import { monthlyPayrollSettlementService } from './monthlyPayrollSettlementService';
 import { buildFreelancerYearlyReport, getFreelancerRetirementMonth } from '../utils/freelancerYearlyData';
@@ -226,8 +226,8 @@ export const freelancerService = {
         };
     },
 
-    async saveYearlyPayments(year: number, modifiedData: any[]) {
-        await freelancerFirestoreService.saveYearlyPaymentsBatch(year, modifiedData);
+    async saveYearlyPayments(year: number, edits: FreelancerPaymentEdit[]) {
+        await freelancerFirestoreService.saveYearlyPaymentsBatch(year, edits);
         return { success: true };
     },
 

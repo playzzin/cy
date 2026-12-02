@@ -199,7 +199,14 @@ export const TeamSettlementDocumentSchema = z.object({
   transactionMemo: z.string().optional(),
   sourceSnapshot: TeamSettlementSourceSnapshotSchema.optional(),
   confirmedAt: z.string().datetime().nullable(),
+  revision: z.number().int().nonnegative().optional(),
   updatedAt: z.string().datetime()
 });
 
 export type TeamSettlementDocument = z.infer<typeof TeamSettlementDocumentSchema>;
+
+export class TeamSettlementConflictError extends Error {
+  constructor() {
+    super('다른 화면에서 정산을 변경했습니다. 최신 정산을 다시 조회해 주세요.');
+  }
+}

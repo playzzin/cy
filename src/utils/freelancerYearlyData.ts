@@ -186,7 +186,8 @@ export function buildFreelancerYearlyReport(
         const sortedPayments = [...bucket.payments].sort((a, b) => b.month - a.month || a.id.localeCompare(b.id));
         const summaries = sortedPayments.filter(payment => ['performanceBonus', 'reportingBalance', 'reportableAmount', 'depositDate', 'memo', 'dailyRate']
             .some(key => Object.prototype.hasOwnProperty.call(payment, key)));
-        const summary = summaries.find(payment => payment.month === 12) || summaries[0] || sortedPayments[0];
+        const persistedSummary = summaries.find(payment => payment.month === 12) || summaries[0];
+        const summary = persistedSummary || sortedPayments[0];
         const row: any = {
             ...master,
             id: bucket.workerId,
@@ -204,6 +205,7 @@ export function buildFreelancerYearlyReport(
             depositDate: summary?.depositDate || null,
             paymentMemo: summary?.memo || null,
             latestPaymentId: summary?.id || null,
+            summaryPaymentId: persistedSummary?.id || null,
             latestMonth: summary?.month || null,
             salaryModel: baseSalaryModel,
             total: amount(summary?.performanceBonus),

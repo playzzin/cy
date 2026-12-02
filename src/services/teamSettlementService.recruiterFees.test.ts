@@ -49,7 +49,7 @@ test('반복 재집계는 소개비를 교체하고 수기 추가를 보존하�
   saved.additions.push({ id: 'legacy-fee', source: 'auto', origin: 'daily_advance_recruiter_fee', category: '인력소개비', amount: 120000 });
   jest.mocked(listSystemConfigs).mockImplementation(async ({ configId }) => ({ data: { systemConfigs: configId === 'team_settlement_2026-08__team-a'
     ? [{ id: configId, data: JSON.stringify(saved) }] : [] } }) as any);
-  jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockImplementation(async next => { saved = next; });
+  jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockImplementation(async next => { saved = next; return next; });
   for (const amount of [50000, 50000, 0]) {
     jest.mocked(dailyAdvanceStatementRecruiterFeeService.getFeesByMonth).mockResolvedValue([{ ...fee, amount }]);
     await teamSettlementService.recalculateAndSaveTeamSettlement(scope);
@@ -66,7 +66,7 @@ test('반복 재집계는 소개비를 교체하고 수기 추가를 보존하�
 test('확정 시 최신 소개비를 가져오고 이후 조회는 확정된 원본을 유지한다', async () => {
   const draft = await calculate();
   jest.mocked(dailyAdvanceStatementRecruiterFeeService.getFeesByMonth).mockResolvedValue([{ ...fee, amount: 80000 }]);
-  const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockResolvedValue(undefined);
+  const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockImplementation(async next => next);
   const confirmed = await teamSettlementService.saveAndConfirmTeamSettlement(draft);
   expect(confirmed.deductions.find(row => row.origin === 'daily_advance_invoice')).toMatchObject({ amount: 180000, invoiceDetails: [expect.objectContaining({ recruiterFee: 80000 })] });
   expect(confirmed.confirmedAt).not.toBeNull();
@@ -80,7 +80,7 @@ test('확정 시 최신 소개비를 가져오고 이후 조회는 확정된 원
 test('소개비 조회 실패를 0원으로 저장하거나 확정하지 않는다', async () => {
   const draft = await calculate();
   jest.mocked(dailyAdvanceStatementRecruiterFeeService.getFeesByMonth).mockRejectedValue(new Error('fee-unavailable'));
-  const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockResolvedValue(undefined);
+  const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockImplementation(async next => next);
   await expect(teamSettlementService.recalculateAndSaveTeamSettlement(scope)).rejects.toThrow('fee-unavailable');
   await expect(teamSettlementService.saveAndConfirmTeamSettlement(draft)).rejects.toThrow('fee-unavailable');
   expect(save).not.toHaveBeenCalled();
@@ -117,7 +117,7 @@ test('이전 달 근무를 포함해 용역 소개비를 제한하고 이력 조
     if (params?.startDate === '1900-01-01') throw new Error('service-history-unavailable');
     return [daily, service];
   });
-  const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockResolvedValue(undefined);
+  const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockImplementation(async next => next);
   await expect(teamSettlementService.recalculateAndSaveTeamSettlement(scope)).rejects.toThrow('service-history-unavailable');
   await expect(teamSettlementService.saveAndConfirmTeamSettlement(draft)).rejects.toThrow('service-history-unavailable');
   expect(save).not.toHaveBeenCalled();
