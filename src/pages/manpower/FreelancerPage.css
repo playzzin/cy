@@ -25,6 +25,7 @@
 .freelancer-salary-legend-chip.is-monthly { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
 .freelancer-salary-legend-chip.is-agency { background: #f5f3ff; border-color: #ddd6fe; color: #6d28d9; }
 .freelancer-ledger-description { flex: 1 1 450px; color: #6e7c8f; font-size: 11px; line-height: 1.6; }
+.freelancer-payroll-coverage { margin: 0; padding: 5px 12px; background: #fffbeb; color: #854d0e; font-size: 12px; line-height: 1.5; }
 .freelancer-team-history-hint { margin: 0; padding: 3px 12px 10px; border-bottom: 1px solid #e5eaf0; background: white; color: #6e7c8f; font-size: 11px; line-height: 1.6; }
 .freelancer-page-container .excel-main { min-width: 0; padding: 0; }
 .freelancer-table-shell { position: relative; min-width: 0; width: 100%; overflow: hidden; }
@@ -39,6 +40,7 @@
 .freelancer-page-container .htCore .freelancer-name-cell { font-weight: 700; }
 .freelancer-page-container .htCore .ht-total-red { color: #172b46; font-weight: 700; }
 .freelancer-page-container .freelancer-month-status { display: block; color: #475569; font-size: 12px; font-weight: 600; line-height: 1.2; }
+.freelancer-page-container .freelancer-retirement-date { display: block; color: #854d0e; font-size: 11px; font-weight: 600; line-height: 1.4; }
 .freelancer-page-container .htCore td.freelancer-salary-daily-cell { color: #8e542c; box-shadow: inset 0 -2px #fed7aa; }
 .freelancer-page-container .htCore td.freelancer-salary-monthly-cell { color: #3d6188; box-shadow: inset 0 -2px #bfdbfe; }
 .freelancer-page-container .htCore td.freelancer-salary-agency-cell { color: #6d5691; box-shadow: inset 0 -2px #ddd6fe; }

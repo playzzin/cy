@@ -1,6 +1,7 @@
 import type { Freelancer, FreelancerPayment } from '../types/freelancer';
 import type { MonthlyPayrollSettlement } from '../services/monthlyPayrollSettlementService';
 import { isEmploymentDate } from './workerEmploymentPeriod';
+import { getWorkerStatusGroup } from './workerStatus';
 
 interface WorkerMaster extends Partial<Omit<Freelancer, 'status'>> {
     status?: string;
@@ -9,6 +10,7 @@ interface WorkerMaster extends Partial<Omit<Freelancer, 'status'>> {
     idNumber?: string;
     gridNo?: number;
     retirementDate?: string | null;
+    isActive?: boolean;
 }
 interface TeamMaster {
     id?: string;
@@ -31,6 +33,11 @@ export const freelancerReportRowKey = (row: { id?: string; teamId?: string }): s
     JSON.stringify([row.id || '', row.teamId || '']);
 
 const text = (value: unknown): string => String(value ?? '').trim();
+export const getFreelancerRetirementMonth = (worker?: WorkerMaster): string => {
+    const date = text(worker?.retirementDate);
+    return isEmploymentDate(date) ? date.slice(0, 7) : '';
+};
+
 const amount = (value: unknown): number => {
     const parsed = typeof value === 'number' ? value : Number(text(value).replace(/,/g, '').replace(/[^0-9.-]/g, ''));
     return Number.isFinite(parsed) ? parsed : 0;
@@ -41,14 +48,15 @@ const salaryModel = (...values: unknown[]): string => {
 };
 
 /** 신고 귀속은 현재 인사 소속이 아니라 월 정산에 저장된 작업자 + 팀으로 결정한다. */
-export function buildFreelancerYearlyRows(
+export function buildFreelancerYearlyReport(
     year: number,
     freelancers: Freelancer[],
     workers: WorkerMaster[],
     teams: TeamMaster[],
     settlements: MonthlyPayrollSettlement[],
     payments: FreelancerPayment[],
-): any[] {
+    retirementHistory: MonthlyPayrollSettlement[] = [],
+): { freelancers: any[]; savedPayrollMonthsByTeam: Record<string, number[]> } {
     const teamById = new Map<string, TeamMaster>();
     teams.forEach(team => {
         if (team.id) teamById.set(team.id, team);
@@ -81,6 +89,7 @@ export function buildFreelancerYearlyRows(
         return normalized;
     };
     const freelancerIds = new Set(freelancers.map(worker => normalizeWorker(worker.id)));
+    const employmentById = new Map(workers.map(worker => [normalizeWorker(worker.id || worker.legacyId), worker]));
     const buckets = new Map<string, TeamBucket>();
     const ensureBucket = (workerId: string, teamId: string, name = '', teamName = '') => {
         const key = freelancerReportRowKey({ id: workerId, teamId });
@@ -92,24 +101,50 @@ export function buildFreelancerYearlyRows(
         return bucket;
     };
 
-    const yearMonthPattern = new RegExp(`^${year}-(0[1-9]|1[0-2])$`);
+    const yearMonthPattern = /^\d{4}-(0[1-9]|1[0-2])$/;
+    const isReportPeriod = (period: string) => period.startsWith(`${year}-`) && yearMonthPattern.test(period);
+    const savedMonths = new Map<string, Set<number>>();
+    settlements.forEach(settlement => {
+        const period = text(settlement.yearMonth);
+        const team = normalizeTeam(settlement.teamId);
+        if (!team || !isReportPeriod(period) || settlement.rows.length === 0) return;
+        const months = savedMonths.get(team) ?? new Set<number>();
+        months.add(Number(period.slice(5, 7)));
+        savedMonths.set(team, months);
+    });
+
     settlements.forEach(settlement => settlement.rows.forEach(row => {
         const allocationMode = row.manualInput?.allocationMode;
         if (allocationMode !== 'corporate' && allocationMode !== 'labor') return;
         const period = text(row.yearMonth || settlement.yearMonth);
-        if (!yearMonthPattern.test(period)) return;
-        const month = Number(period.slice(5, 7));
+        if (!isReportPeriod(period)) return;
         const workerId = normalizeWorker(row.workerId);
-        const sourceAmount = amount(row.invoiceGrossAmount === undefined ? row.grossAmount : row.invoiceGrossAmount);
-        if (!workerId || (allocationMode === 'corporate' && sourceAmount <= 0)) return;
+        if (!workerId) return;
+        const month = Number(period.slice(5, 7));
         const teamId = normalizeTeam(row.teamId || settlement.teamId);
         const bucket = ensureBucket(workerId, teamId, row.workerName, row.teamName || settlement.teamName);
         if (allocationMode === 'labor') {
             bucket.laborMonths.add(month);
             return;
         }
-        bucket.amounts[month] = (bucket.amounts[month] || 0) + sourceAmount;
-        bucket.salaryModels[month] = salaryModel(row.salaryModel, bucket.salaryModels[month]);
+        const sourceAmount = amount(row.invoiceGrossAmount === undefined ? row.grossAmount : row.invoiceGrossAmount);
+        if (sourceAmount > 0) {
+            bucket.amounts[month] = (bucket.amounts[month] || 0) + sourceAmount;
+            bucket.salaryModels[month] = salaryModel(row.salaryModel, bucket.salaryModels[month]);
+        }
+    }));
+
+    // 퇴사 연도의 저장본은 소속 이력만 보존한다. 이전 해의 금액과 수기값은 이월하지 않는다.
+    retirementHistory.forEach(settlement => settlement.rows.forEach(row => {
+        const mode = row.manualInput?.allocationMode;
+        if (mode !== 'corporate' && mode !== 'labor') return;
+        const workerId = normalizeWorker(row.workerId);
+        const retirementMonth = getFreelancerRetirementMonth(employmentById.get(workerId));
+        const period = text(row.yearMonth || settlement.yearMonth);
+        if (!workerId || !retirementMonth || !yearMonthPattern.test(period)
+            || Number(period.slice(0, 4)) >= year || period.slice(0, 4) !== retirementMonth.slice(0, 4)) return;
+        const teamId = normalizeTeam(row.teamId || settlement.teamId);
+        ensureBucket(workerId, teamId, row.workerName, row.teamName || settlement.teamName);
     }));
 
     // 팀이 없는 기존 수기 신고의 귀속은 전체법인 신고 이력으로 판단한다.
@@ -142,12 +177,12 @@ export function buildFreelancerYearlyRows(
     // 신고가 없는 등록 인원도 해당 팀에서 계속 조회/입력할 수 있다.
     freelancers.forEach(worker => ensureBucket(normalizeWorker(worker.id), normalizeTeam(worker.teamId)));
 
-    return Array.from(buckets.values()).map(bucket => {
+    const reportRows = Array.from(buckets.values()).map(bucket => {
         const master = masterById.get(bucket.workerId);
+        const employment = employmentById.get(bucket.workerId) || master;
         const team = teamById.get(bucket.teamId);
         const baseSalaryModel = salaryModel(master?.salaryModel, master?.payType);
-        const retirementDate = text(master?.retirementDate);
-        const retirementMonth = isEmploymentDate(retirementDate) ? retirementDate.slice(0, 7) : '';
+        const retirementMonth = getFreelancerRetirementMonth(employment);
         const sortedPayments = [...bucket.payments].sort((a, b) => b.month - a.month || a.id.localeCompare(b.id));
         const summaries = sortedPayments.filter(payment => ['performanceBonus', 'reportingBalance', 'reportableAmount', 'depositDate', 'memo', 'dailyRate']
             .some(key => Object.prototype.hasOwnProperty.call(payment, key)));
@@ -161,6 +196,7 @@ export function buildFreelancerYearlyRows(
             residentNumber: master?.residentNumber || master?.idNumber || '',
             companyName: team?.companyName || '업체 미지정',
             isSettlementOnly: !freelancerIds.has(bucket.workerId),
+            needsRetirementDate: Boolean(employment && !retirementMonth && getWorkerStatusGroup(employment) === 'retired'),
             monthlyRate: amount(summary?.dailyRate) || amount(master?.unitPrice),
             performanceBonus: amount(summary?.performanceBonus),
             reportingBalance: amount(summary?.reportingBalance),
@@ -193,4 +229,9 @@ export function buildFreelancerYearlyRows(
         }
         return row;
     });
+
+    return {
+        freelancers: reportRows,
+        savedPayrollMonthsByTeam: Object.fromEntries(Array.from(savedMonths, ([team, months]) => [team, Array.from(months).sort((a, b) => a - b)])),
+    };
 }

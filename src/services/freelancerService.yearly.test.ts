@@ -128,6 +128,40 @@ it.each([180_000, 0])('11월 20일 퇴사자의 11월 신고액 %i와 12월 퇴�
     expect(nextYear[0]).toMatchObject({ m01: 0, m01_statusLabel: '퇴사', m12_statusLabel: '퇴사', total: 0 });
 });
 
+it('프리랜서 등록 없이 급여에서 불러온 퇴사자는 다음 해에도 정산 당시 팀에서 조회된다', async () => {
+    (freelancerFirestoreService.getFreelancers as jest.Mock).mockResolvedValue([]);
+    (manpowerService.getWorkers as jest.Mock).mockResolvedValue([
+        { id: 'retired-worker', legacyId: 'old-id', name: '검증 작업자', teamId: 'b', status: '퇴사', retirementDate: '2026-11-20' },
+        { id: 'active-worker', name: '검증 작업자', teamId: 'a', status: '재직' },
+    ]);
+    (monthlyPayrollSettlementService.getSettlementsByYear as jest.Mock).mockImplementation(async year => year === 2026
+        ? [settlement(11, 'old-a', 180_000, 'old-id'), settlement(11, 'a', 90_000, 'active-worker')]
+        : []);
+
+    const current = await freelancerService.getFreelancerYearlyData(2026);
+    expect(current.savedPayrollMonthsByTeam).toEqual({ a: [11] });
+    expect(current.freelancers.find(row => row.id === 'retired-worker')).toMatchObject({ m11: 180_000, m12_statusLabel: '퇴사' });
+
+    const next = await freelancerService.getFreelancerYearlyData(2027);
+    expect(next.savedPayrollMonthsByTeam).toEqual({});
+    expect(next.freelancers).toHaveLength(1);
+    expect(next.freelancers[0]).toMatchObject({
+        id: 'retired-worker', teamId: 'a', m01_statusLabel: '퇴사', m12_statusLabel: '퇴사', m11: 0, total: 0,
+    });
+});
+
+it('퇴사일이 없는 인력 마스터의 퇴사 상태를 알리면서 저장된 금액과 미신고 상태를 유지한다', async () => {
+    const labor = settlement(10, 'a', 125_000);
+    labor.rows[0].manualInput.allocationMode = 'labor';
+    (manpowerService.getWorkers as jest.Mock).mockResolvedValue([{ id: 'worker', status: '퇴사' }]);
+    (monthlyPayrollSettlementService.getSettlementsByYear as jest.Mock).mockResolvedValue([labor, settlement(11, 'a', 180_000)]);
+
+    const { freelancers, savedPayrollMonthsByTeam } = await freelancerService.getFreelancerYearlyData(2026);
+    expect(freelancers[0]).toMatchObject({ needsRetirementDate: true, m10_statusLabel: '미신고', m11: 180_000, total: 180_000 });
+    expect(freelancers[0].m12_statusLabel).toBeUndefined();
+    expect(savedPayrollMonthsByTeam).toEqual({ a: [10, 11] });
+});
+
 it('인력과 프리랜서 문서 ID가 달라도 공통 legacyId로 저장본을 연결한다', async () => {
     (manpowerService.getWorkers as jest.Mock).mockResolvedValue([{ id: 'manpower-worker', legacyId: 'old-worker', name: '검증 작업자' }]);
     (monthlyPayrollSettlementService.getSettlementsByYear as jest.Mock).mockResolvedValue([
