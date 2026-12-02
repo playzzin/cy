@@ -5,6 +5,8 @@ import {
   type CreateSystemConfigVariables,
   type UpdateSystemConfigVariables
 } from '../services/firestoreCrudCompat';
+import { doc as docRef, runTransaction } from 'firebase/firestore';
+import { db } from '../config/firebase';
 import { getTeamScopedRows } from './teamScopedReadService';
 import { getTeamSettlementAccommodationBillings } from './teamSettlementAccommodationService';
 import { cardBillingService } from './cardBillingService';
@@ -19,6 +21,7 @@ import { teamService, type Team } from './teamService';
 import { vehicleBillingService } from './vehicleBillingService';
 import {
   TeamSettlementDocumentSchema,
+  TeamSettlementConflictError,
   type TeamSettlementAdditionItem,
   type TeamSettlementDeductionItem,
   type TeamSettlementDocument,
@@ -69,6 +72,12 @@ const safeJsonParse = <T,>(value: string): T | null => {
   } catch {
     return null;
   }
+};
+
+const parseSavedSettlement = (data: unknown): TeamSettlementDocument => {
+  const result = TeamSettlementDocumentSchema.safeParse(typeof data === 'string' ? safeJsonParse(data) : null);
+  if (!result.success) throw new Error('저장된 팀 정산을 읽을 수 없습니다. 기존 자료를 확인해 주세요.');
+  return { ...result.data, revision: result.data.revision ?? 0 };
 };
 
 const toFiniteNumberOrZero = (value: unknown): number => {
@@ -362,6 +371,7 @@ const mergeAutoAndDraft = (params: { autoDoc: TeamSettlementDocument; savedDoc: 
     summary: savedDoc.summary,
     transactionMemo: savedDoc.transactionMemo,
     confirmedAt: null,
+    revision: savedDoc.revision,
     updatedAt: new Date().toISOString()
   };
 };
@@ -791,9 +801,7 @@ export const teamSettlementService = {
     const rows = extractSystemConfigRows(res);
     const row = rows.find((r) => String(r.id ?? '') === systemId);
 
-    const savedUnknown = typeof row?.data === 'string' ? safeJsonParse<unknown>(row.data) : null;
-    const savedParsed = savedUnknown ? TeamSettlementDocumentSchema.safeParse(savedUnknown) : null;
-    const savedDoc = savedParsed && savedParsed.success ? savedParsed.data : null;
+    const savedDoc = row ? parseSavedSettlement(row.data) : null;
 
     // CEO 편집 화면은 미확정 정산을 최신 일보로 갱신한다. 확정 정산과
     // 제한된 원천만 조회할 수 있는 팀 조회 화면은 저장된 원천을 유지한다.
@@ -810,11 +818,20 @@ export const teamSettlementService = {
 
     const merged = mergeAutoAndDraft({ autoDoc, savedDoc });
     // 최초 원천 저장만 허용한다. 기존 정산의 조회·새로고침은 서버에 쓰지 않는다.
-    if (params.persistSnapshot && !savedDoc?.sourceSnapshot) await this.saveTeamSettlement(merged);
+    if (params.persistSnapshot && !savedDoc?.sourceSnapshot) {
+      try {
+        return await this.saveTeamSettlement(merged);
+      } catch (error) {
+        if (!(error instanceof TeamSettlementConflictError)) throw error;
+        return this.getTeamSettlement({ ...params, persistSnapshot: false });
+      }
+    }
     return merged;
   },
 
-  async recalculateAndSaveTeamSettlement(params: { yearMonth: string; teamId: string; keepConfirmed?: boolean }): Promise<void> {
+  async recalculateAndSaveTeamSettlement(params: {
+    yearMonth: string; teamId: string; keepConfirmed?: boolean; allowUnconfirm?: boolean; expectedRevision?: number;
+  }): Promise<void> {
     const team = await buildTeamIdVariants(params.teamId);
     const systemId = buildSystemConfigId({ yearMonth: params.yearMonth, teamId: team.canonicalTeamId });
 
@@ -822,9 +839,11 @@ export const teamSettlementService = {
     const rows = extractSystemConfigRows(res);
     const row = rows.find((r) => String(r.id ?? '') === systemId);
 
-    const savedUnknown = typeof row?.data === 'string' ? safeJsonParse<unknown>(row.data) : null;
-    const savedParsed = savedUnknown ? TeamSettlementDocumentSchema.safeParse(savedUnknown) : null;
-    const savedDoc = savedParsed && savedParsed.success ? savedParsed.data : null;
+    const savedDoc = row ? parseSavedSettlement(row.data) : null;
+    if (('expectedRevision' in params && savedDoc?.revision !== params.expectedRevision)
+      || (savedDoc?.confirmedAt && !params.keepConfirmed && !params.allowUnconfirm)) {
+      throw new TeamSettlementConflictError();
+    }
 
     const confirmedAt = savedDoc?.confirmedAt ? String(savedDoc.confirmedAt) : null;
 
@@ -847,24 +866,38 @@ export const teamSettlementService = {
       updatedAt: new Date().toISOString()
     };
 
-    await this.saveTeamSettlement(next);
+    if (params.allowUnconfirm) await this.saveTeamSettlement(next, { allowUnconfirm: true });
+    else await this.saveTeamSettlement(next);
   },
 
-  async saveTeamSettlement(doc: TeamSettlementDocument): Promise<void> {
+  async saveTeamSettlement(doc: TeamSettlementDocument, options: { allowUnconfirm?: boolean } = {}): Promise<TeamSettlementDocument> {
     const parsed = TeamSettlementDocumentSchema.parse(doc);
     const stripped = prepareTeamSettlementManualSales(stripSupportOriginalLines(parsed));
     const team = await buildTeamIdVariants(stripped.teamId);
 
-    const next: TeamSettlementDocument = {
-      ...stripped,
-      teamId: team.canonicalTeamId,
-      teamName: stripped.teamName || team.teamName,
-      updatedAt: new Date().toISOString()
-    };
-
-    const systemId = buildSystemConfigId({ yearMonth: next.yearMonth, teamId: next.teamId });
-    const payload = JSON.stringify(next);
-    await upsertSystemConfigPayload(systemId, payload);
+    const systemId = buildSystemConfigId({ yearMonth: stripped.yearMonth, teamId: team.canonicalTeamId });
+    const ref = docRef(db, 'system_configs', systemId);
+    return runTransaction(db, async transaction => {
+      const snapshot = await transaction.get(ref);
+      const stored = snapshot.exists() ? parseSavedSettlement(snapshot.data().data) : null;
+      if (stored?.revision !== parsed.revision
+        || (stored?.confirmedAt && stored.confirmedAt !== parsed.confirmedAt && !options.allowUnconfirm)) {
+        throw new TeamSettlementConflictError();
+      }
+      const updatedAt = new Date().toISOString();
+      const next: TeamSettlementDocument = {
+        ...stripped,
+        teamId: team.canonicalTeamId,
+        teamName: stripped.teamName || team.teamName,
+        revision: (stored?.revision ?? 0) + 1,
+        updatedAt
+      };
+      transaction.set(ref, {
+        data: JSON.stringify(next), updatedAt,
+        ...(!snapshot.exists() && { createdAt: updatedAt })
+      }, { merge: true });
+      return next;
+    });
   },
 
   async saveAndConfirmTeamSettlement(doc: TeamSettlementDocument): Promise<TeamSettlementDocument> {
@@ -891,13 +924,13 @@ export const teamSettlementService = {
       updatedAt: now
     };
 
-    await this.saveTeamSettlement(nextDoc);
+    const saved = await this.saveTeamSettlement(nextDoc);
     try {
-      await notifyTeamSettlementSystemMessage('teamSettlement.confirmed', nextDoc);
+      await notifyTeamSettlementSystemMessage('teamSettlement.confirmed', saved);
     } catch (error) {
       console.error('[teamSettlementService] confirmation notification failed:', error);
     }
-    return nextDoc;
+    return saved;
   },
 
   async confirmTeamSettlement(params: { yearMonth: string; teamId: string }): Promise<void> {
@@ -905,15 +938,18 @@ export const teamSettlementService = {
     await this.saveAndConfirmTeamSettlement(doc);
   },
 
-  async unconfirmTeamSettlement(params: { yearMonth: string; teamId: string }): Promise<TeamSettlementDocument> {
+  async unconfirmTeamSettlement(params: { yearMonth: string; teamId: string; expectedRevision?: number }): Promise<TeamSettlementDocument> {
     const doc = await this.getTeamSettlement(params);
+    if (!doc.confirmedAt || ('expectedRevision' in params && doc.revision !== params.expectedRevision)) {
+      throw new TeamSettlementConflictError();
+    }
     const nextDoc: TeamSettlementDocument = {
       ...unlockTeamSettlementManualSales(doc),
       updatedAt: new Date().toISOString()
     };
-    await this.saveTeamSettlement(nextDoc);
-    await notifyTeamSettlementSystemMessage('teamSettlement.unconfirmed', nextDoc);
-    return nextDoc;
+    const saved = await this.saveTeamSettlement(nextDoc, { allowUnconfirm: true });
+    await notifyTeamSettlementSystemMessage('teamSettlement.unconfirmed', saved);
+    return saved;
   },
 
   async calculateAutoSettlement(params: {

@@ -31,6 +31,7 @@ export interface FreelancerPayment {
     manDays?: number;
     amount?: number;
     isManualTaxOverride?: boolean;
+    hasManualTaxOverrideHistory?: boolean;
     performanceBonus?: number;
     reportingBalance?: number;
     reportableAmount?: number;
@@ -39,4 +40,28 @@ export interface FreelancerPayment {
     createdAt?: Timestamp | null;
     updatedAt?: Timestamp | null;
     legacyId?: string;
+}
+
+export const FREELANCER_PAYMENT_MONTHS = ['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11', 'm12'] as const;
+export type FreelancerPaymentMonth = typeof FREELANCER_PAYMENT_MONTHS[number];
+export const FREELANCER_PAYMENT_SUMMARY_FIELDS = {
+    performanceBonus: 'performanceBonus', reportableAmount: 'reportableAmount', depositDate: 'depositDate', paymentMemo: 'memo',
+} as const;
+type FreelancerPaymentSummaryField = keyof typeof FREELANCER_PAYMENT_SUMMARY_FIELDS;
+export type FreelancerPaymentField = FreelancerPaymentMonth | FreelancerPaymentSummaryField;
+
+export type FreelancerPaymentEdit = {
+    row: { id: string; name: string; teamId?: string; teamName?: string; summaryPaymentId?: string | null }
+        & Partial<Record<FreelancerPaymentField | `${FreelancerPaymentMonth}_sourceAmount`, number | string | null>>
+        & Partial<Record<`${FreelancerPaymentMonth}_id`, string | null>>;
+    originalValues: ReadonlyMap<FreelancerPaymentField, unknown>;
+};
+
+export const isFreelancerPaymentField = (field: unknown): field is FreelancerPaymentField => typeof field === 'string'
+    && (/^m(0[1-9]|1[0-2])$/.test(field) || Object.prototype.hasOwnProperty.call(FREELANCER_PAYMENT_SUMMARY_FIELDS, field));
+
+export class FreelancerPaymentConflictError extends Error {
+    constructor(name: string, field: string) {
+        super(`${name}의 ${field} 내역이 다른 화면에서 변경됐습니다. 최신 자료를 다시 조회해 주세요.`);
+    }
 }
