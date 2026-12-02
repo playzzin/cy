@@ -2,7 +2,7 @@ import { freelancerFirestoreService } from './freelancerFirestoreService';
 import { Freelancer, FreelancerPayment } from '../types/freelancer';
 import { DailyReportWorkerRow } from './dailyReportService';
 import { monthlyPayrollSettlementService } from './monthlyPayrollSettlementService';
-import { buildFreelancerYearlyRows } from '../utils/freelancerYearlyData';
+import { buildFreelancerYearlyReport, getFreelancerRetirementMonth } from '../utils/freelancerYearlyData';
 
 const normalizeKoreanToken = (value: unknown): string =>
     String(value ?? '').trim().replace(/\s+/g, '');
@@ -188,6 +188,7 @@ export const freelancerService = {
     async getFreelancerYearlyData(year: number): Promise<{
         freelancers: any[];
         companies: any[];
+        savedPayrollMonthsByTeam: Record<string, number[]>;
     }> {
         const { teamService } = await import('./teamService');
         const { manpowerService } = await import('./manpowerService');
@@ -201,7 +202,12 @@ export const freelancerService = {
             monthlyPayrollSettlementService.getSettlementsByYear(year),
         ]);
 
-        const freelancers = buildFreelancerYearlyRows(year, freelancersRaw, workersRaw, allTeams, savedSettlements, paymentsRaw);
+        const retirementYears = new Set(workersRaw
+            .map(worker => Number(getFreelancerRetirementMonth(worker).slice(0, 4)))
+            .filter(retirementYear => retirementYear > 0 && retirementYear < year));
+        const retirementHistory = (await Promise.all(Array.from(retirementYears, retirementYear =>
+            monthlyPayrollSettlementService.getSettlementsByYear(retirementYear)))).flat();
+        const report = buildFreelancerYearlyReport(year, freelancersRaw, workersRaw, allTeams, savedSettlements, paymentsRaw, retirementHistory);
 
         // 팀별 회사 맵 구성
         const companyMap = new Map();
@@ -215,7 +221,7 @@ export const freelancerService = {
         });
 
         return {
-            freelancers,
+            ...report,
             companies: Array.from(companyMap.values())
         };
     },
