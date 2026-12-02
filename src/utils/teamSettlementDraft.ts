@@ -33,6 +33,7 @@ export const createTeamSettlementDraftFingerprint = (
   return JSON.stringify({
     ...doc,
     confirmedAt: null,
+    revision: undefined,
     updatedAt: ''
   });
 };

@@ -36,7 +36,7 @@ test('CEO 미확정 조회·새로고침은 저장된 도급 스냅샷 대신 �
   saved.deductions.push({ id: 'manual', source: 'manual', origin: 'manual', category: '수기 공제', amount: 3000 });
   store(saved);
   const calculate = jest.spyOn(teamSettlementService, 'calculateAutoSettlement').mockResolvedValue(document('직영'));
-  const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockResolvedValue(undefined);
+  const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockImplementation(async next => next);
   const result = await teamSettlementService.getTeamSettlement({ yearMonth: '2026-11', teamId: 'team', refreshDraft: true, persistSnapshot: true });
   expect(calculate).toHaveBeenCalledTimes(1);
   expect(result.sales).toEqual([expect.objectContaining({ kind: '직영', amount: 900000, quantity: 12, memo: '입력 메모', amountOverridden: true })]);
@@ -53,7 +53,7 @@ test.each([false, true])('조회 전용 또는 확정 정산은 저장된 원천
   if (confirmed) saved.confirmedAt = '2026-11-02T00:00:00.000Z';
   store(saved);
   const calculate = jest.spyOn(teamSettlementService, 'calculateAutoSettlement');
-  const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockResolvedValue(undefined);
+  const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockImplementation(async next => next);
   const result = await teamSettlementService.getTeamSettlement({ yearMonth: '2026-11', teamId: 'team', refreshDraft: confirmed });
   expect(result.sales[0].kind).toBe('도급');
   expect(calculate).not.toHaveBeenCalled();
@@ -63,7 +63,7 @@ test.each([false, true])('조회 전용 또는 확정 정산은 저장된 원천
 test('최신 일보 조회가 실패하면 예전 도급 스냅샷을 정상 결과로 반환하지 않는다', async () => {
   store(document('도급'));
   jest.spyOn(teamSettlementService, 'calculateAutoSettlement').mockRejectedValue(new Error('source-unavailable'));
-  const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockResolvedValue(undefined);
+  const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockImplementation(async next => next);
   await expect(teamSettlementService.getTeamSettlement({ yearMonth: '2026-11', teamId: 'team', refreshDraft: true })).rejects.toThrow('source-unavailable');
   expect(save).not.toHaveBeenCalled();
 });
@@ -74,7 +74,7 @@ test.each([false, true])('명시적 재집계는 도급→직영 변경과 기�
   if (confirmed) saved.confirmedAt = '2026-11-02T00:00:00.000Z';
   store(saved);
   jest.spyOn(teamSettlementService, 'calculateAutoSettlement').mockResolvedValue(document('직영'));
-  const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockResolvedValue(undefined);
+  const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockImplementation(async next => next);
   await teamSettlementService.recalculateAndSaveTeamSettlement({ yearMonth: '2026-11', teamId: 'team', keepConfirmed: confirmed });
   expect(save).toHaveBeenCalledWith(expect.objectContaining({ confirmedAt: saved.confirmedAt,
     sales: [expect.objectContaining({ kind: '직영', amount: 900000, amountOverridden: true })]
@@ -85,7 +85,7 @@ test('확정 직전 일보 구분 변경도 입력 금액을 유지하며 최신
   const saved = document('도급');
   saved.sales[0] = { ...saved.sales[0], amount: 900000, amountOverridden: true };
   jest.spyOn(teamSettlementService, 'calculateAutoSettlement').mockResolvedValue(document('직영'));
-  const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockResolvedValue(undefined);
+  const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockImplementation(async next => next);
   const result = await teamSettlementService.saveAndConfirmTeamSettlement(saved);
   expect(result.sales[0]).toMatchObject({ kind: '직영', amount: 900000, amountOverridden: true });
   expect(result.confirmedAt).toBeTruthy();

@@ -103,6 +103,7 @@ beforeEach(() => {
   jest.mocked(companyService.getCompaniesByType).mockResolvedValue([{ id: 'company', name: '시공사' } as any]);
   jest.mocked(teamSettlementService.getSupportRateOverrides).mockResolvedValue({} as any);
   jest.mocked(teamSettlementService.getTeamSettlement).mockResolvedValue(document());
+  jest.mocked(teamSettlementService.saveTeamSettlement).mockImplementation(async next => next);
   jest.mocked(teamSettlementService.getSupportSettlementDetailRows).mockResolvedValue([
     { id: 'first', direction: '내부지원온곳', date: '2026-08-03', siteId: 'site', siteName: '담당 현장',
       counterTeamId: 'visitor', counterTeamName: '지원 방문팀', workerId: 'worker-a', workerName: '방문 작업자 A',
@@ -982,7 +983,7 @@ it('경비 아래 기타공제를 비어 있어도 표시하고 수기 입력·�
   let saved = { ...document(), confirmedAt: null, purchases: [], sourceSnapshot: undefined } as TeamSettlementDocument;
   saved.sales = [{ id: 'sale', source: 'manual', origin: 'manual', kind: '직영', siteName: '검증현장', manDay: 1, amount: 1000000 }];
   jest.mocked(teamSettlementService.getTeamSettlement).mockImplementation(async ({ yearMonth }) => ({ ...saved, yearMonth }));
-  jest.mocked(teamSettlementService.saveTeamSettlement).mockImplementation(async next => { saved = next; });
+  jest.mocked(teamSettlementService.saveTeamSettlement).mockImplementation(async next => { saved = next; return next; });
   render(<TeamSettlementPage />);
   const other = await screen.findByRole('region', { name: '기타공제' });
   expect(within(other).getByText('내역 없음')).toBeVisible();

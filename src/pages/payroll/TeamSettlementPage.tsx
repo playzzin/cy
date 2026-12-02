@@ -28,6 +28,7 @@ import { teamExpenseLedgerService } from '../../services/teamExpenseLedgerServic
 import { teamExpenseCategoryService } from '../../services/teamExpenseCategoryService';
 import { teamService, type Team } from '../../services/teamService';
 import { teamSettlementService, type TeamSettlementSupportDetailRow } from '../../services/teamSettlementService';
+import { TeamSettlementConflictError } from '../../types/teamSettlement';
 import { vehicleBillingService } from '../../services/vehicleBillingService';
 import { officeService } from '../../services/officeService';
 import { supportRateService, type SupportRate } from '../../services/supportRateService';
@@ -1600,19 +1601,19 @@ export const TeamSettlementPage: React.FC = () => {
     saveStateRef.current = 'saving';
     setSaveState('saving');
     try {
-      await teamSettlementService.saveTeamSettlement(nextDoc);
-      if (settlementScope.current !== scopeAtSave) return nextDoc;
-      setDoc(current => current === doc ? nextDoc : current);
-      setSavedDocumentFingerprint(createTeamSettlementDraftFingerprint(nextDoc));
+      const saved = await teamSettlementService.saveTeamSettlement(nextDoc);
+      if (settlementScope.current !== scopeAtSave) return saved;
+      setDoc(current => current === doc ? saved : current);
+      setSavedDocumentFingerprint(createTeamSettlementDraftFingerprint(saved));
       saveStateRef.current = 'idle';
       setSaveState('idle');
       if (showSuccessToast) toast.success('변경사항을 저장했습니다.');
-      return nextDoc;
+      return saved;
     } catch (error) {
       console.error(error);
       saveStateRef.current = 'error';
       setSaveState('error');
-      toast.error('저장하지 못했습니다. 네트워크 상태를 확인해 주세요.');
+      toast.error(error instanceof TeamSettlementConflictError ? error.message : '저장하지 못했습니다. 네트워크 상태를 확인해 주세요.');
       return null;
     }
   }, [canWrite, doc, selectedTeamName]);
@@ -1654,12 +1655,14 @@ export const TeamSettlementPage: React.FC = () => {
   }, [confirmBeforeDiscard, loadSettlement, teamListState]);
 
   const handleRecalculate = useCallback(async () => {
-    if (!canWrite || !selectedTeamId || !yearMonth) return;
+    if (!canWrite || !selectedTeamId || !yearMonth || !doc) return;
+    const scope = settlementScope.current;
     if (!(await confirmBeforeDiscard('재집계'))) return;
 
-    const isConfirmed = Boolean(doc?.confirmedAt);
+    let keepConfirmed = false;
+    let allowUnconfirm = false;
 
-    if (isConfirmed) {
+    if (doc.confirmedAt) {
       const result = await Swal.fire({
         title: '강제 재집계',
         text: '확정된 팀정산입니다. 최신 자동집계(지원비 포함)로 다시 계산하여 저장할까요?',
@@ -1671,32 +1674,28 @@ export const TeamSettlementPage: React.FC = () => {
         cancelButtonText: '취소'
       });
 
-      if (result.isConfirmed) {
-        await teamSettlementService.recalculateAndSaveTeamSettlement({ yearMonth, teamId: selectedTeamId, keepConfirmed: true });
-        toast.success('재집계 완료 (확정 유지)');
-        await loadSettlement();
-        return;
-      }
-
-      if (result.isDenied) {
-        await teamSettlementService.recalculateAndSaveTeamSettlement({ yearMonth, teamId: selectedTeamId, keepConfirmed: false });
-        toast.success('재집계 완료 (확정 해제)');
-        await loadSettlement();
-        return;
-      }
-
-      return;
+      if (!result.isConfirmed && !result.isDenied) return;
+      keepConfirmed = result.isConfirmed;
+      allowUnconfirm = result.isDenied;
     }
 
+    if (settlementScope.current !== scope || saveStateRef.current === 'saving') return;
+    saveStateRef.current = 'saving';
+    setSaveState('saving');
     try {
-      await teamSettlementService.recalculateAndSaveTeamSettlement({ yearMonth, teamId: selectedTeamId, keepConfirmed: false });
-      toast.success('재집계 완료');
+      await teamSettlementService.recalculateAndSaveTeamSettlement({
+        yearMonth, teamId: selectedTeamId, keepConfirmed, allowUnconfirm, expectedRevision: doc.revision
+      });
+      toast.success(keepConfirmed ? '재집계 완료 (확정 유지)' : allowUnconfirm ? '재집계 완료 (확정 해제)' : '재집계 완료');
       await loadSettlement();
     } catch (error) {
       console.error(error);
-      toast.error('재집계 실패');
+      toast.error(error instanceof TeamSettlementConflictError ? error.message : '재집계 실패');
+    } finally {
+      saveStateRef.current = 'idle';
+      setSaveState('idle');
     }
-  }, [canWrite, confirmBeforeDiscard, doc?.confirmedAt, loadSettlement, selectedTeamId, yearMonth]);
+  }, [canWrite, confirmBeforeDiscard, doc, loadSettlement, selectedTeamId, yearMonth]);
 
   const handleConfirm = useCallback(async () => {
     const isSaving = () => saveStateRef.current === 'saving';
@@ -1755,7 +1754,7 @@ export const TeamSettlementPage: React.FC = () => {
     } catch (error) {
       console.error(error);
       setSaveState('error');
-      toast.error('확정 실패');
+      toast.error(error instanceof TeamSettlementConflictError ? error.message : '확정 실패');
     }
   }, [canWrite, confirmationIssues, doc, handleValidationIssueClick, isDirty, loadSettlement, selectedTeamName]);
 
@@ -1778,7 +1777,7 @@ export const TeamSettlementPage: React.FC = () => {
     saveStateRef.current = 'saving';
     setSaveState('saving');
     try {
-      const unconfirmedDoc = await teamSettlementService.unconfirmTeamSettlement({ yearMonth: doc.yearMonth, teamId: doc.teamId });
+      const unconfirmedDoc = await teamSettlementService.unconfirmTeamSettlement({ yearMonth: doc.yearMonth, teamId: doc.teamId, expectedRevision: doc.revision });
       if (scope === settlementScope.current) {
         setDoc(unconfirmedDoc);
         setSavedDocumentFingerprint(createTeamSettlementDraftFingerprint(unconfirmedDoc));
@@ -1795,7 +1794,7 @@ export const TeamSettlementPage: React.FC = () => {
       toast.success('확정 취소 완료');
     } catch (error) {
       console.error(error);
-      toast.error('확정 취소 실패');
+      toast.error(error instanceof TeamSettlementConflictError ? error.message : '확정 취소 실패');
     } finally {
       if (scope === settlementScope.current) {
         saveStateRef.current = 'idle';
@@ -2485,15 +2484,16 @@ export const TeamSettlementPage: React.FC = () => {
       await teamSettlementService.recalculateAndSaveTeamSettlement({
         yearMonth,
         teamId: selectedTeamId,
-        keepConfirmed: false
+        keepConfirmed: false,
+        expectedRevision: doc?.revision
       });
       toast.success(successMessage);
       await loadSettlement();
     } catch (error) {
       console.error(error);
-      toast.error('지원단가 변경 실패');
+      toast.error(error instanceof TeamSettlementConflictError ? error.message : '지원단가 변경 실패');
     }
-  }, [loadSettlement, selectedTeamId, yearMonth]);
+  }, [doc?.revision, loadSettlement, selectedTeamId, yearMonth]);
 
   const handleApplySupportLineRate = useCallback(async (line: SettlementUnifiedLine, rawValue: string) => {
     if (!canEdit) return;
