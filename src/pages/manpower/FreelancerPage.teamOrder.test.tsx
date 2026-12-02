@@ -117,3 +117,50 @@ test('월별 상태 문구를 표시하면서 지급명세 금액과 합계는 �
     expect(renderMonth('m12')).toBe('퇴사');
     expect(worker).toMatchObject({ m10: null, m11: 180_000, m12: null, total: 180_000 });
 });
+
+test('같은 행 번호의 작업자를 모두 배치하고 신고액 합계에 포함한다', async () => {
+    (teamSettlementService.getTeamDisplayOrder as jest.Mock).mockResolvedValue(['a']);
+    (freelancerService.getFreelancerYearlyData as jest.Mock).mockResolvedValue({
+        freelancers: [
+            { id: 'one', name: '가 작업자', teamId: 'a', gridNo: 1, m11: 180_000, m12_statusLabel: '퇴사' },
+            { id: 'two', name: '나 작업자', teamId: 'a', gridNo: 1, m11: 125_000 },
+            { id: 'three', name: '다 작업자', teamId: 'a', gridNo: 1.5, m11: 90_000 },
+        ],
+    });
+    render(<FreelancerPage />);
+    await screen.findByRole('heading', { name: 'a팀' });
+
+    const { data } = mockRenderGrid.mock.calls.at(-1)?.[0];
+    expect(data.slice(0, 3)).toMatchObject([
+        { id: 'one', m11: 180_000, m12_statusLabel: '퇴사' },
+        { id: 'two', m11: 125_000 },
+        { id: 'three', m11: 90_000 },
+    ]);
+    expect(data.at(-1)).toMatchObject({ isFooter: true, m11: 395_000 });
+});
+
+test('이전 연도 응답이 늦게 도착해도 현재 표와 선택 팀의 저장 월을 유지한다', async () => {
+    (teamSettlementService.getTeamDisplayOrder as jest.Mock).mockResolvedValue(['a']);
+    let resolvePrevious: (data: unknown) => void = () => {};
+    const next = {
+        freelancers: [{ teamId: 'a', id: 'current', name: '현재 연도 작업자', m11: 180_000 }],
+        savedPayrollMonthsByTeam: { a: [11] },
+    };
+    (freelancerService.getFreelancerYearlyData as jest.Mock)
+        .mockResolvedValueOnce(dataFor(['a']))
+        .mockImplementationOnce(() => new Promise(resolve => { resolvePrevious = resolve; }))
+        .mockResolvedValueOnce(next);
+    render(<FreelancerPage />);
+    await screen.findByRole('heading', { name: 'a팀' });
+
+    fireEvent.click(screen.getByRole('button', { name: '이전 연도' }));
+    await waitFor(() => expect(freelancerService.getFreelancerYearlyData).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole('button', { name: '이전 연도' }));
+    const coverage = await screen.findByText(/통합급여 저장본 없음/);
+    expect(coverage).toHaveTextContent('10월, 12월');
+
+    await act(async () => resolvePrevious(dataFor(['b'])));
+    expect(screen.getByRole('heading', { name: 'a팀' })).toBeInTheDocument();
+    expect(screen.getByText(/통합급여 저장본 없음/)).toHaveTextContent('10월, 12월');
+    expect(mockRenderGrid.mock.calls.at(-1)?.[0].data[0]).toMatchObject({ id: 'current', m11: 180_000 });
+});
