@@ -212,13 +212,14 @@ export function buildFreelancerYearlyReport(
         };
         for (let month = 1; month <= 12; month++) {
             const key = `m${String(month).padStart(2, '0')}`;
-            const overrides = sortedPayments.filter(payment => payment.month === month && payment.isManualTaxOverride);
+            const monthPayments = sortedPayments.filter(payment => payment.month === month);
+            const overrides = monthPayments.filter(payment => payment.isManualTaxOverride);
             if (overrides.length > 1) throw new Error(`${month}월 동일 작업자·팀의 수기 신고 내역이 중복되어 확인이 필요합니다.`);
             const override = overrides[0];
             const sourceAmount = bucket.amounts[month] || 0;
             row[key] = override ? amount(override.amount) : sourceAmount;
             row[`${key}_sourceAmount`] = sourceAmount;
-            row[`${key}_id`] = override?.id || sortedPayments.find(payment => payment.month === month)?.id || null;
+            row[`${key}_id`] = override?.id || monthPayments.find(payment => payment.hasManualTaxOverrideHistory)?.id || monthPayments[0]?.id || null;
             row[`${key}_salaryModel`] = row[key] > 0 ? salaryModel(bucket.salaryModels[month], baseSalaryModel) : '';
             const period = `${year}-${key.slice(1)}`;
             if (retirementMonth && period > retirementMonth) {
