@@ -8,6 +8,7 @@ import Handsontable from 'handsontable';
 import { freelancerService } from '../../services/freelancerService';
 import { buildFreelancerTaxExcelRows } from '../../utils/freelancerTaxExcel';
 import { freelancerReportRowKey } from '../../utils/freelancerYearlyData';
+import { employmentToday } from '../../utils/workerEmploymentPeriod';
 import { buildFreelancerTeamHistory, freelancerTeamBackground } from '../../utils/freelancerTeamHistory';
 import type { FreelancerTeamHistory } from '../../utils/freelancerTeamHistory';
 import { normalizeHexColor } from '../../utils/color';
@@ -30,6 +31,11 @@ registerLanguageDictionary(koKR);
 const freelancerAccentColor = (team: { name: string; color?: string }, index: number): string =>
     normalizeHexColor(freelancerTeamBackground(team, index).match(/#(?:[0-9a-f]{6}|[0-9a-f]{3})\b/i)?.[0]);
 
+const getGridNo = (row: { gridNo?: unknown }) => {
+    const no = Number(row.gridNo);
+    return Number.isSafeInteger(no) && no > 0 ? no : 0;
+};
+
 const FreelancerPage: React.FC = () => {
     const [currentDate, setCurrentDate] = useState(new Date());
     const [allFreelancers, setAllFreelancers] = useState<any[]>([]);
@@ -41,6 +47,7 @@ const FreelancerPage: React.FC = () => {
     const { teams: masterTeams, companies: masterCompanies, loading: masterLoading } = useMasterData();
     const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
     const [reportTeams, setReportTeams] = useState<Array<{ id: string; name: string }>>([]);
+    const [savedPayrollMonthsByTeam, setSavedPayrollMonthsByTeam] = useState<Record<string, number[]>>({});
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState('');
     const [downloadingExcel, setDownloadingExcel] = useState(false);
@@ -50,6 +57,7 @@ const FreelancerPage: React.FC = () => {
     const hotRef = useRef<any>(null);
     const tableWrapRef = useRef<HTMLDivElement>(null);
     const allFreelancersRef = useRef<any[]>([]);
+    const fetchRequestRef = useRef(0);
     const modifiedRowsRef = useRef<Set<number>>(new Set());
     const [, setModifiedRows] = useState<Set<number>>(new Set()); // UI 갱신용
     const year = currentDate.getFullYear();
@@ -125,8 +133,8 @@ const FreelancerPage: React.FC = () => {
         const salaryPriorityCompare = getSalaryModelPriority(left?.salaryModel) - getSalaryModelPriority(right?.salaryModel);
         if (salaryPriorityCompare !== 0) return salaryPriorityCompare;
 
-        const leftGridNo = Number(left?.gridNo) || 0;
-        const rightGridNo = Number(right?.gridNo) || 0;
+        const leftGridNo = getGridNo(left);
+        const rightGridNo = getGridNo(right);
 
         if (leftGridNo > 0 && rightGridNo > 0 && leftGridNo !== rightGridNo) {
             return leftGridNo - rightGridNo;
@@ -230,6 +238,7 @@ const FreelancerPage: React.FC = () => {
 
     const fetchData = useCallback(async () => {
         if (masterLoading) return;
+        const request = ++fetchRequestRef.current;
         setLoading(true);
         setAllFreelancers([]);
         setLoadError('');
@@ -237,6 +246,7 @@ const FreelancerPage: React.FC = () => {
         try {
             // 월 정산 당시의 작업자·팀별 신고 금액과 수기 입력을 병합한다.
             const freelancerResult = await freelancerService.getFreelancerYearlyData(year);
+            if (request !== fetchRequestRef.current) return;
 
             const cheongyeonTeamIds = cheongyeonTeams
                 .map(t => t.id)
@@ -264,18 +274,22 @@ const FreelancerPage: React.FC = () => {
                 .filter(([id]) => !shouldRestrictByCheongyeonTeam || cheongyeonTeamIdMap.has(id))
                 .map(([id, name]) => ({ id, name: cheongyeonTeamNameMap.get(id) || name }));
             setReportTeams(reportTeamsNormalized);
+            setSavedPayrollMonthsByTeam(freelancerResult.savedPayrollMonthsByTeam ?? {});
 
             setAllFreelancers(normalized);
             allFreelancersRef.current = normalized;
         } catch (error) {
-            setLoadError(error instanceof Error ? error.message : '신고 자료를 불러오지 못했습니다. 다시 시도해 주세요.');
+            if (request === fetchRequestRef.current) {
+                setLoadError(error instanceof Error ? error.message : '신고 자료를 불러오지 못했습니다. 다시 시도해 주세요.');
+            }
         } finally {
-            setLoading(false);
+            if (request === fetchRequestRef.current) setLoading(false);
         }
     }, [year, cheongyeonTeams, masterLoading, cheongyeonTeamIdMap, cheongyeonTeamNameMap, cheongyeonTeamIdByNameMap, normalizeTeamId, normalizeTeamNameKey]);
 
     useEffect(() => {
         fetchData();
+        return () => { fetchRequestRef.current++; };
     }, [fetchData]);
 
     useEffect(() => {
@@ -296,10 +310,7 @@ const FreelancerPage: React.FC = () => {
         }
         filtered = [...filtered].sort(sortFreelancers);
 
-        const maxGridNo = filtered.reduce((max, item) => {
-            const gridNo = Number(item?.gridNo) || 0;
-            return gridNo > max ? gridNo : max;
-        }, 0);
+        const maxGridNo = filtered.reduce((max, item) => Math.max(max, getGridNo(item)), 0);
         const totalSlots = Math.max(filtered.length, maxGridNo) + EXTRA_EDIT_ROWS;
 
         // 전체 데이터를 한 번에 보여주되, 하단 입력용 빈 행은 소량만 남긴다.
@@ -313,25 +324,21 @@ const FreelancerPage: React.FC = () => {
             performanceBonus: null, reportingBalance: null, reportableAmount: null
         }));
 
-        // gridNo가 있는 데이터는 전체 리스트에서 지정된 위치에 고정 배치한다.
-        const anchored = filtered.filter(f => (Number(f?.gridNo) || 0) > 0);
-        anchored.forEach(item => {
-            const slotIdx = (Number(item.gridNo) || 0) - 1;
-            if (slotIdx >= 0 && slotIdx < totalSlots) {
+        const unplaced = filtered.filter(item => {
+            const slotIdx = getGridNo(item) - 1;
+            if (slotIdx >= 0 && slots[slotIdx].isEmpty) {
                 slots[slotIdx] = { ...item, isEmpty: false };
+                return false;
             }
+            return true;
         });
 
-        // gridNo가 없는 데이터는 남은 빈 자리에 순차 배치한다.
-        const standard = filtered.filter(f => !(Number(f?.gridNo) || 0));
-        const anchoredIds = new Set(anchored.map(freelancerReportRowKey));
-        const standardToPlace = standard.filter(f => !anchoredIds.has(freelancerReportRowKey(f)));
-
-        let standardIdx = 0;
-        for (let i = 0; i < totalSlots; i++) {
-            if (slots[i].isEmpty && standardIdx < standardToPlace.length) {
-                slots[i] = { ...standardToPlace[standardIdx], isEmpty: false };
-                standardIdx++;
+        // 번호가 같거나 배정되지 않은 작업자는 남은 칸에 배치한다.
+        let unplacedIndex = 0;
+        for (let i = 0; i < totalSlots && unplacedIndex < unplaced.length; i++) {
+            if (slots[i].isEmpty) {
+                slots[i] = { ...unplaced[unplacedIndex], isEmpty: false };
+                unplacedIndex++;
             }
         }
 
@@ -437,10 +444,16 @@ const FreelancerPage: React.FC = () => {
                     return td;
                 }
                 const rowData = instance.getSourceDataAtRow(instance.toPhysicalRow(row));
+                if (rowData?.needsRetirementDate) {
+                    const badge = document.createElement('span');
+                    badge.className = 'freelancer-retirement-date';
+                    badge.textContent = '퇴사일 확인 필요';
+                    td.append(badge);
+                }
                 const history = rowData?.id && !rowData.isEmpty ? teamHistory.get(freelancerReportRowKey(rowData)) : undefined;
                 if (history) {
                     td.title = history.title;
-                    td.setAttribute('aria-label', `${value}\n${history.title}`);
+                    td.setAttribute('aria-label', `${value}${rowData.needsRetirementDate ? ' · 퇴사일 확인 필요' : ''}\n${history.title}`);
                     if (history.background && history.textColor) {
                         td.classList.add('freelancer-previous-team-cell');
                         td.style.setProperty('--previous-team-background', history.background);
@@ -1052,6 +1065,12 @@ const FreelancerPage: React.FC = () => {
         year,
     ]);
 
+    const [todayYear, todayMonth] = employmentToday().split('-').map(Number);
+    const closedMonths = year < todayYear ? 12 : year === todayYear ? todayMonth - 1 : 0;
+    const savedMonths = selectedTeamId ? savedPayrollMonthsByTeam[selectedTeamId] ?? [] : [];
+    const missingMonths = Array.from({ length: closedMonths }, (_, index) => index + 1)
+        .filter(month => !savedMonths.includes(month));
+
     return (
         <div className="freelancer-page-container">
             <header className="freelancer-page-header">
@@ -1109,6 +1128,13 @@ const FreelancerPage: React.FC = () => {
                 </span>
             </div>
 
+            {!ledgerLoading && !loadError && selectedTeamId && missingMonths.length > 0 && (
+                <p className="freelancer-payroll-coverage" role="status">
+                    <strong>통합급여 저장본 없음 · {missingMonths.map(month => `${month}월`).join(', ')}</strong>{' '}
+                    통합급여에서 해당 팀·월의 ‘초안 저장’을 완료하면 신고 내역에 반영됩니다.
+                </p>
+            )}
+
             <p className="freelancer-team-history-hint">
                 이름 아래 팀명을 누르면 팀별 신고 내역을 볼 수 있습니다.
             </p>
@@ -1158,7 +1184,8 @@ const FreelancerPage: React.FC = () => {
 
                             if (typeof prop !== 'string' || !/^m\d{2}$/.test(prop)) return;
 
-                            const rowData = displayData[row];
+                            const instance = hotRef.current?.hotInstance;
+                            const rowData = instance ? instance.getSourceDataAtRow(instance.toPhysicalRow(row)) : displayData[row];
                             const statusLabel = rowData?.[`${prop}_statusLabel`];
                             const hasAmount = toFiniteAmount(value) !== 0;
                             if (statusLabel && (!hasAmount || statusLabel === '퇴사')) {
@@ -1196,7 +1223,7 @@ const FreelancerPage: React.FC = () => {
                         rowHeights={row => {
                             const data = displayData[row];
                             const history = data && !data.isEmpty && !data.isFooter ? teamHistory.get(freelancerReportRowKey(data)) : undefined;
-                            return history ? 38 + history.otherTeams.length * 32 : 38;
+                            return 38 + (history?.otherTeams.length ?? 0) * 32 + (data?.needsRetirementDate ? 16 : 0);
                         }}
                         manualColumnResize={true}
                         contextMenu={true}
