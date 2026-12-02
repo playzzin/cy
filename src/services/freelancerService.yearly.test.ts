@@ -172,6 +172,17 @@ it('인력과 프리랜서 문서 ID가 달라도 공통 legacyId로 저장본�
     expect(freelancers[0]).toMatchObject({ id: 'worker', m08: 100, m09: 200, total: 300 });
 });
 
+it('한 달에 요약 문서가 함께 있어도 원본으로 되돌린 수기 신고 문서를 다시 선택한다', async () => {
+    (monthlyPayrollSettlementService.getSettlementsByYear as jest.Mock).mockResolvedValue([settlement(12, 'a', 130_000)]);
+    (freelancerFirestoreService.getPayments as jest.Mock).mockResolvedValue([
+        { id: 'a-summary', freelancerId: 'worker', teamId: 'a', year: 2026, month: 12, memo: '연간 메모' },
+        { id: 'z-restored', freelancerId: 'worker', teamId: 'a', year: 2026, month: 12, amount: 130_000,
+            isManualTaxOverride: false, hasManualTaxOverrideHistory: true },
+    ]);
+    const { freelancers } = await freelancerService.getFreelancerYearlyData(2026);
+    expect(freelancers[0]).toMatchObject({ m12: 130_000, m12_id: 'z-restored', summaryPaymentId: 'a-summary', paymentMemo: '연간 메모' });
+});
+
 it('수기값을 원본으로 되돌린 뒤에도 같은 팀 문서를 재사용하고 연간 요약을 보존한다', async () => {
     (freelancerFirestoreService.getPayments as jest.Mock).mockResolvedValue([
         { id: 'summary', freelancerId: 'worker', teamId: 'b', year: 2026, month: 9, amount: 200, isManualTaxOverride: false, performanceBonus: 50, reportableAmount: 1000 },

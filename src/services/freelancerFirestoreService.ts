@@ -143,8 +143,9 @@ export const freelancerFirestoreService = {
                     const original = paymentSummaryValue(field, originalValues.get(field));
                     return originalValues.has(field) && value !== original ? [{ field, value, original }] : [];
                 });
-            const summaryRef = summary.length ? (row.summaryPaymentId
-                ? doc(db, PAYMENTS_COLLECTION, row.summaryPaymentId)
+            const summaryPaymentId = row.summaryPaymentId || row.m12_id;
+            const summaryRef = summary.length ? (summaryPaymentId
+                ? doc(db, PAYMENTS_COLLECTION, summaryPaymentId)
                 : reportingPaymentRef(row.id, teamId, year, 12)) : undefined;
             return { row, teamId, months, summary, summaryRef };
         });
@@ -176,7 +177,8 @@ export const freelancerFirestoreService = {
                 };
 
                 for (const { month, ref, legacy, amount, original, sourceAmount } of months) {
-                    const overrides = [snapshots.get(ref.path), legacy && snapshots.get(legacy.path)]
+                    const legacySnapshot = legacy && snapshots.get(legacy.path);
+                    const overrides = [snapshots.get(ref.path), legacySnapshot]
                         .filter(snapshot => snapshot?.data()?.isManualTaxOverride === true);
                     const override = overrides[0];
                     const current = override ? numericValue(override.data()?.amount) : sourceAmount;
@@ -184,7 +186,8 @@ export const freelancerFirestoreService = {
                         throw new FreelancerPaymentConflictError(row.name, `${month}월 신고 금액`);
                     }
                     if (current === amount) continue;
-                    write(override?.ref ?? ref, month, { amount, isManualTaxOverride: amount !== sourceAmount });
+                    const paymentRef = override?.ref ?? (legacySnapshot?.exists() ? legacySnapshot.ref : ref);
+                    write(paymentRef, month, { amount, isManualTaxOverride: amount !== sourceAmount, hasManualTaxOverrideHistory: true });
                 }
 
                 if (summaryRef) {

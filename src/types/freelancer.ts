@@ -31,6 +31,7 @@ export interface FreelancerPayment {
     manDays?: number;
     amount?: number;
     isManualTaxOverride?: boolean;
+    hasManualTaxOverrideHistory?: boolean;
     performanceBonus?: number;
     reportingBalance?: number;
     reportableAmount?: number;

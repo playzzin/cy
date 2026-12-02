@@ -80,12 +80,36 @@ it('같은 달 첫 수기 저장을 동시에 실행하면 먼저 저장한 금�
     expect(Array.from(mockPayments.values())).toEqual([expect.objectContaining({ month: 11, amount: 120, isManualTaxOverride: true })]);
 });
 
+it('기존 수기값을 원본으로 복원한 뒤 두 창에서 수정해도 같은 문서와 메모를 유지한다', async () => {
+    mockPayments.set('freelancerPayments/legacy9', { amount: 145_000, isManualTaxOverride: true, memo: '검증 메모' });
+    const source = { m09_id: 'legacy9', m09_sourceAmount: 130_000 };
+    await freelancerFirestoreService.saveYearlyPaymentsBatch(2026, [edit({ ...source, m09: 130_000 }, [['m09', 145_000]])]);
+    expect(payment('legacy9')).toMatchObject({ amount: 130_000, isManualTaxOverride: false, hasManualTaxOverrideHistory: true });
+
+    const results = await Promise.allSettled([
+        freelancerFirestoreService.saveYearlyPaymentsBatch(2026, [edit({ ...source, m09: 165_000 }, [['m09', 130_000]])]),
+        freelancerFirestoreService.saveYearlyPaymentsBatch(2026, [edit({ ...source, m09: 170_000 }, [['m09', 130_000]])]),
+    ]);
+    expect(results.map(result => result.status)).toEqual(['fulfilled', 'rejected']);
+    expect(payment('legacy9')).toMatchObject({ amount: 165_000, isManualTaxOverride: true, memo: '검증 메모' });
+    expect(mockPayments.size).toBe(1);
+});
+
 it('같은 12월 문서에 신고 금액과 연간 메모를 한 번에 병합한다', async () => {
     await freelancerFirestoreService.saveYearlyPaymentsBatch(2026, [
         edit({ m12: 300, m12_sourceAmount: 200, paymentMemo: '확인' }, [['m12', 200], ['paymentMemo', '']]),
     ]);
     expect(Array.from(mockPayments.values())).toEqual([expect.objectContaining({ month: 12, amount: 300, memo: '확인', isManualTaxOverride: true })]);
     expect(mockWrites).toHaveBeenCalledTimes(1);
+});
+
+it('활성 수기값이 없는 기존 12월 문서에 첫 메모와 금액을 함께 저장한다', async () => {
+    mockPayments.set('freelancerPayments/legacy12', { month: 12, amount: 200, isManualTaxOverride: false });
+    await freelancerFirestoreService.saveYearlyPaymentsBatch(2026, [
+        edit({ m12_id: 'legacy12', m12: 300, m12_sourceAmount: 200, paymentMemo: '확인' }, [['m12', 200], ['paymentMemo', '']]),
+    ]);
+    expect(payment('legacy12')).toMatchObject({ month: 12, amount: 300, memo: '확인', isManualTaxOverride: true });
+    expect(mockPayments.size).toBe(1);
 });
 
 it('결제 검증 스키마가 팀 스냅샷을 제거하지 않는다', () => {
