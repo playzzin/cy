@@ -8,6 +8,7 @@ import Handsontable from 'handsontable';
 import { freelancerService } from '../../services/freelancerService';
 import { buildFreelancerTaxExcelRows } from '../../utils/freelancerTaxExcel';
 import { freelancerReportRowKey } from '../../utils/freelancerYearlyData';
+import { FreelancerPaymentConflictError, isFreelancerPaymentField, type FreelancerPaymentEdit, type FreelancerPaymentField } from '../../types/freelancer';
 import { employmentToday } from '../../utils/workerEmploymentPeriod';
 import { buildFreelancerTeamHistory, freelancerTeamBackground } from '../../utils/freelancerTeamHistory';
 import type { FreelancerTeamHistory } from '../../utils/freelancerTeamHistory';
@@ -58,8 +59,8 @@ const FreelancerPage: React.FC = () => {
     const tableWrapRef = useRef<HTMLDivElement>(null);
     const allFreelancersRef = useRef<any[]>([]);
     const fetchRequestRef = useRef(0);
-    const modifiedRowsRef = useRef<Set<number>>(new Set());
-    const [, setModifiedRows] = useState<Set<number>>(new Set()); // UI 갱신용
+    const paymentEditsRef = useRef(new Map<string, Map<FreelancerPaymentField | 'name', unknown>>());
+    const savingPaymentsRef = useRef(false);
     const year = currentDate.getFullYear();
     const toFiniteAmount = useCallback((value: unknown): number => {
         if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
@@ -555,8 +556,6 @@ const FreelancerPage: React.FC = () => {
             return next;
         });
 
-        // 수정한 행 목록을 상태로 동기화 (UI 저장 버튼 활성화 등을 위함)
-        setModifiedRows(new Set(modifiedRowsRef.current));
     }, []);
 
     const afterChange = (changes: any, source: string) => {
@@ -569,7 +568,7 @@ const FreelancerPage: React.FC = () => {
         changes.forEach(([row, prop, oldValue, newValue]: any) => {
             if (oldValue === newValue) return;
 
-            let rowData = hotInstance.getSourceDataAtRow(row);
+            const rowData = hotInstance.getSourceDataAtRow(hotInstance.toPhysicalRow(row));
             if (!rowData || rowData.isFooter) return;
             hasDataChange = true;
 
@@ -582,45 +581,26 @@ const FreelancerPage: React.FC = () => {
 
             // 2. 새로운 행 생성 (Promotion)
             if (rowData.isEmpty) {
-                const tempId = `temp_${Date.now()}_${row}`;
                 const currentTeam = cheongyeonTeams.find(t => t.id === selectedTeamId);
-
-                const newRecord: any = {
-                    ...rowData,
-                    id: tempId,
+                Object.assign(rowData, {
+                    id: `temp_${Date.now()}_${row}`,
                     gridNo: rowData.no,
                     isEmpty: false,
                     teamId: selectedTeamId,
                     teamName: currentTeam?.name || '',
                     companyId: currentTeam?.companyId || '',
                     companyName: currentTeam?.companyName || '',
-                    total: 0, m01: 0, m02: 0, m03: 0, m04: 0, m05: 0, m06: 0,
-                    m07: 0, m08: 0, m09: 0, m10: 0, m11: 0, m12: 0,
-                    performanceBonus: 0, reportingBalance: 0, reportableAmount: 0,
-                    [prop]: processedValue
-                };
-
-                // 초기 계산 및 그리드 반영 (비동기)
-                requestAnimationFrame(() => {
-                    hotInstance.setDataAtRowProp([
-                        [row, 'id', tempId, 'internal'],
-                        [row, 'teamId', newRecord.teamId, 'internal'],
-                        [row, 'teamName', newRecord.teamName, 'internal'],
-                        [row, 'isEmpty', false, 'internal'],
-                        [row, 'gridNo', rowData.no, 'internal'],
-                        [row, prop, processedValue, 'internal']
-                    ]);
-                    recalculateRow(row, hotInstance);
                 });
-            } else {
-                // 3. 기존 행 수정
-                rowData[prop] = processedValue;
-                if (isNumeric || prop.startsWith('m')) {
-                    recalculateRow(row, hotInstance);
-                }
             }
-            // 리렌더링을 유발하는 setModifiedRows 대신 Ref 사용
-            modifiedRowsRef.current.add(row);
+            rowData[prop] = processedValue;
+            if (isNumeric) recalculateRow(row, hotInstance);
+
+            if (isFreelancerPaymentField(prop) || prop === 'name') {
+                const key = freelancerReportRowKey(rowData);
+                const fields = paymentEditsRef.current.get(key) ?? new Map();
+                if (!fields.has(prop)) fields.set(prop, oldValue);
+                paymentEditsRef.current.set(key, fields);
+            }
         });
 
         // 4. Ref 업데이트 (상태 변경 없이 메모리 상에서만 유지)
@@ -629,7 +609,7 @@ const FreelancerPage: React.FC = () => {
     };
 
     const recalculateRow = (row: number, hotInstance: any) => {
-        const rowData = hotInstance.getSourceDataAtRow(row);
+        const rowData = hotInstance.getSourceDataAtRow(hotInstance.toPhysicalRow(row));
         if (!rowData) return;
 
         const monthlyKeys = ['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11', 'm12'];
@@ -666,40 +646,47 @@ const FreelancerPage: React.FC = () => {
     };
 
     const handleSave = async () => {
+        if (savingPaymentsRef.current) return;
         syncRefToState(); // 저장 전 최신 데이터 동기화
         const hotInstance = hotRef.current?.hotInstance;
 
-        // modifiedRows 상태는 비동기이므로, 즉각적인 로직에서는 Ref를 직접 확인해야 함
-        if (!hotInstance || modifiedRowsRef.current.size === 0) {
+        const dataToSave: FreelancerPaymentEdit[] = [];
+        for (const row of hotInstance?.getSourceData() ?? []) {
+            if (!row?.id || !row.name?.trim()) continue;
+            const fields = paymentEditsRef.current.get(freelancerReportRowKey(row));
+            if (!fields) continue;
+            const originalValues = new Map<FreelancerPaymentField, unknown>();
+            for (const [field, value] of fields) {
+                if (isFreelancerPaymentField(field)) originalValues.set(field, value);
+            }
+            if (originalValues.size) dataToSave.push({ row, originalValues });
+        }
+        if (!dataToSave.length) {
             Swal.fire({ icon: 'info', title: '저장할 내용이 없습니다.', timer: 1500, showConfirmButton: false });
             return;
         }
 
+        savingPaymentsRef.current = true;
         setLoading(true);
         try {
-            const dataToSave = Array.from(modifiedRowsRef.current)
-                .map(rowIdx => hotInstance.getSourceDataAtRow(rowIdx))
-                .filter(row => row && row.name && row.name.trim() !== '');
-
-            if (dataToSave.length > 0) {
-                await freelancerService.saveYearlyPayments(year, dataToSave);
-                modifiedRowsRef.current.clear();
-                setModifiedRows(new Set());
-                await Swal.fire('Success', '변경사항이 안전하게 저장되었습니다.', 'success');
-                fetchData();
-            }
+            await freelancerService.saveYearlyPayments(year, dataToSave);
+            paymentEditsRef.current.clear();
+            await fetchData();
+            await Swal.fire('저장 완료', '변경사항이 저장되었습니다.', 'success');
         } catch (error) {
             console.error('Save failed:', error);
-            Swal.fire('Error', '저장 중 오류가 발생했습니다.', 'error');
+            await Swal.fire('저장 실패', error instanceof FreelancerPaymentConflictError ? error.message : '저장 중 오류가 발생했습니다.', 'error');
         } finally {
+            savingPaymentsRef.current = false;
             setLoading(false);
         }
     };
 
     const handleYearChange = async (offset: number) => {
+        if (savingPaymentsRef.current) return;
         syncRefToState(); // 년도 변경 전 동기화
 
-        if (modifiedRowsRef.current.size > 0) {
+        if (paymentEditsRef.current.size > 0) {
             const result = await Swal.fire({
                 title: '미저장 데이터 경고',
                 text: '년도를 변경하면 현재 입력 중인 내역이 소실될 수 있습니다. 계속하시겠습니까?',
@@ -715,16 +702,15 @@ const FreelancerPage: React.FC = () => {
         }
 
         // 상태 초기화
-        modifiedRowsRef.current.clear();
-        setModifiedRows(new Set());
+        paymentEditsRef.current.clear();
         setCurrentDate(prev => offset > 0 ? addYears(prev, offset) : subYears(prev, Math.abs(offset)));
     };
 
     const handleTeamChange = async (teamId: string | null) => {
-        if (selectedTeamId === teamId) return;
+        if (savingPaymentsRef.current || selectedTeamId === teamId) return;
         syncRefToState();
 
-        if (modifiedRowsRef.current.size > 0) {
+        if (paymentEditsRef.current.size > 0) {
             const result = await Swal.fire({
                 title: '미저장 데이터 경고',
                 text: '팀을 변경하면 현재 입력 중인 내역이 소실될 수 있습니다. 계속하시겠습니까?',
@@ -740,8 +726,7 @@ const FreelancerPage: React.FC = () => {
         }
 
         // 상태 초기화
-        modifiedRowsRef.current.clear();
-        setModifiedRows(new Set());
+        paymentEditsRef.current.clear();
         setSelectedTeamId(teamId);
     };
 

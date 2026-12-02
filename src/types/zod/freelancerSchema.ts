@@ -30,6 +30,7 @@ export const FreelancerPaymentSchema = z.object({
     manDays: z.number().optional().nullable(),
     amount: z.number().optional().nullable(),
     isManualTaxOverride: z.boolean().optional(),
+    hasManualTaxOverrideHistory: z.boolean().optional(),
     performanceBonus: z.number().optional().nullable(),
     reportingBalance: z.number().optional().nullable(),
     reportableAmount: z.number().optional().nullable(),

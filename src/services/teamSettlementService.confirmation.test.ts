@@ -81,10 +81,10 @@ describe('teamSettlementService confirmation freshness', () => {
     const confirmed = { ...buildDocument(100000), confirmedAt: '2026-09-30T00:00:00.000Z', transactionMemo: '유지할 메모' };
     jest.spyOn(teamSettlementService, 'getTeamSettlement').mockResolvedValue(confirmed);
     const calculate = jest.spyOn(teamSettlementService, 'calculateAutoSettlement');
-    const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockResolvedValue(undefined);
+    const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockImplementation(async next => next);
     const result = await teamSettlementService.unconfirmTeamSettlement({ yearMonth: confirmed.yearMonth, teamId: confirmed.teamId });
     expect(result).toEqual({ ...confirmed, confirmedAt: null, updatedAt: expect.any(String) });
-    expect(save).toHaveBeenCalledWith(result);
+    expect(save).toHaveBeenCalledWith(result, { allowUnconfirm: true });
     expect(calculate).not.toHaveBeenCalled();
     expect(confirmed.confirmedAt).not.toBeNull();
   });
@@ -144,7 +144,7 @@ describe('teamSettlementService confirmation freshness', () => {
     const entered = { ...fresh, sales: [{ ...fresh.sales[0], amount: 900000, amountOverridden: true }] };
     jest.spyOn(teamService, 'getTeams').mockResolvedValue([{ id: 'team-1', name: '테스트팀' }] as never);
     jest.spyOn(teamSettlementService, 'calculateAutoSettlement').mockResolvedValue(fresh);
-    const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockResolvedValue(undefined);
+    const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockImplementation(async next => next);
     const result = await teamSettlementService.saveAndConfirmTeamSettlement(entered);
     expect(result.sales[0]).toMatchObject({ amount: 900000, amountOverridden: true, manDay: 3 });
     expect(result.confirmedAt).toEqual(expect.any(String));
@@ -169,7 +169,7 @@ describe('teamSettlementService confirmation freshness', () => {
       { id: 'team-1', name: '테스트팀' } as never
     ]);
     jest.spyOn(teamSettlementService, 'calculateAutoSettlement').mockResolvedValue(freshAuto);
-    const saveSpy = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockResolvedValue(undefined);
+    const saveSpy = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockImplementation(async next => next);
 
     const confirmed = await teamSettlementService.saveAndConfirmTeamSettlement(staleDraft);
 

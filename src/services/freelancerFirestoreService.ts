@@ -10,11 +10,16 @@ import {
     where,
     orderBy,
     writeBatch,
+    runTransaction,
+    type DocumentReference,
     serverTimestamp,
     Timestamp as FirestoreTimestamp
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
-import { Freelancer, FreelancerPayment } from '../types/freelancer';
+import {
+    FREELANCER_PAYMENT_MONTHS, FREELANCER_PAYMENT_SUMMARY_FIELDS, FreelancerPaymentConflictError,
+    type Freelancer, type FreelancerPayment, type FreelancerPaymentEdit,
+} from '../types/freelancer';
 import { FreelancerSchema, FreelancerPaymentSchema } from '../types/zod/freelancerSchema';
 import {
     listFreelancers,
@@ -22,6 +27,19 @@ import {
 } from './firestoreCrudCompat';
 const FREELANCERS_COLLECTION = 'freelancers';
 const PAYMENTS_COLLECTION = 'freelancerPayments';
+
+const reportingPaymentRef = (workerId: string, teamId: string, year: number, month: number) =>
+    doc(db, PAYMENTS_COLLECTION, ['report', year, month, teamId, workerId].map(part => encodeURIComponent(part)).join(':'));
+
+const numericValue = (value: unknown) => {
+    const numeric = Number(String(value ?? 0).replace(/,/g, ''));
+    return Number.isFinite(numeric) ? numeric : 0;
+};
+const paymentSummaryValue = (field: keyof typeof FREELANCER_PAYMENT_SUMMARY_FIELDS, value: unknown) => {
+    if (field === 'paymentMemo') return String(value ?? '');
+    if (field === 'depositDate') return value ? String(value) : null;
+    return numericValue(value);
+};
 
 export const freelancerFirestoreService = {
     // --- Freelancers ---
@@ -106,93 +124,88 @@ export const freelancerFirestoreService = {
 
     // --- Batch Operations (Highly important for cost optimization) ---
 
-    async saveYearlyPaymentsBatch(year: number, modifiedData: any[]) {
-        const batch = writeBatch(db);
-        //Note: This expects freelancerId to be the new random ID from Firestore
-
-        for (const row of modifiedData) {
-            const reportingTeam = {
-                teamId: String(row.teamId || ''),
-                teamName: String(row.teamName || ''),
-            };
-            const yearlyInfo = {
-                performanceBonus: Number(row.performanceBonus || 0),
-                reportingBalance: Number(row.reportingBalance || 0),
-                reportableAmount: Number(row.reportableAmount || 0),
-                depositDate: row.depositDate || null,
-                memo: row.paymentMemo || '',
-                dailyRate: Number(row.monthlyRate || 0),
-            };
-            let createdM12Override = false;
-
-            // 1. ?꾨━?쒖꽌 ?뺣낫 ?낅뜲?댄듃 (?꾩슂??寃쎌슦)
-            if (row.id && !row.id.startsWith('temp_') && !row.isSettlementOnly) {
-                const freelancerRef = doc(db, FREELANCERS_COLLECTION, row.id);
-                batch.update(freelancerRef, {
-                    unitPrice: Number(row.monthlyRate || 0),
-                    updatedAt: serverTimestamp(),
+    async saveYearlyPaymentsBatch(year: number, edits: FreelancerPaymentEdit[]) {
+        const changes = edits.map(({ row, originalValues }) => {
+            const teamId = row.teamId || '';
+            const months = FREELANCER_PAYMENT_MONTHS.flatMap(key => {
+                const amount = numericValue(row[key]);
+                const original = numericValue(originalValues.get(key));
+                if (!originalValues.has(key) || original === amount) return [];
+                const month = Number(key.slice(1));
+                const ref = reportingPaymentRef(row.id, teamId, year, month);
+                const paymentId = row[`${key}_id`];
+                const legacy = paymentId && paymentId !== ref.id ? doc(db, PAYMENTS_COLLECTION, paymentId) : undefined;
+                return [{ month, ref, legacy, amount, original, sourceAmount: numericValue(row[`${key}_sourceAmount`]) }];
+            });
+            const summary = (Object.keys(FREELANCER_PAYMENT_SUMMARY_FIELDS) as Array<keyof typeof FREELANCER_PAYMENT_SUMMARY_FIELDS>)
+                .flatMap(field => {
+                    const value = paymentSummaryValue(field, row[field]);
+                    const original = paymentSummaryValue(field, originalValues.get(field));
+                    return originalValues.has(field) && value !== original ? [{ field, value, original }] : [];
                 });
+            const summaryPaymentId = row.summaryPaymentId || row.m12_id;
+            const summaryRef = summary.length ? (summaryPaymentId
+                ? doc(db, PAYMENTS_COLLECTION, summaryPaymentId)
+                : reportingPaymentRef(row.id, teamId, year, 12)) : undefined;
+            return { row, teamId, months, summary, summaryRef };
+        });
+
+        const refs = new Map<string, DocumentReference>();
+        for (const { months, summaryRef } of changes) {
+            for (const { ref, legacy } of months) {
+                refs.set(ref.path, ref);
+                if (legacy) refs.set(legacy.path, legacy);
             }
+            if (summaryRef) refs.set(summaryRef.path, summaryRef);
+        }
+        if (!refs.size) return;
 
-            // 2. ?붾퀎 吏湲됱븸 ?낅뜲?댄듃
-            for (let m = 1; m <= 12; m++) {
-                const mk = `m${String(m).padStart(2, '0')}`;
-                const amount = Number(row[mk] || 0);
-                const sourceAmount = Number(row[`${mk}_sourceAmount`] || 0);
-                const paymentId = row[`${mk}_id`];
-                const isManualTaxOverride = amount !== sourceAmount;
+        await runTransaction(db, async transaction => {
+            const snapshots = new Map(await Promise.all(Array.from(refs, async ([path, ref]) =>
+                [path, await transaction.get(ref)] as const)));
+            const updates = new Map<string, { ref: DocumentReference; data: Record<string, unknown> }>();
+            for (const { row, teamId, months, summary, summaryRef } of changes) {
+                const write = (ref: DocumentReference, month: number, patch: Record<string, unknown>) => {
+                    const previous = updates.get(ref.path)?.data;
+                    const isNew = !snapshots.get(ref.path)?.exists();
+                    updates.set(ref.path, { ref, data: {
+                        ...(!previous && isNew && {
+                            freelancerId: row.id, year, month, amount: 0, isManualTaxOverride: false, createdAt: serverTimestamp()
+                        }),
+                        ...previous, teamId, teamName: row.teamName || '', ...patch, updatedAt: serverTimestamp(),
+                    } });
+                };
 
-                if (paymentId) {
-                    const paymentRef = doc(db, PAYMENTS_COLLECTION, paymentId);
-                    batch.update(paymentRef, {
-                        ...reportingTeam,
-                        amount,
-                        isManualTaxOverride,
-                        updatedAt: serverTimestamp(),
-                    });
-                } else if (isManualTaxOverride && row.id) {
-                    const newPaymentRef = doc(collection(db, PAYMENTS_COLLECTION));
-                    batch.set(newPaymentRef, {
-                        freelancerId: row.id,
-                        ...reportingTeam,
-                        year,
-                        month: m,
-                        amount,
-                        isManualTaxOverride: true,
-                        ...(m === 12 ? yearlyInfo : {}),
-                        createdAt: serverTimestamp(),
-                        updatedAt: serverTimestamp(),
-                    });
-                    if (m === 12) createdM12Override = true;
+                for (const { month, ref, legacy, amount, original, sourceAmount } of months) {
+                    const legacySnapshot = legacy && snapshots.get(legacy.path);
+                    const overrides = [snapshots.get(ref.path), legacySnapshot]
+                        .filter(snapshot => snapshot?.data()?.isManualTaxOverride === true);
+                    const override = overrides[0];
+                    const current = override ? numericValue(override.data()?.amount) : sourceAmount;
+                    if (overrides.length > 1 || (current !== original && current !== amount)) {
+                        throw new FreelancerPaymentConflictError(row.name, `${month}월 신고 금액`);
+                    }
+                    if (current === amount) continue;
+                    const paymentRef = override?.ref ?? (legacySnapshot?.exists() ? legacySnapshot.ref : ref);
+                    write(paymentRef, month, { amount, isManualTaxOverride: amount !== sourceAmount, hasManualTaxOverrideHistory: true });
+                }
+
+                if (summaryRef) {
+                    const stored = snapshots.get(summaryRef.path)?.data();
+                    const patch: Record<string, unknown> = {};
+                    for (const { field, value, original } of summary) {
+                        const key = FREELANCER_PAYMENT_SUMMARY_FIELDS[field];
+                        const current = paymentSummaryValue(field, stored?.[key]);
+                        if (current !== original && current !== value) {
+                            throw new FreelancerPaymentConflictError(row.name, '연간 신고');
+                        }
+                        if (current !== value) patch[key] = value;
+                    }
+                    if (Object.keys(patch).length) write(summaryRef, 12, patch);
                 }
             }
-
-            // 3. ?곌컙 ?붿빟 ?뺣낫 (12??湲곗?)
-            const m12Id = row.latestPaymentId || row.m12_id;
-            if (m12Id) {
-                const m12Ref = doc(db, PAYMENTS_COLLECTION, m12Id);
-                batch.update(m12Ref, {
-                    ...reportingTeam,
-                    ...yearlyInfo,
-                    updatedAt: serverTimestamp(),
-                });
-            } else if (row.id && !createdM12Override) {
-                const newM12Ref = doc(collection(db, PAYMENTS_COLLECTION));
-                batch.set(newM12Ref, {
-                    freelancerId: row.id,
-                    ...reportingTeam,
-                    year,
-                    month: 12,
-                    amount: 0,
-                    isManualTaxOverride: false,
-                    ...yearlyInfo,
-                    createdAt: serverTimestamp(),
-                    updatedAt: serverTimestamp(),
-                });
-            }
-        }
-
-        await batch.commit();
+            for (const { ref, data } of updates.values()) transaction.set(ref, data, { merge: true });
+        });
     },
 
     // --- Migration Logic ---
