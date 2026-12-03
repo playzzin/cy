@@ -27,6 +27,9 @@ body {
 
 :root :is(.ag-root-wrapper, .ag-popup, .ag-dnd-ghost) {
   --ag-font-family: var(--cy-font-family);
+  /* AG Grid resolves these theme aliases before they reach the grid wrapper. */
+  --ag-header-font-family: var(--ag-font-family);
+  --ag-cell-font-family: var(--ag-font-family);
   font-family: var(--cy-font-family);
 }
 
