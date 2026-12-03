@@ -249,7 +249,7 @@ const CheongyeonHistoryPage: React.FC = () => {
             className={`relative min-h-screen overflow-hidden ${
                 isDarkMode ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900'
             }`}
-            style={{ fontFamily: "'Pretendard Variable','Pretendard','SUIT Variable','Noto Sans KR',sans-serif" }}
+            style={{ fontFamily: 'var(--cy-font-family)' }}
         >
             <motion.div
                 className="fixed left-0 top-0 z-40 h-1 w-full origin-left bg-gradient-to-r from-cyan-400 via-fuchsia-400 to-orange-400"

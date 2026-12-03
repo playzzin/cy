@@ -14,7 +14,7 @@
 .cp-template-admin__toolbar > div { padding: 3px; display: flex; gap: 3px; border: 1px solid #dce4e8; border-radius: 8px; background: #f1f4f6; }
 .cp-template-admin__toolbar button { padding: 7px 12px; border: 0; border-radius: 6px; color: #65737a; background: transparent; font-size: 12px; font-weight: 700; cursor: pointer; }
 .cp-template-admin__toolbar button.is-active { color: #164e63; background: #fff; box-shadow: 0 1px 4px rgba(20, 51, 62, .12); }
-.cp-template-admin__toolbar > span { display: inline-flex; gap: 6px; align-items: center; color: #708087; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10px; letter-spacing: .02em; }
+.cp-template-admin__toolbar > span { display: inline-flex; gap: 6px; align-items: center; color: #708087; font-family: var(--cy-font-family); font-size: 10px; letter-spacing: .02em; }
 .cp-template-admin__row { min-height: 178px; padding: 18px; display: grid; grid-template-columns: minmax(220px, 1.15fr) minmax(250px, 1.3fr) minmax(170px, .8fr) auto; gap: 18px; align-items: center; border-bottom: 1px solid #e4eaed; background: #fff; }
 .cp-template-admin__row:last-child { border-bottom: 0; }
 .cp-template-admin__row.is-published { box-shadow: inset 4px 0 #13806e; }
@@ -32,7 +32,7 @@
 .cp-template-admin__contract { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 .cp-template-admin__contract > div { min-width: 0; padding: 8px 9px; border: 1px solid #e2e8eb; border-radius: 6px; background: #f9fbfb; }
 .cp-template-admin__contract dt { color: #879197; font-size: 9px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
-.cp-template-admin__contract dd { margin: 4px 0 0; overflow: hidden; color: #344d56; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.cp-template-admin__contract dd { margin: 4px 0 0; overflow: hidden; color: #344d56; font-family: var(--cy-font-family); font-size: 10px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .cp-template-admin__audit { min-width: 0; display: flex; flex-direction: column; gap: 5px; color: #7b878d; font-size: 10px; }
 .cp-template-admin__audit span { display: flex; justify-content: space-between; gap: 8px; }
 .cp-template-admin__audit strong { overflow: hidden; color: #4b5f67; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
@@ -66,7 +66,7 @@
 .cp-template-admin__modal header small { color: #75838a; font-size: 10px; }
 .cp-template-admin__modal h2 { margin: 2px 0 0; color: #193943; font-size: 18px; }
 .cp-template-admin__modal > p { margin: 15px 0 0; color: #65747b; font-size: 12px; line-height: 1.6; }
-.cp-template-admin__modal-binding { margin-top: 13px; padding: 9px 10px; display: flex; gap: 7px; align-items: center; border: 1px solid #dce5e8; border-radius: 7px; color: #61727a; background: #f6f9fa; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10px; }
+.cp-template-admin__modal-binding { margin-top: 13px; padding: 9px 10px; display: flex; gap: 7px; align-items: center; border: 1px solid #dce5e8; border-radius: 7px; color: #61727a; background: #f6f9fa; font-family: var(--cy-font-family); font-size: 10px; }
 .cp-template-admin__modal-binding strong { margin-left: auto; color: #17687a; font-family: inherit; }
 .cp-template-admin__modal > label { margin-top: 16px; display: flex; flex-direction: column; gap: 6px; color: #40575f; font-size: 11px; font-weight: 800; }
 .cp-template-admin__modal textarea { min-height: 100px; padding: 10px; resize: vertical; border: 1px solid #cfdadd; border-radius: 7px; color: #263e47; font: inherit; line-height: 1.55; }

@@ -1,5 +1,5 @@
 .material-certificate-pages { max-width: 900px; margin-inline: auto; }
-.material-certificate-paper { position: relative; width: 100%; aspect-ratio: 210 / 297; margin: 0 auto 24px; container-type: inline-size; background: white; color: #172b45; box-shadow: 0 8px 32px #18395512; font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
+.material-certificate-paper { position: relative; width: 100%; aspect-ratio: 210 / 297; margin: 0 auto 24px; container-type: inline-size; background: white; color: #172b45; box-shadow: 0 8px 32px #18395512; font-family: Pretendard, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
 .material-certificate-frame { position: absolute; inset: 0; }
 .material-certificate-frame::before { content: ''; position: absolute; left: calc(60 * 100cqw / 1240); right: calc(60 * 100cqw / 1240); top: calc(32 * 100cqw / 1240); height: calc(5 * 100cqw / 1240); background: #183955; }
 .material-certificate-heading { position: absolute; left: calc(60 * 100cqw / 1240); right: calc(60 * 100cqw / 1240); top: calc(44 * 100cqw / 1240); height: calc(74 * 100cqw / 1240); }

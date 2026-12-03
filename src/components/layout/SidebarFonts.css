@@ -1,12 +1,3 @@
-/* Pretendard v1.3.9. License: public/fonts/pretendard/LICENSE.txt. */
-@font-face {
-    font-family: 'CY Sidebar Pretendard';
-    src: url('../../assets/fonts/pretendard/PretendardVariable.woff2') format('woff2');
-    font-style: normal;
-    font-weight: 45 920;
-    font-display: swap;
-}
-
 @font-face {
     font-family: 'CY Sidebar SUIT';
     src: url('https://cdn.jsdelivr.net/gh/sunn-us/SUIT@v2.0.2/fonts/variable/woff2/SUIT-Variable.woff2') format('woff2');

@@ -89,8 +89,8 @@ it('직책 및 연결 원본 글꼴을 상속하고 메뉴 글꼴 예외를 검�
     ] };
     const props = { currentSiteData, siteData: { pos_leader: { ...site, sidebarFontPreset: 'noto-sans-kr' } } as Record<string, SiteData>, activeMenuItems: { [group]: true } };
     const view = render(app(props));
-    expect(screen.getByRole('navigation').style.fontFamily).toContain('CY Sidebar Pretendard');
-    expect(screen.getByRole('link', { name: '홈' }).style.fontFamily).toContain('CY Sidebar Pretendard');
+    expect(screen.getByRole('navigation').style.fontFamily).toContain('Pretendard');
+    expect(screen.getByRole('link', { name: '홈' }).style.fontFamily).toContain('Pretendard');
     expect(screen.getByRole('button', { name: '팀장' }).style.fontFamily).toContain('Noto Sans KR Variable');
     expect(screen.getByRole('link', { name: '작업목록' }).style.fontFamily).toContain('Noto Sans KR Variable');
     expect(screen.getByRole('link', { name: '일보' }).style.fontFamily).toContain('Nanum Myeongjo');

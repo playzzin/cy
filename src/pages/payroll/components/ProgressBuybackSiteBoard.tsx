@@ -256,7 +256,7 @@ const ProgressBuybackSiteBoard: React.FC<ProgressBuybackSiteBoardProps> = ({
 
     return (
         <section data-testid="buyback-site-board" className="buyback-excel-sheet overflow-x-auto border-2 border-slate-800 bg-white shadow-none">
-            <div className="min-w-[1510px] font-['Malgun_Gothic',Arial,sans-serif] text-[13px] text-slate-900">
+            <div className="min-w-[1510px] font-sans text-[13px] text-slate-900">
                 <div className="flex h-6 border-b border-slate-500 bg-[#e7e6e6] text-center text-[11px] font-bold text-slate-500">
                     <span className="w-10 border-r border-slate-500 py-1">#</span>
                     {'ABCDEFGHIJKLM'.split('').map((column) => (
