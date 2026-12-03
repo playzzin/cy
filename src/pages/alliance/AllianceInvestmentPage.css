@@ -63,7 +63,7 @@
 .ai-role-detail > summary { padding: .65rem .05rem; min-height: 44px; }
 .ai-bid-steps { display: grid; margin-top: clamp(1.15rem, 2.6cqi, 2.15rem); padding: 0; list-style: none; }
 .ai-bid-steps li { min-width: 0; }
-.ai-step-index { display: flex; align-items: center; gap: .65rem; color: #36665c; font: 650 .84rem/1.5 ui-monospace, monospace; letter-spacing: .08em; }
+.ai-step-index { display: flex; align-items: center; gap: .65rem; color: #36665c; font: 650 .84rem/1.5 var(--cy-font-family); letter-spacing: .08em; }
 .ai-step-index i { height: 1px; background: #adbcaf; flex: 1; }
 .ai-step-owner, .ai-case-who { display: block; margin-top: .75rem; font-size: .76rem; font-weight: 740; color: var(--ai-green); }
 .ai-bid-steps h3, .ai-case-detail h4 { margin: .12rem 0 .45rem; color: var(--ai-ink); letter-spacing: -.045em; font-size: clamp(1.14rem, 1.65cqi, 1.45rem); font-weight: 800; line-height: 1.4; }

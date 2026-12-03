@@ -119,7 +119,7 @@ const TemplatePreview = styled.div`
     padding: 16px;
     margin-top: 16px;
     white-space: pre-wrap;
-    font-family: monospace;
+    font-family: var(--cy-font-family);
     font-size: 13px;
     line-height: 1.6;
 `;

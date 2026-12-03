@@ -19,7 +19,7 @@
 .cy-story-chapters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 1px solid #29425b; border-radius: 8px; overflow: hidden; margin-top: 22px; background: #081526; }
 .business-page .cy-story-chapters button { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 57px; background: transparent; color: #a2bdd6; border: 0; border-right: 1px solid #23374d; font-size: 13px; transition: background .25s, color .25s; }
 .cy-story-chapters button:last-child { border-right: 0; }
-.cy-story-chapters button > span { font: 10px monospace; color: #6387a4; }
+.cy-story-chapters button > span { font: 10px var(--cy-font-family); color: #6387a4; }
 .business-page .cy-story-chapters button[aria-pressed=true] { background: #1b334a; color: #ecf7ff; box-shadow: inset 0 -2px var(--story-accent); }
 .business-page .cy-story-chapters button:hover { background: #132c42; color: #e5f5ff; }
 .cy-story-search-result { display: flex; align-items: center; gap: 12px; margin: 14px 0 !important; font-size: 12px; }
@@ -28,10 +28,10 @@
 .cy-story-chapter-heading .cy-story-kicker > span { color: #7e9ab5; margin-left: 9px; }
 .business-page .cy-story-chapter-heading h2 { margin: 10px 0 12px; font-size: clamp(25px, 3vw, 39px); color: #f0f6fb; font-weight: 700; }
 .business-page .cy-story-chapter-heading > div > p:last-child { font-size: 13px; }
-.cy-story-chapter-number { font: 300 76px/1 monospace; color: #23425d; letter-spacing: -.07em; }
+.cy-story-chapter-number { font: 300 76px/1 var(--cy-font-family); color: #23425d; letter-spacing: -.07em; }
 .cy-story-theater { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); border: 1px solid #2a455f; border-radius: 12px; overflow: hidden; background: #0a1a2c; }
 .cy-story-stage { position: relative; min-width: 0; display: flex; flex-direction: column; justify-content: center; background: radial-gradient(ellipse at 50% 60%, #11314855, transparent 75%), #071322; }
-.cy-story-stage-label, .cy-story-stage-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 18px 22px; color: #88a8c2; font: 9px/1.5 monospace; letter-spacing: .06em; }
+.cy-story-stage-label, .cy-story-stage-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 18px 22px; color: #88a8c2; font: 9px/1.5 var(--cy-font-family); letter-spacing: .06em; }
 .cy-story-stage-label > span:first-child { display: flex; align-items: center; gap: 8px; color: var(--story-accent); }
 .cy-story-stage-label i { width: 5px; height: 5px; border-radius: 50%; background: var(--story-accent); box-shadow: 0 0 12px var(--story-accent); }
 .cy-story-stage-label > span:last-child { padding: 4px 7px; border: 1px solid #375369; border-radius: 4px; }
@@ -44,7 +44,7 @@
 .cy-story-narrative h3 em { color: var(--story-accent); font-style: normal; }
 .business-page .cy-story-overview { font-size: 12px; line-height: 1.95; }
 .cy-story-current-action { display: flex; align-items: flex-start; gap: 14px; padding: 20px 0; margin-top: 22px; border-top: 1px solid #2d4258; animation: cy-scene-enter .35s ease-out both; }
-.cy-story-action-number { font: 18px/1 monospace; color: var(--story-accent); padding-top: 7px; }
+.cy-story-action-number { font: 18px/1 var(--cy-font-family); color: var(--story-accent); padding-top: 7px; }
 .cy-story-action-eyebrow { font-size: 9px; color: #88a9c1; letter-spacing: .06em; }
 .business-page .cy-story-current-action h4 { font-size: 18px; font-weight: 650; margin: 5px 0 7px; color: #edf7ff; }
 .business-page .cy-story-current-action p { font-size: 12px; line-height: 1.8; }
@@ -65,7 +65,7 @@
 .business-page .cy-story-timeline button { width: 100%; min-height: 96px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; justify-content: center; padding: 15px 18px; border: 0; background: transparent; color: #9ab2ca; font-size: 13px; text-align: left; }
 .business-page .cy-story-timeline .is-current { background: #143248; box-shadow: inset 0 2px var(--story-accent); }
 .cy-story-timeline .is-current button { color: #e0f3ff; }
-.cy-story-step-marker { display: flex; align-items: center; height: 14px; font: 12px monospace; color: #6f92b1; }
+.cy-story-step-marker { display: flex; align-items: center; height: 14px; font: 12px var(--cy-font-family); color: #6f92b1; }
 .is-current .cy-story-step-marker, .is-complete .cy-story-step-marker { color: var(--story-accent); }
 .cy-story-step-progress { position: absolute; left: 0; bottom: 0; width: 100%; height: 2px; background: #38536a; overflow: hidden; }
 .cy-story-step-progress > span { display: block; width: 100%; height: 100%; background: var(--story-accent); transform-origin: left; transform: scaleX(0); }
@@ -78,12 +78,12 @@
 .cy-story-metrics > div > span { font-size: 10px; color: #829fb8; }
 .cy-story-info-tabs { display: flex; gap: 22px; border-bottom: 1px solid #2a435b; }
 .business-page .cy-story-info-tabs button { display: flex; align-items: center; gap: 9px; padding: 13px 0; background: none; border: 0; border-bottom: 2px solid transparent; color: #8ea8c1; font-size: 13px; }
-.cy-story-info-tabs button > span { font: 9px monospace; color: #6189a6; }
+.cy-story-info-tabs button > span { font: 9px var(--cy-font-family); color: #6189a6; }
 .business-page .cy-story-info-tabs button[aria-selected=true] { color: #e4f5ff; border-bottom-color: var(--story-accent); }
 .cy-story-info-panel { min-height: 146px; padding: 22px 0; }
 .business-page .cy-story-insights { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
 .cy-story-insights li { display: flex; align-items: flex-start; gap: 12px; animation: cy-scene-enter .45s calc(var(--piece-order) * .08s) both; }
-.cy-story-insights li > span { padding-top: 3px; color: var(--story-accent); font: 12px monospace; }
+.cy-story-insights li > span { padding-top: 3px; color: var(--story-accent); font: 12px var(--cy-font-family); }
 .business-page .cy-story-insights p { font-size: 13px; color: #b4cadd; line-height: 1.9; }
 .cy-story-gallery-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .cy-story-gallery figure { margin: 0; animation: cy-scene-enter .45s ease-out both; }

@@ -1,5 +1,9 @@
 /* The root scope includes body-level portals. Printed forms use their own fonts. */
 @media screen {
+    html[data-team-typography] {
+        --cy-font-family: var(--team-screen-font);
+    }
+
     html[data-team-typography] body,
     html[data-team-typography] :is(
         #main-content, .preview-workspace, .cy-detail-dialog,

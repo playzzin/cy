@@ -5,6 +5,11 @@ module.exports = {
     ],
     darkMode: "class",
     theme: {
+        fontFamily: {
+            sans: ['var(--cy-font-family)'],
+            serif: ['var(--cy-font-family)'],
+            mono: ['var(--cy-font-family)'],
+        },
         extend: {
             colors: {
                 brand: {

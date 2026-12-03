@@ -22,7 +22,7 @@ const ConsoleContainer = styled.div`
     flex-direction: column;
     height: 100%;
     background-color: #f8fafc;
-    font-family: 'Inter', apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: var(--cy-font-family);
 `;
 
 const Header = styled.div`
@@ -145,7 +145,7 @@ const GridWrapper = styled.div`
         --ag-row-border-color: #e2e8f0;
         --ag-header-foreground-color: #475569;
         --ag-foreground-color: #334155;
-        --ag-font-family: 'Inter', sans-serif;
+        --ag-font-family: var(--cy-font-family);
         --ag-font-size: 13px;
     }
 

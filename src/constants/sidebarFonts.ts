@@ -18,7 +18,7 @@ function googleFont(label: string, name: string, group: FontGroup, weights = '40
 }
 
 export const SIDEBAR_FONTS = {
-    pretendard: font('프리텐다드', 'CY Sidebar Pretendard', '고딕'),
+    pretendard: font('프리텐다드', 'Pretendard', '고딕'),
     'noto-sans-kr': font('본고딕 (Noto Sans KR)', 'Noto Sans KR Variable', '고딕', 'https://cdn.jsdelivr.net/npm/@fontsource-variable/noto-sans-kr@5.3.1/wght.css'),
     'nanum-gothic': googleFont('나눔고딕', 'Nanum Gothic', '고딕', '400;700'),
     suit: font('수트 (SUIT)', 'CY Sidebar SUIT', '고딕'),

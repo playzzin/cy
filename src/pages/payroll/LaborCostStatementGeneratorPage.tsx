@@ -29,7 +29,6 @@ import {
   type SharedLaborStatementDefaults,
 } from '../../utils/payrollLaborStatementDefaults';
 import { getLaborStatementSplitPoint } from '../../utils/laborCostStatementExcelStyles';
-import '../../components/layout/SidebarFonts.css';
 
 // --- Types ---
 
@@ -1161,7 +1160,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
         /* html2canvas uses a hidden 1px image to measure text. Tailwind's block image reset shifts its baseline. */
         body > div[style*="visibility: hidden"] > img[width="1"][height="1"] { display: inline-block !important; }
         @media screen {
-          .labor-statement-page { font-family: 'CY Sidebar Pretendard', 'Malgun Gothic', sans-serif; }
+          .labor-statement-page { font-family: var(--cy-font-family); }
           .labor-statement-table th { font-size: var(--statement-table-font-size, 13px); }
           .labor-statement-table td { font-size: var(--statement-table-font-size, 14px); }
           .labor-statement-table input[type='text'] {
