@@ -1,6 +1,6 @@
 import { teamSettlementService } from './teamSettlementService';
 import { dailyAdvanceStatementRecruiterFeeService } from './dailyAdvanceStatementRecruiterFeeService';
-import { dailyReportService } from './dailyReportService';
+import { dailyReportService, toDailyReportWorkerRows, type DailyReport } from './dailyReportService';
 import { listSystemConfigs } from './firestoreCrudCompat';
 import { TeamSettlementDocumentSchema } from '../types/teamSettlement';
 
@@ -11,7 +11,10 @@ jest.mock('./siteService', () => ({ siteService: { getSites: async () => [] } })
 jest.mock('./teamService', () => ({ teamService: { getTeams: async () => [{ id: 'team-a', legacyId: 'legacy-a', name: '검증팀' }] } }));
 jest.mock('./companyService', () => ({ companyService: { getCompanies: async () => [] } }));
 jest.mock('./manpowerService', () => ({ manpowerService: { getWorkers: async () => [] } }));
-jest.mock('./dailyReportService', () => ({ dailyReportService: { getWorkerRows: jest.fn(), getReportWorkerRowsByRange: async () => [{ workerId: 'worker-a', workerName: '가상인력', teamId: 'team-a', manDay: 0, amount: 0 }], getReportsByRange: async () => [] } }));
+jest.mock('./dailyReportService', () => ({
+  ...jest.requireActual('./dailyReportService'),
+  dailyReportService: { getWorkerRows: jest.fn(), getReportsByRange: jest.fn() },
+}));
 jest.mock('./supportRateService', () => ({ supportRateService: { getAllSiteRates: async () => [] } }));
 jest.mock('./accommodationBillingService', () => ({ accommodationBillingService: { getBillingDocuments: async () => [] } }));
 jest.mock('./vehicleBillingService', () => ({ vehicleBillingService: { getBillingsByMonth: async () => [] } }));
@@ -23,9 +26,15 @@ jest.mock('./systemMessageService', () => ({ systemMessageService: { notifyTeamS
 const scope = { yearMonth: '2026-08', teamId: 'team-a' };
 const fee = { month: scope.yearMonth, teamKey: scope.teamId, workerId: 'worker-a', amount: 120000 };
 const calculate = () => teamSettlementService.calculateAutoSettlement({ ...scope, teamName: '검증팀', teamIdVariants: new Set(['team-a', 'legacy-a']) });
+const report = (workerId: string, salaryModel = '일급제', unitPrice = 100_000, teamId = 'team-a', date = '2026-08-01') => ({
+  id: workerId + date, date, teamId, siteId: 'test-site', siteName: '검증 현장', siteType: '지원',
+  workers: [{ workerId, name: '가상인력', teamId, manDay: 1, unitPrice, salaryModel }],
+} as DailyReport);
+const daily = report('worker-a');
 
 beforeEach(() => {
-  jest.mocked(dailyReportService.getWorkerRows).mockResolvedValue([{ reportId: 'report', workerId: 'worker-a', workerName: '가상인력', teamId: 'team-a', date: '2026-08-01', manDay: 1, unitPrice: 100000, amount: 90000, salaryModel: '일급제' } as any]);
+  jest.mocked(dailyReportService.getReportsByRange).mockReset().mockResolvedValue([daily]);
+  jest.mocked(dailyReportService.getWorkerRows).mockReset().mockResolvedValue([]);
   jest.mocked(listSystemConfigs).mockResolvedValue({ data: { systemConfigs: [] } } as any);
   jest.mocked(dailyAdvanceStatementRecruiterFeeService.getFeesByMonth).mockReset().mockResolvedValue([fee]);
 });
@@ -88,11 +97,9 @@ test('소개비 조회 실패를 0원으로 저장하거나 확정하지 않는�
 
 
 test('현재 팀 용역 청구액은 합산하고 월급제·다른 팀·청구서에 없는 소개비는 제외한다', async () => {
-  const daily = (await dailyReportService.getWorkerRows())[0];
-  jest.mocked(dailyReportService.getWorkerRows).mockResolvedValue([
-    daily, { ...daily, workerId: 'monthly', salaryModel: '월급제', unitPrice: 3000000 },
-    { ...daily, workerId: 'service', salaryModel: '용역팀', unitPrice: 500000 },
-    { ...daily, workerId: 'other', teamId: 'another', unitPrice: 400000 }
+  jest.mocked(dailyReportService.getReportsByRange).mockResolvedValue([
+    daily, report('monthly', '월급제', 3_000_000),
+    report('service', '용역팀', 500_000), report('other', '일급제', 400_000, 'another'),
   ]);
   jest.mocked(dailyAdvanceStatementRecruiterFeeService.getFeesByMonth).mockResolvedValue([
     fee, { ...fee, workerId: 'monthly', amount: 999000 }, { ...fee, workerId: 'absent', amount: 999000 }
@@ -106,17 +113,17 @@ test('현재 팀 용역 청구액은 합산하고 월급제·다른 팀·청구�
 
 
 test('이전 달 근무를 포함해 용역 소개비를 제한하고 이력 조회 실패 시 재집계·확정을 저장하지 않는다', async () => {
-  const daily = (await dailyReportService.getWorkerRows())[0];
-  const service = { ...daily, workerId: 'service', salaryModel: '용역팀', unitPrice: 200000 };
-  const history = [1, 2, 3, 4, 5].map(day => ({ ...service, date: `2026-07-0${day}` }));
-  jest.mocked(dailyReportService.getWorkerRows).mockImplementation(async params => params?.startDate === '1900-01-01' ? [...history, service] : [daily, service]);
+  const service = report('service', '용역팀', 200_000);
+  const history = [1, 2, 3, 4, 5].map(day => report('service', '용역팀', 200_000, 'team-a', `2026-07-0${day}`));
+  jest.mocked(dailyReportService.getReportsByRange).mockResolvedValue([daily, service]);
+  jest.mocked(dailyReportService.getWorkerRows).mockResolvedValue(toDailyReportWorkerRows(history));
   const draft = await calculate();
+  expect(dailyReportService.getReportsByRange).toHaveBeenCalledTimes(1);
+  expect(dailyReportService.getWorkerRows).toHaveBeenCalledTimes(1);
+  expect(dailyReportService.getWorkerRows).toHaveBeenCalledWith({ startDate: '1900-01-01', endDate: '2026-07-31' });
   expect(draft.deductions.find(row => row.origin === 'daily_advance_invoice')).toMatchObject({ amount: 420000,
     invoiceDetails: expect.arrayContaining([expect.objectContaining({ invoiceType: 'service', recruiterFee: 0, invoiceAmount: 200000 })]) });
-  jest.mocked(dailyReportService.getWorkerRows).mockImplementation(async params => {
-    if (params?.startDate === '1900-01-01') throw new Error('service-history-unavailable');
-    return [daily, service];
-  });
+  jest.mocked(dailyReportService.getWorkerRows).mockRejectedValue(new Error('service-history-unavailable'));
   const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockImplementation(async next => next);
   await expect(teamSettlementService.recalculateAndSaveTeamSettlement(scope)).rejects.toThrow('service-history-unavailable');
   await expect(teamSettlementService.saveAndConfirmTeamSettlement(draft)).rejects.toThrow('service-history-unavailable');
