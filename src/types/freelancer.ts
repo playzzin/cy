@@ -16,6 +16,7 @@ export interface Freelancer {
     createdAt?: Timestamp | null;
     updatedAt?: Timestamp | null;
     unitPrice?: number;
+    gridNo?: number;
     legacyId?: string;
 }
 
@@ -51,7 +52,7 @@ type FreelancerPaymentSummaryField = keyof typeof FREELANCER_PAYMENT_SUMMARY_FIE
 export type FreelancerPaymentField = FreelancerPaymentMonth | FreelancerPaymentSummaryField;
 
 export type FreelancerPaymentEdit = {
-    row: { id: string; name: string; teamId?: string; teamName?: string; summaryPaymentId?: string | null }
+    row: { id: string; name: string; teamId?: string; teamName?: string; summaryPaymentId?: string | null; isNewFreelancer?: boolean; gridNo?: number }
         & Partial<Record<FreelancerPaymentField | `${FreelancerPaymentMonth}_sourceAmount`, number | string | null>>
         & Partial<Record<`${FreelancerPaymentMonth}_id`, string | null>>;
     originalValues: ReadonlyMap<FreelancerPaymentField, unknown>;
