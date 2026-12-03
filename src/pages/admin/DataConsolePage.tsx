@@ -1,16 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AgGridReact } from 'ag-grid-react';
-import { AllCommunityModule, ColDef, GridReadyEvent, ModuleRegistry } from 'ag-grid-community';
+import { AllCommunityModule, ColDef, ModuleRegistry } from 'ag-grid-community';
 import 'ag-grid-community/styles/ag-theme-quartz.css';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import { faBuilding, faDatabase, faFileInvoice, faHardHat, faLayerGroup, faRefresh, faSearch, faSpinner, faTable, faUsers } from '@fortawesome/free-solid-svg-icons';
-import Swal from 'sweetalert2';
-import { listAllCompanies, listAllDailyReports, listAllDailyReportWorkers, listAllSites, listAllTeams, listAllWorkers } from '../../services/firestoreCrudCompat';
+import { getDataConsolePage, type DataConsoleCollection, type DataConsoleRow } from '../../services/dataConsoleService';
 
 ModuleRegistry.registerModules([AllCommunityModule]);
 
-type CollectionId = 'workers' | 'teams' | 'sites' | 'companies' | 'daily_reports' | 'daily_report_workers';
-type CollectionConfig = { id: CollectionId; name: string; description: string; icon: any };
+type CollectionConfig = { id: DataConsoleCollection; name: string; description: string; icon: IconDefinition };
+type LoadedCollection = { id: DataConsoleCollection; rows: DataConsoleRow[]; total: number; nextCursor: string | null };
+const EMPTY_ROWS: DataConsoleRow[] = [];
 
 const GROUPS: Array<{ groupName: string; collections: CollectionConfig[] }> = [
   { groupName: 'Core data', collections: [
@@ -25,15 +26,6 @@ const GROUPS: Array<{ groupName: string; collections: CollectionConfig[] }> = [
   ] },
 ];
 
-const FETCHERS: Record<CollectionId, () => Promise<any[]>> = {
-  companies: async () => ((await listAllCompanies()) as any)?.data?.companies ?? [],
-  teams: async () => ((await listAllTeams()) as any)?.data?.teams ?? [],
-  workers: async () => ((await listAllWorkers()) as any)?.data?.workers ?? [],
-  sites: async () => ((await listAllSites()) as any)?.data?.sites ?? [],
-  daily_reports: async () => ((await listAllDailyReports()) as any)?.data?.dailyReports ?? [],
-  daily_report_workers: async () => ((await listAllDailyReportWorkers()) as any)?.data?.dailyReportWorkers ?? [],
-};
-
 const toCellValue = (value: unknown): string | number | boolean => {
   if (value == null) return '';
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value;
@@ -47,53 +39,68 @@ const isRecent = (value: unknown): boolean => {
 };
 
 const DataConsolePage: React.FC = () => {
-  const [selectedCollectionId, setSelectedCollectionId] = useState<CollectionId>('workers');
-  const [rowData, setRowData] = useState<any[]>([]);
-  const [columnDefs, setColumnDefs] = useState<ColDef[]>([]);
+  const [selectedCollectionId, setSelectedCollectionId] = useState<DataConsoleCollection>('workers');
+  const [result, setResult] = useState<LoadedCollection | null>(null);
+  const [loadError, setLoadError] = useState<{ id: DataConsoleCollection; message: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [searchText, setSearchText] = useState('');
-  const [gridApi, setGridApi] = useState<any>(null);
+  const requestGeneration = useRef(0);
+  const requestPending = useRef(false);
 
   const currentCollection = useMemo(() => GROUPS.flatMap((group) => group.collections).find((item) => item.id === selectedCollectionId) ?? GROUPS[0].collections[0], [selectedCollectionId]);
+  const currentResult = result?.id === selectedCollectionId ? result : null;
+  const errorMessage = loadError?.id === selectedCollectionId ? loadError.message : '';
+  const rowData = currentResult?.rows ?? EMPTY_ROWS;
 
-  const buildColumns = useCallback((docs: any[]) => {
+  const columnDefs = useMemo<ColDef<DataConsoleRow>[]>(() => {
     const keys = new Set<string>();
-    docs.slice(0, 50).forEach((doc) => doc && typeof doc === 'object' && Object.keys(doc).forEach((key) => keys.add(key)));
+    rowData.slice(0, 50).forEach((doc) => Object.keys(doc).forEach((key) => keys.add(key)));
     const ordered = ['id', ...Array.from(keys).filter((key) => key !== 'id').sort((a, b) => a.localeCompare(b))];
-    setColumnDefs(ordered.map((key) => ({
+    return ordered.map((key) => ({
       field: key,
       headerName: key,
       sortable: true,
       filter: true,
       resizable: true,
       minWidth: key === 'id' ? 220 : 140,
-      valueGetter: (params: any) => toCellValue(params.data?.[key]),
-      tooltipValueGetter: (params: any) => toCellValue(params.data?.[key]),
-    })));
-  }, []);
+      valueGetter: params => toCellValue(params.data?.[key]),
+      tooltipValueGetter: params => toCellValue(params.data?.[key]),
+    }));
+  }, [rowData]);
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (previous?: LoadedCollection) => {
+    if (previous && (!previous.nextCursor || requestPending.current)) return;
+    const generation = ++requestGeneration.current;
+    requestPending.current = true;
     setLoading(true);
+    setLoadError(null);
     try {
-      const rows = await FETCHERS[selectedCollectionId]();
-      const nextRows = Array.isArray(rows) ? rows : [];
-      setRowData(nextRows);
-      buildColumns(nextRows);
-    } catch (error: any) {
+      const page = await getDataConsolePage(selectedCollectionId, previous?.nextCursor ?? undefined);
+      if (requestGeneration.current !== generation) return;
+      setResult({
+        id: selectedCollectionId,
+        rows: previous ? [...previous.rows, ...page.rows] : page.rows,
+        total: page.total ?? previous?.total ?? page.rows.length,
+        nextCursor: page.nextCursor,
+      });
+    } catch (error) {
+      if (requestGeneration.current !== generation) return;
       console.error('[DataConsolePage] load failed', error);
-      setRowData([]);
-      setColumnDefs([]);
-      await Swal.fire({ icon: 'error', title: 'Load failed', text: error?.message ?? 'Failed to load Firestore data.' });
+      setLoadError({ id: selectedCollectionId, message: 'Failed to load Firestore data. Please retry.' });
     } finally {
-      setLoading(false);
+      if (requestGeneration.current === generation) {
+        requestPending.current = false;
+        setLoading(false);
+      }
     }
-  }, [buildColumns, selectedCollectionId]);
+  }, [selectedCollectionId]);
 
-  useEffect(() => { void fetchData(); }, [fetchData]);
-  useEffect(() => { if (gridApi) gridApi.setGridOption('quickFilterText', searchText); }, [gridApi, searchText]);
+  useEffect(() => {
+    void fetchData();
+    return () => { requestGeneration.current++; requestPending.current = false; };
+  }, [fetchData]);
 
   const stats = useMemo(() => ({
-    totalDocs: rowData.length,
     activeDocs: rowData.filter((row) => row?.isActive !== false && row?.status !== 'inactive' && row?.status !== 'completed').length,
     recentDocs: rowData.filter((row) => isRecent(row?.updatedAt ?? row?.createdAt)).length,
   }), [rowData]);
@@ -133,27 +140,35 @@ const DataConsolePage: React.FC = () => {
               <p className="max-w-2xl text-sm text-slate-400">{currentCollection.description}</p>
             </div>
             <div className="flex flex-wrap gap-3">
-              <div className="rounded-2xl border border-white/10 bg-white/5 px-5 py-3 text-center"><div className="mb-1 text-[10px] font-bold uppercase tracking-[0.24em] text-slate-400">Total</div><div className="text-2xl font-black">{stats.totalDocs.toLocaleString()}</div></div>
-              <div className="rounded-2xl border border-indigo-500/20 bg-indigo-500/10 px-5 py-3 text-center"><div className="mb-1 text-[10px] font-bold uppercase tracking-[0.24em] text-indigo-200">Active</div><div className="text-2xl font-black text-indigo-300">{stats.activeDocs.toLocaleString()}</div></div>
-              <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/10 px-5 py-3 text-center"><div className="mb-1 text-[10px] font-bold uppercase tracking-[0.24em] text-emerald-200">Recent 24h</div><div className="text-2xl font-black text-emerald-300">{stats.recentDocs.toLocaleString()}</div></div>
+              <div className="rounded-2xl border border-white/10 bg-white/5 px-5 py-3 text-center"><div className="mb-1 text-[10px] font-bold uppercase tracking-[0.24em] text-slate-400">Total documents</div><div className="text-2xl font-black">{currentResult?.total.toLocaleString() ?? '—'}</div></div>
+              <div className="rounded-2xl border border-indigo-500/20 bg-indigo-500/10 px-5 py-3 text-center"><div className="mb-1 text-[10px] font-bold uppercase tracking-[0.24em] text-indigo-200">Active in loaded rows</div><div className="text-2xl font-black text-indigo-300">{stats.activeDocs.toLocaleString()}</div></div>
+              <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/10 px-5 py-3 text-center"><div className="mb-1 text-[10px] font-bold uppercase tracking-[0.24em] text-emerald-200">Recent in loaded rows</div><div className="text-2xl font-black text-emerald-300">{stats.recentDocs.toLocaleString()}</div></div>
             </div>
           </div>
 
           <div className="mb-6 flex flex-wrap items-center gap-3">
-            <div className="relative max-w-md flex-1 min-w-[280px]"><FontAwesomeIcon icon={faSearch} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" /><input type="text" value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Search collection data" className="w-full rounded-xl border border-white/10 bg-white/5 py-3 pl-11 pr-4 text-sm text-white placeholder-slate-400 outline-none transition focus:border-indigo-500/50 focus:ring-2 focus:ring-indigo-500/20" /></div>
-            <button type="button" onClick={() => void fetchData()} className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-300 transition hover:bg-white/10 hover:text-white" title="Refresh"><FontAwesomeIcon icon={faRefresh} spin={loading} /></button>
+            <div className="relative max-w-md flex-1 min-w-[280px]"><FontAwesomeIcon icon={faSearch} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" /><input type="text" value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Search loaded rows" aria-label="Search loaded rows" className="w-full rounded-xl border border-white/10 bg-white/5 py-3 pl-11 pr-4 text-sm text-white placeholder-slate-400 outline-none transition focus:border-indigo-500/50 focus:ring-2 focus:ring-indigo-500/20" /></div>
+            <button type="button" onClick={() => void fetchData()} disabled={loading} className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-300 transition hover:bg-white/10 hover:text-white disabled:opacity-50" aria-label="Refresh" title="Refresh"><FontAwesomeIcon icon={faRefresh} spin={loading} /></button>
             <div className="flex h-11 items-center rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-4 text-sm font-semibold text-indigo-200"><FontAwesomeIcon icon={faLayerGroup} className="mr-2" />Firestore</div>
           </div>
 
+          {errorMessage && <p className="mb-4 rounded-xl bg-red-950/60 p-3 text-sm text-red-200" role="alert">{errorMessage}</p>}
+
           <div className="rounded-3xl border border-white/10 bg-slate-900/60 shadow-2xl backdrop-blur-xl">
-            <div className="border-b border-white/10 px-6 py-4 text-sm text-slate-400">Current collection: <span className="font-mono text-slate-200">{selectedCollectionId}</span></div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-6 py-4 text-sm text-slate-400">
+              <span>Current collection: <span className="font-mono text-slate-200">{selectedCollectionId}</span></span>
+              {currentResult && <span role="status">{rowData.length.toLocaleString()} of {currentResult.total.toLocaleString()} loaded</span>}
+            </div>
             <div className="relative h-[720px] p-6">
               {loading && <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-slate-900/75 backdrop-blur-sm"><FontAwesomeIcon icon={faSpinner} spin className="text-4xl text-indigo-400" /><div className="text-sm font-semibold text-slate-300">Loading Firestore data...</div></div>}
               <div className="ag-theme-quartz-dark h-full w-full" style={{ '--ag-background-color': 'transparent', '--ag-header-background-color': 'rgba(255, 255, 255, 0.03)', '--ag-row-hover-color': 'rgba(99, 102, 241, 0.16)', '--ag-header-foreground-color': '#94a3b8', '--ag-foreground-color': '#f1f5f9', '--ag-border-color': 'rgba(255, 255, 255, 0.05)', '--ag-row-border-color': 'rgba(255, 255, 255, 0.03)' } as React.CSSProperties}>
-                <AgGridReact rowData={rowData} columnDefs={columnDefs} onGridReady={(event: GridReadyEvent) => setGridApi(event.api)} defaultColDef={{ sortable: true, filter: true, resizable: true, floatingFilter: true, flex: 1, minWidth: 140 }} pagination={true} paginationPageSize={20} paginationPageSizeSelector={[20, 50, 100]} animateRows={true} rowSelection="multiple" suppressRowClickSelection={true} />
+                <AgGridReact rowData={rowData} columnDefs={columnDefs} quickFilterText={searchText} getRowId={params => params.data.id} defaultColDef={{ sortable: true, filter: true, resizable: true, floatingFilter: true, flex: 1, minWidth: 140 }} pagination={true} paginationPageSize={20} paginationPageSizeSelector={[20, 50, 100]} animateRows={true} rowSelection="multiple" suppressRowClickSelection={true} />
               </div>
             </div>
-            <div className="flex items-center justify-between border-t border-white/10 px-6 py-4 text-xs font-mono text-slate-500"><span>Status: <span className="text-emerald-400">Connected</span> <span className="text-slate-500">(Firestore read-only)</span></span><span>{new Date().toLocaleTimeString()}</span></div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 px-6 py-4 text-xs text-slate-400">
+              {currentResult?.nextCursor && <button type="button" disabled={loading} onClick={() => void fetchData(currentResult)} className="rounded-lg border border-indigo-400/40 px-4 py-2 text-sm font-semibold text-indigo-200 disabled:opacity-50">Load more</button>}
+              <span>{errorMessage ? 'Load failed' : loading ? 'Loading' : 'Firestore read-only'}</span>
+            </div>
           </div>
         </main>
       </div>

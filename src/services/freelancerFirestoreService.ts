@@ -127,6 +127,11 @@ export const freelancerFirestoreService = {
     async saveYearlyPaymentsBatch(year: number, edits: FreelancerPaymentEdit[]) {
         const changes = edits.map(({ row, originalValues }) => {
             const teamId = row.teamId || '';
+            if (row.isNewFreelancer && !teamId) throw new Error('신규 프리랜서의 소속 팀을 선택해 주세요.');
+            const registration = row.isNewFreelancer ? FreelancerSchema.parse({
+                name: row.name.trim(), teamId, teamName: row.teamName || '', gridNo: row.gridNo,
+            }) : undefined;
+            const registrationRef = registration && doc(db, FREELANCERS_COLLECTION, row.id);
             const months = FREELANCER_PAYMENT_MONTHS.flatMap(key => {
                 const amount = numericValue(row[key]);
                 const original = numericValue(originalValues.get(key));
@@ -147,16 +152,17 @@ export const freelancerFirestoreService = {
             const summaryRef = summary.length ? (summaryPaymentId
                 ? doc(db, PAYMENTS_COLLECTION, summaryPaymentId)
                 : reportingPaymentRef(row.id, teamId, year, 12)) : undefined;
-            return { row, teamId, months, summary, summaryRef };
+            return { row, teamId, months, summary, summaryRef, registration, registrationRef };
         });
 
         const refs = new Map<string, DocumentReference>();
-        for (const { months, summaryRef } of changes) {
+        for (const { months, summaryRef, registrationRef } of changes) {
             for (const { ref, legacy } of months) {
                 refs.set(ref.path, ref);
                 if (legacy) refs.set(legacy.path, legacy);
             }
             if (summaryRef) refs.set(summaryRef.path, summaryRef);
+            if (registrationRef) refs.set(registrationRef.path, registrationRef);
         }
         if (!refs.size) return;
 
@@ -164,7 +170,20 @@ export const freelancerFirestoreService = {
             const snapshots = new Map(await Promise.all(Array.from(refs, async ([path, ref]) =>
                 [path, await transaction.get(ref)] as const)));
             const updates = new Map<string, { ref: DocumentReference; data: Record<string, unknown> }>();
-            for (const { row, teamId, months, summary, summaryRef } of changes) {
+            for (const { row, teamId, months, summary, summaryRef, registration, registrationRef } of changes) {
+                if (registration && registrationRef) {
+                    const existing = snapshots.get(registrationRef.path)?.data();
+                    if (existing && (existing.name !== registration.name || existing.teamId !== teamId)) {
+                        throw new FreelancerPaymentConflictError(row.name, '신규 등록');
+                    }
+                    if (!existing) {
+                        const { gridNo, ...profile } = registration;
+                        updates.set(registrationRef.path, { ref: registrationRef, data: {
+                            ...profile, ...(gridNo !== undefined && { gridNo }),
+                            createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+                        } });
+                    }
+                }
                 const write = (ref: DocumentReference, month: number, patch: Record<string, unknown>) => {
                     const previous = updates.get(ref.path)?.data;
                     const isNew = !snapshots.get(ref.path)?.exists();

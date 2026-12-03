@@ -568,7 +568,8 @@ const FreelancerPage: React.FC = () => {
         changes.forEach(([row, prop, oldValue, newValue]: any) => {
             if (oldValue === newValue) return;
 
-            const rowData = hotInstance.getSourceDataAtRow(hotInstance.toPhysicalRow(row));
+            const physicalRow = hotInstance.toPhysicalRow(row);
+            const rowData = hotInstance.getSourceDataAtRow(physicalRow);
             if (!rowData || rowData.isFooter) return;
             hasDataChange = true;
 
@@ -579,24 +580,27 @@ const FreelancerPage: React.FC = () => {
                 ? (newValue === '' || newValue === null ? 0 : toFiniteAmount(newValue))
                 : newValue;
 
-            // 2. 새로운 행 생성 (Promotion)
-            if (rowData.isEmpty) {
-                const currentTeam = cheongyeonTeams.find(t => t.id === selectedTeamId);
-                Object.assign(rowData, {
-                    id: `temp_${Date.now()}_${row}`,
-                    gridNo: rowData.no,
-                    isEmpty: false,
-                    teamId: selectedTeamId,
-                    teamName: currentTeam?.name || '',
-                    companyId: currentTeam?.companyId || '',
-                    companyName: currentTeam?.companyName || '',
-                });
+            const currentTeam = rowData.isEmpty ? cheongyeonTeams.find(t => t.id === selectedTeamId) : undefined;
+            const draft = rowData.isEmpty ? {
+                id: Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join(''),
+                isNewFreelancer: true,
+                gridNo: rowData.no,
+                isEmpty: false,
+                teamId: selectedTeamId,
+                teamName: currentTeam?.name || '',
+                companyId: currentTeam?.companyId || '',
+                companyName: currentTeam?.companyName || '',
+            } : null;
+            // Handsontable의 행 조회 결과는 복사본이므로 원본 데이터 API로 숨은 필드까지 기록한다.
+            if (draft || processedValue !== newValue) {
+                const sourceUpdates = Object.entries({ ...draft, [prop]: processedValue })
+                    .map(([field, value]) => [physicalRow, field, value]);
+                hotInstance.setSourceDataAtCell(sourceUpdates, 'internal');
             }
-            rowData[prop] = processedValue;
             if (isNumeric) recalculateRow(row, hotInstance);
 
             if (isFreelancerPaymentField(prop) || prop === 'name') {
-                const key = freelancerReportRowKey(rowData);
+                const key = freelancerReportRowKey(draft ?? rowData);
                 const fields = paymentEditsRef.current.get(key) ?? new Map();
                 if (!fields.has(prop)) fields.set(prop, oldValue);
                 paymentEditsRef.current.set(key, fields);
@@ -652,14 +656,26 @@ const FreelancerPage: React.FC = () => {
 
         const dataToSave: FreelancerPaymentEdit[] = [];
         for (const row of hotInstance?.getSourceData() ?? []) {
-            if (!row?.id || !row.name?.trim()) continue;
+            if (!row?.id) continue;
             const fields = paymentEditsRef.current.get(freelancerReportRowKey(row));
             if (!fields) continue;
             const originalValues = new Map<FreelancerPaymentField, unknown>();
             for (const [field, value] of fields) {
                 if (isFreelancerPaymentField(field)) originalValues.set(field, value);
             }
-            if (originalValues.size) dataToSave.push({ row, originalValues });
+            const name = String(row.name ?? '').trim();
+            if (row.isNewFreelancer && !name) {
+                const hasPaymentInput = Array.from(originalValues.keys()).some(field => {
+                    const value = row[field];
+                    return typeof value === 'string' ? value.trim() !== '' : toFiniteAmount(value) !== 0;
+                });
+                if (hasPaymentInput) {
+                    Swal.fire('이름 확인', '신규 행의 이름을 입력한 뒤 저장해 주세요.', 'warning');
+                    return;
+                }
+                continue;
+            }
+            if (name && (row.isNewFreelancer || originalValues.size)) dataToSave.push({ row: { ...row, name }, originalValues });
         }
         if (!dataToSave.length) {
             Swal.fire({ icon: 'info', title: '저장할 내용이 없습니다.', timer: 1500, showConfirmButton: false });

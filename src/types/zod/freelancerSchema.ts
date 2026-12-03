@@ -14,6 +14,7 @@ export const FreelancerSchema = z.object({
     status: FreelancerStatusSchema.default('active'),
     memo: z.string().optional().nullable(),
     unitPrice: z.number().optional().nullable(),
+    gridNo: z.number().int().positive().optional(),
     legacyId: z.string().optional().nullable(), // 마이그레이션용
     createdAt: z.any().optional().nullable(),
     updatedAt: z.any().optional().nullable(),

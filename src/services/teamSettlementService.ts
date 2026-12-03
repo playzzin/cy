@@ -12,7 +12,7 @@ import { getTeamSettlementAccommodationBillings } from './teamSettlementAccommod
 import { cardBillingService } from './cardBillingService';
 import { companyService } from './companyService';
 import { manpowerService } from './manpowerService';
-import { dailyReportService } from './dailyReportService';
+import { dailyReportService, toDailyReportWorkerRows } from './dailyReportService';
 import { dailyAdvanceStatementRecruiterFeeService } from './dailyAdvanceStatementRecruiterFeeService';
 import { siteService, type Site } from './siteService';
 import { supportRateService } from './supportRateService';
@@ -235,7 +235,7 @@ const buildSystemConfigId = (params: { yearMonth: string; teamId: string }): str
   return `${SYSTEM_CONFIG_ID_PREFIX}${params.yearMonth}__${params.teamId}`;
 };
 
-const getMonthRange = (yearMonth: string): { startDate: string; endDate: string; year: number; month: number } => {
+const getMonthRange = (yearMonth: string) => {
   const [y, m] = String(yearMonth).split('-');
   const year = Number(y);
   const month = Number(m);
@@ -252,7 +252,7 @@ const getMonthRange = (yearMonth: string): { startDate: string; endDate: string;
     return `${yy}-${mm}-${dd}`;
   };
 
-  return { startDate: toIsoDate(start), endDate: toIsoDate(end), year: safeYear, month: safeMonth };
+  return { startDate: toIsoDate(start), endDate: toIsoDate(end), previousEndDate: toIsoDate(new Date(safeYear, safeMonth - 1, 0)) };
 };
 
 const buildTeamIdVariants = async (teamId: string, selectedTeam?: Team): Promise<{ canonicalTeamId: string; teamName: string; variants: Set<string> }> => {
@@ -969,8 +969,7 @@ export const teamSettlementService = {
       sites,
       teams,
       companies,
-      workerRows,
-      supportReports,
+      reports,
       supportRates,
       supportRateOverrides,
       accommodationDocs,
@@ -978,13 +977,11 @@ export const teamSettlementService = {
       cardDocs,
       teamExpenseClaims,
       statementRecruiterFees,
-      statementWorkerRows,
       statementWorkers
     ] = await Promise.all([
       siteService.getSites(),
       teamService.getTeams(),
       companyService.getCompanies(),
-      dailyReportService.getReportWorkerRowsByRange({ startDate: period.startDate, endDate: period.endDate }),
       dailyReportService.getReportsByRange(period.startDate, period.endDate),
       supportRateService.getAllSiteRates(),
       this.getSupportRateOverrides(params.yearMonth),
@@ -993,9 +990,9 @@ export const teamSettlementService = {
       cardBillingService.getBillingsByMonth(params.yearMonth),
       teamExpenseLedgerService.getClaimsByMonth(params.yearMonth),
       dailyAdvanceStatementRecruiterFeeService.getFeesByMonth(params.yearMonth),
-      dailyReportService.getWorkerRows({ startDate: period.startDate, endDate: period.endDate }),
       manpowerService.getWorkers()
     ]);
+    const workerRows = toDailyReportWorkerRows(reports);
 
     const matchesTeam = (value: unknown): boolean => {
       if (typeof value !== 'string') return false;
@@ -1242,7 +1239,7 @@ export const teamSettlementService = {
       });
     };
 
-    supportReports.forEach((report) => {
+    reports.forEach((report) => {
       const rawSiteId = String(report.siteId ?? '').trim();
       const rawSiteName = String(report.siteName ?? '').trim() || '현장 미지정';
       const site = resolveSite(rawSiteId, rawSiteName);
@@ -1502,7 +1499,7 @@ export const teamSettlementService = {
 
     const statementResolver = createDailyAdvanceRowResolver(statementWorkers, teams);
     const statementTeamKey = String(teams.find(team => team.id === params.teamId || team.legacyId === params.teamId)?.id || params.teamId);
-    const statementEntries = statementWorkerRows.map(row => statementResolver.resolveEntry(row).entry);
+    const statementEntries = workerRows.map(row => statementResolver.resolveEntry(row).entry);
     const statementRows = buildDailyAdvanceStatementRows({
       entries: statementEntries,
       month: params.yearMonth, teamKey: statementTeamKey,
@@ -1510,10 +1507,17 @@ export const teamSettlementService = {
       recruiterFeeValues: buildStatementRecruiterFeeValueMap(statementRecruiterFees),
       recruiterFeeDates: buildStatementRecruiterFeeDateMap(statementRecruiterFees)
     });
-    const serviceHistory = statementEntries.some(entry => entry.salaryType === '용역팀' && entry.teamKey === statementTeamKey)
-      ? await dailyReportService.getWorkerRows({ startDate: '1900-01-01', endDate: period.endDate }) : [];
-    const serviceRows = buildDailyAdvanceServiceRows(applyServiceRecruiterFees(statementEntries,
-      serviceHistory.map(row => statementResolver.resolveEntry(row).entry))
+    let serviceHistory: typeof statementEntries = [];
+    if (statementEntries.some(entry => entry.salaryType === '용역팀' && entry.teamKey === statementTeamKey)) {
+      const historyStartDate = '1900-01-01';
+      const pastRows = period.previousEndDate >= historyStartDate
+        ? await dailyReportService.getWorkerRows({ startDate: historyStartDate, endDate: period.previousEndDate }) : [];
+      serviceHistory = [
+        ...statementEntries.filter(entry => entry.date >= historyStartDate),
+        ...pastRows.map(row => statementResolver.resolveEntry(row).entry),
+      ];
+    }
+    const serviceRows = buildDailyAdvanceServiceRows(applyServiceRecruiterFees(statementEntries, serviceHistory)
       .filter(entry => entry.teamKey === statementTeamKey && entry.date.startsWith(`${params.yearMonth}-`)));
     const invoiceDeduction = buildTeamSettlementInvoiceDeduction(params.yearMonth, params.teamId, statementRows, serviceRows);
 
@@ -1538,7 +1542,7 @@ export const teamSettlementService = {
     };
     sourceTotals.net = sourceTotals.sales - sourceTotals.purchases - sourceTotals.deductions + sourceTotals.additions;
 
-    const relevantReportSnapshots = supportReports
+    const relevantReportSnapshots = reports
       .filter((report) => {
         const reportSite = resolveSite(String(report.siteId ?? ''), String(report.siteName ?? ''));
         const historicalResponsibleTeam = resolveHistoricalResponsibleTeam(report, reportSite);
