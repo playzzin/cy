@@ -98,6 +98,98 @@ const toSnapshotText = (value: unknown): string | undefined => {
     return text || undefined;
 };
 
+export function toDailyReportWorkerRows(reports: readonly DailyReport[]): DailyReportWorkerRow[] {
+    const rows: DailyReportWorkerRow[] = [];
+
+    reports.forEach(report => {
+        const reportWorkers = Array.isArray(report.workers) ? report.workers : [];
+
+        if (reportWorkers.length === 0) {
+            rows.push({
+                reportId: report.id || '',
+                isEmptyReport: true,
+                date: report.date,
+                teamId: report.teamId,
+                teamName: report.teamName,
+                siteId: report.siteId,
+                siteName: report.siteName,
+                ...(toSnapshotText((report as any).siteAddress) ? { siteAddress: toSnapshotText((report as any).siteAddress) } : {}),
+                responsibleTeamId: report.responsibleTeamId ?? report.teamId,
+                responsibleTeamName: report.responsibleTeamName ?? report.teamName,
+                siteManagerId: toSnapshotText((report as any).siteManagerId),
+                siteManagerName: toSnapshotText((report as any).siteManagerName),
+                companyId: toSnapshotText(report.companyId),
+                companyName: toSnapshotText(report.companyName),
+                constructorCompanyId: toSnapshotText(report.constructorCompanyId),
+                constructorCompanyName: toSnapshotText(report.constructorCompanyName),
+                partnerId: toSnapshotText(report.partnerId),
+                partnerName: toSnapshotText(report.partnerName),
+                workerId: `__empty__:${report.id || `${report.date}:${report.siteId}:${report.teamId}`}`,
+                workerName: '작업자 없음',
+                role: undefined,
+                status: 'absent',
+                manDay: 0,
+                unitPrice: 0,
+                amount: 0,
+                payType: undefined,
+                salaryModel: undefined,
+                workContent: report.workContent || '작업자 행이 없는 출력일보',
+                siteType: toSnapshotText(report.siteType) || '',
+                paymentType: toSnapshotText(report.paymentType) || '',
+                createdAt: report.createdAt,
+                workerTeamName: '',
+                workerTeamId: '',
+            });
+            return;
+        }
+
+        reportWorkers.forEach((worker, workerIndex) => {
+            const unitPrice = worker.unitPrice || 0;
+            const resolvedPayType = resolveReportPayType(worker) || undefined;
+            rows.push({
+                isSiteSupport: (worker as DailyReportWorker & { isSiteSupport?: boolean }).isSiteSupport,
+                reportId: report.id || '',
+                workerIndex,
+                date: report.date,
+                teamId: report.teamId,
+                teamName: report.teamName,
+                siteId: report.siteId,
+                siteName: report.siteName,
+                ...(toSnapshotText((report as any).siteAddress) ? { siteAddress: toSnapshotText((report as any).siteAddress) } : {}),
+                responsibleTeamId: report.responsibleTeamId ?? report.teamId,
+                responsibleTeamName: report.responsibleTeamName ?? report.teamName,
+                siteManagerId: toSnapshotText((report as any).siteManagerId),
+                siteManagerName: toSnapshotText((report as any).siteManagerName),
+                companyId: toSnapshotText(report.companyId),
+                companyName: toSnapshotText(report.companyName),
+                constructorCompanyId: toSnapshotText(report.constructorCompanyId),
+                constructorCompanyName: toSnapshotText(report.constructorCompanyName),
+                partnerId: toSnapshotText(report.partnerId),
+                partnerName: toSnapshotText(report.partnerName),
+                workerId: worker.workerId,
+                workerName: worker.name,
+                role: worker.role,
+                status: worker.status,
+                manDay: worker.manDay,
+                unitPrice,
+                amount: worker.manDay * unitPrice,
+                payType: resolvedPayType,
+                salaryModel: resolvedPayType,
+                workContent: worker.workContent,
+                // Read only saved snapshot values. Master-data fallback belongs to write paths.
+                siteType: toSnapshotText(worker.siteType) || toSnapshotText(report.siteType) || '',
+                paymentType: toSnapshotText(worker.paymentType) || toSnapshotText(report.paymentType) || '',
+                createdAt: report.createdAt,
+                workerTeamName: worker.workerTeamName,
+                workerTeamId: worker.teamId,
+                workerTeamColorHex: (worker as DailyReportWorker & { workerTeamColorHex?: string }).workerTeamColorHex,
+            });
+        });
+    });
+
+    return rows;
+}
+
 const createSiteSnapshotResolver = (): SiteSnapshotResolver => {
     let sitesPromise: Promise<any[]> | null = null;
     let teamsPromise: Promise<any[]> | null = null;
@@ -640,95 +732,7 @@ export const dailyReportService = {
             ? await getTeamScopedRows<DailyReport>('site_work_reports', { startDate: params.startDate, endDate: params.endDate }, { withSiteDirectory: params.withSiteDirectory })
             : null;
         const reports = siteReports ?? await dailyReportService.getReports(params);
-        const rows: DailyReportWorkerRow[] = [];
-
-        reports.forEach(report => {
-            const reportWorkers = Array.isArray(report.workers) ? report.workers : [];
-
-            if (reportWorkers.length === 0) {
-                rows.push({
-                    reportId: report.id || '',
-                    isEmptyReport: true,
-                    date: report.date,
-                    teamId: report.teamId,
-                    teamName: report.teamName,
-                    siteId: report.siteId,
-                    siteName: report.siteName,
-                    ...(toSnapshotText((report as any).siteAddress) ? { siteAddress: toSnapshotText((report as any).siteAddress) } : {}),
-                    responsibleTeamId: report.responsibleTeamId ?? report.teamId,
-                    responsibleTeamName: report.responsibleTeamName ?? report.teamName,
-                    siteManagerId: toSnapshotText((report as any).siteManagerId),
-                    siteManagerName: toSnapshotText((report as any).siteManagerName),
-                    companyId: toSnapshotText(report.companyId),
-                    companyName: toSnapshotText(report.companyName),
-                    constructorCompanyId: toSnapshotText(report.constructorCompanyId),
-                    constructorCompanyName: toSnapshotText(report.constructorCompanyName),
-                    partnerId: toSnapshotText(report.partnerId),
-                    partnerName: toSnapshotText(report.partnerName),
-                    workerId: `__empty__:${report.id || `${report.date}:${report.siteId}:${report.teamId}`}`,
-                    workerName: '작업자 없음',
-                    role: undefined,
-                    status: 'absent',
-                    manDay: 0,
-                    unitPrice: 0,
-                    amount: 0,
-                    payType: undefined,
-                    salaryModel: undefined,
-                    workContent: report.workContent || '작업자 행이 없는 출력일보',
-                    siteType: toSnapshotText(report.siteType) || '',
-                    paymentType: toSnapshotText(report.paymentType) || '',
-                    createdAt: report.createdAt,
-                    workerTeamName: '',
-                    workerTeamId: '',
-                });
-                return;
-            }
-
-            reportWorkers.forEach((worker, workerIndex) => {
-                const unitPrice = worker.unitPrice || 0;
-                const resolvedPayType = resolveReportPayType(worker) || undefined;
-                rows.push({
-                    isSiteSupport: (worker as DailyReportWorker & { isSiteSupport?: boolean }).isSiteSupport,
-                    reportId: report.id || '',
-                    workerIndex,
-                    date: report.date,
-                    teamId: report.teamId,
-                    teamName: report.teamName,
-                    siteId: report.siteId,
-                    siteName: report.siteName,
-                    ...(toSnapshotText((report as any).siteAddress) ? { siteAddress: toSnapshotText((report as any).siteAddress) } : {}),
-                    responsibleTeamId: report.responsibleTeamId ?? report.teamId,
-                    responsibleTeamName: report.responsibleTeamName ?? report.teamName,
-                    siteManagerId: toSnapshotText((report as any).siteManagerId),
-                    siteManagerName: toSnapshotText((report as any).siteManagerName),
-                    companyId: toSnapshotText(report.companyId),
-                    companyName: toSnapshotText(report.companyName),
-                    constructorCompanyId: toSnapshotText(report.constructorCompanyId),
-                    constructorCompanyName: toSnapshotText(report.constructorCompanyName),
-                    partnerId: toSnapshotText(report.partnerId),
-                    partnerName: toSnapshotText(report.partnerName),
-                    workerId: worker.workerId,
-                    workerName: worker.name,
-                    role: worker.role,
-                    status: worker.status,
-                    manDay: worker.manDay,
-                    unitPrice,
-                    amount: worker.manDay * unitPrice,
-                    payType: resolvedPayType,
-                    salaryModel: resolvedPayType,
-                    workContent: worker.workContent,
-                    // Read only saved snapshot values. Master-data fallback belongs to write paths.
-                    siteType: toSnapshotText(worker.siteType) || toSnapshotText(report.siteType) || '',
-                    paymentType: toSnapshotText(worker.paymentType) || toSnapshotText(report.paymentType) || '',
-                    createdAt: report.createdAt,
-                    workerTeamName: worker.workerTeamName,
-                    workerTeamId: worker.teamId,
-                    workerTeamColorHex: (worker as DailyReportWorker & { workerTeamColorHex?: string }).workerTeamColorHex,
-                });
-            });
-        });
-
-        return rows;
+        return toDailyReportWorkerRows(reports);
     },
 
     getReportWorkerRowsByRange: async (params: { startDate: string; endDate: string; teamId?: string; teamIds?: string[]; siteId?: string }) => {
