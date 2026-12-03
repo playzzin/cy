@@ -6468,7 +6468,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                                         </div>
                                                     )}
                                                 </td>
-                                                <td style={{ border: '1px solid #334155', padding: '8px 12px', fontFamily: 'monospace', color: row.accountNumber ? '#e2e8f0' : '#f87171' }}>{row.accountNumber || '계좌 없음'}</td>
+                                                <td style={{ border: '1px solid #334155', padding: '8px 12px', fontVariantNumeric: 'tabular-nums', color: row.accountNumber ? '#e2e8f0' : '#f87171' }}>{row.accountNumber || '계좌 없음'}</td>
                                                 <td style={{ border: '1px solid #334155', padding: '8px 12px', textAlign: 'right', fontWeight: 600, color: '#fbbf24' }}>{row.amount.toLocaleString()}</td>
                                                 <td style={{ border: '1px solid #334155', padding: '8px 12px' }}>{row.receiverDisplay}</td>
                                                 <td style={{ border: '1px solid #334155', padding: '8px 12px' }}>{row.memoDisplay}</td>

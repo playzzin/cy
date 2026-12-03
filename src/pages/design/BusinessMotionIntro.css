@@ -28,7 +28,7 @@
 .cy-motion-principles > span { font-size: 9px; letter-spacing: .14em; color: #7293b7; }
 .cy-motion-principles > span > span { display: block; margin-top: 6px; font-size: 11px; letter-spacing: 0; color: #b2c6df; }
 .cy-motion-artwork { position: relative; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 18px 0 8px; }
-.cy-motion-artwork-label { align-self: flex-end; font: 8px/1.5 monospace; letter-spacing: .18em; color: #6487af; margin: 6px 12px 0; }
+.cy-motion-artwork-label { align-self: flex-end; font: 8px/1.5 var(--cy-font-family); letter-spacing: .18em; color: #6487af; margin: 6px 12px 0; }
 .cy-motion-orbit { position: absolute; inset: 17% 3% 12%; border: 1px solid #3375b024; border-radius: 50%; box-shadow: 0 0 70px #0277d31a, inset 0 0 50px #0277d31a; }
 .cy-motion-orbit::before, .cy-motion-orbit::after { content: ''; position: absolute; width: 8px; height: 8px; border: 1px solid #83d9ef66; }
 .cy-motion-orbit::before { top: 12%; left: 8%; border-right: 0; border-bottom: 0; }
@@ -66,14 +66,14 @@
 .is-preview .cy-motion-thumbnail img { opacity: .95; filter: saturate(.85); transform: scale(1.06); }
 .cy-motion-thumbnail-fallback { display: grid; place-items: center; height: 100%; font-size: 28px; color: #87bedc; background: linear-gradient(135deg, #143350, #0c182c); }
 .cy-motion-node-content { display: block; padding: 13px 12px 16px; }
-.cy-motion-node-meta { display: flex; gap: 8px; justify-content: space-between; color: #7498bb; font: 9px/1.5 monospace; text-transform: uppercase; }
+.cy-motion-node-meta { display: flex; gap: 8px; justify-content: space-between; color: #7498bb; font: 9px/1.5 var(--cy-font-family); text-transform: uppercase; }
 .cy-motion-node-title { display: flex; align-items: center; gap: 7px; margin-top: 9px; font-size: 15px; font-weight: 700; }
 .cy-motion-node-title > svg { font-size: 12px; color: #82cfe7; }
 .cy-motion-node-title > span { margin-left: auto; font-size: 12px; color: #85a4c0; }
 .cy-motion-node-description { display: block; font-size: 10px; margin-top: 7px; color: #9bb2c9; }
 .cy-motion-bottomline { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 24px; padding-top: 17px; border-top: 1px solid #24354a; }
 .cy-motion-preview { display: flex; align-items: center; gap: 12px; min-width: 0; font-size: 11px; color: #8ab5d2; }
-.cy-motion-preview > span:first-child { font: 10px/1.5 monospace; color: #81cfe9; white-space: nowrap; }
+.cy-motion-preview > span:first-child { font: 10px/1.5 var(--cy-font-family); color: #81cfe9; white-space: nowrap; }
 .cy-motion-preview strong { color: #d7e7f6; font-size: 12px; font-weight: 600; }
 .cy-motion-preview > span:last-child { color: #8197b2; font-size: 10px; }
 .cy-motion-controls { display: flex; gap: 8px; flex-shrink: 0; }

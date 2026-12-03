@@ -44,7 +44,7 @@
 .ai-developer-modules { display: flex; flex-wrap: wrap; gap: .35rem; list-style: none; padding: 1rem 0 0; margin-top: auto !important; }
 .ai-developer-modules li { padding: .28rem .48rem; background: #cdb7f413; border: 1px solid #cdb7f43b; border-radius: .3rem; color: #decff7; font-size: .7rem; font-weight: 660; }
 .ai-partner-card .ai-partner-opening { display: flex; align-items: center; gap: .55rem; margin-top: .55rem; color: var(--card-color); }
-.ai-partner-opening b { font: 650 clamp(2.6rem,4.4cqi,4rem)/1 ui-sans-serif,system-ui,sans-serif; letter-spacing: -.06em; }
+.ai-partner-opening b { font: 650 clamp(2.6rem,4.4cqi,4rem)/1 var(--cy-font-family); letter-spacing: -.06em; }
 .ai-partner-opening span { font-size: .98rem; line-height: 1.35; font-weight: 720; letter-spacing: -.035em; }
 .ai-partner-card > a { display: inline-flex; justify-content: space-between; align-items: center; gap: .3rem; min-height: 44px; margin-top: auto; padding-top: .55rem; color: var(--card-color); font-size: .78rem; font-weight: 760; text-decoration: none; }
 .ai-partner-card > a:hover { text-decoration: underline; text-underline-offset: .24rem; }

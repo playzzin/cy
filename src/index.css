@@ -3,6 +3,36 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Pretendard v1.3.9. See public/fonts/pretendard/LICENSE.txt. */
+@font-face {
+  font-family: 'Pretendard';
+  src: url('./assets/fonts/pretendard/PretendardVariable.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 45 920;
+  font-display: swap;
+}
+
+:root {
+  --cy-font-family: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+}
+
+body {
+  font-family: var(--cy-font-family);
+}
+
+:root :is(.handsontable, .handsontableInput, .htContextMenu, .ht-dialog, .hot-display-license-info, .pika-single, .react-datepicker, .swal2-popup),
+:root .ht-root-wrapper .ht-pagination {
+  font-family: var(--cy-font-family);
+}
+
+:root :is(.ag-root-wrapper, .ag-popup, .ag-dnd-ghost) {
+  --ag-font-family: var(--cy-font-family);
+  /* AG Grid resolves these theme aliases before they reach the grid wrapper. */
+  --ag-header-font-family: var(--ag-font-family);
+  --ag-cell-font-family: var(--ag-font-family);
+  font-family: var(--cy-font-family);
+}
+
 @layer base {
   :root,
   html {
@@ -34,6 +64,10 @@
 }
 
 @layer utilities {
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+  }
+
   .animate-progress-indeterminate {
     animation: progress-indeterminate 1.5s infinite linear;
     transform-origin: 0% 50%;

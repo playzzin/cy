@@ -3,7 +3,7 @@ import type { SelectedMaterial } from './MaterialSelectionActionBar';
 export const CERTIFICATE_WIDTH = 1240;
 export const CERTIFICATE_HEIGHT = 1754;
 export const CERTIFICATE_PADDING = 60;
-export const CERTIFICATE_FONT = '"Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
+export const CERTIFICATE_FONT = 'Pretendard, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
 export const CERTIFICATE_COLUMNS = [58, 420, 354, 178, 110];
 export const CERTIFICATE_PAIRED_COLUMNS = [54, 180, 144, 108, 62];
 const TABLE_GAP = 24;

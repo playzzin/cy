@@ -123,7 +123,7 @@ const TextArea = styled.textarea`
   padding: 1rem;
   border-radius: 0.5rem;
   border: 1px solid #cbd5e1;
-  font-family: monospace;
+  font-family: var(--cy-font-family);
   font-size: 0.875rem;
   resize: vertical;
   margin-bottom: 1rem;
@@ -195,7 +195,7 @@ const InfoLabel = styled.span`
 const InfoValue = styled.span`
   color: #1e293b;
   font-weight: 500;
-  font-family: monospace;
+  font-family: var(--cy-font-family);
   font-size: 0.875rem;
 `;
 
