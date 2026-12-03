@@ -20,11 +20,18 @@ jest.mock('../../services/teamSettlementService', () => ({ teamSettlementService
 } }));
 jest.mock('@handsontable/react', () => {
     const { forwardRef, useImperativeHandle } = jest.requireActual('react');
-    return { HotTable: forwardRef((props: { data: unknown[] }, ref: unknown) => {
+    return { HotTable: forwardRef((props: { data: Array<Record<string, unknown>> }, ref: unknown) => {
         mockRenderGrid(props);
         useImperativeHandle(ref, () => mockEditableGrid ? { hotInstance: {
             getSourceData: () => props.data,
-            getSourceDataAtRow: (row: number) => props.data[row],
+            getSourceDataAtRow: (row: number) => ({ ...props.data[row] }),
+            setSourceDataAtCell: (edits: Array<[number, string, unknown]>) => {
+                edits.forEach(([row, field, value]) => { props.data[row][field] = value; });
+            },
+            setDataAtRowProp: (edits: Array<[number, string, unknown]>) => {
+                edits.forEach(([row, field, value]) => { props.data[row][field] = value; });
+            },
+            countRows: () => props.data.length,
             toPhysicalRow: (row: number) => row,
             updateSettings: () => {},
         } } : null, [props]);
@@ -47,7 +54,7 @@ beforeEach(() => {
     (freelancerService.getFreelancerYearlyData as jest.Mock).mockResolvedValue(dataFor(['a', 'b']));
 });
 
-test('빈 행에 이름만 입력하고 저장해도 신규 작업자 등록을 요청한다', async () => {
+test.each([false, true])('원본 행의 신규 ID를 유지하고 저장을 요청한다 (신고 금액 입력=%s)', async withAmount => {
     mockEditableGrid = true;
     (teamSettlementService.getTeamDisplayOrder as jest.Mock).mockResolvedValue(['a']);
     render(<FreelancerPage />);
@@ -55,14 +62,34 @@ test('빈 행에 이름만 입력하고 저장해도 신규 작업자 등록을 
 
     const grid = mockRenderGrid.mock.calls.at(-1)?.[0];
     const row = grid.data.findIndex((item: { isEmpty?: boolean }) => item.isEmpty);
+    grid.data[row].name = '신규 검증 작업자';
     act(() => grid.afterChange([[row, 'name', '', '신규 검증 작업자']], 'edit'));
     const draftId = grid.data[row].id;
+    if (withAmount) {
+        grid.data[row].m10 = 247_000;
+        act(() => grid.afterChange([[row, 'm10', null, 247_000]], 'edit'));
+    }
     fireEvent.click(screen.getByRole('button', { name: /변경 내용 저장하기/ }));
 
     await waitFor(() => expect(freelancerService.saveYearlyPayments).toHaveBeenCalledWith(expect.any(Number), [
-        { row: expect.objectContaining({ id: draftId, name: '신규 검증 작업자', teamId: 'a', isNewFreelancer: true }), originalValues: new Map() },
+        { row: expect.objectContaining({ id: draftId, name: '신규 검증 작업자', teamId: 'a', isNewFreelancer: true, ...(withAmount && { m10: 247_000 }) }),
+            originalValues: new Map(withAmount ? [['m10', null]] : []) },
     ]));
     expect(draftId).toMatch(/^[a-f0-9]{32}$/);
+});
+
+test('빈 행에 금액만 입력하면 원본의 신규 행을 인식해 이름을 요청한다', async () => {
+    mockEditableGrid = true;
+    (teamSettlementService.getTeamDisplayOrder as jest.Mock).mockResolvedValue(['a']);
+    render(<FreelancerPage />);
+    await screen.findByRole('heading', { name: 'a팀' });
+    const grid = mockRenderGrid.mock.calls.at(-1)?.[0];
+    const row = grid.data.findIndex((item: { isEmpty?: boolean }) => item.isEmpty);
+    grid.data[row].m10 = 123_000;
+    act(() => grid.afterChange([[row, 'm10', null, 123_000]], 'edit'));
+    fireEvent.click(screen.getByRole('button', { name: /변경 내용 저장하기/ }));
+    expect(Swal.fire).toHaveBeenCalledWith('이름 확인', expect.any(String), 'warning');
+    expect(freelancerService.saveYearlyPayments).not.toHaveBeenCalled();
 });
 const buttons = () => within(screen.getByRole('group', { name: '팀 선택' })).getAllByRole('button').map(button => button.textContent);
 
