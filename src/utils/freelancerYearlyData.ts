@@ -8,7 +8,6 @@ interface WorkerMaster extends Partial<Omit<Freelancer, 'status'>> {
     salaryModel?: string;
     payType?: string;
     idNumber?: string;
-    gridNo?: number;
     retirementDate?: string | null;
     isActive?: boolean;
 }
