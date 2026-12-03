@@ -568,7 +568,8 @@ const FreelancerPage: React.FC = () => {
         changes.forEach(([row, prop, oldValue, newValue]: any) => {
             if (oldValue === newValue) return;
 
-            const rowData = hotInstance.getSourceDataAtRow(hotInstance.toPhysicalRow(row));
+            const physicalRow = hotInstance.toPhysicalRow(row);
+            const rowData = hotInstance.getSourceDataAtRow(physicalRow);
             if (!rowData || rowData.isFooter) return;
             hasDataChange = true;
 
@@ -579,25 +580,27 @@ const FreelancerPage: React.FC = () => {
                 ? (newValue === '' || newValue === null ? 0 : toFiniteAmount(newValue))
                 : newValue;
 
-            // 2. 새로운 행 생성 (Promotion)
-            if (rowData.isEmpty) {
-                const currentTeam = cheongyeonTeams.find(t => t.id === selectedTeamId);
-                Object.assign(rowData, {
-                    id: Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join(''),
-                    isNewFreelancer: true,
-                    gridNo: rowData.no,
-                    isEmpty: false,
-                    teamId: selectedTeamId,
-                    teamName: currentTeam?.name || '',
-                    companyId: currentTeam?.companyId || '',
-                    companyName: currentTeam?.companyName || '',
-                });
+            const currentTeam = rowData.isEmpty ? cheongyeonTeams.find(t => t.id === selectedTeamId) : undefined;
+            const draft = rowData.isEmpty ? {
+                id: Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join(''),
+                isNewFreelancer: true,
+                gridNo: rowData.no,
+                isEmpty: false,
+                teamId: selectedTeamId,
+                teamName: currentTeam?.name || '',
+                companyId: currentTeam?.companyId || '',
+                companyName: currentTeam?.companyName || '',
+            } : null;
+            // Handsontable의 행 조회 결과는 복사본이므로 원본 데이터 API로 숨은 필드까지 기록한다.
+            if (draft || processedValue !== newValue) {
+                const sourceUpdates = Object.entries({ ...draft, [prop]: processedValue })
+                    .map(([field, value]) => [physicalRow, field, value]);
+                hotInstance.setSourceDataAtCell(sourceUpdates, 'internal');
             }
-            rowData[prop] = processedValue;
             if (isNumeric) recalculateRow(row, hotInstance);
 
             if (isFreelancerPaymentField(prop) || prop === 'name') {
-                const key = freelancerReportRowKey(rowData);
+                const key = freelancerReportRowKey(draft ?? rowData);
                 const fields = paymentEditsRef.current.get(key) ?? new Map();
                 if (!fields.has(prop)) fields.set(prop, oldValue);
                 paymentEditsRef.current.set(key, fields);
