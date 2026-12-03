@@ -677,7 +677,7 @@ const FieldBuybackWorkbookPage: React.FC = () => {
 
     if (!activeSheet) {
         return (
-            <div className="min-h-screen bg-[#f3f4f6] p-5 font-['Malgun_Gothic',Arial,sans-serif] text-slate-900">
+            <div className="min-h-screen bg-[#f3f4f6] p-5 font-sans text-slate-900">
                 <div className="mx-auto max-w-3xl border-2 border-slate-800 bg-white p-8 text-center shadow-sm">
                     <FontAwesomeIcon icon={faFileExcel} className="text-3xl text-[#217346]" />
                     <h1 className="mt-3 text-xl font-black">관계자별 바이백</h1>
@@ -698,7 +698,7 @@ const FieldBuybackWorkbookPage: React.FC = () => {
     }
 
     return (
-        <div className="min-h-screen max-w-full overflow-x-hidden bg-[#f4f6f8] p-3 font-['Malgun_Gothic',Arial,sans-serif] text-slate-900 md:p-3">
+        <div className="min-h-screen max-w-full overflow-x-hidden bg-[#f4f6f8] p-3 font-sans text-slate-900 md:p-3">
             <div className="mx-auto min-w-0 max-w-[1800px]">
                 <section aria-label="바이백 정산 도구" className="mb-2 rounded-xl border border-slate-200 bg-white shadow-sm">
                     <div className="flex min-w-0 items-center justify-between gap-2 px-3 py-2">

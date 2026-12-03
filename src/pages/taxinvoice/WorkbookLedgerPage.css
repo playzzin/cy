@@ -4,7 +4,7 @@
         linear-gradient(180deg, #eef3fb 0%, #f8fafc 100%);
     padding: 8px clamp(12px, 1vw, 20px) 20px;
     color: #1f2937;
-    font-family: 'Segoe UI', 'Malgun Gothic', sans-serif;
+    font-family: var(--cy-font-family);
 }
 
 .workbook-shell {

@@ -1,6 +1,6 @@
 import { EstimateItem } from '../services/estimateService';
 
-export const EXCEL_FONT = "'Inter', 'Pretendard', '맑은 고딕', 'Malgun Gothic', dotum, sans-serif";
+export const EXCEL_FONT = "var(--cy-font-family, 'Inter', 'Pretendard', '맑은 고딕', 'Malgun Gothic', dotum, sans-serif)";
 export const BORDER_COLOR = '#e2e8f0';
 export const BORDER_THICK = `1.5px solid ${BORDER_COLOR}`;
 export const BORDER_THIN = `1px solid ${BORDER_COLOR}`;

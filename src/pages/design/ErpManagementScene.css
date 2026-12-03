@@ -34,7 +34,7 @@
 .cy-erp-details { margin-top: 16px; }
 .business-page .cy-erp-details ul { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
 .cy-erp-details li { display: flex; gap: 10px; align-items: center; color: #b6d2e2; background: #112d41; border-radius: 5px; padding: 9px 12px; font-size: 12px; }
-.cy-erp-details li > span { color: #73afd0; font: 10px monospace; }
+.cy-erp-details li > span { color: #73afd0; font: 10px var(--cy-font-family); }
 .cy-erp-document-picker { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; }
 .business-page .cy-erp-document-picker button { min-height: 39px; padding: 8px; border: 1px solid #375e79; border-radius: 5px; color: #a9c9dd; background: #102b40; font: inherit; font-size: 11px; line-height: 1.5; text-align: left; }
 .business-page .cy-erp-document-picker button[aria-pressed=true] { color: #dcf6ff; border-color: #8ccadd; background: #1d4c60; }

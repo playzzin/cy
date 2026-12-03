@@ -42,7 +42,7 @@ const PrintContainer = styled.div`
   padding: 20mm 16mm;
   margin: 0 auto;
   box-sizing: border-box;
-  font-family: ${CERTIFICATE_FONT_FAMILY};
+  font-family: var(--cy-font-family, ${CERTIFICATE_FONT_FAMILY});
   position: relative;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.15);
   display: flex;

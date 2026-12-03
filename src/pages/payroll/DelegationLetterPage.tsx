@@ -1164,7 +1164,7 @@ const DelegationLetterPage: React.FC = () => {
                                     height: '297mm',
                                     padding: '15mm',
                                     boxSizing: 'border-box',
-                                    fontFamily: '"Malgun Gothic", "Dotum", sans-serif'
+                                    fontFamily: 'var(--cy-font-family, "Malgun Gothic", "Dotum", sans-serif)'
                                 }}
                             >
                                 <h1 className="text-3xl font-extrabold text-center mb-8 tracking-[0.5em] text-black">위 임 장</h1>
@@ -1291,7 +1291,7 @@ const DelegationLetterPage: React.FC = () => {
                             height: '297mm',
                             padding: '15mm',
                             boxSizing: 'border-box',
-                            fontFamily: '"Malgun Gothic", "Dotum", sans-serif',
+                            fontFamily: 'var(--cy-font-family, "Malgun Gothic", "Dotum", sans-serif)',
                             background: 'white'
                         }}
                     >
