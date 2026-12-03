@@ -104,14 +104,18 @@ describe('teamSettlementService confirmation freshness', () => {
     ] as never);
     jest.spyOn(teamService, 'getTeams').mockResolvedValue([]);
     jest.spyOn(companyService, 'getCompanies').mockResolvedValue([]);
-    jest.spyOn(dailyReportService, 'getReportWorkerRowsByRange').mockResolvedValue([
-      { siteId: 'contract', siteName: '도급 현장', siteType: '도급', responsibleTeamId: 'team-1', workerTeamId: 'team-1', manDay: 10, amount: 2000000 },
-      { siteId: 'direct', siteName: '직영 현장', siteType: '직영', responsibleTeamId: 'team-1', workerTeamId: 'team-1', manDay: 8, amount: 1200000 },
-      { siteId: 'support', siteName: '지원 현장', siteType: '지원', responsibleTeamId: 'team-1', manDay: 20, amount: 0 },
-      { siteId: 'other', siteName: '다른 팀 현장', siteType: '도급', responsibleTeamId: 'team-2', manDay: 50, amount: 0 }
-    ] as never);
-    jest.spyOn(dailyReportService, 'getWorkerRows').mockResolvedValue([{ workerId: 'daily', workerName: '청구 작업자', teamId: 'team-1', salaryModel: '일급제', date: '2026-09-01', manDay: 2, unitPrice: 100000, amount: 90000 } as any]);
-    jest.spyOn(dailyReportService, 'getReportsByRange').mockResolvedValue([]);
+    const readWorkerRows = jest.spyOn(dailyReportService, 'getWorkerRows');
+    const readReports = jest.spyOn(dailyReportService, 'getReportsByRange').mockResolvedValue([
+      { siteId: 'contract', siteName: '도급 현장', siteType: '도급', teamId: 'team-1', manDay: 10 },
+      { siteId: 'direct', siteName: '직영 현장', siteType: '직영', teamId: 'team-1', manDay: 8 },
+      { siteId: 'support', siteName: '지원 현장', siteType: '지원', teamId: 'team-1', manDay: 20 },
+      { siteId: 'other', siteName: '다른 팀 현장', siteType: '도급', teamId: 'team-2', manDay: 50 },
+      { siteId: 'invoice', siteName: '청구 현장', siteType: '지원', teamId: 'team-1', manDay: 2 },
+    ].map(({ manDay, ...site }) => ({
+      ...site, id: site.siteId, date: '2026-09-01', responsibleTeamId: site.teamId,
+      workers: [{ workerId: site.siteId, name: '검증 작업자', teamId: site.teamId, manDay, unitPrice: 100000,
+        salaryModel: site.siteId === 'invoice' ? '일급제' : '월급제' }],
+    })) as never);
     jest.spyOn(supportRateService, 'getAllSiteRates').mockResolvedValue([]);
     jest.spyOn(teamSettlementService, 'getSupportRateOverrides').mockResolvedValue({ supportTeamRates: {}, supportAggregateRates: {}, supportSiteRates: {}, teamRates: {}, aggregateRates: {}, siteRates: {} });
     const allocations = jest.spyOn(supportClientSiteAllocationService, 'getAllocationsByMonth').mockResolvedValue([
@@ -134,6 +138,9 @@ describe('teamSettlementService confirmation freshness', () => {
     ]);
     expect(result.sourceSnapshot?.totals).toEqual({ sales: 0, purchases: 0, deductions: 340000, additions: 0, net: -340000 });
     expect(result.sourceSnapshot?.manualContractDirectAmounts).toBe(true);
+    expect(readReports).toHaveBeenCalledTimes(1);
+    expect(readReports).toHaveBeenCalledWith('2026-09-01', '2026-09-30');
+    expect(readWorkerRows).not.toHaveBeenCalled();
     expect(allocations).not.toHaveBeenCalled();
   });
 
@@ -191,8 +198,6 @@ describe('teamSettlementService confirmation freshness', () => {
     jest.spyOn(siteService, 'getSites').mockResolvedValue([]);
     jest.spyOn(teamService, 'getTeams').mockResolvedValue([]);
     jest.spyOn(companyService, 'getCompanies').mockResolvedValue([]);
-    jest.spyOn(dailyReportService, 'getReportWorkerRowsByRange').mockResolvedValue([]);
-    jest.spyOn(dailyReportService, 'getWorkerRows').mockResolvedValue([]);
     jest.spyOn(dailyReportService, 'getReportsByRange').mockResolvedValue([]);
     jest.spyOn(supportRateService, 'getAllSiteRates').mockResolvedValue([]);
     jest.spyOn(teamSettlementService, 'getSupportRateOverrides').mockResolvedValue({
