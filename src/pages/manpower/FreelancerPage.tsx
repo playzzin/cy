@@ -583,7 +583,8 @@ const FreelancerPage: React.FC = () => {
             if (rowData.isEmpty) {
                 const currentTeam = cheongyeonTeams.find(t => t.id === selectedTeamId);
                 Object.assign(rowData, {
-                    id: `temp_${Date.now()}_${row}`,
+                    id: Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join(''),
+                    isNewFreelancer: true,
                     gridNo: rowData.no,
                     isEmpty: false,
                     teamId: selectedTeamId,
@@ -652,14 +653,26 @@ const FreelancerPage: React.FC = () => {
 
         const dataToSave: FreelancerPaymentEdit[] = [];
         for (const row of hotInstance?.getSourceData() ?? []) {
-            if (!row?.id || !row.name?.trim()) continue;
+            if (!row?.id) continue;
             const fields = paymentEditsRef.current.get(freelancerReportRowKey(row));
             if (!fields) continue;
             const originalValues = new Map<FreelancerPaymentField, unknown>();
             for (const [field, value] of fields) {
                 if (isFreelancerPaymentField(field)) originalValues.set(field, value);
             }
-            if (originalValues.size) dataToSave.push({ row, originalValues });
+            const name = String(row.name ?? '').trim();
+            if (row.isNewFreelancer && !name) {
+                const hasPaymentInput = Array.from(originalValues.keys()).some(field => {
+                    const value = row[field];
+                    return typeof value === 'string' ? value.trim() !== '' : toFiniteAmount(value) !== 0;
+                });
+                if (hasPaymentInput) {
+                    Swal.fire('이름 확인', '신규 행의 이름을 입력한 뒤 저장해 주세요.', 'warning');
+                    return;
+                }
+                continue;
+            }
+            if (name && (row.isNewFreelancer || originalValues.size)) dataToSave.push({ row: { ...row, name }, originalValues });
         }
         if (!dataToSave.length) {
             Swal.fire({ icon: 'info', title: '저장할 내용이 없습니다.', timer: 1500, showConfirmButton: false });
