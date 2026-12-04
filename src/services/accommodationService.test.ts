@@ -3,6 +3,7 @@ import { Timestamp } from '../types/timestamp';
 import { accommodationFirestoreService } from './accommodationFirestoreService';
 import { accommodationService } from './accommodationService';
 import { accommodationBillingTargetService } from './accommodationBillingTargetService';
+import { accommodationAssignmentService } from './accommodationAssignmentService';
 import { supportCancellationLogService } from './supportCancellationLogService';
 import type { Accommodation } from '../types/accommodation';
 import type { SupportCancellationLog } from '../types/supportCancellationLog';
@@ -81,6 +82,7 @@ describe('accommodationService saved utility ledger boundary', () => {
         jest.mocked(accommodationFirestoreService.getAccommodation).mockResolvedValue(null);
         mockedSaveUtilityRecord.mockResolvedValue(undefined);
         mockedListBillingTargets.mockResolvedValue([]);
+        jest.mocked(accommodationAssignmentService.getAllAssignments).mockResolvedValue([]);
         jest.mocked(supportCancellationLogService.getLogsByResourceType).mockResolvedValue([]);
     });
 
@@ -144,6 +146,45 @@ describe('accommodationService saved utility ledger boundary', () => {
         mockedListUtilityRecords.mockResolvedValue([]);
         mockedListBillingTargets.mockRejectedValueOnce(new Error('target read failed'));
         await expect(accommodationService.getMonthlyLedger('2026-06')).rejects.toThrow('target read failed');
+    });
+
+    it('12월에 첫 별도 청구를 예약해도 저장된 11월 원장을 조회한다', async () => {
+        mockedListAccommodations.mockResolvedValue([{
+            id: 'room/204', name: '204호', status: 'active',
+            contract: { startDate: '2026-01-01', endDate: '2027-12-31', monthlyRent: 830000 },
+        } as Accommodation]);
+        mockedListBillingTargets.mockResolvedValue([{
+            id: 'future', accommodationId: 'room/204', targetType: 'team', teamId: 'new-team', startDate: '2026-12-01',
+        }]);
+        mockedListUtilityRecords.mockImplementation(async yearMonth => yearMonth === '2026-11'
+            ? [buildRecord({ yearMonth, costs: { ...buildRecord().costs, rent: 830000, electricity: 21410, gas: 33980, total: 885390 } })]
+            : []);
+
+        const [november] = await accommodationService.getMonthlyLedger('2026-11');
+        expect(november).toMatchObject({ id: 'legacy-id', yearMonth: '2026-11', costs: { total: 885390 } });
+        expect(accommodationAssignmentService.getAllAssignments).not.toHaveBeenCalled();
+        expect(await accommodationService.getMonthlyLedger('2026-12')).toEqual([
+            expect.objectContaining({ yearMonth: '2026-12', costs: expect.objectContaining({ rent: 830000 }) }),
+        ]);
+    });
+
+    it('첫 별도 청구 전에 저장 원장이 없어도 그달의 실제 배정이 있는 숙소만 조회한다', async () => {
+        const room = { id: 'room/204', name: '204호', status: 'active',
+            contract: { startDate: '2026-01-01', endDate: '2027-12-31', monthlyRent: 830000 } } as Accommodation;
+        mockedListAccommodations.mockResolvedValue([room, { ...room, id: 'room/205', name: '205호' }]);
+        mockedListUtilityRecords.mockResolvedValue([]);
+        mockedListBillingTargets.mockResolvedValue([room.id, 'room/205'].map(accommodationId => ({
+            id: 'future-' + accommodationId, accommodationId, targetType: 'team', teamId: 'new-team', startDate: '2026-12-01',
+        })));
+        jest.mocked(accommodationAssignmentService.getAllAssignments).mockResolvedValue([
+            { accommodationId: room.id, workerId: '', teamId: 'old-team', source: 'team', status: 'ended', startDate: '2026-10-01', endDate: '2026-11-30' },
+            { accommodationId: 'room/205', workerId: '', teamId: 'new-team', source: 'team', status: 'active', startDate: '2026-12-01' },
+        ]);
+
+        expect(await accommodationService.getMonthlyLedger('2026-09')).toEqual([]);
+        expect(await accommodationService.getMonthlyLedger('2026-11')).toEqual([
+            expect.objectContaining({ accommodationId: room.id, yearMonth: '2026-11', costs: expect.objectContaining({ rent: 830000 }) }),
+        ]);
     });
 
     it('validates every row before submitting one atomic save', async () => {
