@@ -1,3 +1,4 @@
+import { parseISO } from 'date-fns';
 import type {
   AccommodationBillingDocument,
   AccommodationBillingLineItem,
@@ -32,10 +33,11 @@ export const isAccommodationAssignmentActiveInMonth = (
   const month = Number(match[2]);
   const monthStart = new Date(year, month - 1, 1);
   const monthEnd = new Date(year, month, 0);
-  const startDate = assignment.startDate ? new Date(assignment.startDate) : null;
+  const startDate = assignment.startDate ? parseISO(assignment.startDate) : null;
+  startDate?.setHours(0, 0, 0, 0);
   if (startDate && !Number.isNaN(startDate.getTime()) && startDate > monthEnd) return false;
   if (!assignment.endDate) return (assignment.status ?? 'active') !== 'ended';
-  const endDate = new Date(assignment.endDate);
+  const endDate = parseISO(assignment.endDate);
   if (Number.isNaN(endDate.getTime())) return true;
   return endDate >= monthStart;
 };

@@ -3,14 +3,19 @@ import {
     deleteDoc,
     doc,
     getDoc,
+    getDocFromServer,
     getDocs,
     query,
+    runTransaction,
     serverTimestamp,
     setDoc,
     writeBatch,
     where
 } from 'firebase/firestore';
+import { format, parseISO, subDays } from 'date-fns';
 import { db } from '../config/firebase';
+import { DEFAULT_SUPPORT_BILLING_START_DATE } from '../utils/supportBillingPeriod';
+import { normalizeTypedDateInput } from '../utils/typedDateInput';
 import { getTeamScopedRows } from './teamScopedReadService';
 import {
     AccommodationBillingTarget,
@@ -20,6 +25,7 @@ import {
 import { Timestamp } from '../types/timestamp';
 
 const COLLECTION_NAME = 'accommodation_billing_targets';
+const TIMELINE_CHANGED = '숙소 청구 이력이 변경되었습니다. 이력을 다시 확인한 뒤 저장해 주세요.';
 
 const normalizeKey = (value: unknown): string => String(value ?? '').trim();
 
@@ -245,6 +251,64 @@ export const accommodationBillingTargetService = {
             console.error('Error fetching accommodation billing target:', error);
             throw error;
         }
+    },
+
+    async changeTargetFromDate(
+        accommodationId: string,
+        effectiveDate: string,
+        target: UpsertAccommodationBillingTargetInput | null
+    ): Promise<void> {
+        const roomId = normalizeKey(accommodationId);
+        const startDate = normalizeTypedDateInput(effectiveDate);
+        if (!roomId || !startDate) throw new Error('숙소와 청구 적용 시작일을 확인해 주세요.');
+        if (target) validateTargetInput(target);
+
+        const revisionRef = doc(db, 'support_shared_data', `accommodation_billing_target_revision_${encodeURIComponent(roomId)}`);
+        const revision = (await getDocFromServer(revisionRef)).data()?.revision ?? 0;
+        const records = await accommodationBillingTargetService.listTargetsByAccommodationId(roomId);
+        const historyDate = (value?: string) => normalizeTypedDateInput(value?.slice(0, 10) ?? '');
+        const startOf = (row: AccommodationBillingTarget) => historyDate(row.startDate) || DEFAULT_SUPPORT_BILLING_START_DATE;
+        const overlaps = records.filter(row => startOf(row) <= startDate
+            && (historyDate(row.endDate) ?? '9999-12-31') >= startDate);
+        const atStart = overlaps.filter(row => startOf(row) === startDate);
+        const firstFutureStart = records.map(startOf).filter(date => date > startDate).sort()[0];
+        const previousDay = (date: string) => format(subDays(parseISO(date), 1), 'yyyy-MM-dd');
+        const targetId = target ? (atStart[0]?.id ?? makeId('accommodation_billing_target')) : undefined;
+        if (!targetId && overlaps.length === 0) return;
+
+        await runTransaction(db, async transaction => {
+            const snapshot = await transaction.get(revisionRef);
+            if ((snapshot.data()?.revision ?? 0) !== revision) throw new Error(TIMELINE_CHANGED);
+
+            const refs = overlaps.map(row => doc(db, COLLECTION_NAME, row.id));
+            const live = await Promise.all(refs.map(ref => transaction.get(ref)));
+            live.forEach((row, index) => {
+                if (!row.exists()) throw new Error(TIMELINE_CHANGED);
+                const saved = mapDocToTarget(row.id, row.data());
+                const expected = overlaps[index];
+                if (saved.startDate !== expected.startDate || saved.endDate !== expected.endDate
+                    || toMillis(saved.updatedAt) !== toMillis(expected.updatedAt)) throw new Error(TIMELINE_CHANGED);
+            });
+
+            overlaps.forEach((row, index) => {
+                if (row.id === targetId) return;
+                if (startOf(row) === startDate) transaction.delete(refs[index]);
+                else transaction.update(refs[index], { endDate: previousDay(startDate), updatedAt: serverTimestamp() });
+            });
+            if (target && targetId) {
+                transaction.set(doc(db, COLLECTION_NAME, targetId), {
+                    ...buildPayload({
+                        ...target,
+                        accommodationId: roomId,
+                        startDate,
+                        endDate: firstFutureStart ? previousDay(firstFutureStart) : undefined,
+                        memo: target.memo ?? atStart[0]?.memo
+                    }),
+                    ...(!atStart.length ? { createdAt: serverTimestamp() } : {})
+                }, { merge: true });
+            }
+            transaction.set(revisionRef, { revision: revision + 1, updatedAt: serverTimestamp() }, { merge: true });
+        });
     },
 
     async upsertTarget(input: UpsertAccommodationBillingTargetInput): Promise<string> {

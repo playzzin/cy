@@ -23,7 +23,6 @@ import { useAccommodationQuickAssignment } from './useAccommodationQuickAssignme
 interface Props {
     accommodation: Accommodation;
     activeAssignments: AccommodationAssignment[];
-    assignmentHistory?: AccommodationAssignment[];
     isOpen: boolean;
     initialBillingSplitMode?: boolean;
     onClose: () => void;
@@ -33,7 +32,6 @@ interface Props {
 const AccommodationQuickAssignmentModal: React.FC<Props> = ({
     accommodation,
     activeAssignments,
-    assignmentHistory,
     isOpen,
     initialBillingSplitMode = false,
     onClose,
@@ -42,6 +40,7 @@ const AccommodationQuickAssignmentModal: React.FC<Props> = ({
     const {
         submitting,
         billingSubmitting,
+        billingTargetsReady,
         teams,
         selectedTeamId,
         setSelectedTeamId,
@@ -59,6 +58,8 @@ const AccommodationQuickAssignmentModal: React.FC<Props> = ({
         selectedBillingTargetKey,
         setSelectedBillingTargetKey,
         selectedBillingTarget,
+        billingTargetStartDate,
+        setBillingTargetStartDate,
         billingTargetRecords,
         currentBillingTarget,
         currentBillingTargetDisplay,
@@ -71,9 +72,7 @@ const AccommodationQuickAssignmentModal: React.FC<Props> = ({
     } = useAccommodationQuickAssignment({
         accommodation,
         activeAssignments,
-        assignmentHistory,
         isOpen,
-        initialBillingSplitMode,
         onSuccess
     });
     const [assignmentWorkerSearch, setAssignmentWorkerSearch] = React.useState('');
@@ -117,7 +116,7 @@ const AccommodationQuickAssignmentModal: React.FC<Props> = ({
             ? `${firstLabel} 외 ${displayActiveAssignments.length - 1}명`
             : firstLabel;
     }, [displayActiveAssignments]);
-    const canUseSameBillingMode = Boolean(currentBillingTarget || displayActiveAssignments.length > 0);
+    const canUseSameBillingMode = billingTargetRecords.length > 0 || displayActiveAssignments.length > 0;
     const getBillingTargetTypeText = (type?: string | null) => {
         if (type === 'team') return '팀';
         if (type === 'worker') return '작업자';
@@ -562,21 +561,24 @@ const AccommodationQuickAssignmentModal: React.FC<Props> = ({
                                     value={billingMode}
                                     onChange={setBillingMode}
                                     sameLabel={displayActiveAssignments.length > 0 ? '입실자와 동일' : '별도청구 해제'}
-                                    sameDescription={displayActiveAssignments.length > 0 ? '현재 입실자를 기본 청구대상으로 사용' : '26-01-01 이후 별도청구 해제'}
+                                    sameDescription="적용 시작일부터 입실자 기준으로 청구"
                                     customDescription="입실자와 다른 팀/사람에게 청구"
+                                    disabled={!billingTargetsReady || billingSubmitting}
                                     sameDisabled={!canUseSameBillingMode}
                                 />
 
                                 <div className="bg-white rounded-xl border border-indigo-100 p-4 space-y-3">
                                     {billingMode !== 'same' && (
                                     <div>
-                                        <div className="text-sm font-bold text-slate-600 mb-2">청구대상 선택</div>
+                                        <label htmlFor="accommodation-billing-target" className="block text-sm font-bold text-slate-600 mb-2">청구대상 선택</label>
                                         {billingTargetOptions.length === 0 ? (
                                             <div className="text-xs text-slate-400">선택 가능한 청구대상이 없습니다.</div>
                                         ) : (
                                             <select
+                                                id="accommodation-billing-target"
                                                 value={selectedBillingTargetKey}
                                                 onChange={(event) => setSelectedBillingTargetKey(event.target.value)}
+                                                disabled={!billingTargetsReady || billingSubmitting}
                                                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold text-slate-700 focus:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-100"
                                             >
                                                 <option value="">청구대상을 선택하세요</option>
@@ -603,9 +605,28 @@ const AccommodationQuickAssignmentModal: React.FC<Props> = ({
                                     </div>
                                     )}
 
+                                    <div>
+                                        <label htmlFor="accommodation-billing-effective-date" className="block text-sm font-bold text-slate-600 mb-2">
+                                            청구 적용 시작일
+                                        </label>
+                                        <input
+                                            id="accommodation-billing-effective-date"
+                                            type="date"
+                                            value={billingTargetStartDate}
+                                            onChange={(event) => setBillingTargetStartDate(event.target.value)}
+                                            disabled={!billingTargetsReady || billingSubmitting}
+                                            className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-bold text-slate-700"
+                                            aria-describedby="accommodation-billing-effective-date-help"
+                                            required
+                                        />
+                                        <p id="accommodation-billing-effective-date-help" className="mt-1 text-xs text-slate-500">
+                                            시작일 전날까지는 기존 청구대상이 적용됩니다.
+                                        </p>
+                                    </div>
+
                                     {billingMode === 'same' && (
                                         <div className="rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
-                                            별도 청구대상 없이 현재 입실자 기준으로 청구합니다.
+                                            시작일부터 해당 기간의 입실자를 기준으로 청구합니다.
                                         </div>
                                     )}
                                 </div>
@@ -615,12 +636,12 @@ const AccommodationQuickAssignmentModal: React.FC<Props> = ({
                                         type="button"
                                         onClick={handleApplyBillingTarget}
                                         disabled={
-                                            billingSubmitting ||
+                                            billingSubmitting || !billingTargetsReady || !billingTargetStartDate ||
                                             (billingMode === 'same' && !canUseSameBillingMode) ||
                                             (billingMode !== 'same' && !selectedBillingTargetKey)
                                         }
                                         className={`px-5 py-2.5 rounded-xl font-bold text-sm text-white transition shadow-lg ${
-                                            billingSubmitting ||
+                                            billingSubmitting || !billingTargetsReady || !billingTargetStartDate ||
                                             (billingMode === 'same' && !canUseSameBillingMode) ||
                                             (billingMode !== 'same' && !selectedBillingTargetKey)
                                                 ? 'bg-indigo-300 cursor-not-allowed shadow-none'

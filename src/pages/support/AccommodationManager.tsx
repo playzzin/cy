@@ -2635,7 +2635,6 @@ const AccommodationManager: React.FC<AccommodationManagerProps> = ({
                 <AccommodationQuickAssignmentModal
                     accommodation={quickAssignItem}
                     activeAssignments={getActiveAssignmentsForAccommodation(quickAssignItem)}
-                    assignmentHistory={getAssignmentsForAccommodation(quickAssignItem)}
                     isOpen={!!quickAssignItem}
                     onClose={() => setQuickAssignItem(null)}
                     onSuccess={() => {

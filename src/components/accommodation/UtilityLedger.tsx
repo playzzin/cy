@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, memo, useMemo } from 'react';
+import { parseISO } from 'date-fns';
 import { editableSupportMemo } from '../../utils/supportLedgerMemo';
 import { useSupportBillingClosingGuard } from '../support/SupportBillingClosingGuard';
 import { SupportLedgerReview } from '../support/SupportLedgerReview';
@@ -435,15 +436,6 @@ const UtilityLedger: React.FC<UtilityLedgerProps> = ({ selectedTeamId = '', sear
             return (Number.isFinite(right) ? right : 0) - (Number.isFinite(left) ? left : 0);
         });
     }, [assignments, isMatchingAccommodationAssignment, yearMonth]);
-
-    const getAssignmentsForAccommodation = useCallback((accommodation: Accommodation): AccommodationAssignment[] => {
-        const canonicalAccommodationId = normalizeKey(accommodation.id);
-        const canonicalAccommodationName = normalizeKey(accommodation.name);
-
-        return assignments.filter((assignment) =>
-            isMatchingAccommodationAssignment(assignment, canonicalAccommodationId, canonicalAccommodationName)
-        );
-    }, [assignments, isMatchingAccommodationAssignment]);
 
     const handleOpenQuickAssignFromRecord = useCallback((record: UtilityRecord, splitMode = false) => {
         const accommodation = resolveAccommodation({ id: record.accommodationId, name: record.accommodationName });
@@ -1001,41 +993,9 @@ const UtilityLedger: React.FC<UtilityLedgerProps> = ({ selectedTeamId = '', sear
         };
     };
 
-    const billingTargetByAccommodationId = useMemo(() => {
-        const map = new Map<string, AccommodationBillingTarget>();
-        billingTargets.forEach((target) => {
-            const rawAccommodationId = normalizeKey(target.accommodationId);
-            if (!rawAccommodationId) return;
-            const matchedById = accommodationByAnyId.get(rawAccommodationId);
-            const canonicalId = normalizeKey(matchedById?.id ?? rawAccommodationId);
-            if (!canonicalId || map.has(canonicalId)) return;
-            map.set(canonicalId, target);
-        });
-        return map;
-    }, [billingTargets, accommodationByAnyId]);
-
-    const billingTargetByAccommodationName = useMemo(() => {
-        const map = new Map<string, AccommodationBillingTarget>();
-        billingTargets.forEach((target) => {
-            const targetName = normalizeKey(target.accommodationName);
-            if (targetName && !map.has(targetName)) {
-                map.set(targetName, target);
-            }
-
-            const rawAccommodationId = normalizeKey(target.accommodationId);
-            if (!rawAccommodationId) return;
-            const matchedById = accommodationByAnyId.get(rawAccommodationId);
-            const nameFromAccommodation = normalizeKey(matchedById?.name);
-            if (nameFromAccommodation && !map.has(nameFromAccommodation)) {
-                map.set(nameFromAccommodation, target);
-            }
-        });
-        return map;
-    }, [billingTargets, accommodationByAnyId]);
-
     const parseBillingTargetDate = (value?: string | null): Date | null => {
         if (!value) return null;
-        const date = new Date(value);
+        const date = parseISO(value);
         if (Number.isNaN(date.getTime())) return null;
         date.setHours(0, 0, 0, 0);
         return date;
@@ -1128,14 +1088,6 @@ const UtilityLedger: React.FC<UtilityLedgerProps> = ({ selectedTeamId = '', sear
             }
         }
 
-        if (canonicalAccommodationId) {
-            const byId = billingTargetByAccommodationId.get(canonicalAccommodationId);
-            if (byId) return byId;
-        }
-        if (canonicalAccommodationName) {
-            const byName = billingTargetByAccommodationName.get(canonicalAccommodationName);
-            if (byName) return byName;
-        }
         return undefined;
     };
 
@@ -1146,21 +1098,9 @@ const UtilityLedger: React.FC<UtilityLedgerProps> = ({ selectedTeamId = '', sear
         const canonicalAccommodationId = normalizeKey(matchedAccommodation?.id ?? record.accommodationId);
         const canonicalAccommodationName = normalizeKey(matchedAccommodation?.name ?? record.accommodationName);
 
-        const candidates = assignments.filter((assignment) => {
-            if (!isMatchingAccommodationAssignment(assignment, canonicalAccommodationId, canonicalAccommodationName)) return false;
-            if ((assignment.status ?? 'active') === 'ended') return false;
-
-            const start = assignment.startDate ? new Date(assignment.startDate) : null;
-            const end = assignment.endDate ? new Date(assignment.endDate) : null;
-            const hasValidStart = Boolean(start && !Number.isNaN(start.getTime()));
-            const hasValidEnd = Boolean(end && !Number.isNaN(end.getTime()));
-
-            if (hasValidStart && (start as Date) > monthRange.monthEnd) return false;
-            if (hasValidEnd && (end as Date) < monthRange.monthStart) return false;
-            return true;
-        });
-
-        const displayCandidates = candidates;
+        const displayCandidates = assignments.filter(assignment =>
+            isMatchingAccommodationAssignment(assignment, canonicalAccommodationId, canonicalAccommodationName)
+                && isAccommodationAssignmentActiveInMonth(assignment, yearMonth));
 
         const assignedTeamMap = new Map<string, TeamBadge>();
         const billingTeamMap = new Map<string, TeamBadge>();
@@ -3068,7 +3008,6 @@ const UtilityLedger: React.FC<UtilityLedgerProps> = ({ selectedTeamId = '', sear
                 <AccommodationQuickAssignmentModal
                     accommodation={quickAssignAccommodation}
                     activeAssignments={getActiveAssignmentsForAccommodation(quickAssignAccommodation)}
-                    assignmentHistory={getAssignmentsForAccommodation(quickAssignAccommodation)}
                     isOpen={!!quickAssignAccommodation}
                     initialBillingSplitMode={quickAssignSplitMode}
                     onClose={() => {
