@@ -13,15 +13,12 @@ import { toast } from '../../utils/swal';
 import { buildCheongyeonEngTeams } from '../../utils/cheongyeonTeams';
 import { appendOfficeAssignmentTeam, buildOfficeStaffAssignmentOptions, isOfficeAssignmentTeam } from '../../utils/supportAssignmentTargets';
 import { normalizeTypedDateInput, toShortYearDateInputValue } from '../../utils/typedDateInput';
-import { findAccommodationAssignmentForDate } from '../../utils/accommodationAssignmentTimeline';
 import { BillingMode } from '../support/BillingModeSelector';
 
 interface UseAccommodationQuickAssignmentParams {
     accommodation: Accommodation;
     activeAssignments: AccommodationAssignment[];
-    assignmentHistory?: AccommodationAssignment[];
     isOpen: boolean;
-    initialBillingSplitMode?: boolean;
     onSuccess: () => void;
 }
 
@@ -52,23 +49,8 @@ type AssignmentTargetType = 'team' | 'worker';
 
 const normalizeKey = (value: unknown): string => String(value ?? '').trim();
 const getToday = (): string => toShortYearDateInputValue(format(new Date(), 'yyyy-MM-dd'));
-const DEFAULT_BILLING_START_DATE = '2026-01-01';
-const getDefaultBillingStartDate = (): string => toShortYearDateInputValue(DEFAULT_BILLING_START_DATE) || '26-01-01';
 const displayDate = (value?: string | null): string => toShortYearDateInputValue(value) || '';
-const toDateText = (date: Date): string => {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-};
-const buildEndDateAsDayBefore = (startDate: string): string => {
-    const parsed = normalizeTypedDateInput(startDate);
-    if (!parsed) return '';
-    const [year, month, day] = parsed.split('-').map(Number);
-    const date = new Date(year, month - 1, day);
-    date.setDate(date.getDate() - 1);
-    return toDateText(date);
-};
+const toDateText = (date: Date): string => format(date, 'yyyy-MM-dd');
 const OFFICE_TARGET_ID = '__office__';
 const OFFICE_TARGET_NAME = '사무실';
 
@@ -90,14 +72,13 @@ const includesCheongyeonKeyword = (...values: unknown[]): boolean => {
 export const useAccommodationQuickAssignment = ({
     accommodation,
     activeAssignments,
-    assignmentHistory = activeAssignments,
     isOpen,
-    initialBillingSplitMode = false,
     onSuccess
 }: UseAccommodationQuickAssignmentParams) => {
     const [loadingData, setLoadingData] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [billingSubmitting, setBillingSubmitting] = useState(false);
+    const [billingTargetsReady, setBillingTargetsReady] = useState(false);
 
     const [teams, setTeams] = useState<Team[]>([]);
     const [workers, setWorkers] = useState<Worker[]>([]);
@@ -116,8 +97,7 @@ export const useAccommodationQuickAssignment = ({
     const [billingTeamId, setBillingTeamId] = useState('');
     const [billingTargetWorkerId, setBillingTargetWorkerId] = useState('');
     const [selectedBillingTargetKey, setSelectedBillingTargetKey] = useState('');
-    const [billingTargetStartDate, setBillingTargetStartDate] = useState(getDefaultBillingStartDate());
-    const [billingTargetEndDate, setBillingTargetEndDate] = useState('');
+    const [billingTargetStartDate, setBillingTargetStartDate] = useState('');
     const [billingSelectionInitialized, setBillingSelectionInitialized] = useState(false);
     const [billingMode, setBillingModeState] = useState<BillingMode>('same');
 
@@ -421,7 +401,6 @@ export const useAccommodationQuickAssignment = ({
         () => billingTargetOptionByKey.get(selectedBillingTargetKey) ?? null,
         [billingTargetOptionByKey, selectedBillingTargetKey]
     );
-    const showBillingDateFields = false;
 
     const filteredWorkers = useMemo(() => {
         if (!selectedTeamId) return [];
@@ -493,6 +472,7 @@ export const useAccommodationQuickAssignment = ({
     }, []);
 
     const loadBillingTarget = useCallback(async () => {
+        setBillingTargetsReady(false);
         try {
             const targets = await accommodationBillingTargetService.listTargetsByAccommodationId(accommodation.id);
             const today = toDateText(new Date());
@@ -503,10 +483,12 @@ export const useAccommodationQuickAssignment = ({
             }) ?? null;
             setBillingTargetRecords(targets);
             setCurrentBillingTarget(target);
+            setBillingTargetsReady(true);
         } catch (error) {
             console.error(error);
             setBillingTargetRecords([]);
             setCurrentBillingTarget(null);
+            toast.error('숙소 청구 이력을 불러오지 못했습니다.');
         }
     }, [accommodation.id]);
 
@@ -526,7 +508,7 @@ export const useAccommodationQuickAssignment = ({
     }, [accommodation.id]);
 
     useEffect(() => {
-        if (!isOpen || billingSelectionInitialized) return;
+        if (!isOpen || !billingTargetsReady || billingSelectionInitialized) return;
 
         if (currentBillingTarget) {
             const currentTargetId = currentBillingTarget.targetType === 'team' || currentBillingTarget.targetType === 'office'
@@ -541,8 +523,7 @@ export const useAccommodationQuickAssignment = ({
             setBillingTargetType(currentBillingTarget.targetType);
             setBillingTeamId(normalizeKey(currentBillingTarget.teamId));
             setBillingTargetWorkerId(normalizeKey(currentBillingTarget.workerId));
-            setBillingTargetStartDate(getDefaultBillingStartDate());
-            setBillingTargetEndDate('');
+            setBillingTargetStartDate('');
             setBillingModeState('custom');
             setBillingSelectionInitialized(true);
             return;
@@ -554,14 +535,14 @@ export const useAccommodationQuickAssignment = ({
             setBillingTargetType(first.type);
             setBillingTeamId(first.type === 'team' ? first.id : '');
             setBillingTargetWorkerId('');
-            setBillingTargetStartDate(getDefaultBillingStartDate());
-            setBillingTargetEndDate('');
+            setBillingTargetStartDate('');
             setBillingModeState('same');
             setBillingSelectionInitialized(true);
             return;
         }
     }, [
         billingSelectionInitialized,
+        billingTargetsReady,
         billingTargetOptionByKey,
         billingTargetOptions,
         currentBillingTarget,
@@ -591,115 +572,6 @@ export const useAccommodationQuickAssignment = ({
             setBillingTargetWorkerId(billingWorkerOptions[0].key);
         }
     }, [billingTargetWorkerId, billingWorkerOptions]);
-
-    const setBillingMode = useCallback((mode: BillingMode) => {
-        if (mode === 'split') {
-            setBillingModeState('custom');
-            setBillingTargetStartDate(getDefaultBillingStartDate());
-            setBillingTargetEndDate('');
-            return;
-        }
-        setBillingModeState(mode);
-        if (mode === 'custom') {
-            setBillingTargetStartDate(getDefaultBillingStartDate());
-            setBillingTargetEndDate('');
-            return;
-        }
-
-        setBillingTargetStartDate(getDefaultBillingStartDate());
-        setBillingTargetEndDate('');
-    }, [currentBillingTarget]);
-
-    const buildSelectedBillingTargetInput = useCallback((
-        target: BillingTargetOption,
-        startDate: string,
-        endDate: string,
-        id?: string
-    ) => ({
-        id,
-        accommodationId: accommodation.id,
-        accommodationName: accommodation.name,
-        targetType: target.type,
-        teamId: target.type === 'team' || target.type === 'office'
-            ? target.id
-            : undefined,
-        teamName: target.type === 'team' || target.type === 'office'
-            ? target.name
-            : undefined,
-        workerId: target.type === 'worker' || target.type === 'office_staff'
-            ? target.id
-            : undefined,
-        workerName: target.type === 'worker' || target.type === 'office_staff'
-            ? target.name
-            : undefined,
-        startDate,
-        endDate: endDate || undefined
-    }), [accommodation.id, accommodation.name]);
-
-    const buildActiveAssignmentBillingTargetInput = useCallback((startDate: string, endDate: string) => {
-        const assignment = findAccommodationAssignmentForDate(assignmentHistory, endDate || startDate)
-            ?? activeAssignmentsInScope[0];
-        if (!assignment) return null;
-
-        const isTeamAssignment = assignment.source === 'team' ||
-            (!normalizeKey(assignment.workerId) && !normalizeKey(assignment.workerName));
-
-        if (isTeamAssignment) {
-            const teamId = normalizeKey(assignment.teamId) || normalizeKey(assignment.teamName);
-            const teamName = normalizeKey(assignment.teamName);
-            if (!teamId && !teamName) return null;
-
-            return {
-                accommodationId: accommodation.id,
-                accommodationName: accommodation.name,
-                targetType: 'team' as const,
-                teamId,
-                teamName,
-                startDate,
-                endDate,
-                memo: '분할 전 기본 입실자'
-            };
-        }
-
-        const workerId = normalizeKey(assignment.workerId) || normalizeKey(assignment.workerName);
-        const workerName = normalizeKey(assignment.workerName);
-        if (!workerId && !workerName) return null;
-
-        return {
-            accommodationId: accommodation.id,
-            accommodationName: accommodation.name,
-            targetType: assignment.source === 'office_staff' ? 'office_staff' as const : 'worker' as const,
-            workerId,
-            workerName,
-            startDate,
-            endDate,
-            memo: '분할 전 기본 입실자'
-        };
-    }, [accommodation.id, accommodation.name, activeAssignmentsInScope, assignmentHistory]);
-
-    const applySameBillingTarget = useCallback(async (effectiveDate: string = DEFAULT_BILLING_START_DATE) => {
-        const targets = await accommodationBillingTargetService.listTargetsByAccommodationId(accommodation.id);
-        const previousEndDate = buildEndDateAsDayBefore(effectiveDate);
-        const deleteIds = targets
-            .filter((target) => normalizeKey(target.startDate) >= effectiveDate)
-            .map((target) => target.id)
-            .filter(Boolean);
-        const closeRecords = targets
-            .filter((target) => {
-                const startDate = normalizeKey(target.startDate);
-                if (!startDate || startDate >= effectiveDate) return false;
-                const endDate = normalizeKey(target.endDate);
-                return !endDate || endDate >= effectiveDate;
-            })
-            .map((target) => ({ id: target.id, endDate: previousEndDate }))
-            .filter((target) => Boolean(target.id && target.endDate));
-
-        await accommodationBillingTargetService.applyTargetChanges({
-            accommodationId: accommodation.id,
-            closeRecords,
-            deleteIds
-        });
-    }, [accommodation.id]);
 
     const handleToggleWorker = useCallback((id: string) => {
         setSelectedWorkerIds((previous) => {
@@ -832,123 +704,35 @@ export const useAccommodationQuickAssignment = ({
     ]);
 
     const handleApplyBillingTarget = useCallback(async () => {
-        if (billingMode === 'same') {
-            const ok = window.confirm(
-                currentBillingTarget
-                    ? '숙소의 26-01-01 이후 별도 청구를 종료하고 현재 입실자와 동일하게 청구할까요?'
-                    : '별도 청구대상 없이 현재 입실자를 기본 청구대상으로 둘까요?'
-            );
-            if (!ok) return;
+        if (!billingTargetsReady || billingSubmitting) return;
+        const effectiveDate = normalizeTypedDateInput(billingTargetStartDate);
+        if (!effectiveDate) {
+            toast.error('청구 적용 시작일을 올바른 날짜로 입력해 주세요.');
+            return;
+        }
+        const sameAsAssignment = billingMode === 'same';
+        if (!sameAsAssignment && !selectedBillingTarget) {
+            toast.error('청구대상을 선택해 주세요.');
+            return;
+        }
+        if (sameAsAssignment && !window.confirm(`${effectiveDate}부터 입실자 기준으로 청구할까요?`)) return;
 
-            setBillingSubmitting(true);
-            try {
-                await applySameBillingTarget();
-                toast.success('기준일 이후 숙소 청구를 현재 입실자와 동일하게 변경했습니다.');
-                setCurrentBillingTarget(null);
-                setBillingTargetType('team');
-                setBillingTargetWorkerId('');
-                setBillingTeamId(billingTeamOptions[0]?.id ?? '');
-                setSelectedBillingTargetKey(billingTargetOptions[0]?.key ?? '');
-                setBillingTargetStartDate(getDefaultBillingStartDate());
-                setBillingTargetEndDate('');
-                onSuccess();
-            } catch (error) {
-                console.error(error);
-                toast.error('청구 처리에 실패했습니다.');
-            } finally {
-                setBillingSubmitting(false);
-            }
-            return;
-        }
-
-        if (!selectedBillingTarget) {
-            toast.error('청구대상을 선택해주세요.');
-            return;
-        }
-        if (showBillingDateFields && !billingTargetStartDate) {
-            toast.error('기간 시작일을 입력해주세요.');
-            return;
-        }
-        const normalizedBillingStartDate = normalizeTypedDateInput(billingTargetStartDate) ?? DEFAULT_BILLING_START_DATE;
-        if (!normalizedBillingStartDate) {
-            toast.error('기간 시작일을 올바른 날짜로 입력해주세요.');
-            return;
-        }
-        let normalizedBillingEndDate = '';
-        if (billingTargetEndDate) {
-            const parsedBillingEndDate = normalizeTypedDateInput(billingTargetEndDate);
-            if (!parsedBillingEndDate) {
-                toast.error('기간 종료일을 올바른 날짜로 입력해주세요.');
-                return;
-            }
-            normalizedBillingEndDate = parsedBillingEndDate;
-        }
-        setBillingTargetStartDate(displayDate(normalizedBillingStartDate));
-        setBillingTargetEndDate(displayDate(normalizedBillingEndDate));
-
-        if (normalizedBillingEndDate && normalizedBillingEndDate < normalizedBillingStartDate) {
-            toast.error('청구 종료일은 시작일보다 빠를 수 없습니다.');
-            return;
-        }
-        const shouldCreateSplitTarget = Boolean(billingMode === 'split' && currentBillingTarget);
-        if (shouldCreateSplitTarget && currentBillingTarget?.startDate && normalizedBillingStartDate <= currentBillingTarget.startDate) {
-            toast.error(`기간 시작일은 기존 최신 청구 시작일(${displayDate(currentBillingTarget.startDate)})보다 뒤여야 합니다.`);
-            return;
-        }
-        if (billingMode === 'split' && !currentBillingTarget && normalizedBillingStartDate <= DEFAULT_BILLING_START_DATE) {
-            toast.error('기간 시작일은 기본 청구 시작일(26-01-01)보다 뒤여야 합니다.');
-            return;
-        }
-
+        const option = sameAsAssignment ? null : selectedBillingTarget;
+        const isTeam = option?.type === 'team' || option?.type === 'office';
         setBillingSubmitting(true);
         try {
-            const upserts = [];
-            const closeRecords: Array<{ id: string; endDate: string }> = [];
-
-            if (shouldCreateSplitTarget && currentBillingTarget) {
-                const previousEndDate = buildEndDateAsDayBefore(normalizedBillingStartDate);
-                if (previousEndDate && (!currentBillingTarget.endDate || currentBillingTarget.endDate >= normalizedBillingStartDate)) {
-                    closeRecords.push({ id: currentBillingTarget.id, endDate: previousEndDate });
-                }
-            } else if (billingMode === 'split' && !currentBillingTarget) {
-                const previousEndDate = buildEndDateAsDayBefore(normalizedBillingStartDate);
-                const defaultInput = buildActiveAssignmentBillingTargetInput(DEFAULT_BILLING_START_DATE, previousEndDate);
-                if (!defaultInput) {
-                    throw new Error('분할 전 기본 입실자가 없어 분할청구를 만들 수 없습니다.');
-                }
-                upserts.push(defaultInput);
-            }
-
-            const targetInput = buildSelectedBillingTargetInput(
-                selectedBillingTarget,
-                normalizedBillingStartDate,
-                normalizedBillingEndDate,
-                billingMode === 'split' ? undefined : currentBillingTarget?.id
-            );
-            upserts.push(targetInput);
-
-            const savedIds = billingMode === 'split'
-                ? await accommodationBillingTargetService.applyTargetChanges({
-                    accommodationId: accommodation.id,
-                    closeRecords,
-                    upserts
-                })
-                : [await accommodationBillingTargetService.upsertTarget(targetInput)];
-            const savedTargetId = savedIds[savedIds.length - 1] ?? currentBillingTarget?.id ?? '';
-            setCurrentBillingTarget({
-                id: savedTargetId,
+            await accommodationBillingTargetService.changeTargetFromDate(accommodation.id, effectiveDate, option ? {
                 accommodationId: accommodation.id,
                 accommodationName: accommodation.name,
-                targetType: selectedBillingTarget.type,
-                teamId: selectedBillingTarget.type === 'team' || selectedBillingTarget.type === 'office' ? selectedBillingTarget.id : undefined,
-                teamName: selectedBillingTarget.type === 'team' || selectedBillingTarget.type === 'office' ? selectedBillingTarget.name : undefined,
-                workerId: selectedBillingTarget.type === 'worker' || selectedBillingTarget.type === 'office_staff' ? selectedBillingTarget.id : undefined,
-                workerName: selectedBillingTarget.type === 'worker' || selectedBillingTarget.type === 'office_staff' ? selectedBillingTarget.name : undefined,
-                startDate: normalizedBillingStartDate,
-                endDate: normalizedBillingEndDate || undefined
-            });
-            setBillingTargetRecords(await accommodationBillingTargetService.listTargetsByAccommodationId(accommodation.id));
-            toast.success('숙소 청구대상이 설정되었습니다.');
+                targetType: option.type,
+                teamId: isTeam ? option.id : undefined,
+                teamName: isTeam ? option.name : undefined,
+                workerId: isTeam ? undefined : option.id,
+                workerName: isTeam ? undefined : option.name
+            } : null);
+            await loadBillingTarget();
+            setBillingTargetStartDate('');
+            toast.success('적용 시작일부터 숙소 청구대상을 변경했습니다.');
             onSuccess();
         } catch (error) {
             console.error(error);
@@ -959,18 +743,13 @@ export const useAccommodationQuickAssignment = ({
     }, [
         accommodation.id,
         accommodation.name,
-        applySameBillingTarget,
-        buildActiveAssignmentBillingTargetInput,
-        buildSelectedBillingTargetInput,
         billingMode,
-        billingTeamOptions,
-        billingTargetOptions,
-        billingTargetEndDate,
+        billingSubmitting,
         billingTargetStartDate,
-        currentBillingTarget,
+        billingTargetsReady,
+        loadBillingTarget,
         onSuccess,
-        selectedBillingTarget,
-        showBillingDateFields
+        selectedBillingTarget
     ]);
 
     const handleDeleteBillingTarget = useCallback(async () => {
@@ -987,8 +766,7 @@ export const useAccommodationQuickAssignment = ({
             setBillingTargetWorkerId('');
             setBillingTeamId(billingTeamOptions[0]?.id ?? '');
             setSelectedBillingTargetKey(billingTargetOptions[0]?.key ?? '');
-            setBillingTargetStartDate(getDefaultBillingStartDate());
-            setBillingTargetEndDate('');
+            setBillingTargetStartDate('');
             onSuccess();
         } catch (error) {
             console.error(error);
@@ -1036,6 +814,7 @@ export const useAccommodationQuickAssignment = ({
         loadingData,
         submitting,
         billingSubmitting,
+        billingTargetsReady,
         teams,
         selectedTeamId,
         setSelectedTeamId,
@@ -1060,15 +839,12 @@ export const useAccommodationQuickAssignment = ({
         billingWorkerOptions,
         billingTargetOptions,
         billingMode,
-        setBillingMode,
+        setBillingMode: setBillingModeState,
         selectedBillingTargetKey,
         setSelectedBillingTargetKey,
         selectedBillingTarget,
-        showBillingDateFields,
         billingTargetStartDate,
         setBillingTargetStartDate,
-        billingTargetEndDate,
-        setBillingTargetEndDate,
         billingTargetRecords,
         currentBillingTarget,
         currentBillingTargetDisplay,

@@ -13,6 +13,7 @@ import { manpowerService } from '../../services/manpowerService';
 import { rememberSupportManagementYearMonth } from '../../utils/supportManagementState';
 import type { UtilityRecord } from '../../types/accommodation';
 import { buildAccommodationLedgerWorkbook, downloadAccommodationWorkbook } from '../../utils/accommodationExcelExport';
+import type { AccommodationBillingTarget } from '../../types/accommodationBillingTarget';
 
 jest.mock('../../utils/accommodationExcelExport', () => ({
   buildAccommodationLedgerWorkbook: jest.fn(() => ({})), downloadAccommodationWorkbook: jest.fn(),
@@ -100,6 +101,62 @@ function expectNoWrites() {
   expect(accommodationService.deleteUtilityRecord).not.toHaveBeenCalled();
   expect(accommodationUtilityBillingAtomicService.reconcileRecord).not.toHaveBeenCalled();
 }
+
+it.each([
+  ['2026-11', 'old-team'],
+  ['2026-12', 'new-team'],
+])('%s 청구를 적용 기간의 팀 %s에 생성한다', async (yearMonth, teamId) => {
+  const [previous, next]: AccommodationBillingTarget[] = [
+    { id: 'previous', accommodationId: 'fixture-accommodation', targetType: 'team', teamId: 'old-team', teamName: '기존팀', startDate: '2026-01-01', endDate: '2026-11-30' },
+    { id: 'next', accommodationId: 'fixture-accommodation', targetType: 'team', teamId: 'new-team', teamName: '새팀', startDate: '2026-12-01' },
+  ];
+  sessionStorage.setItem('cy.support-management.year-month', yearMonth);
+  const record = row(yearMonth);
+  record.costs = { ...record.costs, rent: 830000, electricity: 21410, gas: 33980, total: 885390 };
+  load.mockResolvedValue([record]);
+  jest.mocked(accommodationBillingTargetService.listTargets).mockResolvedValue([next, previous]);
+  await mount();
+  await forceSave();
+  expect(accommodationUtilityBillingAtomicService.reconcileRecord).toHaveBeenCalledWith(expect.objectContaining({
+    yearMonth,
+    desiredDocuments: [expect.objectContaining({
+      yearMonth, teamId,
+      lineItems: expect.arrayContaining([
+        expect.objectContaining({ amount: 830000 }),
+        expect.objectContaining({ amount: 21410 }),
+        expect.objectContaining({ amount: 33980 }),
+      ]),
+    })],
+  }));
+});
+
+it('이전 별도 청구 이력이 없는 11월분은 12월 예약 대상 대신 11월 배정을 사용한다', async () => {
+  sessionStorage.setItem('cy.support-management.year-month', '2026-11');
+  const record = row('2026-11');
+  record.costs = { ...record.costs, rent: 830000, total: 830000 };
+  load.mockResolvedValue([record]);
+  jest.mocked(accommodationService.getAccommodations).mockResolvedValue([
+    {
+      id: record.accommodationId, name: record.accommodationName, address: '', type: 'OneRoom',
+      status: 'active', ownership: 'Cheongyeon',
+      contract: { startDate: '2026-05-20', endDate: '2027-05-20', monthlyRent: 830000, deposit: 0, paymentDay: 1, landlordName: '', landlordContact: '', isReported: false },
+      costProfile: { electricity: 'variable', gas: 'variable', water: 'variable', internet: 'variable', maintenance: 'variable' },
+    },
+  ]);
+  jest.mocked(accommodationAssignmentService.getAllAssignments).mockResolvedValue([
+    { accommodationId: record.accommodationId, workerId: '', teamId: 'old-team', teamName: '기존팀', source: 'team', status: 'ended', startDate: '2026-05-20', endDate: '2026-11-30' },
+    { accommodationId: record.accommodationId, workerId: '', teamId: 'new-team', teamName: '새팀', source: 'team', status: 'active', startDate: '2026-12-01' },
+  ]);
+  jest.mocked(accommodationBillingTargetService.listTargets).mockResolvedValue([
+    { id: 'future', accommodationId: record.accommodationId, targetType: 'team', teamId: 'new-team', teamName: '새팀', startDate: '2026-12-01' },
+  ]);
+  await mount();
+  await forceSave();
+  expect(accommodationUtilityBillingAtomicService.reconcileRecord).toHaveBeenCalledWith(expect.objectContaining({
+    yearMonth: '2026-11',
+    desiredDocuments: [expect.objectContaining({ teamId: 'old-team' })],
+  }));
+});
 
 it('reports a post-commit snapshot failure as saved, never as a failed ledger save', async () => {
   await mount();

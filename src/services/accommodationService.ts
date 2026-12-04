@@ -3,9 +3,10 @@ import { accommodationAssignmentService } from './accommodationAssignmentService
 import { accommodationBillingTargetService } from './accommodationBillingTargetService';
 import { supportCancellationLogService } from './supportCancellationLogService';
 import { applyAccommodationTerminationHistory, getAccommodationStatusForMonth, isAccommodationContractInMonth, isAccommodationExpenseAfterEnd } from '../utils/accommodationLifecycle';
+import { isAccommodationAssignmentInMonth } from '../utils/accommodationStatusScope';
 import { Accommodation, UtilityRecord } from '../types/accommodation';
 import { AccommodationAssignment } from '../types/accommodationAssignment';
-import { DEFAULT_SUPPORT_BILLING_START_DATE, isSupportBillingMonthEnabled, maxIsoDate, minIsoDate } from '../utils/supportBillingPeriod';
+import { DEFAULT_SUPPORT_BILLING_START_DATE, isSupportBillingMonthEnabled, minIsoDate } from '../utils/supportBillingPeriod';
 import {
     buildAccommodationUtilityRecordId,
     dedupeAccommodationUtilityRecords,
@@ -193,12 +194,17 @@ export const accommodationService = {
             }
         });
 
-        return accommodations
+        const rows = accommodations
             .filter((accommodation) => {
                 const savedRecord = existingByAccommodationId.get(String(accommodation.id).trim());
-                if (!isAccommodationBillableForMonth(accommodation, yearMonth, savedRecord)) return false;
-
+                return isSupportBillingMonthEnabled(yearMonth, DEFAULT_SUPPORT_BILLING_START_DATE)
+                    && isAccommodationBillableForMonth(accommodation, yearMonth, savedRecord);
+            })
+            .map(accommodation => {
                 const accommodationId = String(accommodation.id ?? '').trim();
+                const savedRecord = existingByAccommodationId.get(accommodationId);
+                if (savedRecord) return { accommodation, savedRecord, needsHistoricalAssignment: false };
+
                 const accommodationName = String(accommodation.name ?? '').trim();
                 const firstBillingTargetStart = minIsoDate(
                     ...billingTargets
@@ -212,18 +218,19 @@ export const accommodationService = {
                         })
                         .map((target) => target.startDate)
                 );
-                const billingStartDate = maxIsoDate(
-                    DEFAULT_SUPPORT_BILLING_START_DATE,
-                    accommodation.contract?.startDate,
-                    firstBillingTargetStart
-                );
-                return isSupportBillingMonthEnabled(yearMonth, billingStartDate);
-            })
-            .map((accommodation) => buildUtilityRecord(
-                accommodation,
-                yearMonth,
-                existingByAccommodationId.get(String(accommodation.id)) ?? null
-            ));
+                // A later separate billing target cannot hide an earlier month that used the actual assignment.
+                return { accommodation, savedRecord, needsHistoricalAssignment: !isSupportBillingMonthEnabled(yearMonth, firstBillingTargetStart) };
+            });
+        const assignments = rows.some(row => row.needsHistoricalAssignment)
+            ? await accommodationAssignmentService.getAllAssignments()
+            : [];
+        const assignedRoomIds = new Set(assignments
+            .filter(assignment => isAccommodationAssignmentInMonth(assignment, yearMonth))
+            .map(assignment => String(assignment.accommodationId ?? '').trim()));
+        return rows
+            .filter(({ accommodation, needsHistoricalAssignment }) => !needsHistoricalAssignment
+                || assignedRoomIds.has(String(accommodation.id).trim()))
+            .map(({ accommodation, savedRecord }) => buildUtilityRecord(accommodation, yearMonth, savedRecord));
     },
 
     saveUtilityRecord: async (data: Partial<UtilityRecord> & { id?: string }) => {
