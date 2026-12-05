@@ -4,6 +4,7 @@ import type { OfficeStaff } from '../services/officeStaffService';
 import type { Company } from '../services/companyService';
 import type { Position } from '../services/positionService';
 import type { AccountLink, AccountEntityType } from '../types/accountLink';
+import { rankAccountTargets } from './accountTargetMatching';
 
 export type SystemAccessRole = 'admin' | 'manager' | 'user';
 
@@ -79,4 +80,47 @@ export const summarizeAccountConnections = (
             .forEach((link) => add(link.entityId, link));
     });
     return Array.from(result.values());
+};
+
+const ENTITY_LABELS: Record<AccountEntityType, string> = { worker: '작업자', office: '사무실 직원', company: '회사' };
+
+export interface ApprovalRequestView {
+    link: AccountLink;
+    uid: string;
+    requesterName: string;
+    requesterEmail: string;
+    targetLabel: string;
+    targetDetail: string;
+    /** True only when the requested target already exists and is not owned by another account. */
+    quickApprove: boolean;
+    reviewReason: string;
+}
+
+/**
+ * Summarizes pending link requests for the approval inbox. One-click approval is offered
+ * only for the same case the detailed review screen approves without choosing a target.
+ */
+export const describeApprovalRequests = ({ users, workers, staffRows, companies, links }: {
+    users: UserData[]; workers: Worker[]; staffRows: OfficeStaff[]; companies: Company[]; links: AccountLink[];
+}): ApprovalRequestView[] => {
+    const userByUid = new Map(users.map((user) => [user.uid, user]));
+    return links.filter((link) => link.status === 'pending' && link.id).map((link) => {
+        const user = userByUid.get(link.uid);
+        const placeholder = link.entityId.startsWith('new_') || (link.entityType === 'office' && link.entityId === 'office');
+        const candidates = placeholder ? [] : rankAccountTargets({ user, request: link, type: link.entityType, workers, staff: staffRows, companies, users, links });
+        const target = candidates.find((candidate) => candidate.id === link.entityId);
+        const reviewReason = placeholder ? '새 대상 등록 요청'
+            : !target ? '요청한 대상을 찾지 못함'
+                : target.blocked ? '다른 계정에 이미 연결됨' : '';
+        return {
+            link,
+            uid: link.uid,
+            requesterName: user?.displayName || link.userDisplayName || '이름 미등록',
+            requesterEmail: user?.email || link.userEmail || '이메일 미등록',
+            targetLabel: `${ENTITY_LABELS[link.entityType]} ${target?.name || link.entityName || '이름 미등록'}`,
+            targetDetail: target?.detail.split(' · ').slice(0, 2).join(' · ') || link.entitySubType || '',
+            quickApprove: !reviewReason,
+            reviewReason,
+        };
+    });
 };
