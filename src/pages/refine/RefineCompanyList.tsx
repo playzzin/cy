@@ -208,8 +208,8 @@ const TypeBadge = styled.span<{ type: string }>`
     border-radius: 9999px;
     font-size: 0.75rem;
     font-weight: 600;
-    background-color: ${props => props.type === '시공사' ? '#dbeafe' : props.type === '발주사' ? '#f3e8ff' : '#f1f5f9'};
-    color: ${props => props.type === '시공사' ? '#1e40af' : props.type === '발주사' ? '#7e22ce' : '#64748b'};
+    background-color: ${props => props.type === '시공사' ? '#dbeafe' : (props.type === '건설사' || props.type === '발주사') ? '#f3e8ff' : '#f1f5f9'};
+    color: ${props => props.type === '시공사' ? '#1e40af' : (props.type === '건설사' || props.type === '발주사') ? '#7e22ce' : '#64748b'};
 `;
 
 export const RefineCompanyList: React.FC = () => {
@@ -308,7 +308,7 @@ export const RefineCompanyList: React.FC = () => {
                         <FontAwesomeIcon icon={faBuilding} className="text-violet-500" />
                         회사/거래처 콘솔 (Company Console)
                     </Title>
-                    <Subtitle>시공사, 협력사, 발주사 등 모든 거래처를 관리합니다.</Subtitle>
+                    <Subtitle>시공사, 협력사, 건설사 등 모든 거래처를 관리합니다.</Subtitle>
                 </TitleSection>
                 <StatsGrid>
                     <StatCard>

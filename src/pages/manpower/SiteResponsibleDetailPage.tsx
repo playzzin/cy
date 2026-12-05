@@ -1126,7 +1126,7 @@ const SiteResponsibleDetailPage: React.FC<{ view?: 'siteInfo' | 'dailyReport' }>
                                         <div className="tw-detail-grid">
                                             <DetailField label="현장담당" value={asText(selectedSite.responsibleTeamName)} />
                                             <DetailField label="시공사" value={asText(selectedSite.companyName || selectedSite.constructorCompanyName)} />
-                                            <DetailField label="발주사" value={asText(selectedSite.clientCompanyName)} />
+                                            <DetailField label="건설사" value={asText(selectedSite.clientCompanyName)} />
                                             <DetailField label="협력사" value={asText(selectedSite.partnerName)} />
                                         </div>
                                     </section>

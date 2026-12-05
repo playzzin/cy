@@ -22,7 +22,7 @@
  *
  * #### Company (회사)
  * - name: 회사명 (필수)
- * - companyType: 회사구분 (시공사/협력사/발주사)
+ * - companyType: 회사구분 (시공사/협력사/건설사)
  * - ceoName: 대표자
  * - businessNumber: 사업자번호
  * - address: 주소
@@ -77,7 +77,7 @@
  * ## 2. 맥락 분석
  *
  * ### 데이터 흐름
- * Company (발주사/협력사)
+ * Company (건설사/협력사)
  *   └── Site (현장) ← responsibleTeam, paymentMethod
  *       └── Team (팀) ← company 연결
  *           └── Worker (작업자) ← team 연결, 개인정보(주민번호/주소/혈액형)
@@ -147,7 +147,7 @@
  * - 샘플 파일 다운로드 및 재업로드 테스트
  *
  * ### 예상 샘플 데이터
- * - Company: 3개 회사 (시공사/협력사/발주사)
+ * - Company: 3개 회사 (시공사/협력사/건설사)
  * - Site: 3개 현장 (도급/직영, 계산서/노무)
  * - Team: 4개 팀 (지원팀/용역팀/일용직)
  * - Worker: 5명 작업자 (전체 필드 포함)
@@ -284,7 +284,7 @@ const SHEET_CONFIG: Record<SheetType, {
     Company: {
         name: '회사',
         icon: faBuilding,
-        keywords: ['회사', 'company', '업체', '협력사', '발주사', '시공사'],
+        keywords: ['회사', 'company', '업체', '협력사', '건설사', '발주사', '시공사'],
         color: 'text-purple-600',
         bgColor: 'bg-purple-50',
         fields: [
@@ -313,7 +313,7 @@ const SHEET_CONFIG: Record<SheetType, {
             { key: 'name', label: '현장명', required: true, aliases: ['현장', '공사명', '프로젝트명', 'site', 'siteName'], example: '강남역 복합개발' },
             { key: 'companyName', label: '시공사', aliases: ['회사명', '회사', '시공사', '시공', 'constructor', 'company', 'companyName'], example: '(주)대한건설' },
             { key: 'partnerCompanyName', label: '협력사', aliases: ['협력사', '하도급', 'partner', 'partnerCompany', 'partnerCompanyName', 'partnerName'], example: '삼성엔지니어링' },
-            { key: 'clientCompanyName', label: '발주사', aliases: ['발주사', '발주처', 'client', 'clientCompany', 'clientCompanyName'], example: '한화건설' },
+            { key: 'clientCompanyName', label: '건설사', aliases: ['건설사', '발주사', '발주처', 'client', 'clientCompany', 'clientCompanyName'], example: '한화건설' },
             { key: 'responsibleTeamName', label: '담당팀', aliases: ['해당팀', '현장담당', '담당', 'team'], example: '1공구팀' },
             { key: 'code', label: '현장코드', aliases: ['코드', 'code'], example: 'S-2024-001' },
             { key: 'address', label: '주소', aliases: ['현장주소', 'address'], example: '서울시 강남구 역삼동 123' },
@@ -390,7 +390,7 @@ const SHEET_CONFIG: Record<SheetType, {
             { key: 'workContent', label: '작업내용', aliases: ['내용', '비고', 'content', 'work'], example: '철근 배근 작업' },
             { key: 'companyName', label: '시공사', aliases: ['회사명', '회사', '시공사', '시공', 'constructor', 'company', 'companyName'], example: '(주)대한건설' },
             { key: 'partnerCompanyName', label: '협력사', aliases: ['협력사', '하도급', 'partner', 'partnerCompany', 'partnerCompanyName', 'partnerName'], example: '삼성엔지니어링' },
-            { key: 'clientCompanyName', label: '발주사', aliases: ['발주사', '발주처', 'client', 'clientCompany', 'clientCompanyName'], example: '한화건설' },
+            { key: 'clientCompanyName', label: '건설사', aliases: ['건설사', '발주사', '발주처', 'client', 'clientCompany', 'clientCompanyName'], example: '한화건설' },
             { key: 'responsibleTeamName', label: '현장담당', aliases: ['담당팀', '해당팀', 'responsibleTeam'], example: '1공구팀' }
         ]
     }
@@ -772,7 +772,7 @@ const IntegratedDailyReportUploader: React.FC = () => {
                         linkedData.clientCompanyId = client.id;
                         linkedData.clientCompanyName = client.name;
                     } else {
-                        warnings.push(`발주사 '${row.clientCompanyName}' 미등록`);
+                        warnings.push(`건설사 '${row.clientCompanyName}' 미등록`);
                     }
                 }
                 break;
@@ -1177,7 +1177,7 @@ const IntegratedDailyReportUploader: React.FC = () => {
                             }
                         }
 
-                        // 협력사/발주사 연결
+                        // 협력사/건설사 연결
                         let partnerId = '', partnerName = '';
                         if (row.partnerCompanyName) {
                             const partner = companies.get(normalizeNameForCompare(row.partnerCompanyName));
@@ -1532,7 +1532,7 @@ const IntegratedDailyReportUploader: React.FC = () => {
                             continue;
                         }
 
-                        // 현장 회사(시공사/협력사/발주사) 저장
+                        // 현장 회사(시공사/협력사/건설사) 저장
                         if (site?.id) {
                             const updateSitePayload: Partial<Site> = {};
 
@@ -1753,7 +1753,7 @@ const IntegratedDailyReportUploader: React.FC = () => {
                 return [
                     { name: '(주)대한건설', code: 'CY001', companyType: '시공사', ceoName: '김대한', ceoResidentNumber: '700101-1234567', businessNumber: '123-45-67890', address: '서울시 강남구 테헤란로 123', phone: '02-1234-5678', email: 'office@daehan.co.kr', bankName: '국민은행', accountNumber: '123-456-789012', accountHolder: '김대한', color: '#4f46e5' },
                     { name: '삼성엔지니어링', code: 'CY002', companyType: '협력사', ceoName: '이삼성', ceoResidentNumber: '', businessNumber: '234-56-78901', address: '경기도 수원시 영통구 삼성로 456', phone: '031-234-5678', email: 'contact@samsung-eng.co.kr', bankName: '신한은행', accountNumber: '234-567-890123', accountHolder: '이삼성', color: '#16a34a' },
-                    { name: '한화건설', code: 'CY003', companyType: '발주사', ceoName: '박한화', ceoResidentNumber: '680202-2345678', businessNumber: '345-67-89012', address: '서울시 중구 청계천로 100', phone: '02-3456-7890', email: 'admin@hanwha.co.kr', bankName: '우리은행', accountNumber: '345-678-901234', accountHolder: '박한화', color: '#dc2626' }
+                    { name: '한화건설', code: 'CY003', companyType: '건설사', ceoName: '박한화', ceoResidentNumber: '680202-2345678', businessNumber: '345-67-89012', address: '서울시 중구 청계천로 100', phone: '02-3456-7890', email: 'admin@hanwha.co.kr', bankName: '우리은행', accountNumber: '345-678-901234', accountHolder: '박한화', color: '#dc2626' }
                 ];
             case 'Site':
                 return [

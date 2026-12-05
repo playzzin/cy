@@ -41,7 +41,7 @@ const buildScope = (
     label: mode === 'all'
         ? '전체 데이터'
         : mode === 'construction-company'
-            ? '연결 발주사 현장'
+            ? '연결 건설사 현장'
             : mode === 'rental-company'
                 ? '연결 임대사 거래'
                 : '연결 회사 확인 필요',
@@ -114,7 +114,7 @@ export const companyDataScopeMatchesId = (scope: CompanyDataScope, candidateIds:
         .some((value) => allowedIds.has(value));
 };
 
-/** 발주사 계정이 조회할 수 있는 현장인지 확인한다. */
+/** 건설사 계정이 조회할 수 있는 현장인지 확인한다. */
 export const companyDataScopeMatchesClientSite = (
     scope: CompanyDataScope,
     site: { clientCompanyId?: unknown; constructorCompanyId?: unknown; companyId?: unknown }
@@ -126,7 +126,7 @@ export const companyDataScopeMatchesClientSite = (
     return companyDataScopeMatchesId(scope, [site.clientCompanyId, site.constructorCompanyId, site.companyId]);
 };
 
-/** 발주사 계정의 노무 행은 회사 ID가 일치할 때만 표시한다. */
+/** 건설사 계정의 노무 행은 회사 ID가 일치할 때만 표시한다. */
 export const companyDataScopeMatchesLaborRow = (
     scope: CompanyDataScope,
     row: { companyId?: unknown; constructorCompanyId?: unknown; clientCompanyId?: unknown }

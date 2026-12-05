@@ -3093,7 +3093,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                     <div className="text-sm font-bold text-slate-700">선택 항목 일괄 수정</div>
 
                     <div className="flex flex-col">
-                        <label className="text-[11px] text-slate-500">발주사</label>
+                        <label className="text-[11px] text-slate-500">건설사</label>
                         <input
                             type="text"
                             list="company-list-v2"
