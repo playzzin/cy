@@ -20,27 +20,27 @@ export interface BusinessPartnerPositionDefinition {
 const withRoles = (roles: string[], menu: MenuItem[]): MenuItem[] =>
     menu.map((item) => ({ ...item, roles }));
 
-const CLIENT_ROLES = ['발주사', '건설사', '원청', 'client', 'client_company', 'construction_company'];
+const CLIENT_ROLES = ['건설사', '발주사', '건설', '원청', 'client', 'client_company', 'construction_company'];
 const RENTAL_ROLES = ['임대사', 'rental', 'rental_company'];
 const REFERRAL_ROLES = ['소개소', '소개자', 'referral', 'recruiting', 'agency'];
 
 export const BUSINESS_PARTNER_POSITIONS: BusinessPartnerPositionDefinition[] = [
     {
         id: 'client',
-        name: '건설',
+        name: '건설사',
         rank: 6,
         color: 'indigo',
         menuColor: 'from-indigo-600 to-sky-400',
         order: 5,
         icon: 'fa-building',
         iconKey: 'fa-building',
-        description: '건설/원청 계정용 직책 및 메뉴 권한',
+        description: '건설사(원청) 계정용 직책 및 메뉴 권한',
         roles: CLIENT_ROLES,
         menu: withRoles(CLIENT_ROLES, [
-            { id: 'client_dashboard', text: '건설 대시보드', icon: 'fa-chart-line', path: '/dashboard' },
-            { id: 'client_company_db', text: '건설 DB', icon: 'fa-database', path: '/database/manpower-db?tab=companies&companyTab=client' },
-            { id: 'client_site_labor', text: '건설 현장 출력인원', icon: 'fa-file-invoice-dollar', path: '/payroll/client-site-labor' },
-            { id: 'client_support_site', text: '건설 현장별 지원', icon: 'fa-hand-holding-dollar', path: '/payroll/support-client-site' },
+            { id: 'client_dashboard', text: '건설사 대시보드', icon: 'fa-chart-line', path: '/dashboard' },
+            { id: 'client_company_db', text: '건설사 DB', icon: 'fa-database', path: '/database/manpower-db?tab=companies&companyTab=client' },
+            { id: 'client_site_labor', text: '건설사 현장 출력인원', icon: 'fa-file-invoice-dollar', path: '/payroll/client-site-labor' },
+            { id: 'client_support_site', text: '건설사 현장별 지원', icon: 'fa-hand-holding-dollar', path: '/payroll/support-client-site' },
             { id: 'client_progress_claims', text: '기성관리', icon: 'fa-list-check', path: '/payroll/progress-claims' },
             { id: 'client_progress_invoice', text: '기성청구서', icon: 'fa-file-contract', path: '/payroll/progress-claim-invoice' },
             { id: 'client_notices', text: '공지사항', icon: 'fa-bullhorn', path: '/notices' },

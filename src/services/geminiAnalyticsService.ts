@@ -685,7 +685,7 @@ async function executeAndAggregate(query: AnalyticsQuery): Promise<RawQueryResul
             fuzzyMatch(r.constructorCompanyName || '', kw) ||
             fuzzyMatch(r.partnerName || '', kw)
         );
-        appliedFilters.push(`발주사: "${kw}" (${before}->${filtered.length}건)`);
+        appliedFilters.push(`건설사: "${kw}" (${before}->${filtered.length}건)`);
     }
 
     const filteredReportCount = filtered.length;

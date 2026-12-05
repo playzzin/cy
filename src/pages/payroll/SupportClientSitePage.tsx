@@ -139,7 +139,7 @@ const SupportClientSitePage: React.FC = () => {
             setRows([]);
             setCompanies([]);
             setExpenseClaims([]);
-            setErrors(['발주사별/현장별 지원 정산 데이터를 불러오지 못했습니다. 일보, 현장, 팀 데이터 권한을 확인해주세요.']);
+            setErrors(['건설사별/현장별 지원 정산 데이터를 불러오지 못했습니다. 일보, 현장, 팀 데이터 권한을 확인해주세요.']);
         } finally {
             setLoading(false);
         }
@@ -885,7 +885,7 @@ const SupportClientSitePage: React.FC = () => {
             client.sites.map((site) => {
                 const amountMetric = siteAmountMetrics.get(site.key) || { issuedAmount: 0, settlementAmount: 0, distributableAmount: 0, allocatedAmount: 0, unallocatedAmount: 0, vatAmount: 0, isOverAllocated: false, ssukkumi: 0 };
                 return {
-                    발주사: client.clientCompanyName,
+                    건설사: client.clientCompanyName,
                     현장: site.siteName,
                     현장구분: summarizeNames(site.siteTypes),
                     결제방식: summarizeNames(site.paymentTypes),
@@ -918,7 +918,7 @@ const SupportClientSitePage: React.FC = () => {
             const amountMetric = siteAmountMetrics.get(siteKey) || { issuedAmount: 0, settlementAmount: 0, distributableAmount: 0, allocatedAmount: 0, unallocatedAmount: 0, vatAmount: 0, isOverAllocated: false, ssukkumi: 0 };
             return {
                 일자: row.date,
-                발주사: getClientCompanyName(row),
+                건설사: getClientCompanyName(row),
                 시공사: row.constructorCompanyName,
                 현장: row.siteName,
                 현장구분: row.siteType,
@@ -947,7 +947,7 @@ const SupportClientSitePage: React.FC = () => {
         });
 
         const workbook = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(summaryRows), '발주사별_현장요약');
+        XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(summaryRows), '건설사별_현장요약');
         XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(detailRows), '작업자상세');
         XLSX.writeFile(workbook, `support-client-site-${selectedMonth}.xlsx`);
     };
@@ -1251,7 +1251,7 @@ const SupportClientSitePage: React.FC = () => {
                         <FontAwesomeIcon icon={faBuilding} />
                     </div>
                     <div>
-                        <h1 className="text-lg font-black tracking-tight text-slate-800" title="지원팀 지급 관리 데이터를 발주사와 현장 단위로 재집계합니다.">발주사별 현장별 지원 정산</h1>
+                        <h1 className="text-lg font-black tracking-tight text-slate-800" title="지원팀 지급 관리 데이터를 건설사와 현장 단위로 재집계합니다.">건설사별 현장별 지원 정산</h1>
                     </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -1281,7 +1281,7 @@ const SupportClientSitePage: React.FC = () => {
                 <aside className="hidden">
                     <div className="sticky top-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                         <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-4 py-3.5">
-                            <span className="text-sm font-black text-slate-700">발주사 필터</span>
+                            <span className="text-sm font-black text-slate-700">건설사 필터</span>
                             <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-black text-slate-600">{clientOptions.length}</span>
                         </div>
                         <div className="max-h-[calc(100vh-300px)] space-y-1.5 overflow-y-auto p-2">
@@ -1293,7 +1293,7 @@ const SupportClientSitePage: React.FC = () => {
                                 }`}
                             >
                                 <FontAwesomeIcon icon={faBuilding} className={selectedClientKey === '' ? 'opacity-100' : 'opacity-40'} />
-                                <span className="flex-1 truncate">전체 발주사</span>
+                                <span className="flex-1 truncate">전체 건설사</span>
                             </button>
                             <div className="mx-2 my-2 h-px bg-slate-100" />
                             {clientOptions.map((client) => (
@@ -1443,7 +1443,7 @@ const SupportClientSitePage: React.FC = () => {
                             </>
                         )}
                         <SummaryCard compact label="평균 쓰꾸미" value={amountSummary.avgSsukkumi > 0 ? `${formatNumber(amountSummary.avgSsukkumi)} 원` : '-'} icon={faCircleCheck} tone="orange" />
-                        <SummaryCard compact label="발주사 / 현장" value={`${formatNumber(totalSummary.clientCount)} / ${formatNumber(totalSummary.siteCount)}`} icon={faBuilding} tone="sky" />
+                        <SummaryCard compact label="건설사 / 현장" value={`${formatNumber(totalSummary.clientCount)} / ${formatNumber(totalSummary.siteCount)}`} icon={faBuilding} tone="sky" />
                         <SummaryCard compact label="투입 인원" value={`${formatNumber(totalSummary.workerCount)} 명`} icon={faUsers} tone="orange" />
                     </div>
 
@@ -1455,10 +1455,10 @@ const SupportClientSitePage: React.FC = () => {
                         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-slate-900 bg-white px-3 py-2">
                             <h2 className="text-base font-black text-slate-900">
                                 {selectedClientKey
-                                    ? clientOptions.find((client) => client.key === selectedClientKey)?.clientCompanyName || '선택 발주사'
-                                    : '전체 발주사'} 현장별 지원 요약
+                                    ? clientOptions.find((client) => client.key === selectedClientKey)?.clientCompanyName || '선택 건설사'
+                                    : '전체 건설사'} 현장별 지원 요약
                             </h2>
-                            <span className="text-[11px] font-bold text-slate-500">도급 직영 현장은 2단 발주사 · 3단 현장 · 4단 작업자 상세로 표시합니다.</span>
+                            <span className="text-[11px] font-bold text-slate-500">도급 직영 현장은 2단 건설사 · 3단 현장 · 4단 작업자 상세로 표시합니다.</span>
                         </div>
 
                         {loading ? (
@@ -1469,7 +1469,7 @@ const SupportClientSitePage: React.FC = () => {
                         ) : !hasRows ? (
                             <div className="px-4 py-16 text-center font-bold text-slate-400">
                                 <FontAwesomeIcon icon={faSearch} className="mr-2" />
-                                해당 조건의 발주사별/현장별 지원 내역이 없습니다.
+                                해당 조건의 건설사별/현장별 지원 내역이 없습니다.
                             </div>
                         ) : (
                             <div className="overflow-x-auto">
@@ -1477,7 +1477,7 @@ const SupportClientSitePage: React.FC = () => {
                                     <thead>
                                         <tr className="text-center font-black text-slate-950">
                                             <th className="w-14 border border-slate-900 bg-gradient-to-br from-yellow-100 via-yellow-400 to-white p-2"></th>
-                                            <th className="w-64 border border-slate-900 bg-gradient-to-br from-white via-slate-200 to-slate-500 p-2 tracking-[0.2em]">발주사 / 담당팀 / 현장</th>
+                                            <th className="w-64 border border-slate-900 bg-gradient-to-br from-white via-slate-200 to-slate-500 p-2 tracking-[0.2em]">건설사 / 담당팀 / 현장</th>
                                             <th className="w-20 border border-slate-900 bg-gradient-to-br from-white via-slate-200 to-slate-500 p-2 tracking-[0.35em]">공수</th>
                                             <th className="w-28 border border-slate-900 bg-gradient-to-br from-white via-slate-200 to-slate-500 p-2 tracking-[0.2em]">평균단가</th>
                                             <th className="w-32 border border-slate-900 bg-gradient-to-br from-white via-slate-200 to-slate-500 p-2 tracking-[0.2em]">노무금액</th>
