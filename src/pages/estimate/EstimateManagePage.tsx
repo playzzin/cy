@@ -13,11 +13,11 @@ import { doc, getDoc } from 'firebase/firestore';
 import Swal from 'sweetalert2';
 
 import { 
-    getEmptyDraft, PRINT_STYLES, LOGO_FALLBACK,
+    getEmptyDraft, ESTIMATE_PRINT_STYLES, LOGO_FALLBACK,
     EstimateDraft, formatCurrency
 } from '../../utils/estimateUtils';
 import { 
-    TitleComponent, InfoTableComponent, AmountBarComponent 
+    TitleComponent, InfoTableComponent, AmountBarComponent, EstimateViewButtons
 } from '../../components/estimate/EstimateSharedComponents';
 import { EstimateTable } from '../../components/estimate/EstimateTable';
 import { SupplierInfoPanel } from '../../components/estimate/SupplierInfoPanel';
@@ -39,6 +39,7 @@ const EstimateManagePage: React.FC = () => {
 
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
+    const [showDocument, setShowDocument] = useState(false);
     const [searchText, setSearchText] = useState('');
     const [statusFilter, setStatusFilter] = useState<'all' | EstimateStatus>('all');
     const [logoUrl, setLogoUrl] = useState<string>('');
@@ -188,6 +189,12 @@ const EstimateManagePage: React.FC = () => {
             });
         }
         setDraft(empty);
+        setShowDocument(true);
+    };
+
+    const selectEstimate = (estimate: Estimate) => {
+        setDraft({ ...getEmptyDraft('estimate'), ...estimate, items: estimate.items || [] });
+        setShowDocument(true);
     };
 
     const saveEstimate = async () => {
@@ -261,10 +268,10 @@ const EstimateManagePage: React.FC = () => {
     }, [estimates, searchText, statusFilter]);
 
     return (
-        <div className="flex flex-col h-screen overflow-hidden bg-slate-50 font-sans text-slate-900" style={{ '--estimate-font-size-offset': '2pt', '--estimate-table-padding-offset': '1px', '--estimate-table-row-offset': '4px' } as React.CSSProperties}>
-            <style>{PRINT_STYLES}</style>
+        <div className="flex h-[calc(100dvh-var(--header-height,60px)-24px)] flex-col overflow-hidden bg-slate-50 font-sans text-slate-900 xl:h-screen" style={{ '--estimate-font-size-offset': '2pt', '--estimate-table-padding-offset': '1px', '--estimate-table-row-offset': '4px' } as React.CSSProperties}>
+            <style>{ESTIMATE_PRINT_STYLES}</style>
             
-            <header className="flex flex-wrap gap-3 flex-none items-center justify-between border-b bg-white px-6 py-4 shadow-sm z-30 print:hidden">
+            <header className="z-30 flex flex-none flex-wrap items-center justify-between gap-3 border-b bg-white px-3 py-3 shadow-sm xl:px-6 xl:py-4 print:hidden">
                 <div className="flex items-center gap-3">
                     <div className="flex h-10 w-10 items-center justify-center rounded-xl shadow-lg bg-indigo-600">
                         <FontAwesomeIcon icon={faFileInvoiceDollar} className="text-lg text-white" />
@@ -275,7 +282,7 @@ const EstimateManagePage: React.FC = () => {
                     </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-4">
+                <div className="flex flex-wrap items-center gap-2 xl:gap-4">
                     <div className="flex p-0.5 bg-slate-100 rounded-xl border border-slate-200">
                         <button 
                             onClick={() => updateDraft('estimateMode', 'standard')} 
@@ -291,14 +298,14 @@ const EstimateManagePage: React.FC = () => {
                         </button>
                     </div>
 
-                    <div className="h-8 w-px bg-slate-200" />
+                    <div className="hidden h-8 w-px bg-slate-200 xl:block" />
 
                     <div className="flex items-center gap-2 bg-slate-100 px-4 py-2 rounded-xl border border-slate-200">
                         <span className="text-[14px] font-bold text-slate-500">인건비 비율</span>
                         <input type="number" value={draft.installRatio} onChange={e => updateDraft('installRatio', Number(e.target.value))} className="w-12 bg-white border border-slate-300 rounded-lg px-1.5 py-0.5 text-[15px] font-black text-center focus:ring-2 focus:ring-indigo-500 outline-none" />
                         <span className="text-[14px] font-bold text-slate-500">% / {100 - (draft.installRatio || 0)}%</span>
                     </div>
-                    <div className="h-8 w-px bg-slate-200" />
+                    <div className="hidden h-8 w-px bg-slate-200 xl:block" />
                     <div className="flex flex-wrap items-center gap-2">
                         <button onClick={resetPage} className="inline-flex items-center gap-2 rounded-xl border-2 border-slate-200 bg-white px-4 py-2.5 text-[15px] font-black text-slate-600 hover:border-indigo-500 hover:text-indigo-600 transition-all hover:shadow-md">
                             <FontAwesomeIcon icon={faPlus} /> 새 견적서
@@ -313,10 +320,13 @@ const EstimateManagePage: React.FC = () => {
                 </div>
             </header>
 
-            <SupplierInfoPanel draft={draft} updateDraft={updateDraft} disabled={loading || saving} />
+            <EstimateViewButtons showDocument={showDocument} onChange={setShowDocument} />
+            <div className={`${showDocument ? 'block' : 'hidden'} shrink-0 xl:block print:hidden`}>
+                <SupplierInfoPanel draft={draft} updateDraft={updateDraft} disabled={loading || saving} />
+            </div>
 
-            <div className="flex flex-1 overflow-hidden">
-                <aside className="w-[340px] flex-none bg-white border-r flex flex-col print:hidden shadow-[4px_0_10px_rgba(0,0,0,0.02)]">
+            <div className="flex min-h-0 flex-1 overflow-hidden">
+                <aside className={`${showDocument ? 'hidden' : 'flex'} w-full flex-none flex-col border-r bg-white shadow-[4px_0_10px_rgba(0,0,0,0.02)] xl:flex xl:w-[340px] print:hidden`}>
                     <div className="p-5 border-b bg-slate-50/50 space-y-4">
                         <div className="relative group">
                             <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 text-[12px] group-focus-within:text-indigo-500 transition-colors" />
@@ -350,7 +360,7 @@ const EstimateManagePage: React.FC = () => {
                         ) : filteredEstimates.map(e => {
                             const status = STATUS_CONFIG[e.status || 'draft'];
                             return (
-                                <div key={e.id} onClick={() => setDraft({ ...getEmptyDraft('estimate'), ...e, items: e.items || [] })} className={`group relative p-4 rounded-2xl border-2 transition-all cursor-pointer hover:shadow-lg active:scale-[0.98] ${draft.id === e.id ? 'bg-indigo-50 border-indigo-500 shadow-indigo-100/50' : 'bg-white border-slate-50 hover:border-slate-200'}`}>
+                                <div key={e.id} onClick={() => selectEstimate(e)} className={`group relative p-4 rounded-2xl border-2 transition-all cursor-pointer hover:shadow-lg active:scale-[0.98] ${draft.id === e.id ? 'bg-indigo-50 border-indigo-500 shadow-indigo-100/50' : 'bg-white border-slate-50 hover:border-slate-200'}`}>
                                     <div className="flex items-start justify-between mb-2">
                                         <h3 className={`text-[17px] font-black leading-tight flex-1 pr-6 ${draft.id === e.id ? 'text-indigo-900' : 'text-slate-800'}`}>{e.projectName || e.title || '제목 없음'}</h3>
                                         <button onClick={ev => deleteEstimate(e.id!, ev)} className="opacity-0 group-hover:opacity-100 absolute top-3 right-3 w-8 h-8 flex items-center justify-center rounded-xl bg-rose-50 text-rose-500 hover:bg-rose-500 hover:text-white transition-all shadow-sm"><FontAwesomeIcon icon={faTrash} className="text-[11px]" /></button>
@@ -372,9 +382,9 @@ const EstimateManagePage: React.FC = () => {
                     </div>
                 </aside>
 
-                <main className="flex-1 overflow-auto bg-slate-50/50 flex flex-col min-w-0 print:block print:overflow-visible print:bg-white print:p-0 print:m-0 no-scrollbar">
-                    <div className="flex-1 flex flex-col items-center p-6 print:p-0">
-                        <div className="mx-auto w-full max-w-[96rem] bg-white p-8 shadow-2xl shadow-slate-200/50 border border-slate-200 rounded-[2rem] print:border-none print:shadow-none print:p-0 print:max-w-none print:rounded-none">
+                <main className={`${showDocument ? 'flex' : 'hidden'} no-scrollbar min-w-0 flex-1 flex-col overflow-auto bg-slate-50/50 xl:flex print:m-0 print:block print:overflow-visible print:bg-white print:p-0`}>
+                    <div className="flex flex-1 flex-col items-center p-1.5 xl:p-6 print:p-0">
+                        <div className="mx-auto w-full max-w-[96rem] rounded-xl border border-slate-200 bg-white p-2 shadow-2xl shadow-slate-200/50 xl:rounded-[2rem] xl:p-8 print:max-w-none print:rounded-none print:border-none print:p-0 print:shadow-none">
                             <TitleComponent text={draft.title || '견 적 서'} logoUrl={logoUrl} />
                             <InfoTableComponent draft={draft} isEdit={true} updateDraft={updateDraft} />
                             <AmountBarComponent subtotal={subtotal} totalAmt={total} taxAmt={tax} label="" isTransaction={false} draft={draft} />

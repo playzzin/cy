@@ -74,6 +74,37 @@ beforeEach(() => {
     });
 });
 
+it.each([
+    ['가상 복합은행 001-100-0000', '가상 복합은행'],
+    ['001-100-0000', ''],
+])('견적서 본문 계좌번호를 수정하면 저장 후 다시 열기와 인쇄에 반영한다 (%s)', async (supplierAccount, bank) => {
+    savedDocuments = [{
+        ...getEmptyDraft('estimate'), ...supplier, supplierAccount, id: 'document', title: '계좌 검증 문서',
+        clientCompany: '검증 발주사', subtotal: 0, total: 0,
+    }];
+    const view = render(<EstimateManagePage />);
+    fireEvent.click(await screen.findByRole('heading', { name: '계좌 검증 문서' }));
+    fireEvent.click(screen.getByRole('button', { name: '공급자 정보' }));
+    const accountInput = screen.getByRole('textbox', { name: '공급자 계좌번호' });
+    expect(accountInput).toHaveValue('001-100-0000');
+    fireEvent.change(accountInput, { target: { value: '' } });
+    expect(accountInput).toHaveValue('');
+    fireEvent.change(accountInput, { target: { value: '000-7821-450031' } });
+    const updatedAccount = [bank, '000-7821-450031'].filter(Boolean).join(' ');
+    expect(screen.getByLabelText('은행 / 계좌번호')).toHaveValue(updatedAccount);
+    fireEvent.click(screen.getByRole('button', { name: '견적서 수정' }));
+    await waitFor(() => expect(savedDocuments[0].supplierAccount).toBe(updatedAccount));
+
+    view.unmount();
+    render(<EstimateManagePage />);
+    fireEvent.click(await screen.findByRole('heading', { name: '계좌 검증 문서' }));
+    const reopenedAccount = screen.getByRole('textbox', { name: '공급자 계좌번호' });
+    expect(reopenedAccount).toHaveValue('000-7821-450031');
+    expect(reopenedAccount).toHaveClass('print:hidden');
+    const printedAccount = within(screen.getByRole('main')).getByText('000-7821-450031');
+    expect(printedAccount).toHaveClass('print:inline');
+});
+
 describe.each(pages)('$type 상단 공급자 정보', ({ type, Page, save, edit }) => {
     it('문서와 양방향으로 동기화하고 수정 내용을 저장·다시 열기·엑셀 출력에 유지한다', async () => {
         savedDocuments = [{ ...getEmptyDraft(type), ...supplier, id: 'document', title: '검증 문서', clientCompany: '검증 발주사', subtotal: 0, total: 0 }];
