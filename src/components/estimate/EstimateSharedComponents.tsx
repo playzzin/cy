@@ -6,23 +6,34 @@ import {
     numberToKorean, formatCurrency, splitEstimateBankAccount, EstimateDraft
 } from '../../utils/estimateUtils';
 
+export const EstimateViewButtons = ({ showDocument, onChange }: { showDocument: boolean; onChange: (showDocument: boolean) => void }) => (
+    <div role="group" aria-label="견적서 화면 선택" className="grid shrink-0 grid-cols-2 gap-1 border-b bg-white p-2 xl:hidden print:hidden">
+        <button type="button" aria-pressed={!showDocument} onClick={() => onChange(false)} className="min-h-10 rounded-lg text-sm font-bold text-slate-600 aria-pressed:bg-indigo-50 aria-pressed:text-indigo-700">
+            견적서 목록
+        </button>
+        <button type="button" aria-pressed={showDocument} onClick={() => onChange(true)} className="min-h-10 rounded-lg text-sm font-bold text-slate-600 aria-pressed:bg-indigo-50 aria-pressed:text-indigo-700">
+            문서 보기
+        </button>
+    </div>
+);
+
 export const TitleComponent = React.memo(({ text, logoUrl }: { text: string; logoUrl?: string }) => (
-    <div style={{ display: 'flex', alignItems: 'center', marginBottom: '6px', marginTop: '4px', paddingBottom: '0px', borderBottom: '2.5px solid #000', width: '100%' }}>
-        <div style={{ flex: '0 0 250px', display: 'flex', alignItems: 'center' }}>
+    <div className="flex w-full items-center gap-2 xl:gap-0 print:gap-0" style={{ marginBottom: '6px', marginTop: '4px', borderBottom: '2.5px solid #000' }}>
+        <div className="flex shrink-0 items-center xl:basis-[250px] print:basis-[250px]">
             {logoUrl && (
                 <img
                     src={logoUrl}
                     alt="Logo"
-                    style={{ height: '115px', width: 'auto', objectFit: 'contain' }}
+                    className="h-12 w-auto max-w-[100px] object-contain xl:h-[115px] xl:max-w-none print:h-[115px] print:max-w-none"
                 />
             )}
         </div>
-        <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'flex-end', paddingBottom: '10px' }}>
-            <span style={{ fontSize: 'calc(28pt + var(--estimate-font-size-offset, 0pt))', fontWeight: 900, fontFamily: EXCEL_FONT, letterSpacing: '0.5em', color: '#000', textAlign: 'center' }}>
+        <div className="flex min-w-0 flex-1 items-end justify-center pb-1 xl:pb-2.5 print:pb-2.5">
+            <span className="break-words text-center text-[18pt] font-black tracking-[0.2em] text-black xl:text-[length:calc(28pt+var(--estimate-font-size-offset,0pt))] xl:tracking-[0.5em] print:text-[length:calc(28pt+var(--estimate-font-size-offset,0pt))] print:tracking-[0.5em]" style={{ fontFamily: EXCEL_FONT }}>
                 {text}
             </span>
         </div>
-        <div style={{ flex: '0 0 200px' }}></div>
+        <div className="hidden shrink-0 basis-[200px] xl:block print:block" />
     </div>
 ));
 
@@ -38,8 +49,8 @@ export const InfoTableComponent = React.memo(({ draft, isEdit, updateDraft }: an
     const rowHeight = '16.6%';
 
     return (
-        <div style={{ display: 'flex', gap: '20px', marginBottom: '5px', alignItems: 'stretch' }}>
-            <div style={{ ...tableWrapperStyle, flex: 1, marginBottom: 0 }}>
+        <div className="mb-[5px] flex flex-col items-stretch gap-2 lg:flex-row lg:gap-5 print:flex-row print:gap-5">
+            <div className="min-w-0" style={{ ...tableWrapperStyle, flex: 1, marginBottom: 0 }}>
                 <table style={{ width: '100%', height: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
                     <colgroup><col style={{ width: '105px' }} /><col style={{ width: 'auto' }} /></colgroup>
                     <tbody>
@@ -80,13 +91,13 @@ export const InfoTableComponent = React.memo(({ draft, isEdit, updateDraft }: an
                 </table>
             </div>
 
-            <div style={{ ...tableWrapperStyle, flex: 1.3, marginBottom: 0 }}>
+            <div className="min-w-0" style={{ ...tableWrapperStyle, flex: 1.3, marginBottom: 0 }}>
                 <table style={{ width: '100%', height: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
                     <colgroup>
-                        <col style={{ width: isTransaction ? '105px' : '22%' }} />
-                        <col style={{ width: isTransaction ? 'auto' : '18%' }} />
-                        <col style={{ width: isTransaction ? '100px' : '18%' }} />
-                        <col style={{ width: isTransaction ? 'auto' : '42%' }} />
+                        <col className={isTransaction ? 'w-[105px]' : 'w-[22%]'} />
+                        <col className={isTransaction ? undefined : 'w-[15%] lg:w-[18%] print:w-[18%]'} />
+                        <col className={isTransaction ? 'w-[100px]' : 'w-[16%] lg:w-[18%] print:w-[18%]'} />
+                        <col className={isTransaction ? undefined : 'w-[47%] lg:w-[42%] print:w-[42%]'} />
                     </colgroup>
                     <tbody>
                         <tr>
@@ -132,7 +143,7 @@ export const InfoTableComponent = React.memo(({ draft, isEdit, updateDraft }: an
                                         {isEdit && (
                                             <input
                                                 aria-label="공급자 계좌번호"
-                                                className="print:hidden focus-visible:ring-1 focus-visible:ring-blue-500"
+                                                className="min-h-11 print:hidden focus-visible:ring-1 focus-visible:ring-blue-500 lg:min-h-0"
                                                 value={account}
                                                 onChange={e => updateDraft('supplierAccount', [bank, e.target.value].filter(Boolean).join(' '))}
                                                 style={inputStyle}
