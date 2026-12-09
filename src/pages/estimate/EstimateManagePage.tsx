@@ -13,7 +13,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import Swal from 'sweetalert2';
 
 import { 
-    getEmptyDraft, PRINT_STYLES, LOGO_FALLBACK,
+    getEmptyDraft, ESTIMATE_PRINT_STYLES, LOGO_FALLBACK,
     EstimateDraft, formatCurrency
 } from '../../utils/estimateUtils';
 import { 
@@ -262,7 +262,7 @@ const EstimateManagePage: React.FC = () => {
 
     return (
         <div className="flex flex-col h-screen overflow-hidden bg-slate-50 font-sans text-slate-900" style={{ '--estimate-font-size-offset': '2pt', '--estimate-table-padding-offset': '1px', '--estimate-table-row-offset': '4px' } as React.CSSProperties}>
-            <style>{PRINT_STYLES}</style>
+            <style>{ESTIMATE_PRINT_STYLES}</style>
             
             <header className="flex flex-wrap gap-3 flex-none items-center justify-between border-b bg-white px-6 py-4 shadow-sm z-30 print:hidden">
                 <div className="flex items-center gap-3">

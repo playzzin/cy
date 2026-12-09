@@ -4,6 +4,7 @@ import styled, { createGlobalStyle } from 'styled-components';
 import { Company } from '../../services/companyService';
 import { Worker } from '../../services/manpowerService';
 import { useDocumentStamp } from '../../hooks/useDocumentStamp';
+import { CertificateSignature } from './CertificateSignature';
 import { format } from 'date-fns';
 import { CERTIFICATE_FONT_FAMILY } from './certificateTypography';
 
@@ -190,41 +191,6 @@ const ProofText = styled.div`
     }
 `;
 
-const OfficialSeal = styled.div`
-  width: 80px;
-  height: 80px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: rgba(220, 38, 38, 0.9);
-  font-weight: 900;
-  font-size: 1.1rem;
-  line-height: 1.2;
-  text-align: center;
-  pointer-events: none;
-  font-family: inherit;
-  margin-left: 12px;
-
-    @media print {
-        width: 64px;
-        height: 64px;
-        font-size: 0.95rem;
-        margin-left: 10px;
-    }
-
-  img {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-    opacity: 0.8;
-  }
-
-  @media print {
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-  }
-`;
-
 const CompanyInfoGrid = styled.div`
   border-top: 1px solid #333;
     padding-top: 1rem;
@@ -309,20 +275,6 @@ const CompanyNameObj = styled.div`
     }
 `;
 
-const CeoText = styled.div`
-  font-size: 1.4rem;
-  font-weight: 700;
-  color: #374151;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-family: inherit;
-
-    @media print {
-        font-size: 1.08rem;
-    }
-`;
-
 const WarningText = styled.p`
     margin-top: 1rem;
   font-size: 0.7rem;
@@ -355,14 +307,6 @@ export const EmploymentCertificateTemplate = forwardRef<HTMLDivElement, Employme
         const formattedJoinDate = formatDate(joinDate);
         const formattedEndDate = isServing ? '현재' : formatDate(endDate);
         const todayStr = formatDate(new Date());
-
-        // Seal Text Logic
-        const getSealText = (compName?: string) => {
-            if (!compName) return '회사\n인';
-            const simpleName = compName.replace('(주)', '').replace('주식회사', '').trim();
-            if (simpleName.length <= 4) return simpleName + '\n인';
-            return simpleName.substring(0, 2) + '\n' + simpleName.substring(2, 4) + '인';
-        };
 
         return (
             <>
@@ -437,19 +381,7 @@ export const EmploymentCertificateTemplate = forwardRef<HTMLDivElement, Employme
 
                         <SignatureArea>
                             <CompanyNameObj>{company?.name || '(주) 건설사 명칭'}</CompanyNameObj>
-                            {/* 도장을 대표이사 줄 우측에 나란히 배치하여 회사명과 겹치지 않도록 함 */}
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                <CeoText>대표이사 {company?.ceoName || 'OOO'} (인)</CeoText>
-                                <OfficialSeal>
-                                    {includeStamp && (sealUrl ? (
-                                        <img src={sealUrl} alt="직인" />
-                                    ) : (
-                                        getSealText(company?.name).split('\n').map((line, i) => (
-                                            <div key={i}>{line}</div>
-                                        ))
-                                    ))}
-                                </OfficialSeal>
-                            </div>
+                            <CertificateSignature ceoName={company?.ceoName} companyName={company?.name} sealUrl={sealUrl} includeStamp={includeStamp} />
                         </SignatureArea>
 
                         <CompanyInfoGrid>
