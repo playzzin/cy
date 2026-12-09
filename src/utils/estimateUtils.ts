@@ -46,6 +46,22 @@ export type EstimateDraft = {
     supplierManagerContact: string;
 };
 
+export const splitEstimateBankAccount = (value = ''): { bank: string; account: string } => {
+    const text = value.trimStart();
+    const accountStart = text.search(/(?:^|\s)(?=[0-9０-９‐‑–—−-])/);
+    if (accountStart >= 0) {
+        return { bank: text.slice(0, accountStart).trimEnd(), account: text.slice(accountStart).trimStart() };
+    }
+
+    const bankName = text.trimEnd();
+    if (/(?:은행|농협|수협|신협|금고|뱅크|우체국|증권)$/i.test(bankName)) {
+        return { bank: bankName, account: '' };
+    }
+
+    const [bank, ...account] = bankName.split(/\s+/);
+    return { bank, account: account.join(' ') };
+};
+
 export const DEFAULT_SCOPE_NOTES = `- V.A.T 별도 (세금 계산서 처리시)
 - 결제 조건 : 정기 결제
 - 별도 협의 없으면 설치(50%), 해체(50%) 분할청구
@@ -170,6 +186,12 @@ export const PRINT_STYLES = `
         .flex-1 { overflow: visible !important; }
         .no-print { display: none !important; }
         * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    }
+`;
+
+export const ESTIMATE_PRINT_STYLES = `${PRINT_STYLES}
+    @media print {
+        #main-content { max-width: none !important; }
     }
 `;
 

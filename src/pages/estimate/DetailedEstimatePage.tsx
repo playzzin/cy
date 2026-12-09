@@ -29,12 +29,13 @@ import {
     formatCurrency,
     getEmptyDraft,
     LOGO_FALLBACK,
-    PRINT_STYLES
+    ESTIMATE_PRINT_STYLES
 } from '../../utils/estimateUtils';
 import {
     AmountBarComponent,
     InfoTableComponent,
-    TitleComponent
+    TitleComponent,
+    EstimateViewButtons
 } from '../../components/estimate/EstimateSharedComponents';
 import { downloadEstimateExcel } from '../../utils/estimateExcelUtils';
 
@@ -332,6 +333,7 @@ const DetailedEstimateManagePage: React.FC = () => {
     const [setEaRows, setSetEaRows] = useState<SetEaRow[]>(() => getDefaultSetEaRows());
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
+    const [showDocument, setShowDocument] = useState(false);
     const [searchText, setSearchText] = useState('');
     const [statusFilter, setStatusFilter] = useState<'all' | EstimateStatus>('all');
     const [logoUrl, setLogoUrl] = useState<string>('');
@@ -786,6 +788,7 @@ const DetailedEstimateManagePage: React.FC = () => {
         setHebeRows(getDefaultHebeRows());
         setRubeRows(getDefaultRubeRows());
         setSetEaRows(getDefaultSetEaRows());
+        setShowDocument(true);
     };
 
     const saveEstimate = async () => {
@@ -876,6 +879,7 @@ const DetailedEstimateManagePage: React.FC = () => {
             title: item.title || '상세 견적서',
             items: item.items || []
         });
+        setShowDocument(true);
     };
 
     const handleExcelDownload = async () => {
@@ -911,10 +915,10 @@ const DetailedEstimateManagePage: React.FC = () => {
     }, [estimates, searchText, statusFilter]);
 
     return (
-        <div className="flex h-screen flex-col overflow-hidden bg-slate-50 font-sans text-slate-900">
-            <style>{PRINT_STYLES}</style>
+        <div className="flex h-[calc(100dvh-var(--header-height,60px)-24px)] flex-col overflow-hidden bg-slate-50 font-sans text-slate-900 xl:h-screen">
+            <style>{ESTIMATE_PRINT_STYLES}</style>
 
-            <header className="z-30 flex flex-wrap gap-3 flex-none items-center justify-between border-b bg-white px-6 py-4 shadow-sm print:hidden">
+            <header className="z-30 flex flex-none flex-wrap items-center justify-between gap-3 border-b bg-white px-3 py-3 shadow-sm xl:px-6 xl:py-4 print:hidden">
                 <div className="flex items-center gap-3">
                     <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-700 shadow-lg">
                         <FontAwesomeIcon icon={faCalculator} className="text-lg text-white" />
@@ -959,8 +963,9 @@ const DetailedEstimateManagePage: React.FC = () => {
                 </div>
             </header>
 
-            <div className="flex flex-1 overflow-hidden">
-                <aside className="flex w-[340px] flex-none flex-col border-r bg-white shadow-[4px_0_10px_rgba(0,0,0,0.02)] print:hidden">
+            <EstimateViewButtons showDocument={showDocument} onChange={setShowDocument} />
+            <div className="flex min-h-0 flex-1 overflow-hidden">
+                <aside className={`${showDocument ? 'hidden' : 'flex'} w-full flex-none flex-col border-r bg-white shadow-[4px_0_10px_rgba(0,0,0,0.02)] xl:flex xl:w-[340px] print:hidden`}>
                     <div className="space-y-4 border-b bg-slate-50/50 p-5">
                         <div className="group relative">
                             <FontAwesomeIcon
@@ -1085,9 +1090,9 @@ const DetailedEstimateManagePage: React.FC = () => {
                     </div>
                 </aside>
 
-                <main className="no-scrollbar flex min-w-0 flex-1 flex-col overflow-auto bg-slate-50/50 print:m-0 print:block print:overflow-visible print:bg-white print:p-0">
-                    <div className="flex flex-1 flex-col items-center p-10 print:p-0">
-                        <div className="mx-auto w-full max-w-7xl rounded-[2rem] border border-slate-200 bg-white p-12 shadow-2xl shadow-slate-200/50 print:max-w-none print:rounded-none print:border-none print:p-0 print:shadow-none">
+                <main className={`${showDocument ? 'flex' : 'hidden'} no-scrollbar min-w-0 flex-1 flex-col overflow-auto bg-slate-50/50 xl:flex print:m-0 print:block print:overflow-visible print:bg-white print:p-0`}>
+                    <div className="flex flex-1 flex-col items-center p-1.5 xl:p-10 print:p-0">
+                        <div className="mx-auto w-full max-w-7xl rounded-xl border border-slate-200 bg-white p-2 shadow-2xl shadow-slate-200/50 xl:rounded-[2rem] xl:p-12 print:max-w-none print:rounded-none print:border-none print:p-0 print:shadow-none">
                             <TitleComponent text={draft.title || '상세 견적서'} logoUrl={logoUrl} />
                             <InfoTableComponent draft={draft} isEdit={true} updateDraft={updateDraft} />
                             <AmountBarComponent
