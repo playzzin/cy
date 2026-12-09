@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Calendar, Building2, ChevronDown, Download, Search,
@@ -1137,6 +1137,64 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
   const sitePickerRef = useRef<HTMLDivElement>(null);
   const siteSearchInputRef = useRef<HTMLInputElement>(null);
 
+  useLayoutEffect(() => {
+    if (!showBankColumn && !showBankUnderAddress) return;
+    const table = printRootRef.current?.querySelector<HTMLTableElement>('.labor-statement-table');
+    const accountRows = table?.tBodies[0]?.rows[0]?.querySelectorAll('[data-capture-bank-flat]');
+    if (!table || !accountRows?.[0]?.getClientRects().length) return;
+    const samples = Array.from(accountRows, row => row.querySelectorAll<HTMLInputElement>('input'));
+
+    const columns = [
+      { minWidth: 80, values: new Set(rows.map(row => row.bankName).filter(Boolean)) },
+      { minWidth: 120, values: new Set(rows.map(row => row.bankOwner).filter(Boolean)) },
+      { minWidth: 142, values: new Set(rows.map(row => row.bankAccount).filter(Boolean)) },
+    ];
+
+    const fitAccountColumns = () => {
+      // Measure both account rows because the line below the address uses bold text.
+      const probe = document.createElement('div');
+      probe.setAttribute('aria-hidden', 'true');
+      probe.style.cssText = 'position:fixed;top:0;left:0;visibility:hidden;pointer-events:none;white-space:pre';
+      const measuredColumns = columns.map((column, index) => samples.flatMap(fields => {
+        const style = getComputedStyle(fields[index]);
+        const line = document.createElement('div');
+        line.style.font = style.font;
+        line.style.letterSpacing = style.letterSpacing;
+        line.style.fontKerning = style.fontKerning;
+        line.style.fontFeatureSettings = style.fontFeatureSettings;
+        line.style.fontVariantNumeric = style.fontVariantNumeric;
+        probe.append(line);
+        const padding = Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight);
+        return Array.from(column.values, value => {
+          const text = document.createElement('span');
+          text.style.display = 'inline-block';
+          text.textContent = value;
+          line.append(text);
+          return { text, padding };
+        });
+      }));
+
+      document.body.append(probe);
+      const [bankWidth, ownerWidth, numberWidth] = columns.map((column, index) => measuredColumns[index].reduce(
+        (width, { text, padding }) => Math.max(width, Math.ceil(text.getBoundingClientRect().width + padding + 8)),
+        column.minWidth,
+      ));
+      probe.remove();
+      table.style.setProperty('--labor-statement-bank-name-width', `${bankWidth}px`);
+      table.style.setProperty('--labor-statement-bank-owner-width', `${ownerWidth}px`);
+      table.style.setProperty('--labor-statement-bank-fields-width', `${bankWidth + ownerWidth + numberWidth}px`);
+    };
+
+    let active = true;
+    fitAccountColumns();
+    void document.fonts?.ready.then(() => { if (active) fitAccountColumns(); });
+    document.fonts?.addEventListener('loadingdone', fitAccountColumns);
+    return () => {
+      active = false;
+      document.fonts?.removeEventListener('loadingdone', fitAccountColumns);
+    };
+  }, [rows, showBankColumn, showBankUnderAddress]);
+
   useEffect(() => {
     if (!isSitePickerOpen) return;
 
@@ -1167,19 +1225,22 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
             --tm-input-font-size: var(--statement-table-font-size, 14px);
             font-size: var(--tm-input-font-size);
           }
-          .labor-statement-table :is(.labor-statement-day, [data-capture-bank-flat]) { --statement-table-font-size: 12px; }
+          .labor-statement-table .labor-statement-day { --statement-table-font-size: 12px; }
           .labor-statement-table th.labor-statement-day { width: 38px; padding-inline: 1px; }
           .labor-statement-table .labor-statement-day > :is(input, div) { padding-inline: 1px; }
           .labor-statement-table .labor-statement-contact input { padding-inline: 2px; }
+          .labor-statement-table [data-capture-bank-flat] { --statement-table-font-size: calc(12px + 1pt); }
           .labor-statement-table [data-capture-bank-flat] input { min-width: 0; padding-inline: 3px; }
-          .labor-statement-table [data-capture-bank-flat] .labor-statement-bank-owner { width: 108px; flex-shrink: 0; }
+          .labor-statement-table [data-capture-bank-flat] input:focus { background-color: #eef2ff; }
+          .labor-statement-table [data-capture-bank-flat] .labor-statement-bank-name { width: var(--labor-statement-bank-name-width, 80px); flex-shrink: 0; }
+          .labor-statement-table [data-capture-bank-flat] .labor-statement-bank-owner { width: var(--labor-statement-bank-owner-width, 120px); flex-shrink: 0; }
           .labor-statement-table .labor-statement-payment-options { font-size: 12px; }
           .labor-statement-table .labor-statement-table-note { font-size: 11px; }
           .labor-statement-table .labor-statement-name-column { width: 144px; }
           .labor-statement-table .labor-statement-contact-column { width: 128px; }
-          .labor-statement-table .labor-statement-bank-column { width: 312px; }
+          .labor-statement-table .labor-statement-bank-column { width: calc(var(--labor-statement-bank-fields-width, 342px) + 18px); }
           .labor-statement-preview-surface.with-bank .labor-statement-address-column { width: 324px; }
-          .labor-statement-table[data-bank-under-address='true'] .labor-statement-address-column { width: 400px; }
+          .labor-statement-table[data-bank-under-address='true'] .labor-statement-address-column { width: calc(var(--labor-statement-bank-fields-width, 342px) + 108px); }
           .labor-statement-preview-surface.with-bank .labor-statement-total-column { width: 54px; padding-inline: 2px; }
           .labor-statement-toolbar > div { height: auto; min-height: 56px; flex-wrap: wrap; padding-block: 12px; }
           .labor-statement-toolbar > div > div,
@@ -1665,9 +1726,9 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
                             className={`w-full px-2 text-left text-[10px] font-semibold text-slate-800 bg-transparent outline-none focus:bg-indigo-50 placeholder-slate-300 leading-tight ${showBankUnderAddress ? splitRowSectionClass : addressPrimaryCellHeightClass}`} placeholder="상세주소 입력"
                           />
                           {showBankUnderAddress && (
-                            <div data-capture-bank-flat="true" className={`flex items-center divide-x divide-slate-700 bg-slate-50/50 ${splitRowSectionClass}`}>
+                            <div data-capture-bank-flat="true" className={`flex items-center gap-x-1 bg-slate-50/50 print:gap-x-0 ${splitRowSectionClass}`}>
                               {(row.workerName || row.workerId || row.bankAccount) && <span className="labor-statement-table-note shrink-0 px-1 text-[9px] font-bold text-indigo-700">{getLaborStatementAccountLabel(row.payType, row.accountPurpose)}</span>}
-                              <input type="text" value={row.bankName} onChange={e => updateRowBankInfo(row.id, { bankName: e.target.value })} className="w-[60px] h-full px-2 text-center text-[10px] leading-tight outline-none placeholder-slate-400 bg-transparent font-bold" placeholder="은행" />
+                              <input type="text" value={row.bankName} onChange={e => updateRowBankInfo(row.id, { bankName: e.target.value })} className="labor-statement-bank-name w-[60px] h-full px-2 text-center text-[10px] leading-tight outline-none placeholder-slate-400 bg-transparent font-bold" placeholder="은행" />
                               <input type="text" value={row.bankOwner} onChange={e => updateRowBankInfo(row.id, { bankOwner: e.target.value })} className="labor-statement-bank-owner w-[70px] h-full px-2 text-center text-[10px] leading-tight outline-none placeholder-slate-400 bg-transparent font-bold" placeholder="예금주" />
                               <input type="text" value={row.bankAccount} onChange={e => updateRowBankInfo(row.id, { bankAccount: e.target.value })} className="flex-1 h-full px-2 text-[10px] leading-tight outline-none placeholder-slate-400 bg-transparent font-bold" placeholder="계좌번호" />
                             </div>
@@ -1707,8 +1768,8 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
                               <label className="flex items-center gap-1 cursor-pointer"><input type="radio" checked={row.payType === 'delegate'} onChange={() => setRowPayType(row.id, 'delegate')} className="accent-red-600" /><span className="font-bold text-red-600">위임</span></label>
                               {(row.workerName || row.workerId || row.bankAccount) && <span className="labor-statement-table-note rounded bg-indigo-50 px-1 text-[9px] font-bold text-indigo-700">{getLaborStatementAccountLabel(row.payType, row.accountPurpose)}</span>}
                             </div>
-                            <div data-capture-bank-flat="true" className="flex h-[30px] items-center divide-x divide-black border border-black rounded bg-white/50">
-                              <input type="text" value={row.bankName} onChange={e => updateRowBankInfo(row.id, { bankName: e.target.value })} className="w-[50px] h-full px-2 text-center text-[10px] leading-tight outline-none bg-transparent" placeholder="은행" />
+                            <div data-capture-bank-flat="true" className="flex h-[30px] items-center gap-x-1 print:gap-x-0">
+                              <input type="text" value={row.bankName} onChange={e => updateRowBankInfo(row.id, { bankName: e.target.value })} className="labor-statement-bank-name w-[50px] h-full px-2 text-center text-[10px] leading-tight outline-none bg-transparent" placeholder="은행" />
                               <input type="text" value={row.bankOwner} onChange={e => updateRowBankInfo(row.id, { bankOwner: e.target.value })} className="labor-statement-bank-owner w-[60px] h-full px-2 text-center text-[10px] leading-tight outline-none bg-transparent" placeholder="예금주" />
                               <input type="text" value={row.bankAccount} onChange={e => updateRowBankInfo(row.id, { bankAccount: e.target.value })} className="flex-1 h-full px-2 text-[10px] leading-tight outline-none bg-transparent" placeholder="계좌번호" />
                             </div>
