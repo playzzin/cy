@@ -2,7 +2,7 @@ import ExcelJS from 'exceljs';
 import { calculateRentalLineTax } from './rentalTransactionGenerator';
 import { documentStampService } from '../services/documentStampService';
 import { saveAs } from 'file-saver';
-import { EstimateDraft, formatCurrency, numberToKorean, LOGO_FALLBACK } from './estimateUtils';
+import { EstimateDraft, formatCurrency, numberToKorean, LOGO_FALLBACK, splitEstimateBankAccount } from './estimateUtils';
 
 type ExcelImageExtension = 'png' | 'jpeg';
 
@@ -108,20 +108,6 @@ const setCellValue = (cell: ExcelJS.Cell, value: unknown) => {
     cell.value = value as ExcelJS.CellValue;
 };
 
-const splitBankAccount = (value: unknown): { bank: string; account: string } => {
-    const text = sanitizeExcelText(value).trim();
-    if (!text) return { bank: '', account: '' };
-
-    const parts = text.split(/\s+/);
-    if (parts.length > 1) {
-        return { bank: parts[0], account: parts.slice(1).join(' ') };
-    }
-
-    return /은행|농협|수협|신협|금고|뱅크/i.test(text)
-        ? { bank: text, account: '' }
-        : { bank: '', account: text };
-};
-
 const formatReferenceScopeNotes = (scopeNotes: string, includeVat: boolean): string => {
     const normalized = getExportScopeNotes(scopeNotes, includeVat)
         .split(/\r?\n/)
@@ -198,7 +184,7 @@ const downloadReferenceEstimateExcel = async (
     const removeRatio = 100 - installRatio;
     const isRental = draft.estimateMode === 'rental';
     const vatInclusionLabel = draft.includeVat === false ? 'VAT 별도' : 'VAT 포함';
-    const { bank, account } = splitBankAccount(draft.supplierAccount);
+    const { bank, account } = splitEstimateBankAccount(sanitizeExcelText(draft.supplierAccount).trim());
 
     const border = (style: ExcelJS.BorderStyle = 'thin'): ExcelJS.Border => ({
         style,
@@ -760,7 +746,7 @@ const downloadReferenceTransactionExcel = async (
     const outputColumns = ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'];
     const vatRate = isRental ? (draft.vatRate ?? 10) : (draft.vatRate || 10);
     const vatInclusionLabel = draft.includeVat === false ? 'VAT 별도' : 'VAT 포함';
-    const { bank, account } = splitBankAccount(draft.supplierAccount);
+    const { bank, account } = splitEstimateBankAccount(sanitizeExcelText(draft.supplierAccount).trim());
 
     const border = (style: ExcelJS.BorderStyle = 'thin'): ExcelJS.Border => ({
         style,

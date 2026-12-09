@@ -3,7 +3,7 @@ import { useDocumentStamp } from '../../hooks/useDocumentStamp';
 import { 
     EXCEL_FONT, BORDER_THIN, BORDER_THICK, BG_LABEL, 
     cellStyle, labelCellStyle, tableWrapperStyle,
-    numberToKorean, formatCurrency, EstimateDraft
+    numberToKorean, formatCurrency, splitEstimateBankAccount, EstimateDraft
 } from '../../utils/estimateUtils';
 
 export const TitleComponent = React.memo(({ text, logoUrl }: { text: string; logoUrl?: string }) => (
@@ -34,9 +34,7 @@ export const InfoTableComponent = React.memo(({ draft, isEdit, updateDraft }: an
             : <span>{(draft[field] as string) || placeholder || ''}</span>;
 
     const isTransaction = draft.documentType === 'transaction';
-    const accParts = (draft.supplierAccount || '').split(' ');
-    const bank = accParts[0] || '';
-    const accNo = accParts.slice(1).join(' ') || '';
+    const { bank, account } = splitEstimateBankAccount(draft.supplierAccount || '');
     const rowHeight = '16.6%';
 
     return (
@@ -84,7 +82,12 @@ export const InfoTableComponent = React.memo(({ draft, isEdit, updateDraft }: an
 
             <div style={{ ...tableWrapperStyle, flex: 1.3, marginBottom: 0 }}>
                 <table style={{ width: '100%', height: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
-                    <colgroup><col style={{ width: '105px' }} /><col style={{ width: 'auto' }} /><col style={{ width: '100px' }} /><col style={{ width: 'auto' }} /></colgroup>
+                    <colgroup>
+                        <col style={{ width: isTransaction ? '105px' : '22%' }} />
+                        <col style={{ width: isTransaction ? 'auto' : '18%' }} />
+                        <col style={{ width: isTransaction ? '100px' : '18%' }} />
+                        <col style={{ width: isTransaction ? 'auto' : '42%' }} />
+                    </colgroup>
                     <tbody>
                         <tr>
                             <td colSpan={4} style={{ ...labelCellStyle(), borderBottom: BORDER_THIN, height: 'calc(28px + var(--estimate-table-row-offset, 0px))', fontSize: 'calc(10pt + var(--estimate-font-size-offset, 0pt))', fontWeight: 900 }}>공 급 자</td>
@@ -123,9 +126,20 @@ export const InfoTableComponent = React.memo(({ draft, isEdit, updateDraft }: an
                             <>
                                 <tr>
                                     <td style={{ ...labelCellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN, height: rowHeight }}>은&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;행</td>
-                                    <td style={{ ...cellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN }}>{bank}</td>
+                                    <td style={{ ...cellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN, paddingInline: '4px' }}>{bank}</td>
                                     <td style={{ ...labelCellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN, fontSize: 'calc(9pt + var(--estimate-font-size-offset, 0pt))', padding: '0 2px' }}>계좌번호</td>
-                                    <td style={{ ...cellStyle(), borderBottom: BORDER_THIN }}>{accNo}</td>
+                                    <td style={{ ...cellStyle(), borderBottom: BORDER_THIN, paddingInline: '4px', overflowWrap: 'anywhere' }}>
+                                        {isEdit && (
+                                            <input
+                                                aria-label="공급자 계좌번호"
+                                                className="print:hidden focus-visible:ring-1 focus-visible:ring-blue-500"
+                                                value={account}
+                                                onChange={e => updateDraft('supplierAccount', [bank, e.target.value].filter(Boolean).join(' '))}
+                                                style={inputStyle}
+                                            />
+                                        )}
+                                        <span className={isEdit ? 'hidden print:inline' : undefined} style={{ whiteSpace: 'pre-wrap' }}>{account}</span>
+                                    </td>
                                 </tr>
                                 <tr>
                                     <td style={{ ...labelCellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN, height: rowHeight }}>전&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;화</td>

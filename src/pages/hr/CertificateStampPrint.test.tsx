@@ -72,13 +72,17 @@ describe.each([
         const printButton = await openCertificate();
         const stampSelect = screen.getByRole('combobox', { name: '도장 인쇄' });
         expect(stampSelect).toHaveValue('include');
-        expect(screen.getByAltText('직인')).toBeInTheDocument();
+        const mark = screen.getByText('(인)', { exact: true });
+        expect(within(mark).getByAltText('직인')).toBeInTheDocument();
         fireEvent.click(printButton);
-        expect(within(printedDocuments[0]).getByAltText('직인')).toHaveAttribute('src', '/test-stamp.png');
+        const printedMark = within(printedDocuments[0]).getByText('(인)', { exact: true });
+        const printedSeal = within(printedMark).getByAltText('직인');
+        expect(printedSeal).toHaveAttribute('src', '/test-stamp.png');
 
         fireEvent.change(stampSelect, { target: { value: 'exclude' } });
         expect(screen.queryByAltText('직인')).not.toBeInTheDocument();
-        expect(screen.getByText('대표이사 테스트대표 (인)')).toBeInTheDocument();
+        expect(screen.getByText('대표이사 테스트대표')).toBeInTheDocument();
+        expect(mark).toBeInTheDocument();
         fireEvent.click(printButton);
         expect(within(printedDocuments[1]).queryByAltText('직인')).toBeNull();
         expect(printedDocuments[1]).toHaveTextContent('테스트근로자');
@@ -93,7 +97,8 @@ describe.each([
     it('도장 이미지가 없을 때 표시하는 대체 도장도 제외한다', async () => {
         (useDocumentStamp as jest.Mock).mockReturnValue(null);
         const printButton = await openCertificate();
-        expect(within(printContent.current!).getByText('인', { exact: true })).toBeInTheDocument();
+        const mark = within(printContent.current!).getByText('(인)', { exact: true });
+        expect(within(mark).getByText('인', { exact: true })).toBeInTheDocument();
 
         fireEvent.change(screen.getByRole('combobox', { name: '도장 인쇄' }), { target: { value: 'exclude' } });
         expect(within(printContent.current!).queryByText('인', { exact: true })).not.toBeInTheDocument();

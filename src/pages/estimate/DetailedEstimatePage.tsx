@@ -29,7 +29,7 @@ import {
     formatCurrency,
     getEmptyDraft,
     LOGO_FALLBACK,
-    PRINT_STYLES
+    ESTIMATE_PRINT_STYLES
 } from '../../utils/estimateUtils';
 import {
     AmountBarComponent,
@@ -912,7 +912,7 @@ const DetailedEstimateManagePage: React.FC = () => {
 
     return (
         <div className="flex h-screen flex-col overflow-hidden bg-slate-50 font-sans text-slate-900">
-            <style>{PRINT_STYLES}</style>
+            <style>{ESTIMATE_PRINT_STYLES}</style>
 
             <header className="z-30 flex flex-wrap gap-3 flex-none items-center justify-between border-b bg-white px-6 py-4 shadow-sm print:hidden">
                 <div className="flex items-center gap-3">
