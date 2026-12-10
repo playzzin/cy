@@ -2440,7 +2440,7 @@ const AdvancePaymentPage: React.FC = () => {
                 onChange={(e) => handleAdvanceItemChange(workerId, itemKey, e.target.value)}
                 onKeyDown={(e) => handleArrowNavigation(e, workerId, itemKey, rowNum)}
                 ref={setInputRef(workerId, itemKey, rowNum)}
-                className="advance-money-input"
+                className="advance-money-input advance-money-input--advance"
                 onFocus={(e) => e.target.select()}
             />
         );
@@ -2752,7 +2752,14 @@ const AdvancePaymentPage: React.FC = () => {
             {/* Table Area */}
             <div className="advance-ledger" id="table-container" style={{ '--advance-team-color': displayedLedger.color } as React.CSSProperties}>
                 <div className="advance-ledger-heading">
-                    <div><h2>{displayedLedger.title}</h2><span>{selectedMonth} · {visibleWorkers.length}명 · 가불 및 공제</span></div>
+                    <div>
+                        <h2>{displayedLedger.title}</h2>
+                        <span>{selectedMonth} · {visibleWorkers.length}명 · 가불 및 공제</span>
+                        <div className="advance-entry-legend">
+                            <span className="advance-row--corporate">위 · 신고(법인)</span>
+                            <span className="advance-row--labor">아래 · 노무</span>
+                        </div>
+                    </div>
                     <div className="advance-ledger-view-actions">
                         <span className="advance-ledger-total">공제 합계 <strong>{displayedLedger.total.toLocaleString()}원</strong></span>
                         <button
@@ -2770,7 +2777,7 @@ const AdvancePaymentPage: React.FC = () => {
                 <div ref={tableScrollRef} className="advance-table-scroll" role="region" aria-label="가불 및 공제 입력표" tabIndex={0}>
                     <table ref={tableRef} className={`advance-input-table${fitTableToWidth ? ' advance-input-table--fit' : ''}`} style={{ zoom: fitTableToWidth ? tableScale : 1 }}>
                         <thead className="bg-slate-100 sticky top-0 z-30 text-slate-700 font-bold border-b border-slate-300 h-10">
-                            <tr>
+                            <tr className="advance-row--corporate">
                                 <th rowSpan={2} className="advance-number-cell sticky left-0 z-40">No</th>
                                 <th rowSpan={2} className="advance-name-cell sticky left-12 z-40">이름</th>
                                 <th rowSpan={2} className="p-2 border-r border-slate-300 w-44 text-center min-w-[170px]">노무/계산서</th>
@@ -2783,7 +2790,7 @@ const AdvancePaymentPage: React.FC = () => {
                                 ))}
 
                                 {corporateAdvanceItems.map((item) => (
-                                    <th key={item.key} className="advance-corporate-heading p-3 border-r border-slate-300 min-w-[112px]">
+                                    <th key={item.key} className="advance-type-heading p-3 border-r border-slate-300 min-w-[112px]">
                                         {item.label}
                                     </th>
                                 ))}
@@ -2791,7 +2798,7 @@ const AdvancePaymentPage: React.FC = () => {
                                 <th rowSpan={2} className="p-2 border-r border-slate-300 w-24 text-right bg-slate-100 text-slate-800">공제계</th>
                                 <th rowSpan={2} className="p-2 border-r border-slate-300 min-w-[200px] text-center w-64">메모</th>
                             </tr>
-                            <tr>
+                            <tr className="advance-row--labor">
                                 {/* Bottom Row Headers - ColSpan handled by rowSpan above for common cols */}
                                 {bottomDeductionItems.map((item) => (
                                     <th key={item.id} className={getDeductionHeaderClassName(item.id)}>
@@ -2804,7 +2811,7 @@ const AdvancePaymentPage: React.FC = () => {
                                 ))}
 
                                 {laborAdvanceItems.map((item) => (
-                                    <th key={item.key} className="advance-labor-heading p-3 border-r border-slate-300 min-w-[112px]">
+                                    <th key={item.key} className="advance-type-heading p-3 border-r border-slate-300 min-w-[112px]">
                                         {item.label}
                                     </th>
                                 ))}
@@ -2840,7 +2847,7 @@ const AdvancePaymentPage: React.FC = () => {
                                             {/* Top Row */}
                                             <tr
                                                 ref={isHighlighted ? highlightedRowRef : null}
-                                                className={`transition-colors h-10 ${rowClass}`}
+                                                className={`advance-row--corporate transition-colors h-10 ${rowClass}`}
                                             >
                                                 <td rowSpan={2} className="advance-number-cell p-2 text-center sticky left-0 z-20">{index + 1}</td>
                                                 <td rowSpan={2} className="advance-name-cell p-2 text-center sticky left-12 z-20">
@@ -2891,7 +2898,7 @@ const AdvancePaymentPage: React.FC = () => {
                                             </tr>
 
                                             {/* Bottom Row */}
-                                            <tr className={`transition-colors h-10 border-b border-slate-200 ${rowClass}`}>
+                                            <tr className={`advance-row--labor transition-colors h-10 border-b border-slate-200 ${rowClass}`}>
                                                 {bottomDeductionItems.map((item) => (
                                                     <td key={item.id} className={getDeductionCellClassName(item.id)}>
                                                         {renderDeductionInput(worker.id!, item.id, 1)}
@@ -2979,8 +2986,8 @@ const AdvancePaymentPage: React.FC = () => {
             <div className="advance-input-help">
                 <span>* 방향키로 셀을 이동할 수 있습니다. (상/하/좌/우)</span>
                 <span>* 숫자를 입력하면 자동으로 합계가 계산됩니다. 입력 후 반드시 [저장] 버튼을 눌러주세요.</span>
-                <span>* <span className="text-emerald-600 font-bold">연녹색 배경</span>: 자동 반영된 값 (숙소/공과금 등, 수정 불가)</span>
-                <span>* 흰색 입력칸: 직접 입력 항목 (관리비·기타 포함, 음수 금액 입력 가능)</span>
+                <span>* <span className="text-emerald-600 font-bold">연녹색 공제 칸</span>은 숙소비·공과금 등 자동 반영된 금액입니다.</span>
+                <span>* 직접 입력하는 공제 칸에는 음수도 입력할 수 있습니다.</span>
             </div>
         </div>
     );
