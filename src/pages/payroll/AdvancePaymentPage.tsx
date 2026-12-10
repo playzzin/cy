@@ -12,7 +12,6 @@ import { vehicleBillingService } from '../../services/vehicleBillingService';
 import { companyService } from '../../services/companyService';
 import {
     payrollConfigService,
-    PayrollConfig,
     PayrollDeductionItem,
     AdvanceItemLabelKey,
     AdvanceItemLabelsConfig,
@@ -759,12 +758,13 @@ const AdvancePaymentPage: React.FC = () => {
     const [workerPaymentSummaryMap, setWorkerPaymentSummaryMap] = useState<Record<string, WorkerPaymentSummary>>({});
     const [selectedMonthSalaryModels, setSelectedMonthSalaryModels] = useState<WorkerSalaryModelPresenceMap>({});
 
-    const [, setPayrollConfig] = useState<PayrollConfig | null>(null);
+    const [deductionConfigReady, setDeductionConfigReady] = useState(false);
     const [deductionItems, setDeductionItems] = useState<PayrollDeductionItem[]>([]);
     const [advanceItemLabels, setAdvanceItemLabels] = useState<AdvanceItemLabelsConfig>({ ...DEFAULT_ADVANCE_ITEM_LABELS });
     const [configSaving, setConfigSaving] = useState(false);
     const [advanceLabelSaving, setAdvanceLabelSaving] = useState(false);
     const [newDeductionLabel, setNewDeductionLabel] = useState('');
+    const isDeductionConfigLoading = canUseAdvanceManagement === true && !deductionConfigReady;
 
     // UI State
     const [loading, setLoading] = useState(false);
@@ -1049,35 +1049,25 @@ const AdvancePaymentPage: React.FC = () => {
     }, []);
 
     useEffect(() => {
-        if (canUseAdvanceManagement !== true) return;
+        if (canUseAdvanceManagement !== true) {
+            setDeductionConfigReady(false);
+            return;
+        }
 
         let isCancelled = false;
         const loadPayrollConfig = async () => {
-            try {
-                const config = await payrollConfigService.getConfigFromServer();
-                if (isCancelled) return;
-                const normalizedDeductionItems = ensureAccommodationLinkedDeductionItems(
-                    [...config.deductionItems].sort((a, b) => a.order - b.order)
-                );
-                setPayrollConfig({ ...config, deductionItems: normalizedDeductionItems });
-                setDeductionItems(normalizedDeductionItems);
-                setAdvanceItemLabels({
-                    ...DEFAULT_ADVANCE_ITEM_LABELS,
-                    ...(config.advanceItemLabels ?? {})
-                });
-            } catch {
-                const config = await payrollConfigService.getConfig();
-                if (isCancelled) return;
-                const normalizedDeductionItems = ensureAccommodationLinkedDeductionItems(
-                    [...config.deductionItems].sort((a, b) => a.order - b.order)
-                );
-                setPayrollConfig({ ...config, deductionItems: normalizedDeductionItems });
-                setDeductionItems(normalizedDeductionItems);
-                setAdvanceItemLabels({
-                    ...DEFAULT_ADVANCE_ITEM_LABELS,
-                    ...(config.advanceItemLabels ?? {})
-                });
-            }
+            const config = await payrollConfigService.getConfigFromServer()
+                .catch(() => payrollConfigService.getConfig());
+            if (isCancelled) return;
+
+            setDeductionItems(ensureAccommodationLinkedDeductionItems(
+                [...config.deductionItems].sort((a, b) => a.order - b.order)
+            ));
+            setAdvanceItemLabels({
+                ...DEFAULT_ADVANCE_ITEM_LABELS,
+                ...(config.advanceItemLabels ?? {})
+            });
+            setDeductionConfigReady(true);
         };
 
         void loadPayrollConfig();
@@ -1125,6 +1115,7 @@ const AdvancePaymentPage: React.FC = () => {
             Swal.fire('알림', '시공사 계정만 가불 및 공제 관리를 사용할 수 있습니다.', 'warning');
             return;
         }
+        if (!deductionConfigReady) return;
 
         if (!selectedMonth) {
             Swal.fire('알림', '월을 선택해주세요.', 'warning');
@@ -1862,7 +1853,7 @@ const AdvancePaymentPage: React.FC = () => {
         } finally {
             setLoading(false);
         }
-    }, [allTeamOptions, calculateTotalDeduction, canUseAdvanceManagement, createEmptyAdvance, filteredTeams, resolvedOtherDeductionId, selectedMonth, selectedTeamId]);
+    }, [allTeamOptions, calculateTotalDeduction, canUseAdvanceManagement, createEmptyAdvance, deductionConfigReady, filteredTeams, resolvedOtherDeductionId, selectedMonth, selectedTeamId]);
 
     useEffect(() => {
         if (didApplyQueryRef.current) return;
@@ -1891,13 +1882,13 @@ const AdvancePaymentPage: React.FC = () => {
     }, [canUseAdvanceManagement, queryHighlightWorkerId, queryTeamId, queryYearMonth, filteredTeams]);
 
     useEffect(() => {
-        if (!autoSearchRequested) return;
+        if (!autoSearchRequested || !deductionConfigReady) return;
         if (!selectedTeamId || !selectedMonth) return;
         if (selectedTeamId !== ALL_TEAMS_VALUE && !filteredTeams.some((t) => t.id === selectedTeamId)) return;
 
         void handleSearch();
         setAutoSearchRequested(false);
-    }, [autoSearchRequested, filteredTeams, handleSearch, selectedMonth, selectedTeamId]);
+    }, [autoSearchRequested, deductionConfigReady, filteredTeams, handleSearch, selectedMonth, selectedTeamId]);
 
     useEffect(() => {
         if (!highlightWorkerId) return;
@@ -2296,7 +2287,6 @@ const AdvancePaymentPage: React.FC = () => {
                 [...latest.deductionItems].sort((a, b) => a.order - b.order)
             );
 
-            setPayrollConfig({ ...latest, deductionItems: latestDeductionItems });
             setDeductionItems(latestDeductionItems);
 
             if (missingIds.length > 0) {
@@ -2353,7 +2343,6 @@ const AdvancePaymentPage: React.FC = () => {
                 [...latest.deductionItems].sort((a, b) => a.order - b.order)
             );
 
-            setPayrollConfig({ ...latest, deductionItems: latestDeductionItems });
             setDeductionItems(latestDeductionItems);
             setAdvanceItemLabels({
                 ...DEFAULT_ADVANCE_ITEM_LABELS,
@@ -2479,6 +2468,7 @@ const AdvancePaymentPage: React.FC = () => {
                         <button
                             onClick={() => setIsDeductionSettingsOpen(!isDeductionSettingsOpen)}
                             className="advance-action"
+                            disabled={isDeductionConfigLoading}
                             aria-expanded={isDeductionSettingsOpen}
                             aria-controls="advance-deduction-settings"
                             title="가불항목 추가/설정"
@@ -2570,11 +2560,11 @@ const AdvancePaymentPage: React.FC = () => {
                     <button
                         type="button"
                         onClick={() => void handleSearch()}
-                        disabled={loading}
+                        disabled={loading || isDeductionConfigLoading}
                         className="advance-search-button"
                     >
-                        <FontAwesomeIcon icon={loading ? faSpinner : faSearch} spin={loading} />
-                        조회
+                        <FontAwesomeIcon icon={loading || isDeductionConfigLoading ? faSpinner : faSearch} spin={loading || isDeductionConfigLoading} />
+                        {isDeductionConfigLoading ? '공제 설정 불러오는 중' : '조회'}
                     </button>
                 </div>
             </div>
@@ -2819,7 +2809,7 @@ const AdvancePaymentPage: React.FC = () => {
                         </thead>
 
                         <tbody className="divide-y divide-slate-200">
-                            {loading ? (
+                            {loading || (autoSearchRequested && isDeductionConfigLoading) ? (
                                 <tr>
                                     <td colSpan={tableColumnCount} className="p-10 text-center text-slate-500">
                                         <FontAwesomeIcon icon={faSpinner} spin className="text-2xl mb-2" />
