@@ -64,16 +64,18 @@
 .advance-entry-legend { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .advance-entry-legend > span { padding: 2px 7px; border-radius: 4px; background: var(--advance-row-fill); color: var(--advance-row-text); font-weight: 700; white-space: nowrap; }
 .advance-row--corporate {
+  --advance-cell-fill: #eff6ff;
   --advance-row-fill: #dbeafe;
   --advance-row-focus-fill: #bfdbfe;
   --advance-row-text: #1e40af;
-  --advance-input-fill: #eff6ff;
-  --advance-input-focus-fill: #dbeafe;
+  --advance-row-total-fill: #234a77;
 }
 .advance-row--labor {
+  --advance-cell-fill: #ecfdf5;
   --advance-row-fill: #d1fae5;
   --advance-row-focus-fill: #a7f3d0;
   --advance-row-text: #065f46;
+  --advance-row-total-fill: #185442;
 }
 .advance-ledger-total { display: flex; align-items: baseline; gap: 8px; color: #607086; }
 .advance-ledger-total strong { color: #172b46; font-size: 14px; font-variant-numeric: tabular-nums; }
@@ -91,6 +93,7 @@
 .advance-input-table thead th { padding: 9px 7px; background: #f8fafc; color: #607086; font-size: 13px; font-weight: 600; white-space: nowrap; text-align: center; }
 .advance-input-table thead .advance-type-heading { background: var(--advance-row-fill); color: var(--advance-row-text); }
 .advance-input-table tbody td { background: white; }
+.advance-input-table tbody .advance-amount-cell { background: var(--advance-cell-fill); }
 .advance-input-table tbody tr { height: 42px; }
 .advance-input-table .advance-number-cell { width: 48px; min-width: 48px; color: #94a3b8; }
 .advance-input-table .advance-name-cell { width: 148px; min-width: 148px; font-weight: 700; }
@@ -99,23 +102,26 @@
 .advance-payment-breakdown > div { color: #607086; }
 .advance-payment-breakdown > div:first-child { color: #3d6188; }
 .advance-input-table .advance-row-total { min-width: 130px; padding: 8px 12px; color: #172b46; font-size: 14px; font-weight: 700; white-space: nowrap; }
-.advance-money-input { display: block; width: 100%; min-width: 98px; height: 32px; padding: 5px 7px; border: 1px solid transparent; border-radius: 5px; background: var(--advance-input-fill, white); color: #172b46; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; outline: none; }
+.advance-money-input { display: block; width: 100%; min-width: 98px; height: 32px; padding: 5px 7px; border: 1px solid transparent; border-radius: 5px; background: var(--advance-input-fill, var(--advance-cell-fill, white)); color: #172b46; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; outline: none; }
 .advance-money-input:hover { border-color: #cbd5e1; }
-.advance-money-input:focus { border-color: #0b8d69; box-shadow: inset 0 0 0 1px #0b8d69; background: var(--advance-input-focus-fill, #f4fbf8); }
+.advance-money-input:focus { border-color: #0b8d69; box-shadow: inset 0 0 0 1px #0b8d69; background: var(--advance-input-focus-fill, var(--advance-row-fill, #f4fbf8)); }
 .advance-money-input--advance {
   --advance-input-fill: var(--advance-row-fill);
   --advance-input-focus-fill: var(--advance-row-focus-fill);
 }
-.advance-money-input--automatic {
-  --advance-input-fill: #edf8f1;
-  --advance-input-focus-fill: #edf8f1;
-  border-color: #d7ebe1;
+.advance-amount-cell--automatic {
+  --advance-cell-fill: #edf8f1;
+  --advance-input-focus-fill: var(--advance-cell-fill);
+}
+.advance-amount-cell--automatic .advance-money-input {
+  border-color: #aed4bf;
   color: #377758;
 }
 .advance-memo-input { width: 100%; min-width: 190px; min-height: 60px; padding: 8px; border: 1px dashed #e2d7b7; border-radius: 6px; background: #fffdf8; color: #886d30; font-size: 13px; text-align: left; }
 .advance-memo-input--filled { border-style: solid; background: #fff8dc; color: #665124; }
-.advance-input-table tbody .advance-worker-highlight td { background: #fffbeb; }
+.advance-input-table tbody .advance-worker-highlight td:not(.advance-amount-cell) { background: #fffbeb; }
 .advance-input-table tfoot td { padding: 9px 7px; border-color: #2d4059; background: #172b46; color: white; font-size: 14px; font-weight: 650; white-space: nowrap; }
+.advance-input-table tfoot .advance-amount-total { background: var(--advance-row-total-fill); }
 .advance-input-table tfoot .advance-grand-total { color: #fde68a; }
 .advance-input-help { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 2px 16px; margin: 6px 2px 0; color: #6e7c8f; font-size: 11px; line-height: 1.7; }
 

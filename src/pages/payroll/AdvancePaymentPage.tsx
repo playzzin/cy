@@ -967,11 +967,6 @@ const AdvancePaymentPage: React.FC = () => {
         return byLabel?.id ?? 'other';
     }, [deductionItems]);
 
-    const isOtherDeductionId = useCallback((deductionId: string): boolean => {
-        if (deductionId === 'other') return true;
-        return deductionId === resolvedOtherDeductionId;
-    }, [resolvedOtherDeductionId]);
-
     const getDeductionValue = useCallback((advance: AdvancePayment | undefined, deductionId: string): number => {
         if (!advance) return 0;
         if (isLegacyDeductionFieldId(deductionId)) {
@@ -996,32 +991,6 @@ const AdvancePaymentPage: React.FC = () => {
             return Object.fromEntries(nextEntries);
         });
     }, [calculateTotalDeduction]);
-
-    const getDeductionCellClassName = useCallback((deductionId: string): string => {
-        if (deductionId === 'prevMonthCarryover') return 'p-1 border-r border-slate-200 bg-amber-50/30';
-        if (deductionId === 'accommodation') return 'p-1 border-r border-slate-200 bg-blue-50/30';
-        if (deductionId === 'electricity') return 'p-1 border-r border-slate-200 bg-yellow-50/40';
-        if (deductionId === 'gas') return 'p-1 border-r border-slate-200 bg-orange-50/40';
-        if (deductionId === 'water') return 'p-1 border-r border-slate-200 bg-cyan-50/40';
-        if (deductionId === 'internet') return 'p-1 border-r border-slate-200 bg-indigo-50/40';
-        if (deductionId === 'maintenance') return 'p-1 border-r border-slate-200 bg-emerald-50/40';
-        if (isOtherDeductionId(deductionId)) return 'p-1 border-r border-slate-200 bg-fuchsia-50/30';
-        if (deductionId === 'privateRoom') return 'p-1 border-r border-slate-200 bg-violet-50/30';
-        return 'p-1 border-r border-slate-200';
-    }, [isOtherDeductionId]);
-
-    const getDeductionHeaderClassName = useCallback((deductionId: string): string => {
-        if (deductionId === 'prevMonthCarryover') return 'p-3 border-r border-slate-300 min-w-[100px] bg-amber-50';
-        if (deductionId === 'accommodation') return 'p-3 border-r border-slate-300 min-w-[100px] bg-blue-50';
-        if (deductionId === 'electricity') return 'p-3 border-r border-slate-300 min-w-[100px] bg-yellow-50';
-        if (deductionId === 'gas') return 'p-3 border-r border-slate-300 min-w-[100px] bg-orange-50';
-        if (deductionId === 'water') return 'p-3 border-r border-slate-300 min-w-[100px] bg-cyan-50';
-        if (deductionId === 'internet') return 'p-3 border-r border-slate-300 min-w-[100px] bg-indigo-50';
-        if (deductionId === 'maintenance') return 'p-3 border-r border-slate-300 min-w-[100px] bg-emerald-50';
-        if (isOtherDeductionId(deductionId)) return 'p-3 border-r border-slate-300 min-w-[100px] bg-fuchsia-50';
-        if (deductionId === 'privateRoom') return 'p-3 border-r border-slate-300 min-w-[100px] bg-violet-50';
-        return 'p-3 border-r border-slate-300 min-w-[100px]';
-    }, [isOtherDeductionId]);
 
     const createEmptyAdvance = useCallback((worker: Worker, teamId: string, month: string): AdvancePayment => {
         const advanceWorkerId = getAdvanceWorkerId(worker);
@@ -2386,35 +2355,37 @@ const AdvancePaymentPage: React.FC = () => {
 
 
 
-    const renderDeductionInput = (workerId: string, deductionId: string, rowNum: 0 | 1) => {
+    const renderDeductionCell = (workerId: string, deductionId: string, rowNum: 0 | 1) => {
         const inputKey = buildAutoImportedCellKey(workerId, deductionId);
         const isAutoImported = Boolean(autoImportedCellMap[inputKey]);
         return (
-            <input
-                type="text"
-                inputMode="decimal"
-                value={deductionInputDrafts[inputKey] ?? formatNumberForInput(getDeductionValue(advances[workerId], deductionId) || 0)}
-                readOnly={isAutoImported}
-                aria-label={`${deductionId} ${isAutoImported ? '자동 반영 금액' : '직접 입력 금액'}`}
-                title={isAutoImported ? '자동 반영 금액입니다. 원본 공과금/청구 내역에서 수정하세요.' : '직접 입력할 수 있습니다. 음수 금액도 입력 가능합니다.'}
-                onChange={(e) => {
-                    const nextValue = e.target.value;
-                    setDeductionInputDrafts((prev) => ({ ...prev, [inputKey]: nextValue }));
-                    handleDeductionChange(workerId, deductionId, nextValue);
-                }}
-                onBlur={() => {
-                    setDeductionInputDrafts((prev) => {
-                        if (!(inputKey in prev)) return prev;
-                        const next = { ...prev };
-                        delete next[inputKey];
-                        return next;
-                    });
-                }}
-                onKeyDown={(e) => handleArrowNavigation(e, workerId, deductionId, rowNum)}
-                ref={setInputRef(workerId, deductionId, rowNum)}
-                className={`advance-money-input${isAutoImported ? ' advance-money-input--automatic' : ''}`}
-                onFocus={(e) => e.target.select()}
-            />
+            <td key={deductionId} className={`advance-amount-cell p-1 border-r border-slate-200${isAutoImported ? ' advance-amount-cell--automatic' : ''}`}>
+                <input
+                    type="text"
+                    inputMode="decimal"
+                    value={deductionInputDrafts[inputKey] ?? formatNumberForInput(getDeductionValue(advances[workerId], deductionId) || 0)}
+                    readOnly={isAutoImported}
+                    aria-label={`${deductionId} ${isAutoImported ? '자동 반영 금액' : '직접 입력 금액'}`}
+                    title={isAutoImported ? '자동 반영 금액입니다. 원본 공과금/청구 내역에서 수정하세요.' : '직접 입력할 수 있습니다. 음수 금액도 입력 가능합니다.'}
+                    onChange={(e) => {
+                        const nextValue = e.target.value;
+                        setDeductionInputDrafts((prev) => ({ ...prev, [inputKey]: nextValue }));
+                        handleDeductionChange(workerId, deductionId, nextValue);
+                    }}
+                    onBlur={() => {
+                        setDeductionInputDrafts((prev) => {
+                            if (!(inputKey in prev)) return prev;
+                            const next = { ...prev };
+                            delete next[inputKey];
+                            return next;
+                        });
+                    }}
+                    onKeyDown={(e) => handleArrowNavigation(e, workerId, deductionId, rowNum)}
+                    ref={setInputRef(workerId, deductionId, rowNum)}
+                    className="advance-money-input"
+                    onFocus={(e) => e.target.select()}
+                />
+            </td>
         );
     };
 
@@ -2774,7 +2745,7 @@ const AdvancePaymentPage: React.FC = () => {
 
                                 {/* Top Row Headers */}
                                 {topDeductionItems.map((item) => (
-                                    <th key={item.id} className={getDeductionHeaderClassName(item.id)}>
+                                    <th key={item.id} className="advance-type-heading p-3 border-r border-slate-300 min-w-[100px]">
                                         {item.label}
                                     </th>
                                 ))}
@@ -2791,13 +2762,13 @@ const AdvancePaymentPage: React.FC = () => {
                             <tr className="advance-row--labor">
                                 {/* Bottom Row Headers - ColSpan handled by rowSpan above for common cols */}
                                 {bottomDeductionItems.map((item) => (
-                                    <th key={item.id} className={getDeductionHeaderClassName(item.id)}>
+                                    <th key={item.id} className="advance-type-heading p-3 border-r border-slate-300 min-w-[100px]">
                                         {item.label}
                                     </th>
                                 ))}
                                 {/* Fill empty cells if top row has more items than bottom row */}
                                 {Array.from({ length: Math.max(0, topDeductionItems.length - bottomDeductionItems.length) }).map((_, i) => (
-                                    <th key={`empty-${i}`} className="p-3 border-r border-slate-300 bg-slate-50"></th>
+                                    <th key={`empty-${i}`} className="advance-type-heading p-3 border-r border-slate-300"></th>
                                 ))}
 
                                 {laborAdvanceItems.map((item) => (
@@ -2857,17 +2828,13 @@ const AdvancePaymentPage: React.FC = () => {
                                                 </td>
 
                                                 {/* Top Deduction Items */}
-                                                {topDeductionItems.map((item) => (
-                                                    <td key={item.id} className={getDeductionCellClassName(item.id)}>
-                                                        {renderDeductionInput(worker.id!, item.id, 0)}
-                                                    </td>
-                                                ))}
+                                                {topDeductionItems.map((item) => renderDeductionCell(worker.id!, item.id, 0))}
                                                 {Array.from({ length: Math.max(0, maxDeductionColumns - topDeductionItems.length) }).map((_, i) => (
-                                                    <td key={`empty-top-${i}`} className="p-1 border-r border-slate-200 bg-slate-50/30"></td>
+                                                    <td key={`empty-top-${i}`} className="advance-amount-cell p-1 border-r border-slate-200"></td>
                                                 ))}
 
                                                 {corporateAdvanceItems.map((item) => (
-                                                    <td key={item.key} className="p-1 border-r border-slate-200">
+                                                    <td key={item.key} className="advance-amount-cell p-1 border-r border-slate-200">
                                                         {renderAdvanceItemInput(worker.id!, item.key, 0)}
                                                     </td>
                                                 ))}
@@ -2889,18 +2856,14 @@ const AdvancePaymentPage: React.FC = () => {
 
                                             {/* Bottom Row */}
                                             <tr className={`advance-row--labor transition-colors h-10 border-b border-slate-200 ${rowClass}`}>
-                                                {bottomDeductionItems.map((item) => (
-                                                    <td key={item.id} className={getDeductionCellClassName(item.id)}>
-                                                        {renderDeductionInput(worker.id!, item.id, 1)}
-                                                    </td>
-                                                ))}
+                                                {bottomDeductionItems.map((item) => renderDeductionCell(worker.id!, item.id, 1))}
                                                 {/* Fill empty cells if bottom row has fewer items than top row (or max cols) */}
                                                 {Array.from({ length: Math.max(0, maxDeductionColumns - bottomDeductionItems.length) }).map((_, i) => (
-                                                    <td key={`empty-bottom-${i}`} className="p-1 border-r border-slate-200 bg-slate-50/30"></td>
+                                                    <td key={`empty-bottom-${i}`} className="advance-amount-cell p-1 border-r border-slate-200"></td>
                                                 ))}
 
                                                 {laborAdvanceItems.map((item) => (
-                                                    <td key={item.key} className="p-1 border-r border-slate-200">
+                                                    <td key={item.key} className="advance-amount-cell p-1 border-r border-slate-200">
                                                         {renderAdvanceItemInput(worker.id!, item.key, 1)}
                                                     </td>
                                                 ))}
@@ -2913,12 +2876,13 @@ const AdvancePaymentPage: React.FC = () => {
 
                         {visibleWorkers.length > 0 && (
                             <tfoot className="bg-slate-800 text-white font-bold sticky bottom-0 z-30 shadow-[0_-2px_4px_rgba(0,0,0,0.1)]">
-                                <tr>
-                                    <td colSpan={3} rowSpan={2} className="p-3 text-center sticky left-0 z-40 bg-slate-800 border-r border-slate-700">전체 합계</td>
+                                <tr className="advance-row--corporate">
+                                    <td colSpan={2} rowSpan={2} className="p-3 text-center sticky left-0 z-40 bg-slate-800 border-r border-slate-700">전체 합계</td>
+                                    <td rowSpan={2} className="p-3 border-r border-slate-700"></td>
 
                                     {/* Top Row Totals */}
                                     {topDeductionItems.map((item) => (
-                                        <td key={item.id} className="p-3 text-right text-xs">
+                                        <td key={item.id} className="advance-amount-total p-3 text-right text-xs">
                                             {visibleWorkers
                                                 .filter((w) => Boolean(w.id))
                                                 .reduce((sum, w) => sum + getDeductionValue(advances[w.id!], item.id), 0)
@@ -2926,11 +2890,11 @@ const AdvancePaymentPage: React.FC = () => {
                                         </td>
                                     ))}
                                     {Array.from({ length: Math.max(0, maxDeductionColumns - topDeductionItems.length) }).map((_, i) => (
-                                        <td key={`empty-total-top-${i}`} className="p-3 bg-slate-800"></td>
+                                        <td key={`empty-total-top-${i}`} className="advance-amount-total p-3"></td>
                                     ))}
 
                                     {corporateAdvanceItems.map((item) => (
-                                        <td key={item.key} className="p-3 text-right text-xs bg-yellow-900/40">
+                                        <td key={item.key} className="advance-amount-total p-3 text-right text-xs">
                                             {visibleWorkers
                                                 .filter((w) => Boolean(w.id))
                                                 .reduce((sum, w) => sum + getDeductionValue(advances[w.id!], item.key), 0)
@@ -2943,10 +2907,10 @@ const AdvancePaymentPage: React.FC = () => {
                                     </td>
                                     <td rowSpan={2} className="p-3 border-r border-slate-700"></td>
                                 </tr>
-                                <tr>
+                                <tr className="advance-row--labor">
                                     {/* Bottom Row Totals */}
                                     {bottomDeductionItems.map((item) => (
-                                        <td key={item.id} className="p-3 text-right text-xs bg-slate-700/50">
+                                        <td key={item.id} className="advance-amount-total p-3 text-right text-xs">
                                             {visibleWorkers
                                                 .filter((w) => Boolean(w.id))
                                                 .reduce((sum, w) => sum + getDeductionValue(advances[w.id!], item.id), 0)
@@ -2955,11 +2919,11 @@ const AdvancePaymentPage: React.FC = () => {
                                     ))}
                                     {/* Fill empty cells if bottom row has fewer items than top row (or max cols) */}
                                     {Array.from({ length: Math.max(0, maxDeductionColumns - bottomDeductionItems.length) }).map((_, i) => (
-                                        <td key={`empty-total-bottom-${i}`} className="p-3 bg-slate-700/50"></td>
+                                        <td key={`empty-total-bottom-${i}`} className="advance-amount-total p-3"></td>
                                     ))}
 
                                     {laborAdvanceItems.map((item) => (
-                                        <td key={item.key} className="p-3 text-right text-xs bg-yellow-800/40">
+                                        <td key={item.key} className="advance-amount-total p-3 text-right text-xs">
                                             {visibleWorkers
                                                 .filter((w) => Boolean(w.id))
                                                 .reduce((sum, w) => sum + getDeductionValue(advances[w.id!], item.key), 0)
@@ -2976,7 +2940,7 @@ const AdvancePaymentPage: React.FC = () => {
             <div className="advance-input-help">
                 <span>* 방향키로 셀을 이동할 수 있습니다. (상/하/좌/우)</span>
                 <span>* 숫자를 입력하면 자동으로 합계가 계산됩니다. 입력 후 반드시 [저장] 버튼을 눌러주세요.</span>
-                <span>* <span className="text-emerald-600 font-bold">연녹색 공제 칸</span>은 숙소비·공과금 등 자동 반영된 금액입니다.</span>
+                <span>* <span className="text-emerald-600 font-bold">녹색 테두리가 있는 공제 칸</span>은 숙소비·공과금 등 자동 반영된 금액입니다.</span>
                 <span>* 직접 입력하는 공제 칸에는 음수도 입력할 수 있습니다.</span>
             </div>
         </div>
