@@ -1690,6 +1690,71 @@
     font-weight: 700;
 }
 
+.workbook-db-col-selection {
+    width: 40px;
+}
+
+.workbook-db-col-number {
+    width: 48px;
+}
+
+.workbook-db-col-type {
+    width: 84px;
+}
+
+.workbook-db-col-date {
+    width: 152px;
+}
+
+.workbook-db-col-partner {
+    width: 176px;
+}
+
+.workbook-db-col-site {
+    width: 192px;
+}
+
+.workbook-db-col-description {
+    width: 220px;
+}
+
+.workbook-db-col-amount {
+    width: 164px;
+}
+
+.workbook-db-col-year {
+    width: 92px;
+}
+
+.workbook-db-col-month {
+    width: 76px;
+}
+
+.workbook-db-col-note {
+    width: 160px;
+}
+
+.workbook-db-col-team,
+.workbook-db-col-details {
+    width: 128px;
+}
+
+.workbook-db-col-actions {
+    width: 192px;
+}
+
+.workbook-db-table tbody td {
+    overflow-wrap: anywhere;
+}
+
+.workbook-db-table .workbook-db-date-cell {
+    white-space: nowrap;
+}
+
+.workbook-db-table :is(.workbook-db-date-cell, .align-right) {
+    font-variant-numeric: tabular-nums;
+}
+
 .workbook-ledger-table {
     min-width: 1460px;
 }
