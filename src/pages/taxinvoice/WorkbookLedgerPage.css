@@ -1,3 +1,11 @@
+@media screen {
+    .workbook-ledger-page,
+    body:has(.workbook-ledger-page) > :is(.ht-portal, .swal2-container) {
+        --cy-font-family: 'CY Sidebar NanumSquare Neo', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+        --team-screen-font: var(--cy-font-family);
+    }
+}
+
 .workbook-ledger-page {
     min-height: 100%;
     background:
@@ -1687,7 +1695,7 @@
 }
 
 .workbook-ledger-table .workbook-ledger-col-date {
-    width: 100px;
+    width: 128px;
 }
 
 .workbook-ledger-table .workbook-ledger-col-partner {
@@ -1701,7 +1709,7 @@
 .workbook-ledger-table .workbook-ledger-col-transaction,
 .workbook-ledger-table .workbook-ledger-col-payment,
 .workbook-ledger-table .workbook-ledger-col-balance {
-    width: 120px;
+    width: 128px;
 }
 
 .workbook-ledger-table .workbook-ledger-col-site {
@@ -1736,27 +1744,15 @@
     width: 220px;
 }
 
-.workbook-summary-table .workbook-summary-col-issue-date {
-    width: 105px;
-}
-
+.workbook-summary-table .workbook-summary-col-issue-date,
+.workbook-summary-table .workbook-summary-col-payment-date,
 .workbook-summary-table .workbook-summary-col-amount,
+.workbook-summary-table .workbook-summary-col-tax,
 .workbook-summary-table .workbook-summary-col-total,
 .workbook-summary-table .workbook-summary-col-settled,
+.workbook-summary-table .workbook-summary-col-outstanding,
 .workbook-summary-table .workbook-summary-col-advance {
-    width: 105px;
-}
-
-.workbook-summary-table .workbook-summary-col-tax {
-    width: 90px;
-}
-
-.workbook-summary-table .workbook-summary-col-outstanding {
-    width: 110px;
-}
-
-.workbook-summary-table .workbook-summary-col-payment-date {
-    width: 105px;
+    width: 120px;
 }
 
 .workbook-summary-table .workbook-summary-col-note {
@@ -1929,26 +1925,6 @@
 
     .workbook-summary-table .workbook-summary-col-site {
         width: 190px;
-    }
-
-    .workbook-summary-table .workbook-summary-col-issue-date,
-    .workbook-summary-table .workbook-summary-col-payment-date {
-        width: 100px;
-    }
-
-    .workbook-summary-table .workbook-summary-col-amount,
-    .workbook-summary-table .workbook-summary-col-total,
-    .workbook-summary-table .workbook-summary-col-settled,
-    .workbook-summary-table .workbook-summary-col-advance {
-        width: 100px;
-    }
-
-    .workbook-summary-table .workbook-summary-col-tax {
-        width: 84px;
-    }
-
-    .workbook-summary-table .workbook-summary-col-outstanding {
-        width: 104px;
     }
 
     .workbook-summary-table .workbook-summary-col-note {
@@ -2670,7 +2646,7 @@
 }
 
 .workbook-vat-col-date {
-    width: 88px;
+    width: 128px;
 }
 
 .workbook-vat-col-period {
@@ -2693,16 +2669,10 @@
     width: 180px;
 }
 
-.workbook-vat-col-amount {
-    width: 112px;
-}
-
-.workbook-vat-col-vat {
-    width: 96px;
-}
-
+.workbook-vat-col-amount,
+.workbook-vat-col-vat,
 .workbook-vat-col-total {
-    width: 112px;
+    width: 128px;
 }
 
 .workbook-vat-col-team {
