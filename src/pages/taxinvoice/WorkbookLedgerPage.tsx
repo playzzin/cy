@@ -4303,7 +4303,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
 
     const inputColumns = useMemo<any[]>(() => [
         { data: 'transactionType', type: 'dropdown', source: ['매입', '매출'], width: 88 },
-        { data: 'date', type: 'date', dateFormat: 'YYYY-MM-DD', correctFormat: true, width: 112, wordWrap: false },
+        { data: 'date', type: 'date', dateFormat: 'YYYY-MM-DD', correctFormat: true, width: 132, wordWrap: false },
         { data: 'partnerName', type: 'autocomplete', source: partnerNames, strict: false, width: 190 },
         { data: 'siteName', type: 'autocomplete', source: siteNames, strict: false, width: 210 },
         { data: 'description', type: 'text', width: 240 },
