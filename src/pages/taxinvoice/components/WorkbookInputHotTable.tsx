@@ -1,5 +1,6 @@
 import React from 'react';
 import { HotTable } from '@handsontable/react';
+import type Handsontable from 'handsontable';
 import { registerAllModules } from 'handsontable/registry';
 import 'handsontable/dist/handsontable.full.min.css';
 
@@ -17,6 +18,15 @@ interface WorkbookInputHotTableProps {
     beforeChange: any;
     afterChange: any;
     beforeOnCellMouseDown: any;
+}
+
+function keepDateColumnWidth(this: Handsontable.Core, newWidth: number, column: number) {
+    if (this.colToProp(column) !== 'date') return;
+    const minimumWidth = this.getColumnMeta(column).width;
+    if (typeof minimumWidth === 'number' && newWidth < minimumWidth) {
+        // A drag already recorded the manual width before this hook runs.
+        return this.getPlugin('manualColumnResize').setManualSize(column, minimumWidth);
+    }
 }
 
 // Handsontable의 내장 IME 포커스 흐름을 사용해야 한글 조합 첫 글자가 보존된다.
@@ -47,6 +57,7 @@ const WorkbookInputHotTable: React.FC<WorkbookInputHotTableProps> = ({
         stretchH="all"
         fixedColumnsStart={2}
         manualColumnResize={true}
+        beforeColumnResize={keepDateColumnWidth}
         contextMenu={true}
         minSpareRows={8}
         licenseKey="non-commercial-and-evaluation"
