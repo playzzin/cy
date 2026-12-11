@@ -4303,7 +4303,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
 
     const inputColumns = useMemo<any[]>(() => [
         { data: 'transactionType', type: 'dropdown', source: ['매입', '매출'], width: 88 },
-        { data: 'date', type: 'date', dateFormat: 'YYYY-MM-DD', correctFormat: true, width: 112, wordWrap: false },
+        { data: 'date', type: 'date', dateFormat: 'YYYY-MM-DD', correctFormat: true, width: 132, wordWrap: false },
         { data: 'partnerName', type: 'autocomplete', source: partnerNames, strict: false, width: 190 },
         { data: 'siteName', type: 'autocomplete', source: siteNames, strict: false, width: 210 },
         { data: 'description', type: 'text', width: 240 },
@@ -4665,8 +4665,24 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                 미수금·미지급금은 발행일 검색 기간과 별개로 오늘까지 등록된 입금·지급을 반영하며, 완납된 건은 목록에서 제외됩니다.
             </div>
 
-            <div className="sheet-table-wrapper workbook-frozen-table-wrapper">
-                <table className="sheet-table">
+            <div className="sheet-table-wrapper workbook-frozen-table-wrapper" role="region" aria-label="매입매출 DB 목록" tabIndex={0}>
+                <table className="sheet-table workbook-db-table">
+                    <colgroup>
+                        <col className="workbook-db-col-selection" />
+                        <col className="workbook-db-col-number" />
+                        <col className="workbook-db-col-type" />
+                        <col className="workbook-db-col-date" />
+                        <col className="workbook-db-col-partner" />
+                        <col className="workbook-db-col-site" />
+                        <col className="workbook-db-col-description" />
+                        <col className="workbook-db-col-amount" span={4} />
+                        <col className="workbook-db-col-year" />
+                        <col className="workbook-db-col-month" />
+                        <col className="workbook-db-col-note" />
+                        <col className="workbook-db-col-team" />
+                        <col className="workbook-db-col-details" />
+                        <col className="workbook-db-col-actions" />
+                    </colgroup>
                     <thead>
                         <tr className="workbook-filter-row">
                             <th className="workbook-filter-spacer">
@@ -4858,7 +4874,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                             </select>
                                         ) : entry.transactionType}
                                     </td>
-                                    <td>
+                                    <td className="workbook-db-date-cell">
                                         {isEditing ? (
                                             <input
                                                 className="workbook-inline-cell-input"
