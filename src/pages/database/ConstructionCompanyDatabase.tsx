@@ -570,7 +570,7 @@ const ConstructionCompanyDatabase: React.FC<ConstructionCompanyDatabaseProps> = 
                                         />
                                     </th>
                                     <th className="px-4 py-3 text-left text-xs font-medium text-white uppercase tracking-wider border border-slate-700">
-                                        발주사/건설사
+                                        건설사
                                     </th>
                                     <th className="px-4 py-3 text-left text-xs font-medium text-white uppercase tracking-wider border border-slate-700">
                                         대표자

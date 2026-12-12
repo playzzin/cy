@@ -399,7 +399,7 @@ const ProjectDetailModal = ({ site, onClose }: { site: Site; onClose: () => void
                                         <FontAwesomeIcon icon={faHardHat} />
                                     </div>
                                     <div>
-                                        <div className="text-xs text-slate-500 font-bold uppercase">발주사</div>
+                                        <div className="text-xs text-slate-500 font-bold uppercase">건설사</div>
                                         <div className="text-slate-200 font-medium">{site.clientCompanyName || '-'}</div>
                                     </div>
                                 </div>

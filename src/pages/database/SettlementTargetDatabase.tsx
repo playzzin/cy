@@ -63,7 +63,7 @@ const EMPTY_FORM: SettlementTargetFormState = {
 export const TARGET_TYPE_OPTIONS: Array<{ value: SettlementTargetType; label: string }> = [
     { value: 'salesperson', label: '영업사원' },
     { value: 'client_contact', label: '관계자' },
-    { value: 'client_company', label: '발주사' },
+    { value: 'client_company', label: '건설사' },
     { value: 'rental_company', label: '임대사' },
     { value: 'office_staff', label: '사무실 직원' },
     { value: 'other', label: '기타' },
@@ -72,7 +72,7 @@ export const TARGET_TYPE_OPTIONS: Array<{ value: SettlementTargetType; label: st
 const TARGET_TYPE_LABELS: Record<string, string> = {
     office_income: '사무실 수입',
     rental_company: '임대사',
-    client_company: '발주사',
+    client_company: '건설사',
     client_contact: '관계자',
     other: '기타',
     salesperson: '영업사원',
@@ -416,7 +416,7 @@ const SettlementTargetDatabase: React.FC<SettlementTargetDatabaseProps> = ({ hid
                                 <tr>
                                     <th className="px-4 py-3 text-left">대상자</th>
                                     <th className="px-4 py-3 text-left">구분</th>
-                                    <th className="px-4 py-3 text-left">연결 발주사/회사</th>
+                                    <th className="px-4 py-3 text-left">연결 건설사/회사</th>
                                     <th className="px-4 py-3 text-left">연락처</th>
                                     <th className="px-4 py-3 text-left">계좌</th>
                                     <th className="px-4 py-3 text-center">증빙</th>
@@ -583,7 +583,7 @@ const SettlementTargetDatabase: React.FC<SettlementTargetDatabaseProps> = ({ hid
                                     </select>
                                 </label>
                                 <label className="block">
-                                    <span className="text-xs font-black text-slate-500">연결 발주사/회사</span>
+                                    <span className="text-xs font-black text-slate-500">연결 건설사/회사</span>
                                     <select
                                         value={formData.companyId}
                                         onChange={(event) => handleInputChange('companyId', event.target.value)}

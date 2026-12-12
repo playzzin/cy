@@ -2459,7 +2459,7 @@ export const SupportClientAllocationModal: React.FC<{
                                                             onChange={(event) => applyTargetToLine(line.id, lineType, event.target.value)}
                                                             className="w-full rounded border border-slate-200 px-2 py-1.5 text-xs font-bold outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
                                                         >
-                                                            <option value="">{lineType === 'rental_company' ? '임대사 선택' : '발주사 선택'}</option>
+                                                            <option value="">{lineType === 'rental_company' ? '임대사 선택' : '건설사 선택'}</option>
                                                             {companyOptions.map((company) => (
                                                                 <option key={company.id || company.name} value={company.id || company.name}>
                                                                     {company.name}
