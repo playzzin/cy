@@ -29,6 +29,8 @@ export interface WorkerWorkEntry {
     date: string;
     siteId?: string;
     siteName: string;
+    constructorCompanyId?: string;
+    constructorCompanyName?: string;
     clientCompanyId?: string;
     isLaborSite?: boolean;
     assignmentType?: 'corporate' | 'labor';

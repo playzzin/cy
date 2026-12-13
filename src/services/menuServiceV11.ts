@@ -19,6 +19,7 @@ import { menuConfigsEqual, mergeMenuConfigChanges } from '../utils/menuConfigCha
 import { ensureDelegatedReceiptsMenu } from '../utils/delegatedReceiptsMenu';
 import { ensureTeamPersonnelMenu } from '../utils/teamPersonnelMenu';
 import { ensureBankTransferMenu } from '../utils/bankTransferMenu';
+import { ensureTaxDeductionMenu } from '../utils/taxDeductionMenu';
 import { ensureCorporateTaxMenu } from '../utils/corporateTaxMenu';
 import { ensureAdvanceSummaryMenu } from '../utils/advanceSummaryMenu';
 import {
@@ -1174,6 +1175,7 @@ const registerLegacyMenus = (final: SiteDataType) => {
     ensureDelegatedReceiptsMenu(final);
     ensureTeamPersonnelMenu(final);
     ensureBankTransferMenu(final);
+    ensureTaxDeductionMenu(final);
     ensureCorporateTaxMenu(final);
     ensureAdvanceSummaryMenu(final);
 
