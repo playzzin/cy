@@ -59,6 +59,28 @@ it('기본 메뉴를 한 번만 등록하고 이름·경로·빈 폴더·직책 
     expect((await menuServiceV11.getMenuConfig())!.pos_leader.menu).toEqual([]);
 });
 
+it('이미 등록된 메뉴의 세무 관리에 세금공제관리를 한 번만 추가하고 이후 편집을 유지한다', async () => {
+    const first = { id: 'first', text: '프리랜서 관리', path: '/manpower/freelancer' };
+    const folder = { id: 'tax', text: '세무 관리', sub: [first] };
+    let stored: SiteDataType = {
+        pos_manager: { name: '매니저', icon: 'fa-globe', menuRegistrationVersion: 1, menu: [folder] },
+        pos_leader: { name: '팀장', icon: 'fa-users', menuRegistrationVersion: 1, menu: [] },
+    };
+    (getDoc as jest.Mock).mockImplementation(async () => ({ exists: () => true, data: () => stored }));
+    const registered = (await menuServiceV11.getMenuConfig())!;
+    expect(menuServiceV11.isMenuRegistrationPending()).toBe(true);
+    expect(registered.pos_manager.menu[0].sub).toEqual([
+        first, expect.objectContaining({ text: '세금공제관리', path: '/payroll/tax-deductions' }),
+    ]);
+    expect(registered.pos_leader.menu).toEqual([]);
+    expect(stored.pos_manager.menu[0].sub).toEqual([first]);
+    expect(setDoc).not.toHaveBeenCalled();
+    expect(runTransaction).not.toHaveBeenCalled();
+    stored = { ...registered, pos_manager: { ...registered.pos_manager, menu: [folder] } };
+    expect((await menuServiceV11.getMenuConfig())!.pos_manager.menu[0].sub).toEqual([first]);
+    expect(menuServiceV11.isMenuRegistrationPending()).toBe(false);
+});
+
 it('기존 등록 메뉴 중 전국 모드만 모집공고를 받고 관리자 삭제·다른 모드의 빈 메뉴를 보존한다', async () => {
     const site = { name: '기존 사이트', icon: 'fa-globe', menuRegistrationVersion: 1, menu: [] };
     const home = { id: 'home', text: '내 홈', path: '/dashboard3' };

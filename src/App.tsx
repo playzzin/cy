@@ -77,6 +77,7 @@ const DailyWageDraftPage = React.lazy(() => import('./pages/payroll/DailyWageDra
 const DailyWageStatementPage = React.lazy(() => import('./pages/payroll/DailyWageStatementPage'));
 const DailyAdvanceWorkbookPage = React.lazy(() => import('./pages/payroll/DailyAdvanceWorkbookPage'));
 const MonthlyWageDraftPage = React.lazy(() => import('./pages/payroll/MonthlyWageDraftPage'));
+const TaxDeductionPage = React.lazy(() => import('./pages/payroll/TaxDeductionPage'));
 const OfficeStaffPayrollPage = React.lazy(() => import('./pages/payroll/OfficeStaffPayrollPage'));
 const SupportTeamPaymentPage = React.lazy(() => import('./pages/payroll/SupportTeamPaymentPage'));
 const SupportClientSitePage = React.lazy(() => import('./pages/payroll/SupportClientSitePage'));
@@ -420,6 +421,7 @@ const App: React.FC = () => {
               <Route path="daily-wage-statement" element={<DailyWageStatementPage />} />
               <Route path="daily-advance-workbook" element={<DailyAdvanceWorkbookPage />} />
               <Route path="monthly-wage" element={<MonthlyWageDraftPage />} />
+              <Route path="tax-deductions" element={<TaxDeductionPage />} />
               <Route path="bank-transfer" element={<BankTransferPage />} />
               <Route path="monthly-wage-payment" element={<Navigate to="/payroll/wage-payment?tab=monthly" replace />} />
               <Route path="office-staff-payroll" element={<OfficeStaffPayrollPage />} />
