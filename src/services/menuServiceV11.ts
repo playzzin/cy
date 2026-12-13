@@ -19,7 +19,7 @@ import { menuConfigsEqual, mergeMenuConfigChanges } from '../utils/menuConfigCha
 import { ensureDelegatedReceiptsMenu } from '../utils/delegatedReceiptsMenu';
 import { ensureTeamPersonnelMenu } from '../utils/teamPersonnelMenu';
 import { ensureBankTransferMenu } from '../utils/bankTransferMenu';
-import { ensureTaxDeductionMenu } from '../utils/taxDeductionMenu';
+import { ensureTaxDeductionMenu, needsTaxDeductionMenu } from '../utils/taxDeductionMenu';
 import { ensureCorporateTaxMenu } from '../utils/corporateTaxMenu';
 import { ensureAdvanceSummaryMenu } from '../utils/advanceSummaryMenu';
 import {
@@ -1175,7 +1175,6 @@ const registerLegacyMenus = (final: SiteDataType) => {
     ensureDelegatedReceiptsMenu(final);
     ensureTeamPersonnelMenu(final);
     ensureBankTransferMenu(final);
-    ensureTaxDeductionMenu(final);
     ensureCorporateTaxMenu(final);
     ensureAdvanceSummaryMenu(final);
 
@@ -1195,6 +1194,7 @@ const processIncomingConfig = (incomingConfig: SiteDataType): SiteDataType => {
     if (legacy) registerLegacyMenus(final);
     registerNationRecruitmentMenu(final);
     registerAllianceInvestmentMenu(final);
+    ensureTaxDeductionMenu(final);
     removeRetiredPageMenus(final, legacy);
     Object.entries(final).forEach(([key, site]) => {
         site.menuRegistrationVersion = Math.max(site.menuRegistrationVersion || 0, MENU_REGISTRATION_VERSION);
@@ -1253,7 +1253,8 @@ const setupSnapshotListener = () => {
 
 export const menuServiceV11 = {
     isMenuRegistrationPending: (): boolean => Boolean(currentRawConfig &&
-        (!hasRegisteredMenus(currentRawConfig) || needsNationRecruitmentMenu(currentRawConfig) || needsAllianceInvestmentMenu(currentRawConfig))),
+        (!hasRegisteredMenus(currentRawConfig) || needsNationRecruitmentMenu(currentRawConfig) ||
+            needsAllianceInvestmentMenu(currentRawConfig) || needsTaxDeductionMenu(currentRawConfig))),
     subscribe: (callback: (data: SiteDataType) => void, options: MenuSubscribeOptions = {}) => {
         const listener: MenuListener = { callback, onError: options.onError };
         listeners.add(listener);
