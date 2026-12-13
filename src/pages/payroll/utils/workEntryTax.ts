@@ -6,6 +6,12 @@ export const BUSINESS_RESIDENT_TAX_RATE = 0.003;
 const TEMP_INSURANCE_PREFIX = '[4대보험]';
 const TEMP_TAX_PREFIX = '[원천세]';
 const floorWon = (value: number): number => Math.floor(toNumber(value));
+// Remove binary multiplication noise at integer boundaries (e.g. 1,600,000 × 0.009).
+// Real fractional won are still discarded, and business-income rounding is unchanged.
+const floorLaborWon = (value: number): number => {
+    const integer = Math.round(value);
+    return Math.abs(value - integer) <= Math.abs(value) * Number.EPSILON * 2 ? integer : floorWon(value);
+};
 const toNumber = (value: unknown): number => {
     if (typeof value === 'number' && Number.isFinite(value)) return value;
     if (typeof value === 'string') {
@@ -34,6 +40,8 @@ export const calculateWorkEntryTaxBreakdown = (params: {
     normalizeSiteName: (value: string | undefined) => string;
     withholdingThreshold: number;
     isInsuranceEligibleEntry?: (entry: WorkerWorkEntry) => boolean;
+    // The deduction report counts actual dates across teams before slicing the month's charges.
+    getInsuranceWorkDays?: (siteId: string, clientCompanyId: string) => number;
 }): WorkEntryTaxCalculationResult => {
     const insuranceConfig = params.payrollConfig.insuranceConfig;
     const threshold = Math.max(0, Math.floor(toNumber(insuranceConfig?.thresholdDays)));
@@ -159,7 +167,8 @@ export const calculateWorkEntryTaxBreakdown = (params: {
 
     if (params.applyInsurance && threshold > 0) {
         insuranceEligibleGroupAgg.forEach((agg, groupKey) => {
-            if (agg.manDay >= threshold) insuranceGroupKeys.add(groupKey);
+            const days = params.getInsuranceWorkDays?.(agg.siteId, agg.clientCompanyId) ?? agg.manDay;
+            if (days >= threshold) insuranceGroupKeys.add(groupKey);
         });
     }
 
@@ -233,10 +242,10 @@ export const calculateWorkEntryTaxBreakdown = (params: {
 
     const taxAdditionalLines: DeductionLine[] = [];
 
-    const pension = params.applyInsurance ? floorWon(insuranceBaseAmount * toNumber(insuranceConfig?.pensionRate)) : 0;
-    const health = params.applyInsurance ? floorWon(insuranceBaseAmount * toNumber(insuranceConfig?.healthRate)) : 0;
-    const care = params.applyInsurance ? floorWon(health * toNumber(insuranceConfig?.careRateOfHealth)) : 0;
-    const employment = params.applyInsurance ? floorWon(employmentBaseAmount * toNumber(insuranceConfig?.employmentRate)) : 0;
+    const pension = params.applyInsurance ? floorLaborWon(insuranceBaseAmount * toNumber(insuranceConfig?.pensionRate)) : 0;
+    const health = params.applyInsurance ? floorLaborWon(insuranceBaseAmount * toNumber(insuranceConfig?.healthRate)) : 0;
+    const care = params.applyInsurance ? floorLaborWon(health * toNumber(insuranceConfig?.careRateOfHealth)) : 0;
+    const employment = params.applyInsurance ? floorLaborWon(employmentBaseAmount * toNumber(insuranceConfig?.employmentRate)) : 0;
 
     if (pension > 0) taxAdditionalLines.push({ label: `${TEMP_INSURANCE_PREFIX} 국민연금`, amount: pension });
     if (health > 0) taxAdditionalLines.push({ label: `${TEMP_INSURANCE_PREFIX} 건강보험`, amount: health });
@@ -244,9 +253,9 @@ export const calculateWorkEntryTaxBreakdown = (params: {
     if (employment > 0) taxAdditionalLines.push({ label: `${TEMP_INSURANCE_PREFIX} 고용보험`, amount: employment });
 
     const isWithholdingTarget = params.applyInsurance && withholdingBaseAmount > 0;
-    const withholdingTaxBeforeCredit = isWithholdingTarget ? floorWon(withholdingBaseAmount * withholdingIncomeTaxRate) : 0;
-    const incomeTax = isWithholdingTarget ? floorWon(withholdingTaxBeforeCredit * (1 - withholdingTaxCreditRate)) : 0;
-    const residentTax = isWithholdingTarget ? floorWon(incomeTax * withholdingResidentTaxRate) : 0;
+    const withholdingTaxBeforeCredit = isWithholdingTarget ? floorLaborWon(withholdingBaseAmount * withholdingIncomeTaxRate) : 0;
+    const incomeTax = isWithholdingTarget ? floorLaborWon(withholdingTaxBeforeCredit * (1 - withholdingTaxCreditRate)) : 0;
+    const residentTax = isWithholdingTarget ? floorLaborWon(incomeTax * withholdingResidentTaxRate) : 0;
     if (incomeTax > 0) taxAdditionalLines.push({ label: `${TEMP_TAX_PREFIX} 갑근세`, amount: incomeTax });
     if (residentTax > 0) taxAdditionalLines.push({ label: `${TEMP_TAX_PREFIX} 지방세`, amount: residentTax });
 

@@ -29,6 +29,8 @@ export interface WorkerWorkEntry {
     date: string;
     siteId?: string;
     siteName: string;
+    /** Historical client for reporting, separate from the existing payroll calculation key. */
+    clientAtWork?: { id: string; name: string };
     clientCompanyId?: string;
     isLaborSite?: boolean;
     assignmentType?: 'corporate' | 'labor';
