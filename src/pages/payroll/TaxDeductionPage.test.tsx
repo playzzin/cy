@@ -13,10 +13,10 @@ jest.mock('../../services/manpowerService', () => ({ manpowerService: { getWorke
 ] } }));
 jest.mock('../../services/teamService', () => ({ teamService: { getTeams: async () => [{ id: 't', name: '시공팀' }, { id: 'u', name: '지원팀' }] } }));
 jest.mock('../../services/siteService', () => ({ siteService: { getSites: async () => [
-    { id: 's', name: '가현장', paymentMethod: '노무', constructorCompanyId: 'a' },
-    { id: 'b', name: '나현장', paymentMethod: '노무', constructorCompanyId: 'z' },
+    { id: 's', name: '가현장', paymentMethod: '노무', clientCompanyId: 'a', constructorCompanyId: 'builder' },
+    { id: 'b', name: '나현장', paymentMethod: '노무', clientCompanyId: 'z', constructorCompanyId: 'builder' },
 ] } }));
-jest.mock('../../services/companyService', () => ({ companyService: { getCompanies: async () => [{ id: 'a', name: '가건설' }, { id: 'z', name: '나건설' }] } }));
+jest.mock('../../services/companyService', () => ({ companyService: { getCompanies: async () => [{ id: 'a', name: '가건설' }, { id: 'z', name: '나건설' }, { id: 'builder', name: '별도시공사' }] } }));
 jest.mock('../../services/payrollConfigService', () => ({ payrollConfigService: { getConfigReadOnly: async () => ({
     insuranceConfig: { pensionRate: .0475, healthRate: .03595, careRateOfHealth: .1295, employmentRate: .009 },
 }) } }));
@@ -56,6 +56,21 @@ it('통합급여의 월과 팀을 이어받고 그룹, 필터와 회사 요율 �
     fireEvent.change(screen.getByPlaceholderText('이름 검색'), { target: { value: '추가' } });
     expect(screen.getByText('지원팀', { selector: 'b' })).toBeTruthy();
     expect(screen.queryByText('시공팀', { selector: 'b' })).toBeNull();
+    expect(daily).toHaveBeenCalledTimes(1);
+});
+
+it('시공사가 같아도 발주사별로 구분하고 발주사 선택을 현장별 조회에 유지한다', async () => {
+    mount();
+    await screen.findByText('발주사별');
+    const client = screen.getByRole('combobox', { name: '발주사' });
+    expect(screen.queryByText('별도시공사')).toBeNull();
+    expect(screen.getByText('가건설', { selector: 'b' })).toBeTruthy();
+    expect(screen.getByText('나건설', { selector: 'b' })).toBeTruthy();
+    fireEvent.change(client, { target: { value: 'a' } });
+    expect(screen.queryByText('나건설', { selector: 'b' })).toBeNull();
+    fireEvent.click(screen.getByText('현장별'));
+    expect(screen.getByText('가현장', { selector: 'b' })).toBeTruthy();
+    expect(screen.queryByText('나현장', { selector: 'b' })).toBeNull();
     expect(daily).toHaveBeenCalledTimes(1);
 });
 

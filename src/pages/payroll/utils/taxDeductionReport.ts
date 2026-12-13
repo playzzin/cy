@@ -8,7 +8,7 @@ import { forEachPayrollAttendance, normalizeTeamName, toNumber, type PayrollDire
 import { calculateWorkEntryTaxBreakdown } from './workEntryTax';
 
 export const MIN_DAYS = 8;
-export const GROUP_LABELS = { constructor: '건설사', site: '현장', team: '팀' } as const;
+export const GROUP_LABELS = { client: '발주사', site: '현장', team: '팀' } as const;
 export type GroupBy = keyof typeof GROUP_LABELS;
 type Identity = { id: string; name: string };
 type Source = '일보' | '확정' | '지급';
@@ -81,19 +81,23 @@ export function lastDayOfMonth(month: string): number {
     return new Date(year, number, 0).getDate();
 }
 
-// The constructor recorded at the time of work takes precedence over today's site owner.
-// A client (발주사) and a worker's employer must never be used as the constructor.
-function constructorResolver(companies: Company[]) {
+// Never infer a client from the contractor or from the worker's employer.
+function clientResolver(companies: Company[]) {
     const byId = new Map<string, Company>();
     companies.forEach(company => {
         if (company.id) byId.set(company.id, company);
         if (company.legacyId) byId.set(company.legacyId, company);
     });
-    return (id: string, name: string): Identity => {
-        const company = byId.get(id);
+    const canonicalId = (id: string) => byId.get(id)?.id || id;
+    return (entry: WorkerWorkEntry, siteClientId: string, siteClientName: string): Identity => {
+        const recordedName = text(entry.clientAtWork?.name);
+        // Older snapshots have only clientCompanyId. Keep that ID if the site has since changed.
+        const recordedId = text(entry.clientAtWork?.id ?? entry.clientCompanyId);
+        const id = canonicalId(recordedId || (!recordedName || recordedName === siteClientName ? siteClientId : ''));
+        const name = recordedName || byId.get(id)?.name || (id === canonicalId(siteClientId) ? siteClientName : '');
         return {
-            id: company?.id || id || (name ? 'name:' + name : 'no-constructor'),
-            name: name || company?.name || '건설사 미지정',
+            id: id || (name ? 'name:' + name : 'no-client'),
+            name: name || '발주사 미지정',
         };
     };
 }
@@ -103,7 +107,7 @@ export function buildDeductionReport(
     settlements: DeductionSettlement[], config: DeductionConfig,
 ): DeductionReport {
     const last = lastDayOfMonth(month);
-    const resolveConstructor = constructorResolver(companies);
+    const resolveClient = clientResolver(companies);
     const closed = new Set<string>();
     const siteDays = new Map<string, Set<string>>();
     const labor = new Map<string, LaborRow>();
@@ -118,26 +122,18 @@ export function buildDeductionReport(
         const siteInfo = directory.siteMap.get(rawId);
         const siteId = siteInfo?.id || rawId;
         if (!siteId || !worker.id || !dateInMonth(date, month, last)) { missing++; return; }
-        const clientId = text(entry.clientCompanyId ?? siteInfo?.clientCompanyId);
-        const siteKey = keyOf(worker.id, siteId, clientId);
+        const client = resolveClient(entry, text(siteInfo?.clientCompanyId), text(siteInfo?.clientCompanyName));
+        const siteKey = keyOf(worker.id, siteId, client.id);
         const days = siteDays.get(siteKey) ?? new Set<string>();
         days.add(date);
         siteDays.set(siteKey, days);
-        const builderId = text(entry.constructorCompanyId);
-        const builderName = text(entry.constructorCompanyName);
-        const siteBuilderId = text(siteInfo?.constructorCompanyId);
-        const siteBuilderName = text(siteInfo?.constructorCompanyName);
-        const constructor = resolveConstructor(
-            builderId || (!builderName || builderName === siteBuilderName ? siteBuilderId : ''),
-            builderName || (!builderId || builderId === siteBuilderId ? siteBuilderName : ''),
-        );
-        const key = keyOf(siteKey, team.id, constructor.id);
+        const key = keyOf(siteKey, team.id);
         const group: LaborRow = labor.get(key) ?? {
-            worker, team, constructor, source, days, entries: [],
+            worker, team, client, source, days, entries: [],
             site: { id: siteId, name: text(entry.siteName) || siteInfo?.name || '현장명 미지정' },
         };
         if (toNumber(entry.amount) <= 0) invalid.add(key);
-        group.entries.push({ ...entry, date, siteId, clientCompanyId: clientId });
+        group.entries.push({ ...entry, date, siteId, clientCompanyId: client.id });
         labor.set(key, group);
     }
 
@@ -161,7 +157,7 @@ export function buildDeductionReport(
         if (!row.isLabor || closed.has(row.teamId)) return;
         add({ id: row.workerId, name: row.workerName || '이름 미지정' }, { id: row.teamId, name: row.teamName || '팀 미지정' }, {
             date: row.reportDate, siteId: row.siteId, siteName: row.siteName, clientCompanyId: row.clientCompanyId,
-            constructorCompanyId: row.constructorCompanyId, constructorCompanyName: row.constructorCompanyName,
+            clientAtWork: row.clientAtWork,
             isLaborSite: true, paymentMethod: row.paymentMethod, manDay: row.manDay,
             unitPrice: toNumber(row.unitPrice), amount: row.manDay * toNumber(row.unitPrice),
         }, '일보');
@@ -170,7 +166,7 @@ export function buildDeductionReport(
     const rows: DeductionRow[] = [];
     const payrollConfig = { ...config, insuranceConfig: { ...config.insuranceConfig, thresholdDays: MIN_DAYS } };
     for (const [key, group] of labor) {
-        const { worker, team, constructor, site, days, entries, source } = group;
+        const { worker, team, client, site, days, entries, source } = group;
         if (days.size < MIN_DAYS) continue;
         if (invalid.has(key)) { missing++; continue; }
         const { statementTaxAmounts } = calculateWorkEntryTaxBreakdown({
@@ -183,7 +179,7 @@ export function buildDeductionReport(
         const tax = incomeTax + residentTax;
         const gross = Math.floor(entries.reduce((sum, entry) => sum + toNumber(entry.amount), 0));
         rows.push({
-            key, worker, team, constructor, site, source, days: days.size,
+            key, worker, team, client, site, source, days: days.size,
             dates: Array.from(new Set(entries.map(e => e.date))).sort(),
             manDay: entries.reduce((sum, e) => sum + toNumber(e.manDay), 0),
             amounts: { ...blankAmounts(), gross, pension, health, care, employment, incomeTax, residentTax, insurance, tax, deduction: insurance + tax },

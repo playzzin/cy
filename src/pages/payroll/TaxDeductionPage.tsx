@@ -13,7 +13,7 @@ import './TaxDeductionPage.css';
 
 const won = (n: number) => n.toLocaleString('ko-KR');
 const fields = Object.keys(GROUP_LABELS) as GroupBy[];
-const icons = { constructor: Building2, site: MapPin, team: Users };
+const icons = { client: Building2, site: MapPin, team: Users };
 const monthPattern = /^\d{4}-(0[1-9]|1[0-2])$/;
 const cost = (a: Amounts, rates: EmployerRates | null) => rates ? won(a.employer) : '요율 확인';
 
@@ -38,7 +38,7 @@ function WorkerDetail({ row, rates }: { row: DeductionRow; rates: EmployerRates 
     return <details className="tdm-worker">
         <summary>
             <span className="tdm-person"><b>{row.worker.name}</b><small>{row.source} 기준</small></span>
-            <span className="tdm-place">{row.constructor.name} / {row.site.name} / {row.team.name}</span>
+            <span className="tdm-place">{row.client.name} / {row.site.name} / {row.team.name}</span>
             <span>현장 {row.days}일{row.days !== row.dates.length && ' (팀 ' + row.dates.length + '일)'}</span>
             <span>노무비 {won(row.amounts.gross)}원</span>
             <strong>공제 {won(row.amounts.deduction)}원</strong><ChevronDown size={16} />
@@ -82,9 +82,9 @@ function readRate(input: string) {
 
 function DeductionResults({ report, month }: { report: DeductionReport; month: string }) {
     const [params, setParams] = useSearchParams();
-    const by = fields.find(field => field === params.get('groupBy')) ?? 'constructor';
+    const by = fields.find(field => field === params.get('groupBy')) ?? 'client';
     const filter = useMemo(() => ({
-        constructor: params.get('constructorId') ?? '', site: params.get('siteId') ?? '', team: params.get('teamId') ?? '',
+        client: params.get('clientId') ?? '', site: params.get('siteId') ?? '', team: params.get('teamId') ?? '',
     }), [params]);
     const setOption = (name: string, value: string) => {
         const next = new URLSearchParams(params);
@@ -107,7 +107,7 @@ function DeductionResults({ report, month }: { report: DeductionReport; month: s
     const options = useMemo(() => {
         const choices = (field: GroupBy) => Array.from(new Map(report.rows.map(row =>
             [row[field].id, row[field].name] as const))).sort((a, b) => a[1].localeCompare(b[1], 'ko'));
-        return { constructor: choices('constructor'), site: choices('site'), team: choices('team') };
+        return { client: choices('client'), site: choices('site'), team: choices('team') };
     }, [report.rows]);
     const rows = useMemo(() => report.rows.filter(row =>
         fields.every(key => !filter[key] || row[key].id === filter[key]) &&
@@ -154,6 +154,7 @@ function DeductionResults({ report, month }: { report: DeductionReport; month: s
             <summary><Info size={15} />산정 기준과 회사 요율 {rates ? '' : '입력 필요'}<ChevronDown size={16} /></summary>
             <div>
                 <p>근로자별로 한 달 동안 같은 현장과 발주사에서 일한 노무 일자를 셉니다. 같은 날 여러 번 일해도 하루로 세고, 팀이 바뀌면 각 팀의 노무비만 반영합니다.</p>
+                <p>근무 당시 발주사를 기준으로 묶습니다. 발주사 기록이 없으면 현장에 등록된 발주사를 사용하고, 둘 다 없으면 발주사 미지정으로 표시합니다.</p>
                 <p>확정 및 지급 팀은 저장된 근무 내역, 그 외는 현재 일보를 사용합니다. 현재 통합급여 요율로 각 현장과 팀에서 계산한 예상액이라 공수 기준의 마감액과 다를 수 있습니다.</p>
                 <p>{applied}입니다. 원천세에는 소득세와 지방소득세가 포함됩니다.</p>
                 <p>회사 부담은 근로자 보험료와 같은 금액에 아래 두 항목을 더한 추정치입니다. 급여에서 빼지 않습니다. {defaults ? '초깃값은 2026년 건설업, 150명 미만, 회사 직접 납부 기준입니다.' : '해당 연도에 적용할 요율을 직접 입력해 주세요.'}</p>

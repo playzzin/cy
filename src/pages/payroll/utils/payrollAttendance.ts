@@ -111,8 +111,7 @@ export interface PayrollAttendance {
   siteId: string;
   siteName: string;
   clientCompanyId: string;
-  constructorCompanyId: string;
-  constructorCompanyName: string;
+  clientAtWork: { id: string; name: string };
   manDay: number;
   unitPrice: number;
   isLabor: boolean;
@@ -151,9 +150,15 @@ export function forEachPayrollAttendance(
     if (!months.includes(reportYM)) return;
 
     const reportSite = siteMap.get(String(report.siteId ?? '').trim());
-    const builderId = report.constructorCompanyId?.trim();
-    const builderName = report.constructorCompanyName?.trim();
-    const hasBuilder = Boolean(builderId || builderName);
+    // DailyReport.companyId is the client (발주사). Worker.companyId is the employer.
+    const clientId = report.companyId?.trim() || '';
+    const clientName = report.companyName?.trim() || '';
+    const siteClientId = reportSite?.clientCompanyId?.trim() || '';
+    const siteClientName = reportSite?.clientCompanyName?.trim() || '';
+    const clientAtWork = {
+      id: clientId || (!clientName || clientName === siteClientName ? siteClientId : ''),
+      name: clientName || (!clientId || clientId === siteClientId ? siteClientName : ''),
+    };
     const reportTeamId = resolveTeamCanonicalId(report.teamId)
       || resolveTeamCanonicalId(allTeams.find(t => normalizeTeamName(t.name) === normalizeTeamName(report.teamName))?.id)
       || '';
@@ -198,8 +203,7 @@ export function forEachPayrollAttendance(
 
       visit({
         salaryModel,
-        constructorCompanyId: (hasBuilder ? builderId : reportSite?.constructorCompanyId) || '',
-        constructorCompanyName: (hasBuilder ? builderName : reportSite?.constructorCompanyName) || '',
+        clientAtWork,
         workerId: canonicalWorkerId || String(rw.workerId ?? '').trim(),
         workerName: String(rw.name ?? '').trim() || w.name || '',
         companyId: w.companyId || teamMap.get(resolvedTeamId)?.companyId || report.companyId || '',

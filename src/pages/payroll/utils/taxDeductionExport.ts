@@ -15,7 +15,7 @@ export async function exportTaxDeductions(
     const book = XLSX.utils.book_new();
     const addSheet = (title: string, headers: string[], data: (string | number | null)[][]) => {
         const sheet = XLSX.utils.aoa_to_sheet([headers, ...data]);
-        sheet['!cols'] = headers.map(h => ({ wch: h === '산정 방식' ? 100 : h === '근무일자' ? 70 : ['건설사', '현장', '팀', '작업자'].includes(h) ? 26 : 19 }));
+        sheet['!cols'] = headers.map(h => ({ wch: h === '산정 방식' ? 100 : h === '근무일자' ? 70 : ['발주사', '현장', '팀', '작업자'].includes(h) ? 26 : 19 }));
         sheet['!autofilter'] = { ref: sheet['!ref']! };
         for (const address of Object.keys(sheet)) {
             if (address.startsWith('!')) continue;
@@ -29,11 +29,11 @@ export async function exportTaxDeductions(
     };
     addSheet(GROUP_LABELS[field] + '별 예상', ['월', GROUP_LABELS[field], '대상 인원', ...fields],
         groupDeductions(rows, field).map(g => [month, g.item.name, g.workers, ...amounts(g.totals, rates)]));
-    addSheet('근로자별 예상', ['월', '건설사', '현장', '팀', '작업자', '근무 자료', '현장 실근로일', '해당 팀 근무일', '공수', ...fields, '근무일자'],
-        rows.map(r => [month, r.constructor.name, r.site.name, r.team.name, r.worker.name, r.source, r.days, r.dates.length, r.manDay,
+    addSheet('근로자별 예상', ['월', '발주사', '현장', '팀', '작업자', '근무 자료', '현장 실근로일', '해당 팀 근무일', '공수', ...fields, '근무일자'],
+        rows.map(r => [month, r.client.name, r.site.name, r.team.name, r.worker.name, r.source, r.days, r.dates.length, r.manDay,
             ...amounts(r.amounts, rates), r.dates.map(d => d.slice(5)).join(', ')]));
     addSheet('산정 기준', ['구분', '산정 방식'], [
-        ['급여 공제 합계', '현장 8일 이상 노무 내역의 보험료와 원천세 예상액입니다. 현재 통합급여 요율을 사용합니다.'],
+        ['급여 공제 합계', '같은 발주사·현장에서 월 8일 이상 근무한 노무 내역의 보험료와 원천세 예상액입니다. 현재 통합급여 요율을 사용합니다.'],
         ['적용 보험 요율', applied],
         ...(warning ? [['요율 확인', warning]] : []),
         ['회사 부담 예상', rates ? '근로자 보험료와 같은 금액에 고용안정 등 ' + rates.training + '%, 산재 ' + rates.accident + '%를 더합니다.' : '회사 추가 요율 미입력'],

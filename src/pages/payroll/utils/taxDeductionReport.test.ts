@@ -3,7 +3,7 @@ import { createPayrollDirectory } from './payrollAttendance';
 import { buildDeductionReport, describePayrollRates, employerDefaults, groupDeductions, summarizeDeductions, withEmployerRates } from './taxDeductionReport';
 
 const directory = createPayrollDirectory(
-    [{ id: 'w', legacyId: 'old-w', name: '동명', teamId: 't1', payType: '일급제' }, { id: 'w2', name: '동명', payType: '월급제' }] as Parameters<typeof createPayrollDirectory>[0],
+    [{ id: 'w', legacyId: 'old-w', name: '동명', teamId: 't1', payType: '일급제', companyId: 'employer', companyName: '소속회사' }, { id: 'w2', name: '동명', payType: '월급제' }] as Parameters<typeof createPayrollDirectory>[0],
     ['s1', 's2'].map(id => ({ id, name: id, legacyId: 'old-' + id, clientCompanyId: 'client', constructorCompanyId: 'builder', paymentMethod: '노무' })) as Parameters<typeof createPayrollDirectory>[1],
     [{ id: 't1', name: '가팀' }, { id: 't2', legacyId: 'old-t2', name: '나팀' }] as Parameters<typeof createPayrollDirectory>[2],
 );
@@ -20,7 +20,11 @@ const reports = (count: number, { first = 1, site = 's1', team = 't1', worker = 
         workers: [{ workerId: worker, teamId: team, manDay: units, unitPrice: price, paymentType: type }],
     } as DailyReport));
 const run = (data: DailyReport[], settlements: Parameters<typeof buildDeductionReport>[4] = []) =>
-    buildDeductionReport('2026-12', directory, data, [{ id: 'builder', name: '청연건설', code: 'B' }], settlements, config);
+    buildDeductionReport('2026-12', directory, data, [
+        { id: 'client', legacyId: 'legacy-client', name: '청연건설', code: 'A' },
+        { id: 'other', name: '이전발주사', code: 'O' },
+        { id: 'builder', name: '별도시공사', code: 'B' },
+    ], settlements, config);
 
 test('통합급여의 요율이 다른 경우 해당 연도에만 알리고 기존 설정은 유지한다', () => {
     const actual = describePayrollRates('2026-12', config.insuranceConfig);
@@ -56,36 +60,52 @@ test('구 ID도 통합하고 팀을 옮긴 작업자의 8일을 판정한 뒤에
     expect(groupDeductions(rows, 'team').map(g => [g.item.id, g.totals.gross, g.totals.pension])).toEqual([
         ['t2', 1000000, 47500], ['t1', 600000, 28500],
     ]);
-    expect(groupDeductions(rows, 'constructor')).toMatchObject([{ item: { id: 'builder', name: '청연건설' }, workers: 1 }]);
+    expect(groupDeductions(rows, 'client')).toMatchObject([{ item: { id: 'client', name: '청연건설' }, workers: 1 }]);
     expect(groupDeductions(rows, 'site')).toHaveLength(1);
     expect(summarizeDeductions(rows).workers).toBe(1);
 });
 
-test('건설사 이력을 우선하며 같은 이름의 근로자와 발주사, 팀 소속 회사를 섞지 않는다', () => {
+test('일보의 발주사를 우선하며 동명 근로자와 시공사, 소속 회사를 섞지 않는다', () => {
     const prior = reports(8, { site: 's2', worker: 'w2' }).map(report => ({
-        ...report, constructorCompanyId: 'other', constructorCompanyName: '이전건설',
+        ...report, companyId: 'other', companyName: '이전건설', constructorCompanyId: 'builder',
     }));
     const { rows } = run([...reports(8), ...prior, ...reports(8, { type: '법인' })]);
     expect(rows).toHaveLength(2);
-    expect(groupDeductions(rows, 'constructor').map(g => g.item.name).sort()).toEqual(['이전건설', '청연건설']);
+    expect(groupDeductions(rows, 'client').map(g => g.item.name).sort()).toEqual(['이전건설', '청연건설']);
     expect(summarizeDeductions(rows)).toMatchObject({ workers: 2, totals: { gross: 3200000 } });
 });
 
-test('일보에 과거 건설사의 이름만 있어도 현재 현장의 건설사 ID에 합치지 않는다', () => {
-    const history = reports(8, { worker: 'w2' }).map(report => ({ ...report, constructorCompanyName: '과거건설' }));
+test('일보에 과거 발주사 이름만 있어도 현재 현장의 발주사 ID에 합치지 않는다', () => {
+    const history = reports(8, { worker: 'w2' }).map(report => ({ ...report, companyName: '과거건설' }));
     const { rows } = run([...reports(8), ...history]);
-    expect(groupDeductions(rows, 'constructor').map(g => g.item.name).sort()).toEqual(['과거건설', '청연건설']);
+    expect(groupDeductions(rows, 'client').map(g => g.item.name).sort()).toEqual(['과거건설', '청연건설']);
+});
+
+test('동일 현장에 발주사가 바뀐 경우 서로 다른 발주사 4일씩을 더하지 않고, 같은 발주사 구 ID는 합친다', () => {
+    const first = reports(4);
+    const last = reports(4, { first: 5 });
+    const other = last.map(r => ({ ...r, companyId: 'other' }));
+    expect(run([...first, ...other])).toMatchObject({ below: 2, rows: [] });
+    const legacy = last.map(r => ({ ...r, companyId: 'legacy-client', constructorCompanyId: 'second-builder' }));
+    expect(run([...first, ...legacy]).rows).toMatchObject([{ client: { id: 'client', name: '청연건설' }, days: 8 }]);
+});
+
+test('발주사가 없으면 시공사나 근로자 소속사로 대체하지 않는다', () => {
+    const result = run(reports(8, { site: 'unknown' }).map(r => ({
+        ...r, constructorCompanyId: 'builder', constructorCompanyName: '별도시공사',
+    })));
+    expect(result.rows[0].client.name).toBe('발주사 미지정');
 });
 
 test.each<'paid' | 'confirmed'>(['paid', 'confirmed'])('마감 팀의 저장된 근무만 사용하고 변경된 일보나 중복 일보를 섞지 않는다 (%s)', runStatus => {
-    const entries = reports(8).map(r => ({ date: r.date, siteId: 's1', manDay: 1, amount: 180000, unitPrice: 180000, isLaborSite: true }));
+    const entries = reports(8).map(r => ({ date: r.date, siteId: 's1', clientCompanyId: 'other', manDay: 1, amount: 180000, unitPrice: 180000, isLaborSite: true }));
     const settlement = { runStatus, yearMonth: '2026-12', teamId: 't1', teamName: '가팀', rows: [
         { workerId: 'old-w', workerName: '기존', teamName: '가팀', paymentSnapshot: { workEntries: entries } },
         { workerId: 'w2', workerName: '동명', teamName: '가팀' },
     ] };
     const result = run([...reports(9), ...reports(8, { worker: 'w2' })], [settlement]);
     expect(result.missing).toBe(1);
-    expect(result.rows).toMatchObject([{ days: 8, worker: { id: 'w', name: '기존' }, amounts: { gross: 1440000 } }]);
+    expect(result.rows).toMatchObject([{ days: 8, client: { id: 'other', name: '이전발주사' }, worker: { id: 'w', name: '기존' }, amounts: { gross: 1440000 } }]);
 });
 
 test('단가 누락으로 8일분을 온전히 계산할 수 없으면 해당 건을 보류한다', () => {
