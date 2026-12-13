@@ -288,6 +288,12 @@ export const PayrollToolbar: React.FC<PayrollToolbarProps> = ({
                 </div>
 
                 <div className="monthly-payroll-actions ml-auto flex flex-wrap items-center justify-end gap-1.5">
+                    <a
+                        href={`/payroll/tax-deductions?${new URLSearchParams({ yearMonth: endMonth, ...(selectedTeamId ? { teamId: selectedTeamId } : {}) })}`}
+                        target="_blank" rel="noopener noreferrer"
+                        title="선택한 마지막 달의 세금공제관리 열기 (새 탭)"
+                        className="whitespace-nowrap rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-800 hover:bg-blue-100"
+                    >세금공제관리</a>
                     <span className="monthly-payroll-range whitespace-nowrap rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-600">
                         {rangeLabel || '-'} · {targetCount}명
                     </span>

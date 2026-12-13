@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { dailyReportService } from '../../../services/dailyReportService';
-import { manpowerService, Worker } from '../../../services/manpowerService';
-import { siteService, Site } from '../../../services/siteService';
-import { teamService, Team } from '../../../services/teamService';
+import { manpowerService } from '../../../services/manpowerService';
+import { siteService } from '../../../services/siteService';
+import { teamService } from '../../../services/teamService';
 import {
   payrollConfigService,
   DEFAULT_ADVANCE_ITEM_LABELS,
@@ -13,41 +13,11 @@ import { PaymentData, MonthlyAdvanceLedgerRow, DeductionBreakdown, WorkerWorkEnt
 import { STANDARD_DEDUCTION_FIELDS } from '../constants/payroll.constants';
 import { validatePayrollAccount } from '../utils/payrollAccountValidation';
 import { resolvePayrollBankCode } from '../utils/payrollBankCode';
-import { resolveReportPayType } from '../../../utils/payType';
+import { createPayrollDirectory, forEachPayrollAttendance, normalizeSalaryModelLabel, normalizeTeamName, toNumber, type PayrollAttendance } from '../utils/payrollAttendance';
 import {
   buildManualInputFromAdvanceRecord,
   pickAdvanceRecordForPayrollRow,
 } from '../utils/advanceLedgerInput';
-
-// Helper: Convert any value to number safely
-const toNumber = (value: unknown): number => {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string') {
-    const normalized = value.replace(/,/g, '').trim();
-    if (!normalized) return 0;
-    const parsed = Number(normalized);
-    return Number.isFinite(parsed) ? parsed : 0;
-  }
-  return 0;
-};
-
-// Helper: Normalize team name for comparison
-const normalizeTeamName = (value: string | undefined): string => {
-  return (value ?? '')
-    .replace(/\(.*?\)/g, '')
-    .replace(/\s+/g, '')
-    .trim();
-};
-
-const normalizeSalaryModelLabel = (value: unknown): '월급제' | '일급제' | '용역팀' | '' => {
-  const normalized = String(value ?? '').trim();
-  if (!normalized) return '';
-  const lower = normalized.toLowerCase();
-  if (normalized.includes('용역') || lower === 'service' || lower.includes('service')) return '용역팀';
-  if (normalized.includes('월급') || lower === 'monthly' || lower.includes('monthly')) return '월급제';
-  if (normalized.includes('일급') || normalized.includes('일당') || lower === 'daily' || lower.includes('daily')) return '일급제';
-  return '';
-};
 
 // Helper: Build month range [YYYY-MM, ...]
 const buildMonthRange = (rangeStart: string, rangeEnd: string): string[] => {
@@ -264,63 +234,8 @@ export const usePayrollData = (
       if (sequence !== fetchSequenceRef.current) return;
       const deductionLabelMap = buildDeductionLabelMap(config);
 
-      const workerMap = new Map<string, Worker>();
-      const workerCanonicalIdByAnyId = new Map<string, string>();
-      allWorkers.forEach((w) => {
-        const workerId = String(w.id ?? '').trim();
-        const legacyId = String(w.legacyId ?? '').trim();
-        const canonicalWorkerId = workerId || legacyId;
-        if (!canonicalWorkerId) return;
-
-        workerMap.set(canonicalWorkerId, w);
-        if (workerId) {
-          workerMap.set(workerId, w);
-          workerCanonicalIdByAnyId.set(workerId, canonicalWorkerId);
-        }
-        if (legacyId) {
-          workerMap.set(legacyId, w);
-          workerCanonicalIdByAnyId.set(legacyId, canonicalWorkerId);
-        }
-      });
-
-      const siteMap = new Map<string, Site>();
-      allSites.forEach(s => {
-        const id = (s.id ?? '').trim();
-        if (id) siteMap.set(id, s);
-        const legacyId = (s.legacyId ?? '').trim();
-        if (legacyId && !siteMap.has(legacyId)) siteMap.set(legacyId, s);
-      });
-
-      const teamMap = new Map<string, Team>();
-      const teamCanonicalIdByAnyId = new Map<string, string>();
-      allTeams.forEach((t) => {
-        const teamId = String(t.id ?? '').trim();
-        const legacyId = String(t.legacyId ?? '').trim();
-        const canonicalTeamId = teamId || legacyId;
-        if (!canonicalTeamId) return;
-
-        teamMap.set(canonicalTeamId, t);
-        if (teamId) {
-          teamMap.set(teamId, t);
-          teamCanonicalIdByAnyId.set(teamId, canonicalTeamId);
-        }
-        if (legacyId) {
-          teamMap.set(legacyId, t);
-          teamCanonicalIdByAnyId.set(legacyId, canonicalTeamId);
-        }
-      });
-
-      const resolveWorkerCanonicalId = (rawId: string | undefined | null): string => {
-        const safe = String(rawId ?? '').trim();
-        if (!safe) return '';
-        return workerCanonicalIdByAnyId.get(safe) ?? safe;
-      };
-
-      const resolveTeamCanonicalId = (rawId: string | undefined | null): string => {
-        const safe = String(rawId ?? '').trim();
-        if (!safe) return '';
-        return teamCanonicalIdByAnyId.get(safe) ?? safe;
-      };
+      const directory = createPayrollDirectory(allWorkers, allSites, allTeams);
+      const { workerMap, teamMap, resolveWorkerCanonicalId, resolveTeamCanonicalId } = directory;
 
       // 2. 월별 리포트 및 가불금 데이터 페칭
       const [endYear, endMonthNum] = endMonth.split('-');
@@ -396,24 +311,6 @@ export const usePayrollData = (
         return collected;
       };
 
-      // 3. 필터링 준비
-      const allowedTeamIds = (() => {
-        if (!selectedTeamId) return null;
-        const canonicalSelectedTeamId = resolveTeamCanonicalId(selectedTeamId);
-        const selectedTeam = allTeams.find((t) => resolveTeamCanonicalId(t.id) === canonicalSelectedTeamId);
-        const selectedTeamNamePart = normalizeTeamName(selectedTeam?.name);
-        const ids = new Set<string>(canonicalSelectedTeamId ? [canonicalSelectedTeamId] : []);
-        allTeams.forEach(team => {
-          const canonicalTeamId = resolveTeamCanonicalId(team.id);
-          const canonicalParentTeamId = resolveTeamCanonicalId(team.parentTeamId);
-          if (canonicalTeamId && canonicalParentTeamId === canonicalSelectedTeamId) ids.add(canonicalTeamId);
-          if (canonicalTeamId && selectedTeamNamePart && normalizeTeamName(team.parentTeamName) === selectedTeamNamePart) {
-            ids.add(canonicalTeamId);
-          }
-        });
-        return ids;
-      })();
-
       // 4. 집계 로직
       type WorkerAggregate = {
         workerId: string;
@@ -437,7 +334,7 @@ export const usePayrollData = (
       const workerAggregates: Record<string, WorkerAggregate> = {};
       const ledgerWorkerAggregates: Record<string, WorkerAggregate> = {};
 
-      const mergeAggregate = (bucket: Record<string, WorkerAggregate>, key: string, params: any) => {
+      const mergeAggregate = (bucket: Record<string, WorkerAggregate>, key: string, params: PayrollAttendance) => {
         if (!bucket[key]) {
           bucket[key] = {
             workerId: params.workerId,
@@ -477,6 +374,7 @@ export const usePayrollData = (
           date: params.reportDate,
           siteId: params.siteId || '',
           siteName: params.siteName,
+          clientAtWork: params.clientAtWork,
           clientCompanyId: params.clientCompanyId,
           isLaborSite: params.isLabor,
           manDay: params.manDay,
@@ -486,78 +384,11 @@ export const usePayrollData = (
         });
       };
 
-      monthlyReports.forEach(report => {
-        const reportYM = (report.date ?? '').slice(0, 7);
-        if (!months.includes(reportYM)) return;
-
-        const reportSite = siteMap.get(String(report.siteId ?? '').trim());
-        const reportTeamId = resolveTeamCanonicalId(report.teamId)
-          || resolveTeamCanonicalId(allTeams.find(t => normalizeTeamName(t.name) === normalizeTeamName(report.teamName))?.id)
-          || '';
-        const reportTeamName = report.teamName || teamMap.get(reportTeamId)?.name || '';
-
-        report.workers.forEach(rw => {
-          const canonicalWorkerId = resolveWorkerCanonicalId(rw.workerId);
-          const w = workerMap.get(canonicalWorkerId) ?? workerMap.get(String(rw.workerId ?? '').trim());
-          if (!w) return;
-          if (selectedWorkerId && canonicalWorkerId !== resolveWorkerCanonicalId(selectedWorkerId)) return;
-
-          const manDay = toNumber(rw.manDay);
-          if (manDay <= 0) return;
-
-          const salaryModel = normalizeSalaryModelLabel(resolveReportPayType(rw, w));
-          if (!salaryModel) return;
-
-          // A worker row can belong to a different team than the report header.
-          const rowTeamId = resolveTeamCanonicalId(rw.teamId);
-          const rowTeamName = String((rw as { workerTeamName?: string | null }).workerTeamName ?? '').trim();
-          const rowTeamIdByName = rowTeamName
-            ? resolveTeamCanonicalId(allTeams.find(t => normalizeTeamName(t.name) === normalizeTeamName(rowTeamName))?.id)
-            : '';
-          const workerTeamId = resolveTeamCanonicalId(w.teamId);
-          const resolvedTeamId = rowTeamId || rowTeamIdByName || reportTeamId || workerTeamId || '';
-          const resolvedTeamName =
-            (teamMap.get(resolvedTeamId)?.name ?? '').trim()
-            || rowTeamName
-            || reportTeamName
-            || (w.teamName ?? '').trim()
-            || '';
-
-          if (selectedTeamId && allowedTeamIds) {
-            if (!resolvedTeamId || !allowedTeamIds.has(resolvedTeamId)) return;
-          }
-          const safeTeamKey = resolvedTeamId || (normalizeTeamName(resolvedTeamName) ? `unresolved:${normalizeTeamName(resolvedTeamName)}` : 'no-team');
-          const unitPrice = rw.unitPrice ?? w.unitPrice ?? 0;
-          const reportPaymentMethod = String(
-            (rw as any).paymentType ?? (report as any).paymentType ?? reportSite?.paymentMethod ?? ''
-          ).trim();
-          const isLabor = reportPaymentMethod === '노무';
-
-          const baseParams = {
-            workerId: canonicalWorkerId || String(rw.workerId ?? '').trim(),
-            workerName: String(rw.name ?? '').trim() || w.name || '',
-            companyId: w.companyId || teamMap.get(resolvedTeamId)?.companyId || report.companyId || '',
-            companyName: w.companyName || teamMap.get(resolvedTeamId)?.companyName || report.companyName || '',
-            teamId: safeTeamKey,
-            teamName: resolvedTeamName,
-            month: reportYM,
-            manDay,
-            unitPrice,
-            isLabor,
-            reportDate: report.date,
-            siteName: report.siteName || reportSite?.name || '-',
-            siteId: report.siteId,
-            clientCompanyId: reportSite?.clientCompanyId || '',
-            paymentMethod: reportPaymentMethod || '-'
-          };
-
-          const resolvedModel = salaryModel;
-          const paymentKey = `${reportYM}__${baseParams.workerId}__${safeTeamKey}__${resolvedModel}`;
-          mergeAggregate(workerAggregates, paymentKey, { ...baseParams, salaryModel: resolvedModel });
-          const ledgerKey = `${reportYM}__${baseParams.workerId}__${safeTeamKey}__${resolvedModel}`;
-          mergeAggregate(ledgerWorkerAggregates, ledgerKey, { ...baseParams, salaryModel: resolvedModel });
-        });
-      });
+      forEachPayrollAttendance(monthlyReports, directory, months, row => {
+        const key = `${row.month}__${row.workerId}__${row.teamId}__${row.salaryModel}`;
+        mergeAggregate(workerAggregates, key, row);
+        mergeAggregate(ledgerWorkerAggregates, key, row);
+      }, selectedTeamId, selectedWorkerId);
 
       // 5. 최종 가공
       const processedPaymentData: PaymentData[] = [];

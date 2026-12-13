@@ -6,6 +6,7 @@ export const MENU_PATHS: { [key: string]: string } = {
     '활동 내역': '/activity',
     '팀별 가불내역': '/payroll/advance-summary',
     '국민은행 송금': '/payroll/bank-transfer',
+    '세금공제관리': '/payroll/tax-deductions',
     '노무 입금 확인': '/payroll/delegated-receipts',
     '위임금 입금 확인': '/payroll/delegated-receipts', // Previously saved menu labels remain routable.
     '도장 이미지 관리': '/settings/stamps',

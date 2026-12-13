@@ -246,6 +246,16 @@ const normalizeSettlement = (id: string, raw: Record<string, unknown>): MonthlyP
 };
 
 export const monthlyPayrollSettlementService = {
+    async getSettlementsByMonth(yearMonth: string): Promise<MonthlyPayrollSettlement[]> {
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(yearMonth)) throw new Error('조회 월을 확인해 주세요.');
+        const snapshot = await withTimeout(
+            getDocs(query(collection(db, COLLECTION_NAME), where('yearMonth', '==', yearMonth))),
+            READ_TIMEOUT_MS,
+            '월 급여 정산 조회 응답이 지연되고 있습니다.'
+        );
+        return snapshot.docs.map(item => normalizeSettlement(item.id, item.data()));
+    },
+
     async saveSettlements(
         settlements: MonthlyPayrollSettlementSaveInput[],
         actor: MonthlyPayrollSettlementActor = {},

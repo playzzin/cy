@@ -24,6 +24,7 @@ const pageNames: Record<string, string> = {
     '/database/office-staff-db': '사무직 관리',
     '/database/account-management': '계좌 관리',
     '/payroll/bank-transfer': '국민은행 송금',
+    '/payroll/tax-deductions': '세금공제관리',
     '/database/worker-input': '작업자 입력',
     '/mass-upload/daily-report-integrated': '통합 일보 등록',
     '/payroll/daily-wage-statement': '일용 노임명세서',
