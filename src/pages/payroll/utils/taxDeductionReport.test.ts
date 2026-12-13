@@ -1,6 +1,6 @@
 import type { DailyReport } from '../../../services/dailyReportService';
 import { createPayrollDirectory } from './payrollAttendance';
-import { buildDeductionReport, describePayrollRates, employerDefaults, groupDeductions, summarizeDeductions, withEmployerRates } from './taxDeductionReport';
+import { buildDeductionReport, describePayrollRates, groupDeductions, summarizeDeductions } from './taxDeductionReport';
 
 const directory = createPayrollDirectory(
     [{ id: 'w', legacyId: 'old-w', name: '동명', teamId: 't1', payType: '일급제', companyId: 'employer', companyName: '소속회사' }, { id: 'w2', name: '동명', payType: '월급제' }] as Parameters<typeof createPayrollDirectory>[0],
@@ -41,17 +41,13 @@ test('동일 날짜는 한 번만 세며 8공수로 7일을 대체하거나 현�
     expect(run(reports(8, { units: .5 })).rows[0]).toMatchObject({ days: 8, manDay: 4, amounts: { pension: 38000 } });
 });
 
-test('근로자 부담 보험과 원천세만 공제한다. 회사 요율은 급여에서 빠지지 않는다', () => {
-    const row = withEmployerRates(run(reports(8)).rows[0], employerDefaults('2026-12'));
+test('급여 공제액에는 근로자 보험료와 원천세만 포함한다', () => {
+    const row = run(reports(8)).rows[0];
     expect(row.amounts).toEqual({
         gross: 1600000, pension: 76000, health: 57520, care: 7448, employment: 14400,
         incomeTax: 10800, residentTax: 1080, insurance: 155368, tax: 11880, deduction: 167248,
-        training: 4000, accident: 56960, employer: 216328,
     });
-    const changed = withEmployerRates(row, { training: .65, accident: 3.56 });
-    expect(changed.amounts.employer - row.amounts.employer).toBe(6400);
-    expect(changed.amounts.deduction).toBe(row.amounts.deduction);
-    expect(employerDefaults('2027-01')).toBeNull();
+    expect(row.amounts.deduction).toBe(row.amounts.insurance + row.amounts.tax);
 });
 
 test('구 ID도 통합하고 팀을 옮긴 작업자의 8일을 판정한 뒤에 팀별 금액만 나눈다', () => {

@@ -23,12 +23,6 @@ export type DeductionConfig = Pick<PayrollConfig, 'insuranceConfig' | 'incomeTax
 type DeductionSettlement = Pick<MonthlyPayrollSettlement, 'runStatus' | 'yearMonth' | 'teamId' | 'teamName'> & {
     rows: Pick<MonthlyPayrollSettlement['rows'][number], 'workerId' | 'workerName' | 'teamName' | 'paymentSnapshot'>[];
 };
-export type EmployerRates = { training: number; accident: number };
-// 2026, construction, fewer than 150 employees. Allow company-specific rates in the view.
-// https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1031431095
-// https://www.law.go.kr/LSW/flDownload.do?flSeq=160835807
-export const employerDefaults = (month: string): EmployerRates | null =>
-    month.startsWith('2026-') ? { training: 0.25, accident: 3.56 } : null;
 
 const percentage = (n: number) => (n * 100).toLocaleString('ko-KR', { maximumFractionDigits: 4 }) + '%';
 export function describePayrollRates(month: string, config: DeductionConfig['insuranceConfig']) {
@@ -53,7 +47,7 @@ export function describePayrollRates(month: string, config: DeductionConfig['ins
 
 const blankAmounts = () => ({
     gross: 0, pension: 0, health: 0, care: 0, employment: 0, incomeTax: 0, residentTax: 0,
-    insurance: 0, tax: 0, deduction: 0, training: 0, accident: 0, employer: 0,
+    insurance: 0, tax: 0, deduction: 0,
 });
 export type Amounts = ReturnType<typeof blankAmounts>;
 export type DeductionRow = Record<GroupBy, Identity> & {
@@ -184,22 +178,12 @@ export function buildDeductionReport(
             key, worker, team, client, site, source, days: days.size,
             dates: Array.from(new Set(entries.map(e => e.date))).sort(),
             manDay: entries.reduce((sum, e) => sum + toNumber(e.manDay), 0),
-            amounts: { ...blankAmounts(), gross, pension, health, care, employment, incomeTax, residentTax, insurance, tax, deduction: insurance + tax },
+            amounts: { gross, pension, health, care, employment, incomeTax, residentTax, insurance, tax, deduction: insurance + tax },
         });
     }
     rows.sort((a, b) => a.worker.name.localeCompare(b.worker.name, 'ko') || a.site.name.localeCompare(b.site.name, 'ko'));
     const below = Array.from(siteDays.values()).filter(days => days.size < MIN_DAYS).length;
     return { rows, below, missing, config };
-}
-
-/** Company-only charges stay separate from the amount withheld from the worker. */
-export function withEmployerRates(row: DeductionRow, rates: EmployerRates | null): DeductionRow {
-    if (!rates) return row;
-    const { gross, insurance } = row.amounts;
-    const percent = (rate: number) => Math.floor(gross * Math.round(rate * 10000) / 1000000);
-    const training = percent(rates.training);
-    const accident = percent(rates.accident);
-    return { ...row, amounts: { ...row.amounts, training, accident, employer: insurance + training + accident } };
 }
 
 export function summarizeDeductions(rows: DeductionRow[]) {

@@ -6,8 +6,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import { getKoreanDateKey } from '../../utils/koreanBusinessDate';
 import { loadTaxDeductions } from './utils/loadTaxDeductions';
 import {
-    COLUMN_LABELS, GROUP_LABELS, MIN_DAYS, describePayrollRates, employerDefaults, groupDeductions, summarizeDeductions, withEmployerRates,
-    type Amounts, type DeductionReport, type DeductionRow, type EmployerRates, type GroupBy,
+    COLUMN_LABELS, GROUP_LABELS, MIN_DAYS, describePayrollRates, groupDeductions, summarizeDeductions,
+    type Amounts, type DeductionReport, type DeductionRow, type GroupBy,
 } from './utils/taxDeductionReport';
 import './TaxDeductionPage.css';
 
@@ -15,9 +15,8 @@ const won = (n: number) => n.toLocaleString('ko-KR');
 const fields = Object.keys(GROUP_LABELS) as GroupBy[];
 const icons = { client: Building2, site: MapPin, team: Users };
 const monthPattern = /^\d{4}-(0[1-9]|1[0-2])$/;
-const cost = (a: Amounts, rates: EmployerRates | null) => rates ? won(a.employer) : '요율 확인';
 
-function AmountDetail({ a, rates }: { a: Amounts; rates: EmployerRates | null }) {
+function AmountDetail({ a }: { a: Amounts }) {
     return (
         <dl className="tdm-breakdown">
             {[
@@ -26,15 +25,11 @@ function AmountDetail({ a, rates }: { a: Amounts; rates: EmployerRates | null })
             ].map(([title, value]) => (
                 <div key={title}><dt>{title}</dt><dd>{won(Number(value))}</dd></div>
             ))}
-            {rates && <>
-                <div className="tdm-extra"><dt>회사 고용안정 등</dt><dd>{won(a.training)}</dd></div>
-                <div className="tdm-extra"><dt>회사 산재보험</dt><dd>{won(a.accident)}</dd></div>
-            </>}
         </dl>
     );
 }
 
-function WorkerDetail({ row, rates }: { row: DeductionRow; rates: EmployerRates | null }) {
+function WorkerDetail({ row }: { row: DeductionRow }) {
     return <details className="tdm-worker">
         <summary>
             <span className="tdm-person"><b>{row.worker.name}</b><small>{row.source} 기준</small></span>
@@ -45,16 +40,13 @@ function WorkerDetail({ row, rates }: { row: DeductionRow; rates: EmployerRates 
         </summary>
         <div className="tdm-worker-info">
             <p>근무일 {row.dates.map(d => Number(d.slice(-2))).join(', ')}일 / {won(row.manDay)}공수</p>
-            <AmountDetail a={row.amounts} rates={rates} />
-            <div className="tdm-detail-totals">
-                <span>급여 공제 <b>{won(row.amounts.deduction)}원</b></span>
-                <span>회사 별도 부담 <b>{cost(row.amounts, rates)}{rates && '원'}</b></span>
-            </div>
+            <AmountDetail a={row.amounts} />
+            <div className="tdm-detail-totals">급여 공제 합계 <b>{won(row.amounts.deduction)}원</b></div>
         </div>
     </details>;
 }
 
-function ReportGroup({ group, rates }: { group: ReturnType<typeof groupDeductions>[number]; rates: EmployerRates | null }) {
+function ReportGroup({ group }: { group: ReturnType<typeof groupDeductions>[number] }) {
     const [open, setOpen] = useState(false);
     const { item, totals, entries, workers } = group;
     return <section className="tdm-group">
@@ -65,19 +57,13 @@ function ReportGroup({ group, rates }: { group: ReturnType<typeof groupDeduction
             <span><small>근로자 보험료</small>{won(totals.insurance)}</span>
             <span><small>원천세</small>{won(totals.tax)}</span>
             <strong><small>급여 공제 합계</small>{won(totals.deduction)}</strong>
-            <span className="tdm-employer"><small>회사 별도 부담</small>{cost(totals, rates)}</span>
         </button>
         {open && <div className="tdm-expanded">
-            <AmountDetail a={totals} rates={rates} />
+            <AmountDetail a={totals} />
             <div className="tdm-worker-title">근로자별 내역 <small>이름을 누르면 근무일과 항목별 금액을 볼 수 있습니다.</small></div>
-            {entries.map(row => <WorkerDetail key={row.key} row={row} rates={rates} />)}
+            {entries.map(row => <WorkerDetail key={row.key} row={row} />)}
         </div>}
     </section>;
-}
-
-function readRate(input: string) {
-    if (!/^\d{1,3}(?:\.\d{1,4})?$/.test(input) || Number(input) > 100) return null;
-    return Number(input);
 }
 
 function DeductionResults({ report, month }: { report: DeductionReport; month: string }) {
@@ -94,14 +80,6 @@ function DeductionResults({ report, month }: { report: DeductionReport; month: s
     };
     const [search, setSearch] = useState('');
     const [exportState, setExportState] = useState<'idle' | 'busy' | 'failed'>('idle');
-    const defaults = employerDefaults(month);
-    const [training, setTraining] = useState(String(defaults?.training ?? ''));
-    const [accident, setAccident] = useState(String(defaults?.accident ?? ''));
-    const rates = useMemo(() => {
-        const t = readRate(training);
-        const a = readRate(accident);
-        return t === null || a === null ? null : { training: t, accident: a };
-    }, [training, accident]);
 
     // Eligibility belongs to the whole month. Filtering must only change which shares are visible.
     const options = useMemo(() => {
@@ -112,7 +90,7 @@ function DeductionResults({ report, month }: { report: DeductionReport; month: s
     const rows = useMemo(() => report.rows.filter(row =>
         fields.every(key => !filter[key] || row[key].id === filter[key]) &&
         row.worker.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
-    ).map(row => withEmployerRates(row, rates)), [report.rows, filter, search, rates]);
+    ), [report.rows, filter, search]);
     const groups = useMemo(() => groupDeductions(rows, by), [rows, by]);
     const { totals, workers } = useMemo(() => summarizeDeductions(rows), [rows]);
     const reset = () => { setParams({ yearMonth: month, groupBy: by }, { replace: true }); setSearch(''); };
@@ -120,7 +98,7 @@ function DeductionResults({ report, month }: { report: DeductionReport; month: s
         setExportState('busy');
         try {
             const { exportTaxDeductions } = await import('./utils/taxDeductionExport');
-            await exportTaxDeductions(month, by, rows, rates, report.config.insuranceConfig);
+            await exportTaxDeductions(month, by, rows, report.config.insuranceConfig);
             setExportState('idle');
         } catch {
             setExportState('failed');
@@ -147,22 +125,15 @@ function DeductionResults({ report, month }: { report: DeductionReport; month: s
             <div className="tdm-main"><span>급여 공제 합계 <b>{workers}명</b></span><strong>{won(totals.deduction)}<small>원</small></strong></div>
             <div><span>근로자 보험료</span><strong>{won(totals.insurance)}<small>원</small></strong></div>
             <div><span>원천세</span><strong>{won(totals.tax)}<small>원</small></strong></div>
-            <div className="tdm-cost"><span>회사 별도 부담 예상</span><strong>{cost(totals, rates)}{rates && <small>원</small>}</strong></div>
         </div>
         {warning && rows.length > 0 && <p className="tdm-alert">{warning}</p>}
-        <details className="tdm-rules" open={!rates && !defaults ? true : undefined}>
-            <summary><Info size={15} />산정 기준과 회사 요율 {rates ? '' : '입력 필요'}<ChevronDown size={16} /></summary>
+        <details className="tdm-rules">
+            <summary><Info size={15} />공제 산정 기준<ChevronDown size={16} /></summary>
             <div>
                 <p>근로자별로 한 달 동안 같은 현장과 발주사에서 일한 노무 일자를 셉니다. 같은 날 여러 번 일해도 하루로 세고, 팀이 바뀌면 각 팀의 노무비만 반영합니다.</p>
                 <p>건설사는 통합DB의 현장에 등록된 발주사입니다. 현장에 발주사가 없으면 일보의 발주사를 사용합니다. 확정·지급한 급여는 저장된 발주사를 유지합니다.</p>
                 <p>확정 및 지급 팀은 저장된 근무 내역, 그 외는 현재 일보를 사용합니다. 현재 통합급여 요율로 각 현장과 팀에서 계산한 예상액이라 공수 기준의 마감액과 다를 수 있습니다.</p>
                 <p>{applied}입니다. 원천세에는 소득세와 지방소득세가 포함됩니다.</p>
-                <p>회사 부담은 근로자 보험료와 같은 금액에 아래 두 항목을 더한 추정치입니다. 급여에서 빼지 않습니다. {defaults ? '초깃값은 2026년 건설업, 150명 미만, 회사 직접 납부 기준입니다.' : '해당 연도에 적용할 요율을 직접 입력해 주세요.'}</p>
-                <div className="tdm-rate-fields">
-                    <label>고용안정 등 (%)<input type="number" min="0" max="100" step="0.0001" value={training} onChange={e => setTraining(e.target.value)} /></label>
-                    <label>산재보험 (%)<input type="number" min="0" max="100" step="0.0001" value={accident} onChange={e => setAccident(e.target.value)} /></label>
-                    <small>이 화면에서만 적용됩니다.</small>
-                </div>
                 <p>8일 미만 근무의 고용보험, 연금 소득 기준 및 현장 합산 등은 포함하지 않습니다. 실제 공제 전에는 가입 자격과 공단 고지액을 대조하세요.</p>
             </div>
         </details>
@@ -186,9 +157,9 @@ function DeductionResults({ report, month }: { report: DeductionReport; month: s
             {groups.length ? <>
                 <div className="tdm-line tdm-labels">
                     <span>{COLUMN_LABELS[by]}</span><span>인원</span><span>대상 노무비</span><span>근로자 보험료</span>
-                    <span>원천세</span><span>급여 공제 합계</span><span>회사 별도 부담</span>
+                    <span>원천세</span><span>급여 공제 합계</span>
                 </div>
-                {groups.map(group => <ReportGroup key={by + ':' + group.item.id} group={group} rates={rates} />)}
+                {groups.map(group => <ReportGroup key={by + ':' + group.item.id} group={group} />)}
             </> : <div className="tdm-message" role="status">
                 {report.rows.length ? '조회 조건에 맞는 근로자가 없습니다.' : '이 달에는 8일 이상 근무한 노무 내역이 없습니다.'}
                 {(search || fields.some(key => filter[key])) && <button className="tdm-action" type="button" onClick={reset}>전체 보기</button>}

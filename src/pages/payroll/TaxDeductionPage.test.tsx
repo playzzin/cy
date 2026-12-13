@@ -36,7 +36,7 @@ beforeEach(() => {
     daily.mockResolvedValue(records('2026-12'));
 });
 
-it('통합급여의 월과 팀을 이어받고 그룹, 필터와 회사 요율 변경에는 일보를 재조회하지 않는다', async () => {
+it('통합급여의 월과 팀을 이어받고 그룹과 필터 변경에는 일보를 재조회하지 않는다', async () => {
     mount('&teamId=t');
     await screen.findByText('가건설', { selector: 'b' });
     expect(daily).toHaveBeenCalledWith('2026-12-01', '2026-12-31');
@@ -45,9 +45,10 @@ it('통합급여의 월과 팀을 이어받고 그룹, 필터와 회사 요율 �
     fireEvent.click(screen.getByText('가상근로자'));
     expect(screen.getByText(/근무일 1, 2, 3, 4, 5, 6, 7, 8일/)).toBeTruthy();
     expect(screen.getByText('공제 167,248원')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('산재보험 (%)'), { target: { value: '4' } });
-    expect(screen.getByText('223,368원')).toBeTruthy();
-    expect(screen.getByText('공제 167,248원')).toBeTruthy();
+    fireEvent.click(screen.getByText('공제 산정 기준'));
+    expect(screen.queryByText(/회사 별도 부담|회사 고용안정|산재보험|회사 요율/)).toBeNull();
+    expect(screen.getByText('155,368', { selector: '.tdm-totals strong' })).toBeTruthy();
+    expect(screen.getByText('11,880', { selector: '.tdm-totals strong' })).toBeTruthy();
     fireEvent.click(screen.getByText('조건 초기화'));
     fireEvent.click(screen.getByText('현장별'));
     expect(screen.getByText('나현장', { selector: 'b' })).toBeTruthy();
