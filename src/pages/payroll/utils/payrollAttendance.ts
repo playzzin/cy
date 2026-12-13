@@ -150,15 +150,12 @@ export function forEachPayrollAttendance(
     if (!months.includes(reportYM)) return;
 
     const reportSite = siteMap.get(String(report.siteId ?? '').trim());
-    // DailyReport.companyId is the client (발주사). Worker.companyId is the employer.
-    const clientId = report.companyId?.trim() || '';
-    const clientName = report.companyName?.trim() || '';
+    // Match 통합DB → 현장 → 발주사. Only use the daily report when the site has no client.
     const siteClientId = reportSite?.clientCompanyId?.trim() || '';
     const siteClientName = reportSite?.clientCompanyName?.trim() || '';
-    const clientAtWork = {
-      id: clientId || (!clientName || clientName === siteClientName ? siteClientId : ''),
-      name: clientName || (!clientId || clientId === siteClientId ? siteClientName : ''),
-    };
+    const clientAtWork = siteClientId || siteClientName
+      ? { id: siteClientId, name: siteClientName }
+      : { id: report.companyId?.trim() || '', name: report.companyName?.trim() || '' };
     const reportTeamId = resolveTeamCanonicalId(report.teamId)
       || resolveTeamCanonicalId(allTeams.find(t => normalizeTeamName(t.name) === normalizeTeamName(report.teamName))?.id)
       || '';

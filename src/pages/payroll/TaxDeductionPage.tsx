@@ -6,7 +6,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { getKoreanDateKey } from '../../utils/koreanBusinessDate';
 import { loadTaxDeductions } from './utils/loadTaxDeductions';
 import {
-    GROUP_LABELS, MIN_DAYS, describePayrollRates, employerDefaults, groupDeductions, summarizeDeductions, withEmployerRates,
+    COLUMN_LABELS, GROUP_LABELS, MIN_DAYS, describePayrollRates, employerDefaults, groupDeductions, summarizeDeductions, withEmployerRates,
     type Amounts, type DeductionReport, type DeductionRow, type EmployerRates, type GroupBy,
 } from './utils/taxDeductionReport';
 import './TaxDeductionPage.css';
@@ -130,7 +130,7 @@ function DeductionResults({ report, month }: { report: DeductionReport; month: s
 
     return <>
         <div className="tdm-filters">
-            {fields.map(key => <label key={key}>{GROUP_LABELS[key]}
+            {fields.map(key => <label key={key}>{COLUMN_LABELS[key]}
                 <select value={filter[key]} onChange={e => setOption(key + 'Id', e.target.value)}>
                     <option value="">전체 {GROUP_LABELS[key]}</option>
                     {filter[key] && !options[key].some(([id]) => id === filter[key]) && <option value={filter[key]}>선택한 {GROUP_LABELS[key]} (대상 없음)</option>}
@@ -154,7 +154,7 @@ function DeductionResults({ report, month }: { report: DeductionReport; month: s
             <summary><Info size={15} />산정 기준과 회사 요율 {rates ? '' : '입력 필요'}<ChevronDown size={16} /></summary>
             <div>
                 <p>근로자별로 한 달 동안 같은 현장과 발주사에서 일한 노무 일자를 셉니다. 같은 날 여러 번 일해도 하루로 세고, 팀이 바뀌면 각 팀의 노무비만 반영합니다.</p>
-                <p>근무 당시 발주사를 기준으로 묶습니다. 발주사 기록이 없으면 현장에 등록된 발주사를 사용하고, 둘 다 없으면 발주사 미지정으로 표시합니다.</p>
+                <p>건설사는 통합DB의 현장에 등록된 발주사입니다. 현장에 발주사가 없으면 일보의 발주사를 사용합니다. 확정·지급한 급여는 저장된 발주사를 유지합니다.</p>
                 <p>확정 및 지급 팀은 저장된 근무 내역, 그 외는 현재 일보를 사용합니다. 현재 통합급여 요율로 각 현장과 팀에서 계산한 예상액이라 공수 기준의 마감액과 다를 수 있습니다.</p>
                 <p>{applied}입니다. 원천세에는 소득세와 지방소득세가 포함됩니다.</p>
                 <p>회사 부담은 근로자 보험료와 같은 금액에 아래 두 항목을 더한 추정치입니다. 급여에서 빼지 않습니다. {defaults ? '초깃값은 2026년 건설업, 150명 미만, 회사 직접 납부 기준입니다.' : '해당 연도에 적용할 요율을 직접 입력해 주세요.'}</p>
@@ -185,7 +185,7 @@ function DeductionResults({ report, month }: { report: DeductionReport; month: s
             {exportState === 'failed' && <p role="alert" className="tdm-alert">엑셀 파일을 만들지 못했습니다. 다시 시도하세요.</p>}
             {groups.length ? <>
                 <div className="tdm-line tdm-labels">
-                    <span>{GROUP_LABELS[by]}</span><span>인원</span><span>대상 노무비</span><span>근로자 보험료</span>
+                    <span>{COLUMN_LABELS[by]}</span><span>인원</span><span>대상 노무비</span><span>근로자 보험료</span>
                     <span>원천세</span><span>급여 공제 합계</span><span>회사 별도 부담</span>
                 </div>
                 {groups.map(group => <ReportGroup key={by + ':' + group.item.id} group={group} rates={rates} />)}

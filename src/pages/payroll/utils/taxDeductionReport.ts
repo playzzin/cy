@@ -8,7 +8,8 @@ import { forEachPayrollAttendance, normalizeTeamName, toNumber, type PayrollDire
 import { calculateWorkEntryTaxBreakdown } from './workEntryTax';
 
 export const MIN_DAYS = 8;
-export const GROUP_LABELS = { client: '발주사', site: '현장', team: '팀' } as const;
+export const GROUP_LABELS = { client: '건설사', site: '현장', team: '팀' } as const;
+export const COLUMN_LABELS = { ...GROUP_LABELS, client: '건설사(발주사)' };
 export type GroupBy = keyof typeof GROUP_LABELS;
 type Identity = { id: string; name: string };
 type Source = '일보' | '확정' | '지급';
@@ -94,7 +95,8 @@ function clientResolver(companies: Company[]) {
         // Older snapshots have only clientCompanyId. Keep that ID if the site has since changed.
         const recordedId = text(entry.clientAtWork?.id ?? entry.clientCompanyId);
         const id = canonicalId(recordedId || (!recordedName || recordedName === siteClientName ? siteClientId : ''));
-        const name = recordedName || byId.get(id)?.name || (id === canonicalId(siteClientId) ? siteClientName : '');
+        // SiteDatabase displays the linked company's master name, even after a rename.
+        const name = text(byId.get(id)?.name) || recordedName || (id === canonicalId(siteClientId) ? siteClientName : '');
         return {
             id: id || (name ? 'name:' + name : 'no-client'),
             name: name || '발주사 미지정',

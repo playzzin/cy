@@ -59,10 +59,10 @@ it('통합급여의 월과 팀을 이어받고 그룹, 필터와 회사 요율 �
     expect(daily).toHaveBeenCalledTimes(1);
 });
 
-it('시공사가 같아도 발주사별로 구분하고 발주사 선택을 현장별 조회에 유지한다', async () => {
+it('건설사별 탭은 현장의 발주사로 구분하고 발주사 선택을 현장별 조회에 유지한다', async () => {
     mount();
-    await screen.findByText('발주사별');
-    const client = screen.getByRole('combobox', { name: '발주사' });
+    await screen.findByText('건설사별');
+    const client = screen.getByRole('combobox', { name: '건설사(발주사)' });
     expect(screen.queryByText('별도시공사')).toBeNull();
     expect(screen.getByText('가건설', { selector: 'b' })).toBeTruthy();
     expect(screen.getByText('나건설', { selector: 'b' })).toBeTruthy();

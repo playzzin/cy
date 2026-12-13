@@ -65,25 +65,45 @@ test('구 ID도 통합하고 팀을 옮긴 작업자의 8일을 판정한 뒤에
     expect(summarizeDeductions(rows).workers).toBe(1);
 });
 
-test('일보의 발주사를 우선하며 동명 근로자와 시공사, 소속 회사를 섞지 않는다', () => {
-    const prior = reports(8, { site: 's2', worker: 'w2' }).map(report => ({
+test('통합DB 현장에 연결된 건설사를 표시하고 일보의 과거 회사명이나 시공사로 분리하지 않는다', () => {
+    const siteDirectory = createPayrollDirectory(
+        Array.from(directory.workerMap.values()),
+        [{ id: 'site', name: '노량진 고이건설', code: 'S', status: 'active', clientCompanyId: 'goi',
+            clientCompanyName: '변경 전 회사명', constructorCompanyId: 'builder', companyName: '별도시공사' }],
+        directory.allTeams,
+    );
+    const daily = reports(8, { site: 'site' }).map((r, i) => ({
+        ...r, companyId: i < 4 ? 'old-client' : 'goi', companyName: '과거 일보 회사명', constructorCompanyName: '별도시공사',
+    }));
+    const result = buildDeductionReport('2026-12', siteDirectory, daily, [
+        { id: 'goi', name: '고이건설', code: 'C', type: '건설사' },
+        { id: 'old-client', name: '이전발주사', code: 'O' },
+    ], [], config);
+    expect(result.rows).toMatchObject([{
+        site: { name: '노량진 고이건설' }, client: { id: 'goi', name: '고이건설' },
+        days: 8, amounts: { gross: 1600000, deduction: 167248 },
+    }]);
+});
+
+test('현장 정보가 없을 때만 일보의 발주사를 사용하고 동명 근로자와 시공사, 소속 회사를 섞지 않는다', () => {
+    const prior = reports(8, { site: 'deleted-site', worker: 'w2' }).map(report => ({
         ...report, companyId: 'other', companyName: '이전건설', constructorCompanyId: 'builder',
     }));
     const { rows } = run([...reports(8), ...prior, ...reports(8, { type: '법인' })]);
     expect(rows).toHaveLength(2);
-    expect(groupDeductions(rows, 'client').map(g => g.item.name).sort()).toEqual(['이전건설', '청연건설']);
+    expect(groupDeductions(rows, 'client').map(g => g.item.name).sort()).toEqual(['이전발주사', '청연건설']);
     expect(summarizeDeductions(rows)).toMatchObject({ workers: 2, totals: { gross: 3200000 } });
 });
 
-test('일보에 과거 발주사 이름만 있어도 현재 현장의 발주사 ID에 합치지 않는다', () => {
+test('일보에 과거 이름만 있어도 현재 현장에 등록된 발주사로 묶는다', () => {
     const history = reports(8, { worker: 'w2' }).map(report => ({ ...report, companyName: '과거건설' }));
     const { rows } = run([...reports(8), ...history]);
-    expect(groupDeductions(rows, 'client').map(g => g.item.name).sort()).toEqual(['과거건설', '청연건설']);
+    expect(groupDeductions(rows, 'client')).toMatchObject([{ item: { name: '청연건설' }, workers: 2 }]);
 });
 
-test('동일 현장에 발주사가 바뀐 경우 서로 다른 발주사 4일씩을 더하지 않고, 같은 발주사 구 ID는 합친다', () => {
-    const first = reports(4);
-    const last = reports(4, { first: 5 });
+test('현장 연결이 없을 때 서로 다른 일보 발주사 4일씩은 분리하고, 같은 발주사 구 ID는 합친다', () => {
+    const first = reports(4, { site: 'missing' }).map(r => ({ ...r, companyId: 'client' }));
+    const last = reports(4, { first: 5, site: 'missing' });
     const other = last.map(r => ({ ...r, companyId: 'other' }));
     expect(run([...first, ...other])).toMatchObject({ below: 2, rows: [] });
     const legacy = last.map(r => ({ ...r, companyId: 'legacy-client', constructorCompanyId: 'second-builder' }));
