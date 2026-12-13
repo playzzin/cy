@@ -8,7 +8,7 @@ const TEMP_TAX_PREFIX = '[원천세]';
 const floorWon = (value: number): number => Math.floor(toNumber(value));
 // Remove binary multiplication noise at integer boundaries (e.g. 1,600,000 × 0.009).
 // Real fractional won are still discarded, and business-income rounding is unchanged.
-const floorLaborWon = (value: number): number => {
+export const floorLaborWon = (value: number): number => {
     const integer = Math.round(value);
     return Math.abs(value - integer) <= Math.abs(value) * Number.EPSILON * 2 ? integer : floorWon(value);
 };

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Building2, Calculator, ChevronDown, Download, Info, MapPin, RefreshCw, Search, Users } from 'lucide-react';
+import { Building2, Calculator, ChevronDown, Download, MapPin, RefreshCw, Search, SlidersHorizontal, Users } from 'lucide-react';
 import MonthNavigator from '../../components/common/MonthNavigator';
 import { useAuth } from '../../contexts/AuthContext';
 import { getKoreanDateKey } from '../../utils/koreanBusinessDate';
@@ -9,6 +9,7 @@ import {
     COLUMN_LABELS, GROUP_LABELS, MIN_DAYS, describePayrollRates, groupDeductions, summarizeDeductions,
     type Amounts, type DeductionReport, type DeductionRow, type GroupBy,
 } from './utils/taxDeductionReport';
+import TaxDeductionGuide from './TaxDeductionGuide';
 import './TaxDeductionPage.css';
 
 const won = (n: number) => n.toLocaleString('ko-KR');
@@ -104,10 +105,19 @@ function DeductionResults({ report, month }: { report: DeductionReport; month: s
             setExportState('failed');
         }
     };
-    const { applied, warning } = describePayrollRates(month, report.config.insuranceConfig);
+    const [filtersOpen, setFiltersOpen] = useState(false);
+    const filterCount = fields.filter(key => filter[key]).length + Number(Boolean(search.trim()));
+    const { warning } = describePayrollRates(month, report.config.insuranceConfig);
 
     return <>
-        <div className="tdm-filters">
+        <TaxDeductionGuide month={month} report={report} rows={rows} totals={totals} workers={workers} />
+        <button className="tdm-action tdm-filter-toggle" type="button" aria-expanded={filtersOpen}
+            aria-label={filterCount ? `조회 조건 ${filterCount}개 적용 중` : '조회 조건'}
+            aria-controls="tdm-filter-fields" onClick={() => setFiltersOpen(value => !value)}>
+            <SlidersHorizontal size={15} /><span><span className="tdm-filter-prefix">조회 </span>조건</span>
+            {filterCount > 0 && <b>{filterCount}</b>}
+        </button>
+        <div className="tdm-filters" id="tdm-filter-fields">
             {fields.map(key => <label key={key}>{COLUMN_LABELS[key]}
                 <select value={filter[key]} onChange={e => setOption(key + 'Id', e.target.value)}>
                     <option value="">전체 {GROUP_LABELS[key]}</option>
@@ -127,16 +137,6 @@ function DeductionResults({ report, month }: { report: DeductionReport; month: s
             <div><span>원천세</span><strong>{won(totals.tax)}<small>원</small></strong></div>
         </div>
         {warning && rows.length > 0 && <p className="tdm-alert">{warning}</p>}
-        <details className="tdm-rules">
-            <summary><Info size={15} />공제 산정 기준<ChevronDown size={16} /></summary>
-            <div>
-                <p>근로자별로 한 달 동안 같은 현장과 발주사에서 일한 노무 일자를 셉니다. 같은 날 여러 번 일해도 하루로 세고, 팀이 바뀌면 각 팀의 노무비만 반영합니다.</p>
-                <p>건설사는 통합DB의 현장에 등록된 발주사입니다. 현장에 발주사가 없으면 일보의 발주사를 사용합니다. 확정·지급한 급여는 저장된 발주사를 유지합니다.</p>
-                <p>확정 및 지급 팀은 저장된 근무 내역, 그 외는 현재 일보를 사용합니다. 현재 통합급여 요율로 각 현장과 팀에서 계산한 예상액이라 공수 기준의 마감액과 다를 수 있습니다.</p>
-                <p>{applied}입니다. 원천세에는 소득세와 지방소득세가 포함됩니다.</p>
-                <p>8일 미만 근무의 고용보험, 연금 소득 기준 및 현장 합산 등은 포함하지 않습니다. 실제 공제 전에는 가입 자격과 공단 고지액을 대조하세요.</p>
-            </div>
-        </details>
 
         <div className="tdm-box">
             <div className="tdm-tools">
@@ -209,7 +209,8 @@ export default function TaxDeductionPage() {
                 <div className="tdm-month">
                     <MonthNavigator value={month} onChange={changeMonth}
                         valueControl={<input type="month" aria-label="근무월" value={month} onChange={e => changeMonth(e.target.value)} />} />
-                    <button className="tdm-action" type="button" onClick={() => setRevision(r => r + 1)}><RefreshCw size={15} />새로고침</button>
+                    <button className="tdm-action tdm-refresh" type="button" aria-label="새로고침" title="새로고침"
+                        onClick={() => setRevision(r => r + 1)}><RefreshCw size={16} /><span>새로고침</span></button>
                 </div>
             </header>
             {currentUser?.uid && <ReportLoader key={JSON.stringify([currentUser.uid, month, revision])} month={month} />}
