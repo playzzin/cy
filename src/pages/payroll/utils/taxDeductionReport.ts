@@ -24,7 +24,7 @@ type DeductionSettlement = Pick<MonthlyPayrollSettlement, 'runStatus' | 'yearMon
     rows: Pick<MonthlyPayrollSettlement['rows'][number], 'workerId' | 'workerName' | 'teamName' | 'paymentSnapshot'>[];
 };
 
-const percentage = (n: number) => (n * 100).toLocaleString('ko-KR', { maximumFractionDigits: 4 }) + '%';
+export const percentage = (n: number) => (n * 100).toLocaleString('ko-KR', { maximumFractionDigits: 4 }) + '%';
 export function describePayrollRates(month: string, config: DeductionConfig['insuranceConfig']) {
     // Reference only. Never replace the rates configured by payroll.
     // https://www.nps.or.kr/pnsinfo/ntpsklg/getOHAF0016M0.do?menuId=MN24001108
@@ -55,9 +55,12 @@ export type DeductionRow = Record<GroupBy, Identity> & {
     worker: Identity;
     source: Source;
     days: number;
+    siteDates: string[];
     dates: string[];
     manDay: number;
     amounts: Amounts;
+    basis: ReturnType<typeof calculateDeduction>['basis'];
+    entries: WorkerWorkEntry[];
 };
 export interface DeductionReport {
     config: DeductionConfig;
@@ -95,6 +98,24 @@ function clientResolver(companies: Company[]) {
             id: id || (name ? 'name:' + name : 'no-client'),
             name: name || '발주사 미지정',
         };
+    };
+}
+
+// The guide and report must use the same rates, eligibility and rounding.
+export function calculateDeduction(entries: WorkerWorkEntry[], days: number, config: DeductionConfig) {
+    const payrollConfig = { ...config, insuranceConfig: { ...config.insuranceConfig, thresholdDays: MIN_DAYS } };
+    const { statementTaxAmounts, taxRateSnapshot, withholdingAppliedSummary } = calculateWorkEntryTaxBreakdown({
+        workEntries: entries, payrollConfig, applyInsurance: true, applyBusinessIncome: false,
+        normalizeSiteName: normalizeTeamName, withholdingThreshold: WITHHOLDING_MAX_MAN_DAY,
+        getInsuranceWorkDays: () => days,
+    });
+    const { pension, health, care, employment, incomeTax, residentTax } = statementTaxAmounts;
+    const insurance = pension + health + care + employment;
+    const tax = incomeTax + residentTax;
+    const base = entries.reduce((sum, entry) => sum + toNumber(entry.amount), 0);
+    return {
+        amounts: { gross: Math.floor(base), pension, health, care, employment, incomeTax, residentTax, insurance, tax, deduction: insurance + tax },
+        basis: { base, rates: taxRateSnapshot, taxable: withholdingAppliedSummary?.appliedAmount ?? 0 },
     };
 }
 
@@ -160,25 +181,16 @@ export function buildDeductionReport(
     });
 
     const rows: DeductionRow[] = [];
-    const payrollConfig = { ...config, insuranceConfig: { ...config.insuranceConfig, thresholdDays: MIN_DAYS } };
     for (const [key, group] of labor) {
         const { worker, team, client, site, days, entries, source } = group;
         if (days.size < MIN_DAYS) continue;
         if (invalid.has(key)) { missing++; continue; }
-        const { statementTaxAmounts } = calculateWorkEntryTaxBreakdown({
-            workEntries: entries, payrollConfig, applyInsurance: true, applyBusinessIncome: false,
-            normalizeSiteName: normalizeTeamName, withholdingThreshold: WITHHOLDING_MAX_MAN_DAY,
-            getInsuranceWorkDays: () => days.size,
-        });
-        const { pension, health, care, employment, incomeTax, residentTax } = statementTaxAmounts;
-        const insurance = pension + health + care + employment;
-        const tax = incomeTax + residentTax;
-        const gross = Math.floor(entries.reduce((sum, entry) => sum + toNumber(entry.amount), 0));
+        const { amounts, basis } = calculateDeduction(entries, days.size, config);
         rows.push({
-            key, worker, team, client, site, source, days: days.size,
+            key, worker, team, client, site, source, days: days.size, siteDates: Array.from(days).sort(),
             dates: Array.from(new Set(entries.map(e => e.date))).sort(),
             manDay: entries.reduce((sum, e) => sum + toNumber(e.manDay), 0),
-            amounts: { gross, pension, health, care, employment, incomeTax, residentTax, insurance, tax, deduction: insurance + tax },
+            amounts, basis, entries,
         });
     }
     rows.sort((a, b) => a.worker.name.localeCompare(b.worker.name, 'ko') || a.site.name.localeCompare(b.site.name, 'ko'));

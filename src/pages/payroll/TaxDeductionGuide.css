@@ -1,0 +1,64 @@
+.tdg-guide {
+    margin: auto; padding: 0; width: min(650px, calc(100vw - 24px)); max-width: none;
+    max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px);
+    border: none; border-radius: 16px; background: white; color: #233956;
+    box-shadow: 0 16px 72px #0c23473d; font-size: 14px;
+}
+.tdg-guide[open] { display: flex; flex-direction: column; }
+.tdg-guide::backdrop { background: rgb(10 26 52 / 48%); }
+.tdg-guide > header { display: flex; align-items: center; gap: 10px; padding: 12px 14px 6px 22px; }
+.tdg-guide h2 { margin: 0; color: #152d50; font-weight: 800; font-size: 19px; letter-spacing: -.035em; }
+.tdg-guide header span { color: #58708c; font-weight: 600; font-size: 13px; }
+.tdg-guide header button {
+    margin-left: auto; flex: none; display: grid; place-items: center;
+    width: 40px; height: 40px; border-radius: 10px; background: #f0f4fa;
+}
+.tdg-tabs { display: flex; padding: 0 18px; border-bottom: 1px solid #d9e3f0; }
+.tdg-tabs button {
+    flex: 1; min-height: 42px; font-size: 14px; font-weight: 650; color: #52647c;
+    border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.tdg-tabs button[aria-pressed=true] { color: #164ea9; border-color: #1859c0; font-weight: 800; }
+.tdg-tabs button:hover, .tdg-guide header button:hover { background: #eff5ff; }
+.tdg-body {
+    overflow-y: auto; overscroll-behavior: contain; padding: 18px 22px 24px;
+    height: min(60vh, 565px); line-height: 1.6; word-break: keep-all; overflow-wrap: anywhere;
+}
+.tdg-body:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; }
+.tdg-body h3 { margin: 18px 0 6px; color: #173761; font-size: 16px; font-weight: 750; }
+.tdg-body p, .tdg-body dl, .tdg-body ul { margin: 6px 0; }
+.tdg-body ul { padding-left: 18px; list-style: disc; }
+.tdg-body li + li { margin-top: 5px; }
+.tdg-body .tdg-note { margin-top: 0; padding: 10px 13px; border-radius: 9px; background: #eff5ff; color: #19498c; }
+.tdg-body a { display: inline-flex; align-items: center; gap: 4px; margin-right: 14px; min-height: 32px; font-weight: 650; color: #1859ae; text-decoration: underline; text-underline-offset: 3px; }
+.tdg-total { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 12px 16px; border-radius: 12px; background: #edf4ff; color: #174697; font-weight: 650; }
+.tdg-total strong { font-size: 21px; letter-spacing: -.025em; }
+.tdg-total p { margin: 0; width: 100%; font-size: 13px; font-weight: 500; }
+.tdg-glossary div, .tdg-calcs div { display: grid; gap: 4px 14px; padding: 9px 0; border-bottom: 1px solid #e4eaf2; }
+.tdg-glossary div { grid-template-columns: 64px minmax(0, 1fr); }
+.tdg-body dt, .tdg-select { font-weight: 700; }
+.tdg-body dd { margin: 0; }
+.tdg-select { display: block; }
+.tdg-select select {
+    display: block; width: 100%; min-width: 0; background: white; text-overflow: ellipsis; font-size: 14px;
+    margin: 5px 0 10px; border: 1px solid #c3d2e7; padding: 8px; min-height: 42px; border-radius: 8px;
+}
+.tdg-days { border-radius: 9px; background: #f2f6fb; padding: 0 10px; }
+.tdg-days summary, .tdg-days div { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; padding: 8px 0; }
+.tdg-days summary { min-height: 42px; color: #164ea9; font-weight: 650; }
+.tdg-days div { border-top: 1px solid #dce6f2; font-size: 13px; }
+.tdg-days b { margin-left: auto; }
+.tdg-calcs div { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.tdg-calcs small { display: block; font-size: 13px; color: #52647b; font-weight: 500; }
+.tdg-calcs dd { font-weight: 750; }
+.tdg-calcs div:last-child { color: #164ea9; border-bottom: 0; }
+@media (max-width: 570px) {
+    .tdg-body { padding: 12px 14px 20px; height: 72dvh; }
+    .tdg-guide > header { padding: 8px 8px 4px 14px; gap: 6px; }
+    .tdg-guide h2 { font-size: 17px; }
+    .tdg-tabs { padding: 0 8px; }
+    .tdg-select select { font-size: 16px; }
+    .tdg-total { padding: 9px 10px; }
+    .tdg-glossary div { grid-template-columns: 1fr; }
+    .tdg-calcs div { column-gap: 6px; }
+}
