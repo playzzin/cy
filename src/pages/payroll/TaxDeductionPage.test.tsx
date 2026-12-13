@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import TaxDeductionPage from './TaxDeductionPage';
 import { monthlyPayrollSettlementService } from '../../services/monthlyPayrollSettlementService';
@@ -30,6 +30,13 @@ const records = (month: string) => ['s', 'b'].flatMap((siteId, i) => Array.from(
 function mount(extra = '') {
     return render(<MemoryRouter initialEntries={['/payroll/tax-deductions?yearMonth=2026-12' + extra]}><TaxDeductionPage /></MemoryRouter>);
 }
+beforeAll(() => {
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+    HTMLDialogElement.prototype.close = function () {
+        this.removeAttribute('open');
+        this.dispatchEvent(new Event('close'));
+    };
+});
 beforeEach(() => {
     jest.clearAllMocks();
     settlements.mockResolvedValue([]);
@@ -45,7 +52,9 @@ it('통합급여의 월과 팀을 이어받고 그룹과 필터 변경에는 일
     fireEvent.click(screen.getByText('가상근로자'));
     expect(screen.getByText(/근무일 1, 2, 3, 4, 5, 6, 7, 8일/)).toBeTruthy();
     expect(screen.getByText('공제 167,248원')).toBeTruthy();
-    fireEvent.click(screen.getByText('공제 산정 기준'));
+    fireEvent.click(screen.getByRole('button', { name: '설명' }));
+    expect(screen.getByRole('dialog', { name: '공제 산정 기준' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '설명 닫기' }));
     expect(screen.queryByText(/회사 별도 부담|회사 고용안정|산재보험|회사 요율/)).toBeNull();
     expect(screen.getByText('155,368', { selector: '.tdm-totals strong' })).toBeTruthy();
     expect(screen.getByText('11,880', { selector: '.tdm-totals strong' })).toBeTruthy();
@@ -104,4 +113,61 @@ it('월을 바꾸면 전월 금액과 늦은 응답이 다음 월을 덮지 않�
     expect(daily).toHaveBeenLastCalledWith('2026-11-01', '2026-11-30');
     expect(screen.queryByText('가건설', { selector: 'b' })).toBeNull();
     expect(screen.getByText(/이 달에는 8일/)).toBeTruthy();
+});
+
+it('설명은 현재 필터의 근무 내역과 여섯 공제 항목을 그대로 보여주고 재조회하지 않는다', async () => {
+    mount('&teamId=t');
+    const toggle = await screen.findByRole('button', { name: /조회 조건/ });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: '설명' }));
+    const guide = within(screen.getByRole('dialog'));
+    expect(guide.getByText('167,248원')).toBeTruthy();
+    fireEvent.click(guide.getByRole('button', { name: '계산 과정' }));
+    expect(guide.getAllByRole('option')).toHaveLength(1);
+    expect(guide.getByText('근무 내역 8건')).toBeTruthy();
+    for (const value of ['76,000', '57,520', '7,448', '14,400', '400,000', '24,000', '10,800', '1,080']) {
+        expect(guide.getByText(value + '원', { selector: 'dd' })).toBeTruthy();
+    }
+    expect(guide.getByText('167,248원')).toBeTruthy();
+    fireEvent.click(guide.getByRole('button', { name: '공식 근거' }));
+    expect(guide.getByText(/12.95%.*13.14%/)).toBeTruthy();
+    expect(guide.getByRole('link', { name: /국민연금공단/ }).getAttribute('href')).toMatch(/^https:\/\/www\.nps\.or\.kr\//);
+    fireEvent.click(guide.getByRole('button', { name: '설명 닫기' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect((screen.getByRole('combobox', { name: '팀' }) as HTMLSelectElement).value).toBe('t');
+    expect(daily).toHaveBeenCalledTimes(1);
+});
+
+it('근로자를 바꾸면 해당 행의 금액으로 설명하고 빈 달의 예시는 실제 합계와 분리한다', async () => {
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: '설명' }));
+    fireEvent.click(screen.getByRole('button', { name: '계산 과정' }));
+    const picker = screen.getByRole('combobox', { name: '근로자별 계산 내역' });
+    fireEvent.change(picker, { target: { value: '1' } });
+    expect(screen.getByText('2,400,000원', { selector: '.tdg-days b' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '설명 닫기' }));
+    fireEvent.click(screen.getByLabelText('이전 달'));
+    await screen.findByText(/이 달에는 8일/);
+    fireEvent.click(screen.getByRole('button', { name: '설명' }));
+    fireEvent.click(screen.getByRole('button', { name: '계산 과정' }));
+    expect(screen.getByText(/예시를 보여 드립니다/)).toBeTruthy();
+    expect(screen.getByText('0', { selector: '.tdm-main strong' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: '엑셀 저장' }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('조회 조건으로 한 팀만 남겨도 자격을 판단한 현장 전체 날짜와 그 팀의 노무비를 구분한다', async () => {
+    const entries = records('2026-12').filter(row => row.siteId === 's')
+        .map((row, index) => ({ ...row, teamId: index < 5 ? 't' : 'u' }));
+    daily.mockResolvedValueOnce(entries);
+    mount('&teamId=u');
+    fireEvent.click(await screen.findByRole('button', { name: '설명' }));
+    fireEvent.click(screen.getByRole('button', { name: '계산 과정' }));
+    const guide = within(screen.getByRole('dialog'));
+    expect(guide.getByText(/현장 8일 · 이 팀 3일/)).toBeTruthy();
+    expect(guide.getByText(/1, 2, 3, 4, 5, 6, 7, 8일입니다/)).toBeTruthy();
+    expect(guide.getByText('600,000원', { selector: '.tdg-days b' })).toBeTruthy();
+    expect(guide.getByText('150,000원', { selector: 'dd' })).toBeTruthy();
+    expect(guide.getAllByRole('option')).toHaveLength(1);
 });

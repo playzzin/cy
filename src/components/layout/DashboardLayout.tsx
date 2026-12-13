@@ -679,9 +679,10 @@ const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) =>
     };
     const isMemoFullBleedPage = location.pathname === '/memos';
     const isAdvancePaymentPage = location.pathname === '/payroll/advance-payment';
-    const isWorkbookLedgerFullBleedPage = [
+    const isPayrollFullBleedPage = [
         '/payroll/workbook-ledger',
         '/payroll/workbook-ledger-dawon',
+        '/payroll/tax-deductions',
     ].includes(location.pathname);
     const dailyReportTab = location.pathname === '/reports/daily'
         ? new URLSearchParams(location.search).get('tab')
@@ -698,7 +699,7 @@ const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) =>
     ].includes(location.pathname);
     const mainContentClassName = [
         location.pathname === siteModeDashboardPath ? 'cheongyeon-main' : '',
-        isMemoFullBleedPage || isWorkbookLedgerFullBleedPage || isAdvancePaymentPage || location.pathname === '/tools/excel-converter' ? 'page-full-bleed' : '',
+        isMemoFullBleedPage || isPayrollFullBleedPage || isAdvancePaymentPage || location.pathname === '/tools/excel-converter' ? 'page-full-bleed' : '',
         location.pathname === '/jeonkuk/recruitment' ? 'page-full-bleed page-nation-recruitment' : '',
         location.pathname === INVESTMENT_PATH ? 'page-full-bleed page-alliance-investment' : '',
         isDailyReportListPage || isAdvancePaymentPage ? 'page-contained-scroll' : '',
