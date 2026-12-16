@@ -26,6 +26,20 @@ it('모바일 축소와 스크롤 컨테이너를 벗어나 원본 A4 크기로 
     expect(element.style.transform).toBe('scale(.3)');
 });
 
+it('서명 준비 중 순서가 달라지면 다른 작업자의 칸에 서명을 넣지 않는다', async () => {
+    const element = document.createElement('div');
+    element.innerHTML = '<img src="data:image/png;base64,YQ=="/><img src="data:image/png;base64,Yg=="/>';
+    const clone = element.cloneNode(true) as HTMLElement;
+    const [first, second] = Array.from(clone.querySelectorAll('img'));
+    clone.replaceChildren(second, first);
+    capture.mockImplementationOnce(async (_, options) => options.onclone(document, clone));
+    try {
+        await expect(captureCertificateImage(element)).rejects.toThrow('문서 이미지가 변경');
+    } finally {
+        clone.remove();
+    }
+});
+
 it('직인 다운로드가 실패하면 도장 없는 이미지를 공유하지 않는다', async () => {
     const element = document.createElement('div');
     element.innerHTML = '<img src="https://example.invalid/stamp.png" alt="직인" />';

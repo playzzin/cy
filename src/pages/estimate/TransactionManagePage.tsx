@@ -18,7 +18,7 @@ import {
     EstimateDraft, DocumentType, formatCurrency
 } from '../../utils/estimateUtils';
 import { 
-    TitleComponent, InfoTableComponent, AmountBarComponent 
+    TitleComponent, InfoTableComponent, AmountBarComponent, EstimateViewButtons
 } from '../../components/estimate/EstimateSharedComponents';
 import { TransactionTable } from '../../components/estimate/TransactionTable';
 import { RentalTransactionTable } from '../../components/estimate/RentalTransactionTable';
@@ -53,6 +53,7 @@ const parseMoneyInput = (value: string): number => {
 
 const TransactionManagePage: React.FC = () => {
     const [draft, setDraft] = useState<EstimateDraft>(() => getEmptyDraft('transaction'));
+    const [showDocument, setShowDocument] = useState(false);
     const [estimates, setEstimates] = useState<Estimate[]>([]);
     const [myCompany, setMyCompany] = useState<CompanyZod | null>(null);
 
@@ -222,7 +223,14 @@ const TransactionManagePage: React.FC = () => {
             });
         }
         setDraft(empty);
+        setShowDocument(true);
         setLastRentalGeneration(null);
+    };
+
+    const openTransaction = (transaction: Estimate) => {
+        setDraft({ ...getEmptyDraft('transaction'), ...transaction, items: transaction.items || [] });
+        setLastRentalGeneration(null);
+        setShowDocument(true);
     };
 
     const saveTransaction = async () => {
@@ -265,7 +273,10 @@ const TransactionManagePage: React.FC = () => {
                 await estimateService.deleteEstimate(id);
                 Swal.fire('삭제됨', '거래명세표가 삭제되었습니다.', 'success');
                 loadData();
-                if (draft.id === id) resetPage();
+                if (draft.id === id) {
+                    resetPage();
+                    setShowDocument(false);
+                }
             } catch (e) { Swal.fire('오류', '삭제 중 문제가 발생했습니다.', 'error'); }
         }
     };
@@ -367,50 +378,53 @@ const TransactionManagePage: React.FC = () => {
     };
 
     return (
-        <div className="flex flex-col h-screen overflow-hidden bg-slate-50 font-sans text-slate-900" style={{ '--estimate-font-size-offset': '2pt', '--estimate-table-padding-offset': '1px', '--estimate-table-row-offset': '4px' } as React.CSSProperties}>
+        <div className="flex h-[calc(100dvh-var(--header-height,60px)-24px)] flex-col overflow-hidden bg-slate-50 font-sans text-slate-900 xl:h-screen" style={{ '--estimate-font-size-offset': '2pt', '--estimate-table-padding-offset': '1px', '--estimate-table-row-offset': '4px' } as React.CSSProperties}>
             <style>{PRINT_STYLES}</style>
             
-            <header className="flex flex-wrap gap-3 flex-none items-center justify-between border-b bg-white px-6 py-4 shadow-sm z-30 print:hidden">
-                <div className="flex items-center gap-3">
+            <header className="flex flex-wrap gap-2 flex-none items-center justify-between border-b bg-white p-2 shadow-sm z-30 xl:gap-3 xl:px-6 xl:py-4 print:hidden">
+                <div className={`${showDocument ? 'hidden' : 'flex'} items-center gap-3 md:flex`}>
                     <div className="flex h-10 w-10 items-center justify-center rounded-xl shadow-lg bg-teal-600">
                         <FontAwesomeIcon icon={faClipboardList} className="text-lg text-white" />
                     </div>
                     <div>
                         <h1 className="text-[19px] font-black tracking-tight text-slate-900 leading-tight">거래명세표 관리</h1>
-                        <p className="text-[13px] font-bold text-slate-400 tracking-wider uppercase">Transaction Management</p>
+                        <p className="hidden text-[13px] font-bold text-slate-400 tracking-wider uppercase md:block">Transaction Management</p>
                     </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <div className="flex overflow-hidden rounded-xl border-2 border-slate-200 bg-white">
-                            <button onClick={() => setTransactionMode('standard')} className={`px-3 py-2.5 text-[15px] font-black transition-all ${!isRentalTransaction ? 'bg-slate-900 text-white' : 'text-slate-500 hover:bg-slate-50'}`}>
+                <div className="w-full md:w-auto">
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                        <div className={`${showDocument ? 'flex' : 'hidden'} overflow-hidden rounded-xl border-2 border-slate-200 bg-white xl:flex`}>
+                            <button onClick={() => setTransactionMode('standard')} className={`px-2 py-2.5 text-sm xl:px-3 xl:text-[15px] font-black transition-all ${!isRentalTransaction ? 'bg-slate-900 text-white' : 'text-slate-500 hover:bg-slate-50'}`}>
                                 일반
                             </button>
-                            <button onClick={() => setTransactionMode('rental')} className={`px-3 py-2.5 text-[15px] font-black transition-all ${isRentalTransaction ? 'bg-amber-600 text-white' : 'text-slate-500 hover:bg-slate-50'}`}>
+                            <button onClick={() => setTransactionMode('rental')} className={`px-2 py-2.5 text-sm xl:px-3 xl:text-[15px] font-black transition-all ${isRentalTransaction ? 'bg-amber-600 text-white' : 'text-slate-500 hover:bg-slate-50'}`}>
                                 임대
                             </button>
                         </div>
-                        <button onClick={() => resetPage('standard')} className="inline-flex items-center gap-2 rounded-xl border-2 border-slate-200 bg-white px-4 py-2.5 text-[15px] font-black text-slate-600 hover:border-teal-500 hover:text-teal-600 transition-all hover:shadow-md">
+                        <button onClick={() => resetPage('standard')} className={`${showDocument ? 'hidden' : 'inline-flex'} xl:inline-flex items-center gap-2 rounded-xl border-2 border-slate-200 bg-white px-4 py-2.5 text-[15px] font-black text-slate-600 hover:border-teal-500 hover:text-teal-600 transition-all hover:shadow-md`}>
                             <FontAwesomeIcon icon={faPlus} /> 새 명세표
                         </button>
-                        <button onClick={() => resetPage('rental')} className="inline-flex items-center gap-2 rounded-xl border-2 border-amber-200 bg-amber-50 px-4 py-2.5 text-[15px] font-black text-amber-700 hover:bg-amber-600 hover:text-white transition-all hover:shadow-md">
+                        <button onClick={() => resetPage('rental')} className={`${showDocument ? 'hidden' : 'inline-flex'} xl:inline-flex items-center gap-2 rounded-xl border-2 border-amber-200 bg-amber-50 px-4 py-2.5 text-[15px] font-black text-amber-700 hover:bg-amber-600 hover:text-white transition-all hover:shadow-md`}>
                             <FontAwesomeIcon icon={faPlus} /> 임대 명세표
                         </button>
-                        <button onClick={handleExcelDownload} className="inline-flex items-center gap-2 rounded-xl border-2 border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[15px] font-black text-emerald-700 hover:bg-emerald-600 hover:text-white transition-all hover:shadow-md">
+                        <button onClick={handleExcelDownload} className={`${showDocument ? 'inline-flex' : 'hidden'} xl:inline-flex items-center gap-1 xl:gap-2 rounded-xl border-2 border-emerald-200 bg-emerald-50 px-2 py-2.5 text-sm xl:px-4 xl:text-[15px] font-black text-emerald-700 hover:bg-emerald-600 hover:text-white transition-all hover:shadow-md`}>
                             <FontAwesomeIcon icon={faFileExcel} /> 엑셀 다운로드
                         </button>
-                        <button onClick={saveTransaction} disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-slate-900 text-white px-6 py-2.5 text-[15px] font-black hover:bg-teal-600 disabled:opacity-50 shadow-xl transition-all active:scale-95">
+                        <button onClick={saveTransaction} disabled={saving} className={`${showDocument ? 'inline-flex' : 'hidden'} xl:inline-flex items-center gap-1 xl:gap-2 rounded-xl bg-slate-900 text-white px-2 py-2.5 text-sm xl:px-6 xl:text-[15px] font-black hover:bg-teal-600 disabled:opacity-50 shadow-xl transition-all active:scale-95`}>
                             <FontAwesomeIcon icon={saving ? faSpinner : faSave} spin={saving} /> {saving ? '저장 중...' : (draft.id ? '명세표 수정' : '명세표 저장')}
                         </button>
                     </div>
                 </div>
             </header>
 
-            <SupplierInfoPanel draft={draft} updateDraft={updateDraft} disabled={loading || saving} />
+            <EstimateViewButtons documentLabel="명세표" showDocument={showDocument} onChange={setShowDocument} />
+            <div className={`${showDocument ? 'block' : 'hidden'} shrink-0 xl:block print:hidden`}>
+                <SupplierInfoPanel draft={draft} updateDraft={updateDraft} disabled={loading || saving} />
+            </div>
 
-            <div className="flex flex-1 overflow-hidden">
-                <aside className="w-[340px] flex-none bg-white border-r flex flex-col print:hidden shadow-[4px_0_10px_rgba(0,0,0,0.02)]">
+            <div className="flex min-h-0 flex-1 overflow-hidden">
+                <aside className={`${showDocument ? 'hidden' : 'flex'} w-full flex-none bg-white border-r flex-col xl:flex xl:w-[340px] print:hidden shadow-[4px_0_10px_rgba(0,0,0,0.02)]`}>
                     <div className="p-5 border-b bg-slate-50/50 space-y-4">
                         <div className="relative group">
                             <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 text-[12px] group-focus-within:text-teal-500 transition-colors" />
@@ -444,7 +458,7 @@ const TransactionManagePage: React.FC = () => {
                         ) : filteredTransactions.map(e => {
                             const status = STATUS_CONFIG[e.status || 'draft'];
                             return (
-                                <div key={e.id} onClick={() => setDraft({ ...getEmptyDraft('transaction'), ...e, items: e.items || [] })} className={`group relative p-4 rounded-2xl border-2 transition-all cursor-pointer hover:shadow-lg active:scale-[0.98] ${draft.id === e.id ? 'bg-teal-50 border-teal-500 shadow-teal-100/50' : 'bg-white border-slate-50 hover:border-slate-200'}`}>
+                                <div key={e.id} onClick={() => openTransaction(e)} className={`group relative p-4 rounded-2xl border-2 transition-all cursor-pointer hover:shadow-lg active:scale-[0.98] ${draft.id === e.id ? 'bg-teal-50 border-teal-500 shadow-teal-100/50' : 'bg-white border-slate-50 hover:border-slate-200'}`}>
                                     <div className="flex items-start justify-between mb-2">
                                         <h3 className={`text-[17px] font-black leading-tight flex-1 pr-6 ${draft.id === e.id ? 'text-teal-900' : 'text-slate-800'}`}>{e.projectName || e.title || '제목 없음'}</h3>
                                         <button onClick={ev => deleteTransaction(e.id!, ev)} className="opacity-0 group-hover:opacity-100 absolute top-3 right-3 w-8 h-8 flex items-center justify-center rounded-xl bg-rose-50 text-rose-500 hover:bg-rose-500 hover:text-white transition-all shadow-sm"><FontAwesomeIcon icon={faTrash} className="text-[11px]" /></button>
@@ -471,11 +485,11 @@ const TransactionManagePage: React.FC = () => {
                     </div>
                 </aside>
 
-                <main className="flex-1 overflow-auto bg-slate-50/50 flex flex-col min-w-0 print:block print:overflow-visible print:bg-white print:p-0 print:m-0 no-scrollbar">
-                    <div className="flex-1 flex flex-col items-center p-6 print:p-0">
+                <main className={`${showDocument ? 'flex' : 'hidden'} flex-1 overflow-auto bg-slate-50/50 flex-col min-w-0 xl:flex print:block print:overflow-visible print:bg-white print:p-0 print:m-0 no-scrollbar`}>
+                    <div className="flex-1 flex flex-col items-center p-1.5 xl:p-6 print:p-0">
                         {isRentalTransaction && (
-                            <section className="mb-6 w-full max-w-[96rem] rounded-2xl border border-amber-200 bg-white p-5 shadow-sm print:hidden">
-                                <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+                            <section className="order-last mt-4 w-full max-w-[96rem] rounded-2xl border border-amber-200 bg-white p-3 shadow-sm xl:order-first xl:mt-0 xl:mb-6 xl:p-5 print:hidden">
+                                <div className="flex flex-wrap items-end justify-between gap-4">
                                     <div className="min-w-0">
                                         <div className="flex items-center gap-2">
                                             <h2 className="text-[18px] font-black text-slate-900">임대거래자재</h2>
@@ -494,7 +508,7 @@ const TransactionManagePage: React.FC = () => {
                                         )}
                                     </div>
 
-                                    <div className="grid w-full grid-cols-2 gap-3 md:grid-cols-6 xl:w-auto xl:min-w-[980px]">
+                                    <div className="grid min-w-0 flex-auto basis-[980px] grid-cols-2 gap-3 md:grid-cols-3 min-[1760px]:grid-cols-6">
                                         <label className="col-span-2 md:col-span-1">
                                             <span className="mb-1 block text-[14px] font-black text-slate-500">임대 품목</span>
                                             <select
@@ -553,7 +567,7 @@ const TransactionManagePage: React.FC = () => {
                                                 className="h-10 w-full rounded-lg border border-slate-200 px-3 text-right text-[17px] font-bold outline-none focus:border-amber-500"
                                             />
                                         </label>
-                                        <div className="flex items-end gap-2">
+                                        <div className="col-span-2 flex items-end gap-2 md:col-span-1 [&>button]:px-1">
                                             <button
                                                 onClick={() => setRentalSettingsOpen(open => !open)}
                                                 className="h-10 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-[15px] font-black text-slate-600 transition hover:border-amber-400 hover:text-amber-700"
@@ -609,7 +623,7 @@ const TransactionManagePage: React.FC = () => {
                                 )}
                             </section>
                         )}
-                        <div className="mx-auto w-full max-w-[96rem] bg-white p-8 shadow-2xl shadow-slate-200/50 border border-slate-200 rounded-[2rem] print:border-none print:shadow-none print:p-0 print:max-w-none print:rounded-none">
+                        <div className="mx-auto w-full max-w-[96rem] bg-white p-2 shadow-2xl shadow-slate-200/50 border border-slate-200 rounded-xl xl:p-8 xl:rounded-[2rem] print:border-none print:shadow-none print:p-0 print:max-w-none print:rounded-none">
                             <TitleComponent text={isRentalTransaction ? '임 대 거 래 명 세 표' : '거 래 명 세 표'} logoUrl={logoUrl} />
                             <InfoTableComponent draft={draft} isEdit={true} updateDraft={updateDraft} />
                             <AmountBarComponent subtotal={subtotal} totalAmt={total} taxAmt={tax} isTransaction={true} draft={draft} />
