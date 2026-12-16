@@ -16,6 +16,8 @@ import {
   faArrowDown,
   faArrowUp,
   faCalendarAlt,
+  faChevronLeft,
+  faChevronRight,
   faCopy,
   faDownload,
   faEdit,
@@ -26,6 +28,7 @@ import {
   faUsers,
 } from '@fortawesome/free-solid-svg-icons';
 import { buildDailyAdvanceStatementRows, buildStatementRecruiterFeeKey, buildStatementRecruiterFeeValueMap, buildStatementRecruiterFeeDateMap, createDailyAdvanceRowResolver, getReportAmountForEntry } from '../../utils/dailyAdvanceStatement';
+import { shiftYearMonth } from '../../components/common/MonthNavigator';
 import { dailyReportService } from '../../services/dailyReportService';
 import {
   dailyAdvanceWorkbookProfileService,
@@ -1049,6 +1052,53 @@ const getCurrentMonth = (): string => {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 };
 
+const WorkbookMonthPicker = ({ month, disabled, onChange }: {
+  month: string;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) => {
+  const [year, setYear] = useState(Number(month.slice(0, 4)));
+  const select = (next: string) => {
+    setYear(Number(next.slice(0, 4)));
+    onChange(next);
+  };
+  const shortcutClass = 'h-9 min-w-9 rounded-md px-2 font-bold text-slate-600 hover:bg-blue-50 hover:text-blue-700';
+  return (
+    <fieldset disabled={disabled} className="col-span-2 min-w-0 text-sm xl:col-span-1">
+      <legend className="mb-2 font-bold text-[#4A452A]">
+        조회월 <span aria-live="polite" className="ml-1 text-blue-700">{month.slice(0, 4)}년 {Number(month.slice(-2))}월</span>
+      </legend>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1">
+          <button type="button" aria-label="이전 연도" className={shortcutClass} disabled={year <= 1000} onClick={() => setYear(year - 1)}>
+            <FontAwesomeIcon icon={faChevronLeft} />
+          </button>
+          <span className="font-bold text-slate-700">{year}년</span>
+          <button type="button" aria-label="다음 연도" className={shortcutClass} disabled={year >= 9999} onClick={() => setYear(year + 1)}>
+            <FontAwesomeIcon icon={faChevronRight} />
+          </button>
+          <button type="button" className={shortcutClass} onClick={() => select(shiftYearMonth(getCurrentMonth(), -1))}>전달</button>
+          <button type="button" className={shortcutClass} onClick={() => select(getCurrentMonth())}>이달</button>
+        </div>
+        <div className="grid min-w-0 flex-1 basis-[456px] grid-cols-6 gap-1 md:grid-cols-12">
+          {Array.from({ length: 12 }, (_, index) => {
+            const value = `${year}-${String(index + 1).padStart(2, '0')}`;
+            return (
+              <button type="button" key={value} aria-label={`${index + 1}월`} aria-pressed={value === month}
+                onClick={() => select(value)}
+                className={`h-9 rounded-md font-bold ${value === month
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'bg-slate-50 text-slate-700 hover:bg-blue-50 hover:text-blue-700'}`}>
+                {index + 1}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </fieldset>
+  );
+};
+
 const monthToPeriod = (month: string): { startDate: string; endDate: string; lastDay: number } => {
   const [yearRaw, monthRaw] = String(month ?? '').split('-');
   const year = Number(yearRaw);
@@ -1580,7 +1630,9 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
     };
   }, [applyRandomGoyunjungBackground, isGoyunjungMode, loadGoyunjungImagePaths]);
 
+  const loadSequence = useRef(0);
   const loadData = useCallback(async () => {
+    const request = ++loadSequence.current;
     setLoading(true);
     setLoadErrorMessage('');
     setLoadWarningMessage('');
@@ -1614,6 +1666,7 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
         profileRowsPromise,
         statementRecruiterFeeRowsPromise,
       ]);
+      if (request !== loadSequence.current) return;
 
       const nextStatementRecruiterFeeValues =
         buildStatementRecruiterFeeValueMap(statementRecruiterFeeRows);
@@ -1652,6 +1705,7 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
         }
       }
 
+      if (request !== loadSequence.current) return;
       const nextProfiles: Record<string, DailyAdvanceWorkbookProfile> = {};
       profileRows.forEach((profile) => {
         const workerId = String(profile.workerId ?? '').trim();
@@ -1713,11 +1767,13 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
       setStatementRecruiterFeeDates(buildStatementRecruiterFeeDateMap(statementRecruiterFeeRows));
       setLoadWarningMessage(warnings.join(' '));
     } catch (error) {
+      if (request !== loadSequence.current) return;
+      setEntries([]);
       console.error('Failed to load daily advance workbook data:', error);
       const message = error instanceof Error ? error.message : String(error ?? '');
       setLoadErrorMessage(`대납출력부 데이터를 불러오는 중 오류가 발생했습니다.${message ? ` (${message})` : ''}`);
     } finally {
-      setLoading(false);
+      if (request === loadSequence.current) setLoading(false);
     }
   }, [month, statementPreview, servicePreview]);
 
@@ -1729,8 +1785,9 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
     });
   }, [entries]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     void loadData();
+    return () => { loadSequence.current += 1; };
   }, [loadData]);
 
   useEffect(() => {
@@ -3631,19 +3688,11 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
         </div>
 
         <div className={filterPanelClassName}>
-          <div className="grid gap-4 sm:grid-cols-[160px_160px_1fr]">
-            <label className="space-y-2 text-sm">
-              <div className="font-bold text-[#4A452A]">조회월</div>
-              <input
-                type="month"
-                value={month}
-                onChange={(event) => setMonth(event.target.value)}
-                disabled={copyingTab !== null}
-                className="w-full rounded-md border border-[#d7cfb5] px-3 py-2 outline-none focus:border-[#948A54]"
-              />
-            </label>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3 xl:grid-cols-[minmax(0,1fr)_160px_auto]">
+            <WorkbookMonthPicker month={month} onChange={setMonth}
+              disabled={copyingTab !== null || savingProfiles || savingStatementRecruiterFees} />
 
-            <label className="space-y-2 text-sm">
+            <label className="min-w-0 space-y-2 text-sm">
               <div className="font-bold text-[#4A452A]">일자</div>
               <input
                 type="date"
