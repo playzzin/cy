@@ -633,7 +633,7 @@ const TransactionManagePage: React.FC = () => {
                                 <TransactionTable draft={draft} itemsWithCalc={itemsWithCalc} isEdit={true} updateItem={updateItem} setDraft={setDraft} />
                             )}
                             <div
-                                className="mt-6 p-6 border-2 border-dashed border-slate-200 rounded-2xl text-center font-black text-slate-400 text-[19px] tracking-widest uppercase"
+                                className="mt-6 p-6 border border-dashed border-slate-200 rounded-2xl text-center font-black text-slate-400 text-[19px] tracking-widest uppercase"
                                 style={{ textAlign: 'center' }}
                             >
                                 위 금액을 정히 영수(청구)함

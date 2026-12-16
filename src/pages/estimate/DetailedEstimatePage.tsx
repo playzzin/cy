@@ -1946,7 +1946,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                 <textarea
                                     value={draft.scopeNotes}
                                     onChange={(event) => updateDraft('scopeNotes', event.target.value)}
-                                    className="min-h-[220px] w-full resize-y rounded-2xl border-2 border-slate-100 bg-slate-50/50 p-5 text-[14px] leading-relaxed text-slate-700 outline-none transition-all focus:border-indigo-500"
+                                    className="min-h-[220px] w-full resize-y rounded-2xl border border-slate-200 bg-slate-50/50 p-5 text-[14px] leading-relaxed text-slate-700 outline-none transition-all focus:border-indigo-500"
                                 />
                             </div>
                         </div>
