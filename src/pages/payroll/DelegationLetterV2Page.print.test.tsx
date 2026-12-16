@@ -19,8 +19,8 @@ jest.mock('./SignatureGeneratorPage', () => () => null);
 jest.mock('../../components/common/YearMonthPicker', () => ({YearMonthPicker:() => null}));
 jest.mock('html2canvas', () => jest.fn());
 
-it.each([20,21])('%s명의 위임자를 페이지당 최대 20명으로 출력한다', async count => {
-    const workers = Array.from({length:count},(_,i) => ({id:`test-${i}`,name:`검증작업자${String(i+1).padStart(2,'0')}`,address:'테스트시 테스트구 테스트로 100, 검증아파트 100동 100호',unitPrice:200000}));
+const openLetter = async (count: number, signatureUrl?: string) => {
+    const workers = Array.from({length:count},(_,i) => ({id:`test-${i}`,name:`검증작업자${String(i+1).padStart(2,'0')}`,address:'테스트시 테스트구 테스트로 100, 검증아파트 100동 100호',unitPrice:200000,signatureUrl}));
     (siteService.getSites as jest.Mock).mockResolvedValue([{id:'test-site',name:'검증현장'}]);
     (teamService.getTeams as jest.Mock).mockResolvedValue([]);
     (manpowerService.getWorkers as jest.Mock).mockResolvedValue(workers);
@@ -35,6 +35,11 @@ it.each([20,21])('%s명의 위임자를 페이지당 최대 20명으로 출력�
     fireEvent.click(sitePicker);
     fireEvent.click(await screen.findByRole('option',{name:'검증현장'}));
     await waitFor(() => expect(container.querySelectorAll('.delegation-letter-page').length).toBe(Math.ceil(count/20)));
+    return container;
+};
+
+it.each([20,21])('%s명의 위임자를 페이지당 최대 20명으로 출력한다', async count => {
+    const container = await openLetter(count);
     const pages = container.querySelectorAll('.delegation-letter-page');
     expect(pages[0].querySelectorAll('.delegation-workers-table tbody tr').length).toBe(20);
     expect(pages[pages.length-1].querySelectorAll('.delegation-workers-table tbody tr').length).toBe(count === 20 ? 20 : 1);
@@ -46,4 +51,26 @@ it.each([20,21])('%s명의 위임자를 페이지당 최대 20명으로 출력�
     }
 });
 
-jest.mock('../../components/SecureSignature', () => ({ __esModule: true, default: () => null }));
+jest.mock('../../components/SecureSignature', () => ({
+    __esModule: true,
+    default: ({ src }: { src: string }) => src === 'pending'
+        ? <span role="status">서명 확인 중</span>
+        : <span role="alert">서명 확인 실패</span>,
+}));
+
+it.each([['pending', '불러오는 중'], ['error', '열람 권한']])('서명 상태가 %s이면 복사와 인쇄를 보류한다', async (state, message) => {
+    const notify = jest.spyOn(window, 'alert').mockImplementation(() => undefined);
+    const print = jest.spyOn(window, 'print').mockImplementation(() => undefined);
+    try {
+        await openLetter(1, state);
+        fireEvent.click(screen.getByRole('button', { name: '이미지 복사' }));
+        fireEvent.click(screen.getByRole('button', { name: '인쇄' }));
+        expect(print).not.toHaveBeenCalled();
+        expect(notify).toHaveBeenCalledTimes(2);
+        expect(notify).toHaveBeenNthCalledWith(1, expect.stringContaining(message));
+        expect(notify).toHaveBeenNthCalledWith(2, expect.stringContaining(message));
+    } finally {
+        notify.mockRestore();
+        print.mockRestore();
+    }
+});

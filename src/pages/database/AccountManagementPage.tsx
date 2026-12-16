@@ -45,6 +45,7 @@ import {
 } from '../../services/primaryAccountService';
 import { hasAccountHolderNameMismatch } from '../../utils/accountHolderName';
 import { saveLaborStatementDefaults } from '../../utils/payrollLaborStatementDefaults';
+import { normalizeHexColor } from '../../utils/color';
 
 type AccountTab = 'overview' | 'workers' | 'teams' | 'companies' | 'custom';
 type CustomCategory = AccountDirectory['category'];
@@ -286,6 +287,12 @@ const MONTHLY_WAGE_LABEL = '\uC6D4\uAE09\uC81C';
 const OTHER_WAGE_LABEL = '\uBBF8\uBD84\uB958';
 const CHEONGYEON_KEYWORD = '청연';
 const isCheongyeonText = (value: unknown) => normalizeText(value).includes(CHEONGYEON_KEYWORD);
+
+const teamEdge = (color?: string | null): React.CSSProperties | undefined => {
+    const stripe = normalizeHexColor(color, '');
+    // Inset keeps the first column aligned and preserves missing/hidden row backgrounds.
+    return stripe ? { boxShadow: `inset 3px 0 0 ${stripe}` } : undefined;
+};
 
 const getTeamTypeOrder = (type?: string | null) => {
     const normalized = normalizeText(type) || '미지정';
@@ -2411,7 +2418,7 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
                                                                     key={worker.id || `${section.key}-${group.key}-${worker.name}`}
                                                                     className={rowClassName}
                                                                 >
-                                                                    <td className="px-4 py-3 align-top">
+                                                                    <td className="px-4 py-3 align-top" style={teamEdge(teamById.get(group.key)?.color)}>
                                                                         <div className="font-semibold text-slate-900">{group.teamName}</div>
                                                                         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
                                                                             <span className={`inline-flex items-center rounded-full px-2.5 py-1 font-semibold ${getTeamTypeBadgeClass(group.teamType)}`}>
@@ -2592,9 +2599,9 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
                                             <table className="min-w-full text-sm">
                                                 <thead className="bg-slate-900 text-xs uppercase text-white">
                                                     <tr>
-                                                        <th className="px-4 py-3 text-left">팀명</th>
-                                                        <th className="px-4 py-3 text-left">소속사</th>
-                                                        <th className="px-4 py-3 text-left">팀장</th>
+                                                        <th className="min-w-28 px-4 py-3 text-left">팀명</th>
+                                                        <th className="min-w-32 px-4 py-3 text-left">소속사</th>
+                                                        <th className="min-w-24 px-4 py-3 text-left">팀장</th>
                                                         <th className="px-4 py-3 text-left">은행</th>
                                                         <th className="px-4 py-3 text-left">계좌번호</th>
                                                         <th className="px-4 py-3 text-left">예금주</th>
@@ -2614,7 +2621,7 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
                                                         const isHiddenRow = isManuallyHidden;
                                                         return (
                                                             <tr key={team.id} className={`align-top ${isHiddenRow ? 'bg-slate-50 text-slate-500' : ''}`}>
-                                                                <td className="px-4 py-3">
+                                                                <td className="px-4 py-3" style={teamEdge(team.color)}>
                                                                     <div className="font-semibold text-slate-900">{team.name}</div>
                                                                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                                                                         <span>{team.memberCount || 0}명</span>
