@@ -6,7 +6,7 @@
     align-items: center;
     margin: 4px 0 6px;
     padding-block: 10px;
-    border-bottom: 2.5px solid #000;
+    border-bottom: 1px solid #000;
 }
 
 .estimate-document-heading > img {
@@ -67,22 +67,56 @@
     pointer-events: none;
 }
 
+/* The frame owns the outside edge. On collapsed tables a hidden perimeter
+   suppresses the adjacent cell lines, including totals and merged cells. */
+.estimate-form-frame {
+    --estimate-line: #e2e8f0;
+    border: 1px solid var(--estimate-line);
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.estimate-form-frame > table {
+    border-collapse: collapse;
+    border-style: hidden;
+}
+
+.estimate-form-frame :is(th, td) {
+    border: 1px solid var(--estimate-line);
+}
+
+.estimate-items {
+    overflow-x: auto;
+    margin-bottom: 12px;
+}
+
 .estimate-supplier { container: supplier / inline-size; }
-.estimate-amount-bar { container: amounts / inline-size; }
+.estimate-amount-bar {
+    container: amounts / inline-size;
+    margin-bottom: 8px;
+}
 
 @container supplier (max-width: 500px) {
     .estimate-supplier td { padding-inline: 4px !important; }
 }
 
 @media screen {
+    /* Narrow layouts use CSS grid. Use a single gap instead of touching borders. */
     @container supplier (max-width: 409px) {
         .estimate-supplier colgroup { display: none; }
-        .estimate-supplier table, .estimate-supplier tbody { display: block; }
+        .estimate-supplier table { display: block; }
+        .estimate-supplier tbody {
+            display: grid;
+            gap: 1px;
+            background-color: var(--estimate-line);
+        }
         .estimate-supplier tr {
             display: grid;
+            gap: 1px;
             grid-template-columns: max(72px, 24%) minmax(0, 1fr);
         }
         .estimate-supplier td {
+            border: 0;
             min-width: 0;
             height: auto !important;
             align-content: center;
@@ -96,10 +130,13 @@
         .estimate-amount-bar table, .estimate-amount-bar tbody { display: block; }
         .estimate-amount-bar tr {
             display: grid;
+            gap: 1px;
+            background-color: var(--estimate-line);
             grid-template-columns: repeat(4, minmax(0, 1fr));
             height: auto !important;
         }
         .estimate-amount-bar td {
+            border: 0;
             padding-inline: 4px !important;
             align-content: center;
             overflow-wrap: anywhere;

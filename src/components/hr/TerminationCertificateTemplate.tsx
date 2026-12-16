@@ -1,5 +1,6 @@
 import React, { forwardRef, useMemo } from 'react';
 import styled, { createGlobalStyle } from 'styled-components';
+import '../common/DocumentTable.css';
 import { format } from 'date-fns';
 import { Company } from '../../services/companyService';
 import { Worker } from '../../services/manpowerService';
@@ -57,7 +58,7 @@ const PrintContainer = styled.div`
     left: 8mm;
     right: 8mm;
     bottom: 8mm;
-    border: 0.5px solid #eee;
+    border: 1px solid #eee;
     pointer-events: none;
   }
 
@@ -123,12 +124,10 @@ const SectionHeader = styled.h2`
   }
 `;
 
-const DocTable = styled.table`
+const DocTable = styled.table.attrs({ className: 'document-grid' })`
   width: 100%;
-  border-collapse: collapse;
+  --document-line-color: #ccc;
   margin-bottom: 5px;
-  border-top: 2px solid #000;
-  border-bottom: 1px solid #000;
 
   @media print {
     margin-bottom: 2px;
@@ -137,7 +136,6 @@ const DocTable = styled.table`
 
 const Th = styled.th`
   background: #f8f8f8;
-  border: 1px solid #ccc;
   padding: 10px;
   font-weight: 500;
   font-size: 0.95rem;
@@ -153,7 +151,6 @@ const Th = styled.th`
 `;
 
 const Td = styled.td`
-  border: 1px solid #ccc;
   padding: 10px 15px;
   font-size: 0.95rem;
   vertical-align: middle;
