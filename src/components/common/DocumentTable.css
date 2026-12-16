@@ -1,0 +1,13 @@
+/* Draw each edge once, including in html2canvas, which paints collapsed
+   borders of neighbouring cells independently. */
+table.document-grid {
+    border-collapse: separate;
+    border-spacing: 0;
+    border: 1px solid var(--document-line-color, #111);
+    border-width: 1px 0 0 1px;
+}
+
+table.document-grid > :is(thead, tbody, tfoot) > tr > :is(th, td) {
+    border: 1px solid var(--document-line-color, #111);
+    border-width: 0 1px 1px 0;
+}

@@ -1,4 +1,5 @@
 import SecureSignature from '../../components/SecureSignature';
+import '../../components/common/DocumentTable.css';
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { captureA4DocumentImage } from '../../utils/a4DocumentImage';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -761,7 +762,6 @@ const DelegationLetterV2Page: React.FC = () => {
                     .delegation-workers-table {
                         width: 100%;
                         table-layout: fixed;
-                        border-collapse: collapse;
                         page-break-inside: auto;
                     }
                     .delegation-workers-table thead { display: table-header-group; }
@@ -1486,15 +1486,12 @@ const DelegationLetterV2Page: React.FC = () => {
 
                         .delegation-meta-table {
                             width: 100%;
-                            border-collapse: collapse;
-                            border: 1.5px solid #111;
                             margin-bottom: 2mm;
                             font-size: 11px;
                         }
 
                         .delegation-meta-table th,
                         .delegation-meta-table td {
-                            border: 1px solid #111;
                             padding: 1.6mm 2mm;
                             vertical-align: middle;
                         }
@@ -1508,7 +1505,7 @@ const DelegationLetterV2Page: React.FC = () => {
 
                         .delegation-section-title {
                             display: inline-block;
-                            border: 1.5px solid #111;
+                            border: 1px solid #111;
                             padding: 0.7mm 2.8mm;
                             font-size: 11px;
                             font-weight: 700;
@@ -1518,8 +1515,6 @@ const DelegationLetterV2Page: React.FC = () => {
 
                         .delegation-mandatary-table {
                             width: 100%;
-                            border-collapse: collapse;
-                            border: 1.5px solid #111;
                             font-size: 11px;
                         }
 
@@ -1534,7 +1529,7 @@ const DelegationLetterV2Page: React.FC = () => {
                         }
 
                         .delegation-body-paragraph {
-                            border: 1.5px solid #111;
+                            border: 1px solid #111;
                             padding: 1.5mm 3mm;
                             margin-bottom: 3mm;
                             text-align: justify;
@@ -1572,7 +1567,6 @@ const DelegationLetterV2Page: React.FC = () => {
                         .delegation-workers-table {
                             width: 100%;
                             table-layout: fixed;
-                            border-collapse: collapse;
                         }
 
                         .delegation-workers-table th,
@@ -1645,7 +1639,7 @@ const DelegationLetterV2Page: React.FC = () => {
                                             <>
                                                 <h2 className="delegation-title">위 임 장</h2>
 
-                                                <table className="delegation-meta-table">
+                                                <table className="document-grid delegation-meta-table">
                                                     <tbody>
                                                         <tr>
                                                             <th>현장명</th>
@@ -1659,28 +1653,28 @@ const DelegationLetterV2Page: React.FC = () => {
                                                 {/* Mandatary Info */}
                                                 <div className="mb-[3mm]">
                                                     <div className="delegation-section-title">수임인 (노무비를 수령할 자)</div>
-                                                    <table className="delegation-mandatary-table">
+                                                    <table className="document-grid delegation-mandatary-table">
                                                         <tbody>
-                                                            <tr className="border-b border-black">
-                                                                <th className="border-r border-black bg-[#f3f2ef] p-1.5 w-20 text-center font-bold">성 명</th>
-                                                                <td className="border-r border-black p-1.5 relative w-40 text-center font-bold tracking-[0.2em] text-[13px]">
+                                                            <tr>
+                                                                <th className="bg-[#f3f2ef] p-1.5 w-20 text-center font-bold">성 명</th>
+                                                                <td className="p-1.5 relative w-40 text-center font-bold tracking-[0.2em] text-[13px]">
                                                                     <span className="block text-center pr-7">{mandataryInfo?.name}</span>
                                                                     <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] tracking-normal">(인)</span>
                                                                 </td>
-                                                                <th className="border-r border-black bg-[#f3f2ef] p-1.5 w-24 text-center font-bold">주민등록번호</th>
+                                                                <th className="bg-[#f3f2ef] p-1.5 w-24 text-center font-bold">주민등록번호</th>
                                                                 <td className="p-1.5 text-center font-bold tracking-wider text-[13px]">{mandataryInfo?.idNumber}</td>
                                                             </tr>
-                                                            <tr className="border-b border-black">
-                                                                <th className="border-r border-black bg-[#f3f2ef] p-1.5 text-center">전화번호</th>
-                                                                <td className="border-r border-black p-1.5 text-center font-bold text-[13px]">{mandataryInfo?.contact || ''}</td>
-                                                                <th className="border-r border-black bg-[#f3f2ef] p-1.5 text-center">은행/계좌번호</th>
+                                                            <tr>
+                                                                <th className="bg-[#f3f2ef] p-1.5 text-center">전화번호</th>
+                                                                <td className="p-1.5 text-center font-bold text-[13px]">{mandataryInfo?.contact || ''}</td>
+                                                                <th className="bg-[#f3f2ef] p-1.5 text-center">은행/계좌번호</th>
                                                                 <td className="p-1.5 text-center font-bold text-[13px] leading-tight break-all">
                                                                     {mandataryInfo ? `${mandataryInfo.bankName} ${mandataryInfo.accountNumber}` : ''}
                                                                     {mandataryInfo?.accountHolder && ` (예금주: ${mandataryInfo.accountHolder})`}
                                                                 </td>
                                                             </tr>
                                                             <tr>
-                                                                <th className="border-r border-black bg-[#f3f2ef] p-1.5 text-center leading-tight">주 소</th>
+                                                                <th className="bg-[#f3f2ef] p-1.5 text-center leading-tight">주 소</th>
                                                                 <td colSpan={3} className="p-1.5 text-[13px] leading-relaxed break-all font-bold">
                                                                     {mandataryInfo?.address}
                                                                 </td>
@@ -1708,15 +1702,15 @@ const DelegationLetterV2Page: React.FC = () => {
                                             )}
                                         </div>
 
-                                        <table className="w-full border-collapse border-[1.5px] border-black text-[10px] delegation-workers-table table-fixed">
+                                        <table className="document-grid w-full text-[10px] delegation-workers-table table-fixed">
                                             <thead>
-                                                <tr className="border-b-[1.5px] border-black bg-[#f3f2ef]">
-                                                    <th className="border-r border-black p-1 w-[34px] text-center font-bold">No.</th>
-                                                    <th className="border-r border-black p-1 w-[64px] text-center font-bold">성 명</th>
-                                                    <th className="border-r border-black p-1 w-[108px] text-center font-bold">주민번호</th>
-                                                    {showManDays && <th className="border-r border-black p-1 w-10 text-center font-bold">공수</th>}
-                                                    <th className="border-r border-black p-1 text-center font-bold">주 소</th>
-                                                    <th className="border-r border-black p-1 w-[84px] text-center font-bold">금 액</th>
+                                                <tr className="bg-[#f3f2ef]">
+                                                    <th className="p-1 w-[34px] text-center font-bold">No.</th>
+                                                    <th className="p-1 w-[64px] text-center font-bold">성 명</th>
+                                                    <th className="p-1 w-[108px] text-center font-bold">주민번호</th>
+                                                    {showManDays && <th className="p-1 w-10 text-center font-bold">공수</th>}
+                                                    <th className="p-1 text-center font-bold">주 소</th>
+                                                    <th className="p-1 w-[84px] text-center font-bold">금 액</th>
                                                     <th className="p-1 w-[88px] text-center font-bold">서 명</th>
                                                 </tr>
                                             </thead>
@@ -1724,15 +1718,15 @@ const DelegationLetterV2Page: React.FC = () => {
                                                 {pageWorkers.map((worker) => {
                                                     pageGlobalWorkerIdx += 1;
                                                     return (
-                                                        <tr key={`print-${worker.workerId}`} className="border-b border-black">
-                                                            <td className="border-r border-black p-1 text-center font-normal text-black">{pageGlobalWorkerIdx}</td>
-                                                            <td className="border-r border-black p-1 font-normal tracking-[0.08em] text-center text-[10px]">{worker.workerName}</td>
-                                                            <td className="border-r border-black p-1 text-center font-normal tracking-wider text-[10.5px]">{worker.idNumber}</td>
-                                                            {showManDays && <td className="border-r border-black p-1 text-center text-gray-600 font-normal">{worker.manDays.toFixed(1)}</td>}
-                                                            <td className="delegation-address border-r border-black p-1 font-normal text-black">
+                                                        <tr key={`print-${worker.workerId}`}>
+                                                            <td className="p-1 text-center font-normal text-black">{pageGlobalWorkerIdx}</td>
+                                                            <td className="p-1 font-normal tracking-[0.08em] text-center text-[10px]">{worker.workerName}</td>
+                                                            <td className="p-1 text-center font-normal tracking-wider text-[10.5px]">{worker.idNumber}</td>
+                                                            {showManDays && <td className="p-1 text-center text-gray-600 font-normal">{worker.manDays.toFixed(1)}</td>}
+                                                            <td className="delegation-address p-1 font-normal text-black">
                                                                 {worker.address || ''}
                                                             </td>
-                                                            <td className="border-r border-black p-1 px-1 text-right font-normal text-[10px] tracking-wide">
+                                                            <td className="p-1 px-1 text-right font-normal text-[10px] tracking-wide">
                                                                 {worker.amount.toLocaleString()}
                                                             </td>
                                                             <td className="delegation-signature-cell align-middle">
@@ -1752,8 +1746,8 @@ const DelegationLetterV2Page: React.FC = () => {
                                             </tbody>
                                             {isLastPage && (
                                                 <tfoot>
-                                                    <tr className="bg-[#f3f2ef] border-t-[1.5px] border-black">
-                                                        <td colSpan={showManDays ? 5 : 4} className="border-r border-black p-1.5 text-center font-bold text-[11px] tracking-[0.3em]">
+                                                <tr className="bg-[#f3f2ef]">
+                                                        <td colSpan={showManDays ? 5 : 4} className="p-1.5 text-center font-bold text-[11px] tracking-[0.3em]">
                                                             합 계 <span className="text-gray-500 font-normal tracking-normal text-[10px] ml-1">(총원 : {finalDelegators.length}명)</span>
                                                         </td>
                                                         <td colSpan={2} className="p-1.5 px-3 text-right font-bold text-[13px] tracking-wider text-black">
