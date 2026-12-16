@@ -1,6 +1,6 @@
 import SecureSignature from '../../components/SecureSignature';
-import React, { useState, useEffect, useMemo, useRef } from 'react';
-import html2canvas from 'html2canvas';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { captureA4DocumentImage } from '../../utils/a4DocumentImage';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
     faSpinner, faFileAlt, faBuilding, faUsers, faCalendarAlt,
@@ -20,6 +20,7 @@ import {
     DEFAULT_DELEGATORS_PER_PAGE,
     MAX_DELEGATORS_PER_PAGE,
     clampDelegatorsPerPage,
+    measureDelegationPages,
     paginateDelegators,
 } from './delegationLetterPagination';
 
@@ -352,53 +353,35 @@ const DelegationLetterV2Page: React.FC = () => {
         );
     };
 
-    // --- 7. Copy to Clipboard Logic ---
+    const outputReady = (root: HTMLDivElement) => {
+        const signatures = Array.from(root.querySelectorAll<HTMLImageElement>('.delegation-signature-cell img'));
+        if (root.querySelector('.delegation-signature-cell [role="status"]') || signatures.some(img => !img.complete)) {
+            alert('서명을 불러오는 중입니다. 서명이 표시된 후 다시 시도해 주세요.');
+            return false;
+        }
+        if (root.querySelector('.delegation-signature-cell [role="alert"]') || signatures.some(img => !img.naturalWidth)) {
+            alert('서명을 불러올 수 없습니다. 서명 열람 권한을 확인해 주세요.');
+            return false;
+        }
+        return true;
+    };
+
     const handleCopyToClipboard = async () => {
-        if (!printRef.current) return;
+        const root = printRef.current;
+        if (!root || !outputReady(root)) return;
+        if (!window.ClipboardItem || !navigator.clipboard?.write) {
+            alert('이 브라우저는 이미지 복사를 지원하지 않습니다.');
+            return;
+        }
         setCopying(true);
-
         try {
-            const options = {
-                scale: 1.5,
-                backgroundColor: '#ffffff',
-                logging: false,
-                useCORS: true
-            } as unknown as Parameters<typeof html2canvas>[1];
-
-            const canvas = await html2canvas(printRef.current, options);
-
-            canvas.toBlob(async (blob: Blob | null) => {
-                if (!blob) {
-                    alert('이미지 생성에 실패했습니다.');
-                    setCopying(false);
-                    return;
-                }
-
-                try {
-                    const win = window as unknown as { ClipboardItem?: new (items: Record<string, Blob>) => unknown };
-                    const clipboard = navigator.clipboard as unknown as { write?: (items: unknown[]) => Promise<void> };
-                    if (!win.ClipboardItem || !clipboard.write) {
-                        alert('이 브라우저는 이미지 복사를 지원하지 않습니다.');
-                        setCopying(false);
-                        return;
-                    }
-
-                    await clipboard.write([
-                        new win.ClipboardItem({
-                            'image/png': blob
-                        })
-                    ]);
-                    alert('위임장이 이미지로 복사되었습니다.\nCtrl+V로 붙여넣으세요.');
-                } catch (err) {
-                    console.error('Clipboard write failed:', err);
-                    alert('클립보드 복사에 실패했습니다. 권한을 확인해주세요.');
-                }
-                setCopying(false);
-            }, 'image/png');
-
+            const image = await captureA4DocumentImage(root, 1.5);
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': image })]);
+            alert('위임장이 이미지로 복사되었습니다.\nCtrl+V로 붙여넣으세요.');
         } catch (error) {
-            console.error('Capture failed:', error);
-            alert('이미지 생성 중 오류가 발생했습니다.');
+            console.error('Delegation copy failed:', error);
+            alert('위임장 이미지 복사에 실패했습니다. 서명과 클립보드 권한을 확인해 주세요.');
+        } finally {
             setCopying(false);
         }
     };
@@ -576,9 +559,34 @@ const DelegationLetterV2Page: React.FC = () => {
     const totalAmount = finalDelegators.reduce((sum, w) => sum + w.amount, 0);
     const totalManDays = finalDelegators.reduce((sum, w) => sum + w.manDays, 0);
 
+    const [pageSizes, setPageSizes] = useState<number[]>([]);
     const pagedDelegators = useMemo(() => {
-        return paginateDelegators(finalDelegators, workersPerPage);
-    }, [finalDelegators, workersPerPage]);
+        if (pageSizes.reduce((sum, size) => sum + size, 0) !== finalDelegators.length) {
+            return paginateDelegators(finalDelegators, workersPerPage);
+        }
+        let offset = 0;
+        return pageSizes.map(size => {
+            const rows = finalDelegators.slice(offset, offset + size);
+            offset += size;
+            return rows;
+        });
+    }, [finalDelegators, workersPerPage, pageSizes]);
+
+    useLayoutEffect(() => {
+        const root = printRef.current;
+        if (!root || !finalDelegators.length) return;
+        // The first page also contains the mandatary and consent text. Reflow when
+        // fonts or content change, keeping all rows intact and the total on the last page.
+        const fit = () => {
+            const sizes = measureDelegationPages(root, workersPerPage);
+            if (sizes) setPageSizes(old => old.length === sizes.length && old.every((n, i) => n === sizes[i]) ? old : sizes);
+        };
+        fit();
+        if (typeof ResizeObserver === 'undefined') return;
+        const observer = new ResizeObserver(fit);
+        root.querySelectorAll('.delegation-letter-body > *, .delegation-workers-table tr').forEach(node => observer.observe(node));
+        return () => observer.disconnect();
+    }, [pagedDelegators, workersPerPage, activeTab, showManDays, finalDelegators.length]);
 
     const allSitesLoaded = sites.length > 0;
 
@@ -782,11 +790,6 @@ const DelegationLetterV2Page: React.FC = () => {
                         height: 7.1mm !important;
                         padding: 0 !important;
                         overflow: hidden !important;
-                    }
-                    .delegation-signature-cell > div,
-                    .delegation-signature-cell img {
-                        width: 100%;
-                        height: 100%;
                     }
                     .delegation-document-date {
                         flex: 0 0 auto;
@@ -1402,7 +1405,7 @@ const DelegationLetterV2Page: React.FC = () => {
                         {copying ? '생성 중...' : '이미지 복사'}
                     </button>
                     <button
-                        onClick={() => window.print()}
+                        onClick={() => { if (printRef.current && outputReady(printRef.current)) window.print(); }}
                         disabled={finalDelegators.length === 0}
                         className="px-6 py-3.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all bg-slate-700 text-white hover:bg-slate-600 disabled:opacity-50 disabled:cursor-not-allowed border border-slate-600"
                     >
@@ -1443,10 +1446,10 @@ const DelegationLetterV2Page: React.FC = () => {
                     />
                 </div>
             ) : (
-            <div className="flex-1 bg-[#efebe2] overflow-auto rounded-2xl p-4 lg:p-8 flex justify-center border border-[#d8d1c3] print-area-wrapper">
+            <div className="flex-1 min-w-0 bg-[#efebe2] overflow-auto rounded-2xl p-4 lg:p-8 flex items-start border border-[#d8d1c3] print-area-wrapper">
                 <div
                     ref={printRef}
-                    className="bg-white shadow-xl mx-auto box-border delegation-letter print-only-region"
+                    className="bg-white shadow-xl mx-auto shrink-0 box-border delegation-letter print-only-region"
                 >
                     <style>{`
                         .delegation-letter-page {
@@ -1457,7 +1460,7 @@ const DelegationLetterV2Page: React.FC = () => {
                             background-color: white;
                             padding: 12mm 12mm 10mm;
                             box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
-                            margin: 0 auto 20px auto;
+                            margin: 0 auto;
                             box-sizing: border-box;
                             overflow: hidden;
                             display: flex;
@@ -1472,6 +1475,7 @@ const DelegationLetterV2Page: React.FC = () => {
                             font-size: 26px;
                             font-weight: 700;
                             letter-spacing: 0.55em;
+                            padding-left: 0.55em;
                             margin-bottom: 2mm;
                         }
 
@@ -1518,6 +1522,12 @@ const DelegationLetterV2Page: React.FC = () => {
                             height: 7mm;
                         }
 
+                        .delegation-mandatary-table :is(th, td) {
+                            vertical-align: middle;
+                            padding-block: 3px;
+                            overflow-wrap: anywhere;
+                        }
+
                         .delegation-body-paragraph {
                             border: 1.5px solid #111;
                             padding: 1.5mm 3mm;
@@ -1550,6 +1560,10 @@ const DelegationLetterV2Page: React.FC = () => {
                             flex-direction: column;
                         }
 
+                        .delegation-letter-body > * {
+                            flex-shrink: 0;
+                        }
+
                         .delegation-workers-table {
                             width: 100%;
                             table-layout: fixed;
@@ -1573,6 +1587,14 @@ const DelegationLetterV2Page: React.FC = () => {
                             line-height: 1.15 !important;
                         }
 
+                        .delegation-workers-table tbody td.delegation-address {
+                            font-size: 9.5px;
+                            line-height: 1.22 !important;
+                            text-align: center;
+                            white-space: pre-wrap;
+                            overflow-wrap: anywhere;
+                        }
+
                         .delegation-signature-cell {
                             position: relative;
                             height: 7.1mm;
@@ -1580,10 +1602,17 @@ const DelegationLetterV2Page: React.FC = () => {
                             overflow: hidden;
                         }
 
-                        .delegation-signature-cell > div,
-                        .delegation-signature-cell img {
+                        .delegation-signature-cell > div {
                             width: 100%;
                             height: 100%;
+                        }
+
+                        /* html2canvas draws the image box without applying object-fit. */
+                        .delegation-signature-cell img {
+                            width: auto;
+                            height: auto;
+                            max-width: 100%;
+                            max-height: 100%;
                         }
 
                         @media print {
@@ -1665,7 +1694,7 @@ const DelegationLetterV2Page: React.FC = () => {
                                             </>
                                         )}
 
-                                        <div className="text-[11px] font-bold text-gray-700 mb-1.5 flex items-center justify-between">
+                                        <div className="delegation-list-heading text-[11px] font-bold text-gray-700 mb-1.5 flex items-center justify-between">
                                             <div className="flex items-center gap-2">
                                                 <span className="delegation-section-title !mb-0">위임인 (노무비를 지급받을 자)</span>
                                             </div>
@@ -1677,13 +1706,13 @@ const DelegationLetterV2Page: React.FC = () => {
                                         <table className="w-full border-collapse border-[1.5px] border-black text-[10px] delegation-workers-table table-fixed">
                                             <thead>
                                                 <tr className="border-b-[1.5px] border-black bg-[#f3f2ef]">
-                                                    <th className="border-r border-black p-1 w-6 text-center font-bold">No.</th>
-                                                    <th className="border-r border-black p-1 w-[38px] text-center font-bold">성 명</th>
-                                                    <th className="border-r border-black p-1 w-[72px] text-center font-bold">주민번호</th>
+                                                    <th className="border-r border-black p-1 w-[34px] text-center font-bold">No.</th>
+                                                    <th className="border-r border-black p-1 w-[64px] text-center font-bold">성 명</th>
+                                                    <th className="border-r border-black p-1 w-[108px] text-center font-bold">주민번호</th>
                                                     {showManDays && <th className="border-r border-black p-1 w-10 text-center font-bold">공수</th>}
-                                                    <th className="border-r border-black p-1 w-[200px] text-center font-bold">주 소</th>
-                                                    <th className="border-r border-black p-1 w-[41px] text-center font-bold">금 액</th>
-                                                    <th className="p-1 w-[67px] text-center font-bold">서 명</th>
+                                                    <th className="border-r border-black p-1 text-center font-bold">주 소</th>
+                                                    <th className="border-r border-black p-1 w-[84px] text-center font-bold">금 액</th>
+                                                    <th className="p-1 w-[88px] text-center font-bold">서 명</th>
                                                 </tr>
                                             </thead>
                                             <tbody>
@@ -1695,8 +1724,8 @@ const DelegationLetterV2Page: React.FC = () => {
                                                             <td className="border-r border-black p-1 font-normal tracking-[0.08em] text-center text-[10px]">{worker.workerName}</td>
                                                             <td className="border-r border-black p-1 text-center font-normal tracking-wider text-[10.5px]">{worker.idNumber}</td>
                                                             {showManDays && <td className="border-r border-black p-1 text-center text-gray-600 font-normal">{worker.manDays.toFixed(1)}</td>}
-                                                            <td className="border-r border-black p-1 text-[9px] leading-snug break-all font-normal text-black">
-                                                                <div className="line-clamp-2">{worker.address || ''}</div>
+                                                            <td className="delegation-address border-r border-black p-1 font-normal text-black">
+                                                                {worker.address || ''}
                                                             </td>
                                                             <td className="border-r border-black p-1 px-1 text-right font-normal text-[10px] tracking-wide">
                                                                 {worker.amount.toLocaleString()}
@@ -1708,7 +1737,7 @@ const DelegationLetterV2Page: React.FC = () => {
                                                                     </div>
                                                                 ) : (
                                                                     <div className="flex items-center justify-center h-full">
-                                                                        <span className="text-[10px] tracking-widest text-gray-400 leading-none mr-2">(인)</span>
+                                                                        <span className="text-[10px] tracking-widest text-gray-400 leading-none">(인)</span>
                                                                     </div>
                                                                 )}
                                                             </td>

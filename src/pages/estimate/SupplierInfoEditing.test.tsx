@@ -7,6 +7,7 @@ import { companyFirestoreService } from '../../services/companyFirestoreService'
 import materialService from '../../services/materialService';
 import { downloadEstimateExcel } from '../../utils/estimateExcelUtils';
 import { getEmptyDraft } from '../../utils/estimateUtils';
+import { InfoTableComponent } from '../../components/estimate/EstimateSharedComponents';
 import EstimateManagePage from './EstimateManagePage';
 import TransactionManagePage from './TransactionManagePage';
 
@@ -24,7 +25,7 @@ jest.mock('../../services/materialService', () => ({
     __esModule: true,
     default: { getUniqueMaterialsForSelection: jest.fn().mockResolvedValue([]) },
 }));
-jest.mock('../../hooks/useDocumentStamp', () => ({ useDocumentStamp: () => '' }));
+jest.mock('../../hooks/useDocumentStamp', () => ({ useDocumentStamp: () => '/test-stamp.png' }));
 jest.mock('../../utils/estimateExcelUtils', () => ({ downloadEstimateExcel: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('sweetalert2', () => ({ __esModule: true, default: { fire: jest.fn() } }));
 
@@ -52,6 +53,13 @@ const pages = [
 ];
 
 let savedDocuments: Estimate[];
+
+it.each(pages)('keeps the $type stamp in the representative cell', ({ type }) => {
+    render(<InfoTableComponent draft={{ ...getEmptyDraft(type), ...supplier }} isEdit updateDraft={jest.fn()} />);
+    const representative = within(screen.getByRole('cell', { name: /도장/ }));
+    expect(representative.getByDisplayValue(supplier.supplierName)).toBeVisible();
+    expect(representative.getByRole('img', { name: '도장' })).toBeVisible();
+});
 
 beforeEach(() => {
     jest.clearAllMocks();

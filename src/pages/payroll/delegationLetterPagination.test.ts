@@ -2,10 +2,18 @@ import {
     DEFAULT_DELEGATORS_PER_PAGE,
     MAX_DELEGATORS_PER_PAGE,
     clampDelegatorsPerPage,
+    fitDelegatorRows,
     paginateDelegators,
 } from './delegationLetterPagination';
 
 describe('delegationLetterPagination', () => {
+    it('fits wrapped addresses, the first page heading and the final total within each sheet', () => {
+        expect(fitDelegatorRows([26, 50, 26, 50], 20, 90, 120, 24)).toEqual([2, 2]);
+        expect(fitDelegatorRows([26, 26, 26], 20, 90, 120, 24)).toEqual([2, 1]);
+        expect(fitDelegatorRows([26, 26, 26], 1, 90, 120, 24)).toEqual([1, 1, 1]);
+        expect(fitDelegatorRows([], 20, 90, 120, 24)).toEqual([]);
+    });
+
     it('keeps up to 20 delegators on the first page', () => {
         const delegators = Array.from({ length: 20 }, (_, index) => index + 1);
 
