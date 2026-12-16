@@ -57,6 +57,22 @@ beforeEach(() => {
     (manpowerService.getWorkers as jest.Mock).mockResolvedValue([]);
 });
 
+it('marks the worker affiliation and team name with the same team color', async () => {
+    (teamService.getTeams as jest.Mock).mockResolvedValue([
+        { id: 'team', name: '검증팀', companyId: 'company', type: '시공팀', color: '#e11d48', status: 'active' },
+        { id: 'other', name: '무색팀', companyId: 'company', type: '시공팀', status: 'active' },
+    ]);
+    (manpowerService.getWorkers as jest.Mock).mockResolvedValue([worker('a'), worker('b', { teamId: 'other' })]);
+    await openPage();
+    const checkTeamColors = async () => {
+        expect(await screen.findByRole('cell', { name: /검증팀/ })).toHaveStyle({ boxShadow: 'inset 3px 0 0 #e11d48' });
+        expect(screen.getByRole('cell', { name: /무색팀/ }).style.boxShadow).toBe('');
+    };
+    await checkTeamColors();
+    fireEvent.click(screen.getByRole('tab', { name: '팀 계좌' }));
+    await checkTeamColors();
+});
+
 it('shows retired counts and switches between active, retired and all without enabling hidden accounts', async () => {
     (manpowerService.getWorkers as jest.Mock).mockResolvedValue([
         worker('active'), worker('korean', { status: '퇴사' }),
