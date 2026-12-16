@@ -5,9 +5,10 @@ import Swal from 'sweetalert2';
 import { estimateService, Estimate } from '../../services/estimateService';
 import { companyFirestoreService } from '../../services/companyFirestoreService';
 import materialService from '../../services/materialService';
+import { loadRentalCatalog } from '../../services/rentalCatalogService';
 import { downloadEstimateExcel } from '../../utils/estimateExcelUtils';
 import { getEmptyDraft } from '../../utils/estimateUtils';
-import { InfoTableComponent } from '../../components/estimate/EstimateSharedComponents';
+import { AmountBarComponent, InfoTableComponent } from '../../components/estimate/EstimateSharedComponents';
 import EstimateManagePage from './EstimateManagePage';
 import TransactionManagePage from './TransactionManagePage';
 
@@ -18,7 +19,7 @@ jest.mock('../../services/companyFirestoreService', () => ({
     companyFirestoreService: { getCompanies: jest.fn() },
 }));
 jest.mock('../../services/rentalCatalogService', () => ({
-    loadRentalCatalog: jest.fn().mockResolvedValue({ entries: [], revision: 0 }),
+    loadRentalCatalog: jest.fn(),
     saveRentalCatalog: jest.fn(),
 }));
 jest.mock('../../services/materialService', () => ({
@@ -65,6 +66,7 @@ beforeEach(() => {
     jest.clearAllMocks();
     savedDocuments = [];
     (materialService.getUniqueMaterialsForSelection as jest.Mock).mockResolvedValue([]);
+    (loadRentalCatalog as jest.Mock).mockResolvedValue({ entries: [], revision: 1 });
     (downloadEstimateExcel as jest.Mock).mockResolvedValue(undefined);
     (companyFirestoreService.getCompanies as jest.Mock).mockResolvedValue([{
         id: 'company', name: supplier.supplierCompany, isMyCompany: true,
@@ -80,6 +82,41 @@ beforeEach(() => {
         savedDocuments.push({ ...payload, id: 'new-document' });
         return 'new-document';
     });
+});
+
+it('명세표 합계에 전달된 부가세가 0원이면 그 값을 그대로 표시한다', () => {
+    const draft = { ...getEmptyDraft('transaction'), includeVat: false };
+    render(<AmountBarComponent draft={draft} isTransaction subtotal={123456784} taxAmt={0} totalAmt={123456784} />);
+    expect(screen.getByText('부가세: 0')).toBeVisible();
+    expect(screen.getByText('123,456,784 원')).toBeVisible();
+});
+
+it.each(['standard', 'rental'] as const)('좁은 화면에서 %s 명세표를 열거나 새로 만들면 목록에서 본문으로 전환한다', async mode => {
+    savedDocuments = [{
+        ...getEmptyDraft('transaction'), ...supplier, id: 'document', title: '확인할 명세표',
+        estimateMode: mode, clientCompany: '검증 발주사', subtotal: 0, total: 0,
+    }];
+    render(<TransactionManagePage />);
+    const list = screen.getByRole('button', { name: '명세표 목록' });
+    const documentView = screen.getByRole('button', { name: '문서 보기' });
+    const body = screen.getByRole('main');
+    expect(list).toHaveAttribute('aria-pressed', 'true');
+    expect(body).toHaveClass('hidden', 'xl:flex');
+    fireEvent.click(await screen.findByRole('heading', { name: '확인할 명세표' }));
+    await waitFor(() => expect(screen.queryByText('임대거래자재를 불러오는 중입니다.')).not.toBeInTheDocument());
+    expect(documentView).toHaveAttribute('aria-pressed', 'true');
+    expect(body).toHaveClass('flex');
+    expect(screen.getByRole('complementary')).toHaveClass('hidden', 'xl:flex');
+    const registration = within(body).getByDisplayValue(supplier.supplierBizNo);
+    fireEvent.change(registration, { target: { value: '000-00-99999' } });
+    fireEvent.click(list);
+    expect(body).toHaveClass('hidden');
+    fireEvent.click(documentView);
+    expect(registration).toHaveValue('000-00-99999');
+    fireEvent.click(list);
+    fireEvent.click(screen.getByRole('button', { name: mode === 'rental' ? '임대 명세표' : '새 명세표' }));
+    expect(documentView).toHaveAttribute('aria-pressed', 'true');
+    expect(within(body).getByText(mode === 'rental' ? '임 대 거 래 명 세 표' : '거 래 명 세 표')).toBeVisible();
 });
 
 it.each([

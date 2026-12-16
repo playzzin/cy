@@ -7,10 +7,14 @@ import {
     numberToKorean, formatCurrency, splitEstimateBankAccount, EstimateDraft
 } from '../../utils/estimateUtils';
 
-export const EstimateViewButtons = ({ showDocument, onChange }: { showDocument: boolean; onChange: (showDocument: boolean) => void }) => (
-    <div role="group" aria-label="견적서 화면 선택" className="grid shrink-0 grid-cols-2 gap-1 border-b bg-white p-2 xl:hidden print:hidden">
+export const EstimateViewButtons = ({ showDocument, onChange, documentLabel = '견적서' }: {
+    showDocument: boolean;
+    onChange: (showDocument: boolean) => void;
+    documentLabel?: string;
+}) => (
+    <div role="group" aria-label={`${documentLabel} 화면 선택`} className="grid shrink-0 grid-cols-2 gap-1 border-b bg-white p-2 xl:hidden print:hidden">
         <button type="button" aria-pressed={!showDocument} onClick={() => onChange(false)} className="min-h-10 rounded-lg text-sm font-bold text-slate-600 aria-pressed:bg-indigo-50 aria-pressed:text-indigo-700">
-            견적서 목록
+            {documentLabel} 목록
         </button>
         <button type="button" aria-pressed={showDocument} onClick={() => onChange(true)} className="min-h-10 rounded-lg text-sm font-bold text-slate-600 aria-pressed:bg-indigo-50 aria-pressed:text-indigo-700">
             문서 보기
@@ -167,7 +171,7 @@ export const InfoTableComponent = React.memo(({ draft, isEdit, updateDraft }: an
 
 export const AmountBarComponent = React.memo(({ subtotal, totalAmt, taxAmt, label, isTransaction, draft }: any) => {
     const vatRate = draft.vatRate || 10;
-    const currentTaxAmt = taxAmt || (subtotal ? Math.round(subtotal * (vatRate / 100)) : 0);
+    const currentTaxAmt = taxAmt ?? (subtotal ? Math.round(subtotal * (vatRate / 100)) : 0);
 
     return (
         <div className="estimate-amount-bar" style={{ ...tableWrapperStyle, marginBottom: '8px' }}>

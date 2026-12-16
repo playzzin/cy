@@ -791,6 +791,11 @@ const DelegationLetterV2Page: React.FC = () => {
                         padding: 0 !important;
                         overflow: hidden !important;
                     }
+                    /* Browser printing (Ctrl+P) bypasses the app's readiness check. */
+                    .delegation-signature-cell [role="status"],
+                    .delegation-signature-cell [role="alert"] {
+                        display: none !important;
+                    }
                     .delegation-document-date {
                         flex: 0 0 auto;
                         margin: 0 0 3mm;
