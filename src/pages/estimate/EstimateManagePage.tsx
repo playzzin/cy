@@ -400,7 +400,7 @@ const EstimateManagePage: React.FC = () => {
                                     value={draft.scopeNotes} 
                                     onChange={e => updateDraft('scopeNotes', e.target.value)} 
                                     spellCheck="false" 
-                                    className="w-full p-6 text-[18px] leading-relaxed border-2 border-slate-100 rounded-3xl focus:border-indigo-500 focus:ring-0 transition-all resize-none bg-slate-50/50 overflow-hidden font-medium text-slate-700"
+                                    className="w-full p-6 text-[18px] leading-relaxed border border-slate-200 rounded-3xl focus:border-indigo-500 focus:ring-0 transition-all resize-none bg-slate-50/50 overflow-hidden font-medium text-slate-700"
                                     style={{ minHeight: '400px' }} 
                                 />
                             </div>

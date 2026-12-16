@@ -1,4 +1,5 @@
 import SecureSignature from '../../components/SecureSignature';
+import '../../components/common/DocumentTable.css';
 import React, { useState, useEffect, useMemo, useRef, useLayoutEffect } from 'react';
 import html2canvas from 'html2canvas';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -1169,7 +1170,7 @@ const DelegationLetterPage: React.FC = () => {
                             >
                                 <h1 className="text-3xl font-extrabold text-center mb-8 tracking-[0.5em] text-black">위 임 장</h1>
 
-                                <table className="w-full border-collapse border border-black text-[13px] mb-6">
+                                <table className="document-grid w-full text-[13px] mb-6">
                                     <tbody>
                                         <tr>
                                             <th className="border border-black bg-slate-50 px-2 py-2 text-center w-[15%] font-bold">수임인</th>
@@ -1202,7 +1203,7 @@ const DelegationLetterPage: React.FC = () => {
                                     </div>
                                 </div>
 
-                                <table className="w-full border-collapse border border-black text-[13px] mb-6">
+                                <table className="document-grid w-full text-[13px] mb-6">
                                     <tbody>
                                         <tr>
                                             <th className="border border-black bg-slate-50 px-4 py-2 text-center w-[12%] font-bold">은 행</th>
@@ -1221,7 +1222,7 @@ const DelegationLetterPage: React.FC = () => {
 
                                 <p className="text-center font-bold text-sm mb-2">- 아 래 -</p>
 
-                                <table className="w-full border-collapse border border-black text-[12px] delegation-workers-table">
+                                <table className="document-grid w-full text-[12px] delegation-workers-table">
                                     <thead>
                                         <tr className="bg-slate-50">
                                             <th className="border border-black px-1 py-1.5 w-[8%] text-center">번호</th>
@@ -1297,7 +1298,7 @@ const DelegationLetterPage: React.FC = () => {
                     >
                         <h1 className="text-3xl font-extrabold text-center mb-8 tracking-[0.5em] text-black">위 임 장</h1>
 
-                        <table className="w-full border-collapse border border-black text-[13px] mb-6">
+                        <table className="document-grid w-full text-[13px] mb-6">
                             <tbody>
                                 <tr>
                                     <th className="border border-black bg-slate-50 px-2 py-2 text-center w-[15%] font-bold">수임인</th>
@@ -1336,7 +1337,7 @@ const DelegationLetterPage: React.FC = () => {
                             </div>
                         </div>
 
-                        <table className="w-full border-collapse border border-black text-[13px] mb-6">
+                        <table className="document-grid w-full text-[13px] mb-6">
                             <tbody>
                                 <tr>
                                     <th className="border border-black bg-slate-50 px-4 py-2 text-center w-[12%] font-bold">은 행</th>
@@ -1355,7 +1356,7 @@ const DelegationLetterPage: React.FC = () => {
 
                         <p className="text-center font-bold text-sm mb-2">- 아 래 -</p>
 
-                        <table className="w-full border-collapse border border-black text-[12px] delegation-workers-table">
+                        <table className="document-grid w-full text-[12px] delegation-workers-table">
                             <thead>
                                 <tr className="bg-slate-50">
                                     <th className="border border-black px-1 py-1.5 w-[8%] text-center">번호</th>

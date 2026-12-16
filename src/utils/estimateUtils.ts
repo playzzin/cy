@@ -1,9 +1,6 @@
 import { EstimateItem } from '../services/estimateService';
 
 export const EXCEL_FONT = "var(--cy-font-family, 'Inter', 'Pretendard', '맑은 고딕', 'Malgun Gothic', dotum, sans-serif)";
-export const BORDER_COLOR = '#e2e8f0';
-export const BORDER_THICK = `1.5px solid ${BORDER_COLOR}`;
-export const BORDER_THIN = `1px solid ${BORDER_COLOR}`;
 export const BG_LABEL = '#f8fafc';
 export const LOGO_FALLBACK = "https://firebasestorage.googleapis.com/v0/b/cyee-9c1e4.firebasestorage.app/o/%EC%B2%AD%EC%97%B0%EA%B8%B4%EB%A1%9C%EA%B3%A0.png?alt=media&token=fca01385-1946-4b6c-8d98-776945928bc5";
 
@@ -196,7 +193,6 @@ export const ESTIMATE_PRINT_STYLES = `${PRINT_STYLES}
 `;
 
 export const cellStyle = (overrides: React.CSSProperties = {}): React.CSSProperties => ({
-    border: BORDER_THIN,
     padding: 'calc(8px + var(--estimate-table-padding-offset, 0px)) calc(10px + var(--estimate-table-padding-offset, 0px))',
     fontFamily: EXCEL_FONT,
     fontSize: 'calc(9.5pt + var(--estimate-font-size-offset, 0pt))',
@@ -216,11 +212,3 @@ export const labelCellStyle = (overrides: React.CSSProperties = {}): React.CSSPr
     }),
     ...overrides
 });
-
-export const tableWrapperStyle: React.CSSProperties = {
-    borderRadius: '10px',
-    border: BORDER_THIN,
-    overflow: 'hidden',
-    marginBottom: '12px',
-    boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
-};

@@ -2,8 +2,8 @@ import React from 'react';
 import { useDocumentStamp } from '../../hooks/useDocumentStamp';
 import './EstimateDocument.css';
 import { 
-    EXCEL_FONT, BORDER_THIN, BORDER_THICK, BG_LABEL, 
-    cellStyle, labelCellStyle, tableWrapperStyle,
+    EXCEL_FONT,
+    cellStyle, labelCellStyle,
     numberToKorean, formatCurrency, splitEstimateBankAccount, EstimateDraft
 } from '../../utils/estimateUtils';
 
@@ -42,40 +42,40 @@ export const InfoTableComponent = React.memo(({ draft, isEdit, updateDraft }: an
 
     return (
         <div className="estimate-parties mb-[5px] flex flex-col items-stretch gap-2 lg:flex-row lg:gap-5 print:flex-row print:gap-5">
-            <div className="min-w-0" style={{ ...tableWrapperStyle, flex: 1, marginBottom: 0 }}>
-                <table style={{ width: '100%', height: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+            <div className="estimate-form-frame min-w-0" style={{ flex: 1 }}>
+                <table style={{ width: '100%', height: '100%', tableLayout: 'fixed' }}>
                     <colgroup><col style={{ width: '105px' }} /><col style={{ width: 'auto' }} /></colgroup>
                     <tbody>
                         <tr>
-                            <td colSpan={2} style={{ ...labelCellStyle(), borderBottom: BORDER_THIN, height: 'calc(28px + var(--estimate-table-row-offset, 0px))', fontSize: 'calc(10pt + var(--estimate-font-size-offset, 0pt))', fontWeight: 900 }}>공 급 받 는 자</td>
+                            <td colSpan={2} style={{ ...labelCellStyle(), height: 'calc(28px + var(--estimate-table-row-offset, 0px))', fontSize: 'calc(10pt + var(--estimate-font-size-offset, 0pt))', fontWeight: 900 }}>공 급 받 는 자</td>
                         </tr>
                         <tr>
-                            <td style={{ ...labelCellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN, height: rowHeight }}>업 체 명</td>
-                            <td style={{ ...cellStyle(), borderBottom: BORDER_THIN, fontWeight: 700 }}>
+                            <td style={{ ...labelCellStyle(), height: rowHeight }}>업 체 명</td>
+                            <td style={{ ...cellStyle(), fontWeight: 700 }}>
                                 {isEdit ? (
                                     <input value={draft.clientCompany} onChange={e => updateDraft('clientCompany', e.target.value)} style={{ ...inputStyle, fontWeight: 700 }} />
                                 ) : (draft.clientCompany || '')}
                             </td>
                         </tr>
                         <tr>
-                            <td style={{ ...labelCellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN, height: rowHeight }}>현 장 명</td>
-                            <td style={{ ...cellStyle(), borderBottom: BORDER_THIN }}>{wrapInput('projectName')}</td>
+                            <td style={{ ...labelCellStyle(), height: rowHeight }}>현 장 명</td>
+                            <td style={cellStyle()}>{wrapInput('projectName')}</td>
                         </tr>
                         <tr>
-                            <td style={{ ...labelCellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN, height: rowHeight }}>결제조건</td>
-                            <td style={{ ...cellStyle(), borderBottom: BORDER_THIN }}>{wrapInput('paymentTerms')}</td>
+                            <td style={{ ...labelCellStyle(), height: rowHeight }}>결제조건</td>
+                            <td style={cellStyle()}>{wrapInput('paymentTerms')}</td>
                         </tr>
                         <tr>
-                            <td style={{ ...labelCellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN, height: rowHeight }}>비&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;고</td>
-                            <td style={{ ...cellStyle(), borderBottom: BORDER_THIN }}>{wrapInput('notes')}</td>
+                            <td style={{ ...labelCellStyle(), height: rowHeight }}>비&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;고</td>
+                            <td style={cellStyle()}>{wrapInput('notes')}</td>
                         </tr>
                         <tr>
-                            <td style={{ ...labelCellStyle(), border: isTransaction ? BORDER_THIN : 'none', borderRight: BORDER_THIN, height: rowHeight }}>{isTransaction ? '작성일자' : '견적일자'}</td>
-                            <td style={{ ...cellStyle(), border: isTransaction ? BORDER_THIN : 'none' }}>{wrapInput('issueDate')}</td>
+                            <td style={{ ...labelCellStyle(), height: rowHeight }}>{isTransaction ? '작성일자' : '견적일자'}</td>
+                            <td style={cellStyle()}>{wrapInput('issueDate')}</td>
                         </tr>
                         {isTransaction && (
                             <tr>
-                                <td style={{ ...labelCellStyle(), borderRight: BORDER_THIN, height: rowHeight }}>담 당 자</td>
+                                <td style={{ ...labelCellStyle(), height: rowHeight }}>담 당 자</td>
                                 <td style={{ ...cellStyle() }}>{wrapInput('clientName')}</td>
                             </tr>
                         )}
@@ -83,8 +83,8 @@ export const InfoTableComponent = React.memo(({ draft, isEdit, updateDraft }: an
                 </table>
             </div>
 
-            <div className="estimate-supplier min-w-0" style={{ ...tableWrapperStyle, flex: 1.3, marginBottom: 0 }}>
-                <table style={{ width: '100%', height: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+            <div className="estimate-form-frame estimate-supplier min-w-0" style={{ flex: 1.3 }}>
+                <table style={{ width: '100%', height: '100%', tableLayout: 'fixed' }}>
                     <colgroup>
                         <col style={{ width: '18%' }} />
                         <col style={{ width: '29%' }} />
@@ -93,19 +93,19 @@ export const InfoTableComponent = React.memo(({ draft, isEdit, updateDraft }: an
                     </colgroup>
                     <tbody>
                         <tr>
-                            <td colSpan={4} style={{ ...labelCellStyle(), borderBottom: BORDER_THIN, height: 'calc(28px + var(--estimate-table-row-offset, 0px))', fontSize: 'calc(10pt + var(--estimate-font-size-offset, 0pt))', fontWeight: 900 }}>공 급 자</td>
+                            <td colSpan={4} style={{ ...labelCellStyle(), height: 'calc(28px + var(--estimate-table-row-offset, 0px))', fontSize: 'calc(10pt + var(--estimate-font-size-offset, 0pt))', fontWeight: 900 }}>공 급 자</td>
                         </tr>
                         <tr>
-                            <td style={{ ...labelCellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN, height: rowHeight }}>상&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;호</td>
-                            <td colSpan={3} style={{ ...cellStyle(), borderBottom: BORDER_THIN, fontWeight: 700 }}>
+                            <td style={{ ...labelCellStyle(), height: rowHeight }}>상&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;호</td>
+                            <td colSpan={3} style={{ ...cellStyle(), fontWeight: 700 }}>
                                 {wrapInput('supplierCompany')}
                             </td>
                         </tr>
                         <tr>
-                            <td style={{ ...labelCellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN, height: rowHeight }}>등록번호</td>
-                            <td style={{ ...cellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN, fontWeight: 700 }}>{wrapInput('supplierBizNo')}</td>
-                            <td style={{ ...labelCellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN }}>대 표</td>
-                            <td style={{ ...cellStyle(), borderBottom: BORDER_THIN, paddingBlock: '2px' }}>
+                            <td style={{ ...labelCellStyle(), height: rowHeight }}>등록번호</td>
+                            <td style={{ ...cellStyle(), fontWeight: 700 }}>{wrapInput('supplierBizNo')}</td>
+                            <td style={labelCellStyle()}>대 표</td>
+                            <td style={{ ...cellStyle(), paddingBlock: '2px' }}>
                                 <div className="estimate-representative">
                                     {wrapInput('supplierName')}
                                     {stampUrl && <img src={stampUrl} alt="도장" />}
@@ -113,29 +113,29 @@ export const InfoTableComponent = React.memo(({ draft, isEdit, updateDraft }: an
                             </td>
                         </tr>
                         <tr>
-                            <td style={{ ...labelCellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN, height: rowHeight }}>주&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;소</td>
-                            <td colSpan={3} style={{ ...cellStyle(), borderBottom: BORDER_THIN }}>{wrapInput('supplierAddress')}</td>
+                            <td style={{ ...labelCellStyle(), height: rowHeight }}>주&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;소</td>
+                            <td colSpan={3} style={cellStyle()}>{wrapInput('supplierAddress')}</td>
                         </tr>
                         {isTransaction ? (
                             <>
                                 <tr>
-                                    <td style={{ ...labelCellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN, height: rowHeight }}>전&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;화</td>
-                                    <td style={{ ...cellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN }}>{wrapInput('supplierContact')}</td>
-                                    <td style={{ ...labelCellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN }}>팩 스</td>
-                                    <td style={{ ...cellStyle(), borderBottom: BORDER_THIN }}>{wrapInput('supplierFax')}</td>
+                                    <td style={{ ...labelCellStyle(), height: rowHeight }}>전&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;화</td>
+                                    <td style={cellStyle()}>{wrapInput('supplierContact')}</td>
+                                    <td style={labelCellStyle()}>팩 스</td>
+                                    <td style={cellStyle()}>{wrapInput('supplierFax')}</td>
                                 </tr>
                                 <tr>
-                                    <td style={{ ...labelCellStyle(), borderRight: BORDER_THIN, height: rowHeight }}>계&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;좌</td>
+                                    <td style={{ ...labelCellStyle(), height: rowHeight }}>계&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;좌</td>
                                     <td colSpan={3} style={{ ...cellStyle() }}>{wrapInput('supplierAccount')}</td>
                                 </tr>
                             </>
                         ) : (
                             <>
                                 <tr>
-                                    <td style={{ ...labelCellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN, height: rowHeight }}>은&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;행</td>
-                                    <td style={{ ...cellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN, paddingInline: '4px' }}>{bank}</td>
-                                    <td style={{ ...labelCellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN, fontSize: 'calc(9pt + var(--estimate-font-size-offset, 0pt))', padding: '0 2px' }}>계좌번호</td>
-                                    <td style={{ ...cellStyle(), borderBottom: BORDER_THIN, paddingInline: '4px', overflowWrap: 'anywhere' }}>
+                                    <td style={{ ...labelCellStyle(), height: rowHeight }}>은&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;행</td>
+                                    <td style={{ ...cellStyle(), paddingInline: '4px' }}>{bank}</td>
+                                    <td style={{ ...labelCellStyle(), fontSize: 'calc(9pt + var(--estimate-font-size-offset, 0pt))', padding: '0 2px' }}>계좌번호</td>
+                                    <td style={{ ...cellStyle(), paddingInline: '4px', overflowWrap: 'anywhere' }}>
                                         {isEdit && (
                                             <input
                                                 aria-label="공급자 계좌번호"
@@ -149,15 +149,15 @@ export const InfoTableComponent = React.memo(({ draft, isEdit, updateDraft }: an
                                     </td>
                                 </tr>
                                 <tr>
-                                    <td style={{ ...labelCellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN, height: rowHeight }}>전&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;화</td>
-                                    <td style={{ ...cellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN }}>{wrapInput('supplierContact')}</td>
-                                    <td style={{ ...labelCellStyle(), borderBottom: BORDER_THIN, borderRight: BORDER_THIN }}>팩 스</td>
-                                    <td style={{ ...cellStyle(), borderBottom: BORDER_THIN }}>{wrapInput('supplierFax')}</td>
+                                    <td style={{ ...labelCellStyle(), height: rowHeight }}>전&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;화</td>
+                                    <td style={cellStyle()}>{wrapInput('supplierContact')}</td>
+                                    <td style={labelCellStyle()}>팩 스</td>
+                                    <td style={cellStyle()}>{wrapInput('supplierFax')}</td>
                                 </tr>
                                 <tr>
-                                    <td style={{ ...labelCellStyle(), borderRight: BORDER_THIN, height: rowHeight }}>담 당 자</td>
-                                    <td style={{ ...cellStyle(), borderRight: BORDER_THIN }}>{wrapInput('supplierManager')}</td>
-                                    <td style={{ ...labelCellStyle(), borderRight: BORDER_THIN }}>연 락 처</td>
+                                    <td style={{ ...labelCellStyle(), height: rowHeight }}>담 당 자</td>
+                                    <td style={cellStyle()}>{wrapInput('supplierManager')}</td>
+                                    <td style={labelCellStyle()}>연 락 처</td>
                                     <td style={{ ...cellStyle() }}>{wrapInput('supplierManagerContact')}</td>
                                 </tr>
                             </>
@@ -174,8 +174,8 @@ export const AmountBarComponent = React.memo(({ subtotal, totalAmt, taxAmt, labe
     const currentTaxAmt = taxAmt ?? (subtotal ? Math.round(subtotal * (vatRate / 100)) : 0);
 
     return (
-        <div className="estimate-amount-bar" style={{ ...tableWrapperStyle, marginBottom: '8px' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+        <div className="estimate-form-frame estimate-amount-bar">
+            <table style={{ width: '100%', tableLayout: 'fixed' }}>
                 <colgroup>
                     <col style={{ width: '80px' }} />
                     <col style={{ width: '45px' }} />
@@ -187,12 +187,12 @@ export const AmountBarComponent = React.memo(({ subtotal, totalAmt, taxAmt, labe
                 </colgroup>
                 <tbody>
                     <tr style={{ height: 'calc(36px + var(--estimate-table-row-offset, 0px))' }}>
-                        <td style={{ ...labelCellStyle(), borderRight: BORDER_THIN }}>{label || (isTransaction ? '합계금액' : '금      액')}</td>
-                        <td style={{ ...labelCellStyle(), borderRight: BORDER_THIN, paddingInline: '2px', whiteSpace: 'nowrap' }}>일 금</td>
-                        <td style={{ ...cellStyle(), fontWeight: 700, fontSize: 'calc(9.5pt + var(--estimate-font-size-offset, 0pt))', textAlign: 'center', borderRight: BORDER_THIN }}>일금 {numberToKorean(totalAmt)}원 정</td>
-                        <td style={{ ...cellStyle(), fontSize: 'calc(9pt + var(--estimate-font-size-offset, 0pt))', textAlign: 'right', paddingRight: '8px', borderRight: BORDER_THIN }}>공급가액: {formatCurrency(subtotal)}</td>
-                        <td style={{ ...cellStyle(), fontSize: 'calc(9pt + var(--estimate-font-size-offset, 0pt))', textAlign: 'right', paddingRight: '8px', borderRight: BORDER_THIN }}>부가세: {formatCurrency(currentTaxAmt)}</td>
-                        <td style={{ ...labelCellStyle(), borderRight: BORDER_THIN }}>총액</td>
+                        <td style={labelCellStyle()}>{label || (isTransaction ? '합계금액' : '금      액')}</td>
+                        <td style={{ ...labelCellStyle(), paddingInline: '2px', whiteSpace: 'nowrap' }}>일 금</td>
+                        <td style={{ ...cellStyle(), fontWeight: 700, fontSize: 'calc(9.5pt + var(--estimate-font-size-offset, 0pt))', textAlign: 'center' }}>일금 {numberToKorean(totalAmt)}원 정</td>
+                        <td style={{ ...cellStyle(), fontSize: 'calc(9pt + var(--estimate-font-size-offset, 0pt))', textAlign: 'right', paddingRight: '8px' }}>공급가액: {formatCurrency(subtotal)}</td>
+                        <td style={{ ...cellStyle(), fontSize: 'calc(9pt + var(--estimate-font-size-offset, 0pt))', textAlign: 'right', paddingRight: '8px' }}>부가세: {formatCurrency(currentTaxAmt)}</td>
+                        <td style={labelCellStyle()}>총액</td>
                         <td style={{ ...cellStyle(), fontWeight: 900, fontSize: 'calc(9.5pt + var(--estimate-font-size-offset, 0pt))', textAlign: 'right', paddingRight: '12px', color: '#0056b3' }}>{formatCurrency(totalAmt)} 원</td>
                     </tr>
                 </tbody>
