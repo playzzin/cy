@@ -15,6 +15,7 @@ import {
     faTrash
 } from '@fortawesome/free-solid-svg-icons';
 import Swal from 'sweetalert2';
+import { DocumentInput } from '../../components/estimate/DocumentInput';
 import {
     estimateService,
     Estimate,
@@ -915,7 +916,7 @@ const DetailedEstimateManagePage: React.FC = () => {
     }, [estimates, searchText, statusFilter]);
 
     return (
-        <div className="flex h-[calc(100dvh-var(--header-height,60px)-24px)] flex-col overflow-hidden bg-slate-50 font-sans text-slate-900 xl:h-screen">
+        <div className="estimate-editor flex h-[calc(100dvh-var(--header-height,60px)-24px)] flex-col overflow-hidden bg-slate-50 font-sans text-slate-900 xl:h-screen">
             <style>{ESTIMATE_PRINT_STYLES}</style>
 
             <header className="z-30 flex flex-none flex-wrap items-center justify-between gap-3 border-b bg-white px-3 py-3 shadow-sm xl:px-6 xl:py-4 print:hidden">
@@ -964,7 +965,7 @@ const DetailedEstimateManagePage: React.FC = () => {
             </header>
 
             <EstimateViewButtons showDocument={showDocument} onChange={setShowDocument} />
-            <div className="flex min-h-0 flex-1 overflow-hidden">
+            <div className="estimate-workspace flex min-h-0 flex-1 overflow-hidden">
                 <aside className={`${showDocument ? 'hidden' : 'flex'} w-full flex-none flex-col border-r bg-white shadow-[4px_0_10px_rgba(0,0,0,0.02)] xl:flex xl:w-[340px] print:hidden`}>
                     <div className="space-y-4 border-b bg-slate-50/50 p-5">
                         <div className="group relative">
@@ -1092,7 +1093,7 @@ const DetailedEstimateManagePage: React.FC = () => {
 
                 <main className={`${showDocument ? 'flex' : 'hidden'} no-scrollbar min-w-0 flex-1 flex-col overflow-auto bg-slate-50/50 xl:flex print:m-0 print:block print:overflow-visible print:bg-white print:p-0`}>
                     <div className="flex flex-1 flex-col items-center p-1.5 xl:p-10 print:p-0">
-                        <div className="mx-auto w-full max-w-7xl rounded-xl border border-slate-200 bg-white p-2 shadow-2xl shadow-slate-200/50 xl:rounded-[2rem] xl:p-12 print:max-w-none print:rounded-none print:border-none print:p-0 print:shadow-none">
+                        <div className="estimate-sheet mx-auto w-full max-w-7xl rounded-xl border border-slate-200 bg-white p-2 shadow-2xl shadow-slate-200/50 xl:rounded-[2rem] xl:p-12 print:max-w-none print:rounded-none print:border-none print:p-0 print:shadow-none">
                             <TitleComponent text={draft.title || '상세 견적서'} logoUrl={logoUrl} />
                             <InfoTableComponent draft={draft} isEdit={true} updateDraft={updateDraft} />
                             <AmountBarComponent
@@ -1104,7 +1105,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                 draft={draft}
                             />
 
-                            <div className="mb-6 mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-8">
+                            <div className="estimate-summary mb-6 mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-8">
                                 <div className="rounded-xl border border-indigo-100 bg-indigo-50 px-4 py-3">
                                     <p className="text-[11px] font-bold tracking-wide text-indigo-600">RC 합계</p>
                                     <p className="text-[22px] font-black text-indigo-900">
@@ -1153,7 +1154,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                 </div>
                             </div>
 
-                            <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-6">
+                            <div className="estimate-summary mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-6">
                                 <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 px-4 py-3">
                                     <p className="text-[11px] font-bold tracking-wide text-indigo-600">RC 물량</p>
                                     <p className="text-[18px] font-black text-indigo-900">
@@ -1192,7 +1193,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                 </div>
                             </div>
 
-                            <div className="overflow-hidden rounded-2xl border border-slate-200 shadow-sm">
+                            <div className="estimate-section overflow-hidden rounded-2xl border border-slate-200 shadow-sm">
                                 <div className="flex items-center justify-between border-b border-slate-100 bg-indigo-50/60 p-4">
                                     <div>
                                         <h2 className="text-[16px] font-black text-indigo-900">RC 상세 산출</h2>
@@ -1209,7 +1210,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                     </button>
                                 </div>
                                 <div className="overflow-x-auto">
-                                    <table className="w-full min-w-[980px] border-collapse text-left">
+                                    <table className="estimate-edit-table w-full min-w-[980px] border-collapse text-left">
                                         <thead>
                                             <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-black uppercase tracking-wide text-slate-500">
                                                 <th className="px-4 py-3">구간명</th>
@@ -1227,7 +1228,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                             {calculatedRc.map((row) => (
                                                 <tr key={row.id} className="group hover:bg-indigo-50/20">
                                                     <td className="px-4 py-2">
-                                                        <input
+                                                        <DocumentInput
                                                             value={row.section}
                                                             onChange={(event) =>
                                                                 updateRcRow(row.id, 'section', event.target.value)
@@ -1252,7 +1253,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                         </select>
                                                     </td>
                                                     <td className="px-4 py-2">
-                                                        <input
+                                                        <DocumentInput
                                                             type="number"
                                                             value={row.volume || ''}
                                                             onChange={(event) =>
@@ -1262,7 +1263,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                         />
                                                     </td>
                                                     <td className="px-4 py-2">
-                                                        <input
+                                                        <DocumentInput
                                                             type="number"
                                                             value={row.points || ''}
                                                             onChange={(event) =>
@@ -1272,7 +1273,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                         />
                                                     </td>
                                                     <td className="px-4 py-2">
-                                                        <input
+                                                        <DocumentInput
                                                             type="number"
                                                             value={row.basePrice || ''}
                                                             onChange={(event) =>
@@ -1323,7 +1324,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                 </div>
                             </div>
 
-                            <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200 shadow-sm">
+                            <div className="estimate-section mt-6 overflow-hidden rounded-2xl border border-slate-200 shadow-sm">
                                 <div className="flex items-center justify-between border-b border-slate-100 bg-emerald-50/60 p-4">
                                     <div>
                                         <h2 className="text-[16px] font-black text-emerald-900">DEC 상세 산출</h2>
@@ -1340,7 +1341,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                     </button>
                                 </div>
                                 <div className="overflow-x-auto">
-                                    <table className="w-full min-w-[1020px] border-collapse text-left">
+                                    <table className="estimate-edit-table w-full min-w-[1020px] border-collapse text-left">
                                         <thead>
                                             <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-black uppercase tracking-wide text-slate-500">
                                                 <th className="px-4 py-3">구간명</th>
@@ -1358,7 +1359,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                             {calculatedDec.map((row) => (
                                                 <tr key={row.id} className="group hover:bg-emerald-50/20">
                                                     <td className="px-4 py-2">
-                                                        <input
+                                                        <DocumentInput
                                                             value={row.section}
                                                             onChange={(event) =>
                                                                 updateDecRow(row.id, 'section', event.target.value)
@@ -1408,7 +1409,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                         </select>
                                                     </td>
                                                     <td className="px-4 py-2">
-                                                        <input
+                                                        <DocumentInput
                                                             type="number"
                                                             value={row.volume || ''}
                                                             onChange={(event) =>
@@ -1459,7 +1460,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                 </div>
                             </div>
 
-                            <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200 shadow-sm">
+                            <div className="estimate-section mt-6 overflow-hidden rounded-2xl border border-slate-200 shadow-sm">
                                 <div className="flex items-center justify-between border-b border-slate-100 bg-sky-50/70 p-4">
                                     <div>
                                         <h2 className="text-[16px] font-black text-sky-900">헤베 상세 산출</h2>
@@ -1476,7 +1477,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                     </button>
                                 </div>
                                 <div className="overflow-x-auto">
-                                    <table className="w-full min-w-[1120px] border-collapse text-left">
+                                    <table className="estimate-edit-table w-full min-w-[1120px] border-collapse text-left">
                                         <thead>
                                             <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-black uppercase tracking-wide text-slate-500">
                                                 <th className="px-4 py-3">구간명</th>
@@ -1495,7 +1496,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                             {calculatedHebe.map((row) => (
                                                 <tr key={row.id} className="group hover:bg-sky-50/20">
                                                     <td className="px-4 py-2">
-                                                        <input
+                                                        <DocumentInput
                                                             value={row.section}
                                                             onChange={(event) =>
                                                                 updateHebeRow(row.id, 'section', event.target.value)
@@ -1521,7 +1522,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                         </select>
                                                     </td>
                                                     <td className="px-4 py-2">
-                                                        <input
+                                                        <DocumentInput
                                                             type="number"
                                                             step="0.01"
                                                             value={row.length || ''}
@@ -1532,7 +1533,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                         />
                                                     </td>
                                                     <td className="px-4 py-2">
-                                                        <input
+                                                        <DocumentInput
                                                             type="number"
                                                             step="0.01"
                                                             value={row.height || ''}
@@ -1543,7 +1544,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                         />
                                                     </td>
                                                     <td className="px-4 py-2">
-                                                        <input
+                                                        <DocumentInput
                                                             type="number"
                                                             step="1"
                                                             value={row.count || ''}
@@ -1557,7 +1558,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                         {formatCurrency(row.area)}
                                                     </td>
                                                     <td className="px-4 py-2">
-                                                        <input
+                                                        <DocumentInput
                                                             type="number"
                                                             value={row.unitPrice || ''}
                                                             onChange={(event) =>
@@ -1605,7 +1606,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                 </div>
                             </div>
 
-                            <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200 shadow-sm">
+                            <div className="estimate-section mt-6 overflow-hidden rounded-2xl border border-slate-200 shadow-sm">
                                 <div className="flex items-center justify-between border-b border-slate-100 bg-violet-50/70 p-4">
                                     <div>
                                         <h2 className="text-[16px] font-black text-violet-900">루베 상세 산출</h2>
@@ -1622,7 +1623,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                     </button>
                                 </div>
                                 <div className="overflow-x-auto">
-                                    <table className="w-full min-w-[1240px] border-collapse text-left">
+                                    <table className="estimate-edit-table w-full min-w-[1240px] border-collapse text-left">
                                         <thead>
                                             <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-black uppercase tracking-wide text-slate-500">
                                                 <th className="px-4 py-3">구간명</th>
@@ -1642,7 +1643,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                             {calculatedRube.map((row) => (
                                                 <tr key={row.id} className="group hover:bg-violet-50/20">
                                                     <td className="px-4 py-2">
-                                                        <input
+                                                        <DocumentInput
                                                             value={row.section}
                                                             onChange={(event) =>
                                                                 updateRubeRow(row.id, 'section', event.target.value)
@@ -1668,7 +1669,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                         </select>
                                                     </td>
                                                     <td className="px-4 py-2">
-                                                        <input
+                                                        <DocumentInput
                                                             type="number"
                                                             step="0.01"
                                                             value={row.length || ''}
@@ -1679,7 +1680,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                         />
                                                     </td>
                                                     <td className="px-4 py-2">
-                                                        <input
+                                                        <DocumentInput
                                                             type="number"
                                                             step="0.01"
                                                             value={row.width || ''}
@@ -1690,7 +1691,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                         />
                                                     </td>
                                                     <td className="px-4 py-2">
-                                                        <input
+                                                        <DocumentInput
                                                             type="number"
                                                             step="0.01"
                                                             value={row.height || ''}
@@ -1701,7 +1702,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                         />
                                                     </td>
                                                     <td className="px-4 py-2">
-                                                        <input
+                                                        <DocumentInput
                                                             type="number"
                                                             step="1"
                                                             value={row.count || ''}
@@ -1715,7 +1716,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                         {formatCurrency(row.volume)}
                                                     </td>
                                                     <td className="px-4 py-2">
-                                                        <input
+                                                        <DocumentInput
                                                             type="number"
                                                             value={row.unitPrice || ''}
                                                             onChange={(event) =>
@@ -1763,7 +1764,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                 </div>
                             </div>
 
-                            <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200 shadow-sm">
+                            <div className="estimate-section mt-6 overflow-hidden rounded-2xl border border-slate-200 shadow-sm">
                                 <div className="flex items-center justify-between border-b border-slate-100 bg-orange-50/70 p-4">
                                     <div>
                                         <h2 className="text-[16px] font-black text-orange-900">SET / EA 상세 산출</h2>
@@ -1780,7 +1781,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                     </button>
                                 </div>
                                 <div className="overflow-x-auto">
-                                    <table className="w-full min-w-[940px] border-collapse text-left">
+                                    <table className="estimate-edit-table w-full min-w-[940px] border-collapse text-left">
                                         <thead>
                                             <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-black uppercase tracking-wide text-slate-500">
                                                 <th className="px-4 py-3">품목</th>
@@ -1823,7 +1824,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                         </select>
                                                     </td>
                                                     <td className="px-4 py-2">
-                                                        <input
+                                                        <DocumentInput
                                                             type="number"
                                                             step="1"
                                                             value={row.quantity || ''}
@@ -1834,7 +1835,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                         />
                                                     </td>
                                                     <td className="px-4 py-2">
-                                                        <input
+                                                        <DocumentInput
                                                             type="number"
                                                             value={row.unitPrice || ''}
                                                             onChange={(event) =>
@@ -1847,7 +1848,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                         {formatCurrency(row.totalAmount)}
                                                     </td>
                                                     <td className="px-4 py-2">
-                                                        <input
+                                                        <DocumentInput
                                                             value={row.note}
                                                             onChange={(event) =>
                                                                 updateSetEaRow(row.id, 'note', event.target.value)
@@ -1879,14 +1880,15 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                 <td className="px-4 py-4 text-right text-[18px]">
                                                     {formatCurrency(setEaTotalAmount)}
                                                 </td>
-                                                <td colSpan={2} />
+                                                <td />
+                                                <td />
                                             </tr>
                                         </tfoot>
                                     </table>
                                 </div>
                             </div>
 
-                            <div className="mt-8 grid grid-cols-1 gap-4 lg:grid-cols-3">
+                            <div className="estimate-formulas mt-8 grid grid-cols-1 gap-4 lg:grid-cols-3">
                                 <div className="rounded-2xl bg-slate-800 p-5">
                                     <h3 className="mb-3 text-[13px] font-black text-white">높이 계수</h3>
                                     <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-3">
@@ -1941,8 +1943,9 @@ const DetailedEstimateManagePage: React.FC = () => {
                                 </div>
                             </div>
 
-                            <div className="mt-8">
+                            <div className="estimate-terms mt-8">
                                 <label className="mb-2 block text-[13px] font-black text-slate-700">특기사항</label>
+                                <div className="hidden whitespace-pre-wrap print:block">{draft.scopeNotes}</div>
                                 <textarea
                                     value={draft.scopeNotes}
                                     onChange={(event) => updateDraft('scopeNotes', event.target.value)}

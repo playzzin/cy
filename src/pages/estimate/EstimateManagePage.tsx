@@ -268,7 +268,7 @@ const EstimateManagePage: React.FC = () => {
     }, [estimates, searchText, statusFilter]);
 
     return (
-        <div className="flex h-[calc(100dvh-var(--header-height,60px)-24px)] flex-col overflow-hidden bg-slate-50 font-sans text-slate-900 xl:h-screen" style={{ '--estimate-font-size-offset': '2pt', '--estimate-table-padding-offset': '1px', '--estimate-table-row-offset': '4px' } as React.CSSProperties}>
+        <div className="estimate-editor flex h-[calc(100dvh-var(--header-height,60px)-24px)] flex-col overflow-hidden bg-slate-50 font-sans text-slate-900 xl:h-screen" style={{ '--estimate-font-size-offset': '2pt', '--estimate-table-padding-offset': '1px', '--estimate-table-row-offset': '4px' } as React.CSSProperties}>
             <style>{ESTIMATE_PRINT_STYLES}</style>
             
             <header className="z-30 flex flex-none flex-wrap items-center justify-between gap-3 border-b bg-white px-3 py-3 shadow-sm xl:px-6 xl:py-4 print:hidden">
@@ -325,7 +325,7 @@ const EstimateManagePage: React.FC = () => {
                 <SupplierInfoPanel draft={draft} updateDraft={updateDraft} disabled={loading || saving} />
             </div>
 
-            <div className="flex min-h-0 flex-1 overflow-hidden">
+            <div className="estimate-workspace flex min-h-0 flex-1 overflow-hidden">
                 <aside className={`${showDocument ? 'hidden' : 'flex'} w-full flex-none flex-col border-r bg-white shadow-[4px_0_10px_rgba(0,0,0,0.02)] xl:flex xl:w-[340px] print:hidden`}>
                     <div className="p-5 border-b bg-slate-50/50 space-y-4">
                         <div className="relative group">
@@ -384,17 +384,18 @@ const EstimateManagePage: React.FC = () => {
 
                 <main className={`${showDocument ? 'flex' : 'hidden'} no-scrollbar min-w-0 flex-1 flex-col overflow-auto bg-slate-50/50 xl:flex print:m-0 print:block print:overflow-visible print:bg-white print:p-0`}>
                     <div className="flex flex-1 flex-col items-center p-1.5 xl:p-6 print:p-0">
-                        <div className="mx-auto w-full max-w-[96rem] rounded-xl border border-slate-200 bg-white p-2 shadow-2xl shadow-slate-200/50 xl:rounded-[2rem] xl:p-8 print:max-w-none print:rounded-none print:border-none print:p-0 print:shadow-none">
+                        <div className="estimate-sheet mx-auto w-full max-w-[96rem] rounded-xl border border-slate-200 bg-white p-2 shadow-2xl shadow-slate-200/50 xl:rounded-[2rem] xl:p-8 print:max-w-none print:rounded-none print:border-none print:p-0 print:shadow-none">
                             <TitleComponent text={draft.title || '견 적 서'} logoUrl={logoUrl} />
                             <InfoTableComponent draft={draft} isEdit={true} updateDraft={updateDraft} />
                             <AmountBarComponent subtotal={subtotal} totalAmt={total} taxAmt={tax} label="" isTransaction={false} draft={draft} />
                             <EstimateTable draft={draft} itemsWithCalc={itemsWithCalc} subtotal={subtotal} isEdit={true} updateItem={updateItem} setDraft={setDraft} />
                             
-                            <div className="mt-12 space-y-4">
+                            <div className="estimate-terms mt-12 space-y-4">
                                 <div className="flex items-center gap-3">
                                     <div className="h-6 w-1.5 bg-indigo-500 rounded-full" />
                                     <label className="text-[21px] font-black text-slate-800 uppercase tracking-tight">특약사항 <span className="text-[15px] font-bold text-slate-400 ml-2">Special Terms</span></label>
                                 </div>
+                                <div className="hidden whitespace-pre-wrap print:block">{draft.scopeNotes}</div>
                                 <textarea 
                                     ref={scopeNotesRef} 
                                     value={draft.scopeNotes} 
