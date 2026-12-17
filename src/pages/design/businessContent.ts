@@ -16,7 +16,7 @@ type WorkflowStep = {
 type GalleryItem = {
     label: string;
     title: string;
-    src: string;
+    step: number;
 };
 
 export type BusinessModule = {
@@ -29,7 +29,6 @@ export type BusinessModule = {
     accent: string;
     accentDark: string;
     soft: string;
-    image: string;
     duration: string;
     level: string;
     stats: Metric[];
@@ -50,7 +49,6 @@ export const MODULES: BusinessModule[] = [
         accent: '#4f7cff',
         accentDark: '#315de8',
         soft: '#eef4ff',
-        image: 'https://images.pexels.com/photos/17951553/pexels-photo-17951553.jpeg?auto=compress&cs=tinysrgb&w=1200',
         duration: '5분 요약',
         level: 'Engineering',
         stats: [
@@ -71,17 +69,17 @@ export const MODULES: BusinessModule[] = [
             {
                 label: '동바리',
                 title: '기준점과 하중 조건 정리',
-                src: 'https://images.pexels.com/photos/17951553/pexels-photo-17951553.jpeg?auto=compress&cs=tinysrgb&w=1200'
+                step: 0
             },
             {
                 label: '비계',
                 title: '외부 작업 발판 구성',
-                src: 'https://images.pexels.com/photos/9637500/pexels-photo-9637500.jpeg?auto=compress&cs=tinysrgb&w=1200'
+                step: 3
             },
             {
                 label: '검측',
                 title: '체결 상태 최종 확인',
-                src: 'https://images.pexels.com/photos/5511066/pexels-photo-5511066.jpeg?auto=compress&cs=tinysrgb&w=1200'
+                step: 4
             }
         ]
     },
@@ -95,7 +93,6 @@ export const MODULES: BusinessModule[] = [
         accent: '#9d2cff',
         accentDark: '#7c3aed',
         soft: '#f6f5ff',
-        image: 'https://images.pexels.com/photos/15508177/pexels-photo-15508177.jpeg?cs=srgb&dl=pexels-zakhar-15508177.jpg&fm=jpg',
         duration: '4분 과정',
         level: 'Assets',
         stats: [
@@ -116,17 +113,17 @@ export const MODULES: BusinessModule[] = [
             {
                 label: '자재 야드',
                 title: '규격별 자재 분류',
-                src: 'https://images.pexels.com/photos/15508178/pexels-photo-15508178.jpeg?cs=srgb&dl=pexels-zakhar-15508178.jpg&fm=jpg'
+                step: 0
             },
             {
                 label: '출고 준비',
                 title: '반입 물량 사전 정리',
-                src: 'https://images.pexels.com/photos/36878025/pexels-photo-36878025.jpeg?cs=srgb&dl=pexels-zakhar-36878025.jpg&fm=jpg'
+                step: 1
             },
             {
                 label: '정비',
                 title: '회수 후 상태 점검',
-                src: 'https://images.pexels.com/photos/36003983/pexels-photo-36003983.jpeg?cs=srgb&dl=pexels-michael-orshan-2159363670-36003983.jpg&fm=jpg'
+                step: 3
             }
         ]
     },
@@ -140,7 +137,6 @@ export const MODULES: BusinessModule[] = [
         accent: '#00b894',
         accentDark: '#009b7a',
         soft: '#e9fbf5',
-        image: 'https://images.pexels.com/photos/13005576/pexels-photo-13005576.jpeg?auto=compress&cs=tinysrgb&w=1200',
         duration: '5분 배치',
         level: 'Workforce',
         stats: [
@@ -161,17 +157,17 @@ export const MODULES: BusinessModule[] = [
             {
                 label: '집결',
                 title: '작업 전 팀 브리핑',
-                src: 'https://images.pexels.com/photos/20452662/pexels-photo-20452662.jpeg?auto=compress&cs=tinysrgb&w=1200'
+                step: 2
             },
             {
                 label: '투입',
                 title: '현장별 반 배치',
-                src: 'https://images.pexels.com/photos/17797264/pexels-photo-17797264.jpeg?auto=compress&cs=tinysrgb&w=1200'
+                step: 3
             },
             {
                 label: '운영',
-                title: '일일 출역 흐름 관리',
-                src: 'https://images.pexels.com/photos/30719069/pexels-photo-30719069.jpeg?auto=compress&cs=tinysrgb&w=1200'
+                title: '출역 확인과 노무비 지급',
+                step: 4
             }
         ]
     },
@@ -185,7 +181,6 @@ export const MODULES: BusinessModule[] = [
         accent: '#4f7cff',
         accentDark: '#315de8',
         soft: '#eef4ff',
-        image: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=1200&q=80',
         duration: '실시간',
         level: 'ERP',
         stats: [
@@ -198,19 +193,19 @@ export const MODULES: BusinessModule[] = [
         workflow: ERP_WORKFLOW,
         gallery: [
             {
-                label: '대시보드',
-                title: '실시간 운영 현황',
-                src: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=1200&q=80'
+                label: '현장',
+                title: '여러 현장의 기록 연결',
+                step: 0
             },
             {
                 label: '모바일',
                 title: '현장 입력 환경',
-                src: 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=1200&q=80'
+                step: 1
             },
             {
                 label: '분석',
                 title: '원가와 성과 비교',
-                src: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=1200&q=80'
+                step: 7
             }
         ]
     },
@@ -224,7 +219,6 @@ export const MODULES: BusinessModule[] = [
         accent: '#ff8a34',
         accentDark: '#d96a1e',
         soft: '#fff4ec',
-        image: 'https://images.unsplash.com/photo-1517048676732-d65bc937f952?auto=format&fit=crop&w=1200&q=80',
         duration: '3분 탐색',
         level: 'Network',
         stats: [
@@ -245,17 +239,17 @@ export const MODULES: BusinessModule[] = [
             {
                 label: '미팅',
                 title: '협력사 조건 조율',
-                src: 'https://images.unsplash.com/photo-1552664730-d307ca884978?auto=format&fit=crop&w=1200&q=80'
+                step: 0
             },
             {
-                label: '계약',
-                title: '발주와 일정 연결',
-                src: 'https://images.unsplash.com/photo-1450101499163-c8848c66ca85?auto=format&fit=crop&w=1200&q=80'
+                label: '요청',
+                title: '지원 요청과 일정 공유',
+                step: 1
             },
             {
                 label: '성과',
-                title: '파트너십 리뷰',
-                src: 'https://images.unsplash.com/photo-1531403009284-440f080d1e12?auto=format&fit=crop&w=1200&q=80'
+                title: '현장 간 상호 지원',
+                step: 4
             }
         ]
     }
