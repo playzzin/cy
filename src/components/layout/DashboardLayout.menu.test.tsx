@@ -1,7 +1,7 @@
 import React from 'react';
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import DashboardLayout from './DashboardLayout';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSiteMode } from '../../contexts/SiteModeContext';
@@ -9,6 +9,7 @@ import { userService } from '../../services/userService';
 import { manpowerService } from '../../services/manpowerService';
 import { officeStaffService } from '../../services/officeStaffService';
 import { getMenuModeStorageKey } from '../../utils/menuModeStorage';
+import { THEME_STORAGE_KEY } from '../../utils/themeMode';
 
 jest.mock('../../contexts/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../services/userService', () => ({ userService: { getUser: jest.fn() } }));
@@ -58,7 +59,17 @@ jest.mock('../../services/menuServiceV11', () => ({
 
 const MenuProbe = () => {
     const mode = useSiteMode();
-    return <div><div data-testid="menu-mode">{mode.effectiveSite}</div><button onClick={() => mode.changePosition('office')}>사무실 메뉴로 전환</button></div>;
+    const { pathname } = useLocation();
+    return (
+        <div>
+            <div data-testid="menu-mode">{mode.effectiveSite}</div>
+            <div data-testid="path">{pathname}</div>
+            <button onClick={() => mode.changePosition('office')}>사무실 메뉴로 전환</button>
+            <button onClick={() => mode.changeSite('test')}>청연 CRA</button>
+            <button onClick={() => mode.changeSite('admin')}>청연 ERP</button>
+            <button onClick={mode.toggleDarkMode}>테마 전환</button>
+        </div>
+    );
 };
 // eslint-disable-next-line testing-library/no-node-access
 const layoutShell = () => document.querySelector('.app');
@@ -235,6 +246,34 @@ it('모바일 메뉴를 열고 닫거나 직책을 전환해도 배치와 열린
     } finally {
         Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
     }
+});
+
+it('ERP에서 CRA를 열면 낮 테마를 기본으로 사용하고 ERP로 복귀한다', async () => {
+    render(app());
+    await waitFor(() => expect(screen.getByTestId('menu-mode')).toHaveTextContent('pos_leader'));
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+    fireEvent.click(screen.getByRole('button', { name: '청연 CRA' }));
+    expect(screen.getByTestId('path')).toHaveTextContent('/dashboard2');
+    expect(layoutShell()).toHaveClass('cy-light');
+    expect(document.documentElement).toHaveAttribute('data-theme', 'light');
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '청연 ERP' }));
+    expect(screen.getByTestId('path')).toHaveTextContent(/^\/dashboard$/);
+    expect(screen.getByTestId('menu-mode')).toHaveTextContent('admin');
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+});
+
+it('CRA에서 선택한 밤 테마는 다시 접속해도 유지된다', async () => {
+    localStorage.setItem(getMenuModeStorageKey('cy_current_site', 'leader-account'), 'test');
+    localStorage.setItem(getMenuModeStorageKey('cy_site_manual', 'leader-account'), 'true');
+    const view = render(app());
+    expect(layoutShell()).toHaveClass('cy-light');
+    fireEvent.click(await screen.findByRole('button', { name: '테마 전환' }));
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
+    view.unmount();
+    render(app());
+    expect(layoutShell()).not.toHaveClass('cy-light');
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
 });
 
 it('팀장 직책 저장값이 있어도 청연 사이트 메뉴는 기존 배치를 사용한다', async () => {

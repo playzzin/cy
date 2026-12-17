@@ -16,11 +16,11 @@ import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis
 import { dailyReportService, DailyReport } from '../../services/dailyReportService';
 import { companyService } from '../../services/companyService';
 import { useSiteMode } from '../../contexts/SiteModeContext';
+import CompanyHeroMark from './components/CompanyHeroMark';
+import './CheongyeonHome.css';
 import logoConstruction from '../../assets/logo_construction.jpg';
 import ceoPortrait from '../../assets/ceo_portrait.png';
 
-const dashboard2HeroImageUrl =
-    'https://firebasestorage.googleapis.com/v0/b/cyee-9c1e4.firebasestorage.app/o/gallery%2Fai-images%2Flogo%2Flogo_1779750129138.png?alt=media&token=579fa7a2-e3f4-4817-b516-12905bb4b391';
 const dashboard2HeroVideoId = 'itZAJ91VXLM';
 const dashboard2HeroVideoThumbnailUrl = `https://i.ytimg.com/vi/${dashboard2HeroVideoId}/hqdefault.jpg`;
 
@@ -632,7 +632,7 @@ const AnimatedNumber: React.FC<AnimatedNumberProps> = ({ value, decimals = 0, su
 };
 
 const CheongyeonHome: React.FC = () => {
-    const { isDarkMode } = useSiteMode();
+    const { isDarkMode, changeSite } = useSiteMode();
     const shouldReduceMotion = useReducedMotion();
     const [snapshot, setSnapshot] = useState<DashboardSnapshot>(defaultSnapshot);
     const [companyProfile, setCompanyProfile] = useState<CompanyProfile>({
@@ -936,12 +936,8 @@ const CheongyeonHome: React.FC = () => {
 
     return (
         <div className={`codeit-dashboard2 min-h-screen bg-[#ffffff] text-[#333236] ${isDarkMode ? 'dashboard2-dark' : 'dashboard2-light'}`} style={{ fontFamily: 'Pretendard, SpoqaHanSansNeo, Apple SD Gothic Neo, Noto Sans KR, sans-serif' }}>
-            <div className="bg-[#080c16] px-4 py-3 text-center text-sm font-semibold text-[#f7f8fb]">
-                청연이엔지는 기술, 현장, 사람, 사회의 가치를 한 화면에서 연결합니다.
-            </div>
-
             <section id="cheongyeon-intro" className="scroll-mt-[132px] overflow-hidden">
-                <div className="relative overflow-hidden bg-[#f8fafc] px-5 py-16 text-[#111827] md:px-8 md:py-20">
+                <div className="relative overflow-hidden bg-[#f8fafc] px-5 pb-16 pt-5 text-[#111827] md:px-8 md:pb-20 md:pt-8">
                     <div
                         className="absolute inset-0 opacity-80"
                         style={{
@@ -949,30 +945,22 @@ const CheongyeonHome: React.FC = () => {
                             backgroundSize: '64px 64px',
                         }}
                     />
-                    <div className="absolute inset-y-0 left-0 w-[48%] bg-gradient-to-r from-[#dff8f2] via-[#eef6ff] to-transparent" />
+                    <div aria-hidden="true" className="company-intro-wash absolute inset-y-0 left-0 w-[48%]" />
                     <div className="relative mx-auto max-w-[1180px]">
-                        <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(300px,0.85fr)_minmax(0,1.55fr)] lg:items-center">
-                            <motion.div
-                                initial={shouldReduceMotion ? false : { opacity: 0, x: -40, scale: 0.96 }}
-                                animate={{ opacity: 1, x: 0, scale: 1 }}
-                                transition={{ duration: shouldReduceMotion ? 0 : 0.8, delay: 0.1 }}
-                                className="flex justify-center lg:justify-start"
-                            >
-                                <div className="relative w-full max-w-[360px] md:max-w-[420px]">
-                                    <div className="absolute -inset-5 rounded-[8px] bg-gradient-to-br from-[#00b894]/18 via-[#4f7cff]/14 to-transparent blur-3xl" />
-                                    <img
-                                        src={dashboard2HeroImageUrl}
-                                        alt="청연이엔지 대표 캐릭터"
-                                        className="relative aspect-square w-full rounded-[8px] border border-[#e2e8f0] bg-white object-contain shadow-[0_32px_90px_rgba(15,23,42,0.18)]"
-                                    />
-                                </div>
-                            </motion.div>
-
+                        <div className="company-intro-bar">
+                            <p>청연이엔지 회사소개</p>
+                            <button type="button" className="company-erp-entry" onClick={() => changeSite('admin')}>
+                                ERP 접속
+                                <FontAwesomeIcon icon={faArrowRight} aria-hidden="true" />
+                            </button>
+                        </div>
+                        <div className="company-intro-media">
+                            <CompanyHeroMark />
                             <motion.div
                                 initial={shouldReduceMotion ? false : { opacity: 0, x: 40, scale: 0.98 }}
                                 animate={{ opacity: 1, x: 0, scale: 1 }}
                                 transition={{ duration: shouldReduceMotion ? 0 : 0.8, delay: 0.18 }}
-                                className="relative aspect-video w-full overflow-hidden rounded-[8px] bg-[#080c16]"
+                                className="relative aspect-video w-full overflow-hidden bg-[#080c16]"
                             >
                                 <img
                                     src={dashboard2HeroVideoThumbnailUrl}
@@ -1000,13 +988,12 @@ const CheongyeonHome: React.FC = () => {
                             variants={staggerVariant}
                             className="mt-12"
                         >
-                            <motion.div variants={revealVariant} className="inline-flex items-center gap-2 rounded-[8px] border border-[#a7f3d0] bg-[#dcfce7] px-4 py-2 text-sm font-bold text-[#047857]">
-                                <span className="h-2 w-2 rounded-[8px] bg-[#10b981]" />
-                                청연이엔지 회사소개
-                            </motion.div>
+                            <motion.p variants={revealVariant} className="text-sm font-bold text-[#334155] [word-break:keep-all]">
+                                청연이엔지는 기술, 현장, 사람, 사회의 가치를 한 화면에서 연결합니다.
+                            </motion.p>
 
                             <motion.h1 variants={revealVariant} className="mt-7 text-4xl font-black leading-[1.05] text-[#111827] md:text-6xl lg:text-7xl" style={{ wordBreak: 'keep-all' }}>
-                                <span className="bg-gradient-to-r from-[#059669] via-[#0891b2] to-[#2563eb] bg-clip-text text-transparent">신뢰와 기술</span>로
+                                <span className="company-intro-highlight bg-clip-text text-transparent">신뢰와 기술</span>로
                                 <br />
                                 현장의 미래를 운영합니다
                             </motion.h1>
