@@ -3,6 +3,7 @@ import {
     doc,
     getDoc,
     getDocs,
+    increment,
     limit as firestoreLimit,
     orderBy,
     query,
@@ -42,6 +43,7 @@ export interface WorkbookLedgerEntry {
     appliedYear?: number | null;
     appliedMonth?: number | null;
     matchedEntryId?: string;
+    settlementRevision?: number;
     sourceType?: WorkbookLedgerSourceType | string;
     sourceId?: string;
     sourceMonth?: string;
@@ -58,6 +60,13 @@ export interface WorkbookLedgerEntry {
 
 type WorkbookLedgerEntryInput = Omit<WorkbookLedgerEntry, 'createdAt' | 'updatedAt'>;
 type WorkbookLedgerEntryUpdate = Partial<Omit<WorkbookLedgerEntry, 'id' | 'createdAt' | 'createdBy' | 'deletedAt' | 'deletedBy'>>;
+export class WorkbookSettlementConflict extends Error {
+    constructor() {
+        super('계산서 또는 입금 내역이 변경되었습니다. 다시 조회해 주세요.');
+        Object.setPrototypeOf(this, WorkbookSettlementConflict.prototype);
+    }
+}
+
 export class WorkbookLedgerBatchError extends Error {
     constructor(public committedEntries: WorkbookLedgerEntry[], public pendingEntries: WorkbookLedgerEntryInput[]) {
         super(`${committedEntries.length}건 저장 완료, ${pendingEntries.length}건 저장을 완료하지 못했습니다. 남은 항목만 재시도해 주세요.`);
@@ -232,6 +241,7 @@ const normalizeStoredEntry = (id: string, data: Record<string, unknown>): Workbo
     appliedYear: normalizeInteger(data.appliedYear),
     appliedMonth: normalizeInteger(data.appliedMonth),
     matchedEntryId: normalizeText(data.matchedEntryId),
+    settlementRevision: normalizeNumber(data.settlementRevision),
     sourceType: normalizeText(data.sourceType),
     sourceId: normalizeText(data.sourceId),
     sourceMonth: normalizeText(data.sourceMonth),
@@ -251,7 +261,7 @@ export interface WorkbookLedgerService {
     getEntries(options?: GetEntriesOptions): Promise<WorkbookLedgerEntry[]>;
     getLinkedEntries(matchedEntryId: string): Promise<WorkbookLedgerEntry[]>;
     linkSalesAdjustment(adjustment: WorkbookLedgerEntry, invoice: WorkbookLedgerEntry, updatedBy: string): Promise<void>;
-    addEntries(entries: WorkbookLedgerEntryInput[]): Promise<WorkbookLedgerEntry[]>;
+    addEntries(entries: WorkbookLedgerEntryInput[], expectedSale?: WorkbookLedgerEntry): Promise<WorkbookLedgerEntry[]>;
     updateEntry(id: string, updates: WorkbookLedgerEntryUpdate): Promise<void>;
     softDeleteEntry(id: string, deletedBy?: string): Promise<void>;
     softDeleteEntries(ids: string[], deletedBy?: string): Promise<number>;
@@ -342,6 +352,39 @@ export const createWorkbookLedgerService = (tenantKey: WorkbookLedgerTenant | st
             || (entry.sourceType === 'advanceUsage' && selected.has(entry.sourceId ?? ''))
         ))) {
             throw new Error('조회 범위 밖을 포함해 연결된 입금·취소·선수금 사용 이력이 남아 있습니다. 연결 이력을 먼저 확인해 주세요.');
+        }
+    };
+
+    // A receipt is a separate document. All writers of linked sales settlements must also
+    // change the same invoice in the same commit, including updates from the DB editor.
+    const saleTargets = (entries: WorkbookLedgerEntryInput[]) => new Set(entries.flatMap((entry) => {
+        if (entry.transactionType !== '매출') return [];
+        return [entry.matchedEntryId, entry.sourceType === 'advanceUsage' ? entry.sourceId : '']
+            .map(normalizeText).filter((id) => id && id !== entry.id);
+    }));
+
+    const markSettlements = (batch: ReturnType<typeof writeBatch>, targets: Set<string>) => {
+        targets.forEach((id) => batch.update(doc(collection(db, collectionName), id), { settlementRevision: increment(1) }));
+    };
+
+    const updateWithSettlements = async (id: string, payload: Record<string, unknown>, entries: WorkbookLedgerEntryInput[]) => {
+        const ref = doc(collection(db, collectionName), id);
+        const targets = saleTargets(entries);
+        if (!targets.size) return updateDoc(ref, payload);
+        const batch = writeBatch(db);
+        batch.update(ref, payload);
+        markSettlements(batch, targets);
+        await batch.commit();
+    };
+
+    const assertUnchanged = (saved: WorkbookLedgerEntry | null, expected: WorkbookLedgerEntry) => {
+        if (!saved || saved.deletedAt || saved.updatedAt !== normalizeText(expected.updatedAt)
+            || saved.settlementRevision !== (expected.settlementRevision ?? 0)
+            || saved.matchedEntryId !== normalizeText(expected.matchedEntryId)
+            || saved.transactionType !== expected.transactionType || saved.date !== expected.date
+            || saved.partnerName !== expected.partnerName || saved.totalAmount !== expected.totalAmount
+            || saved.paymentAmount !== expected.paymentAmount) {
+            throw new WorkbookSettlementConflict();
         }
     };
 
@@ -453,17 +496,14 @@ export const createWorkbookLedgerService = (tenantKey: WorkbookLedgerTenant | st
                 snapshots.forEach((snapshot, index) => {
                     const expected = index === 0 ? adjustment : invoice;
                     const saved = snapshot.exists() ? normalizeStoredEntry(snapshot.id, snapshot.data()) : null;
-                    if (!saved || saved.deletedAt || saved.updatedAt !== normalizeText(expected.updatedAt)
-                        || saved.matchedEntryId !== normalizeText(expected.matchedEntryId)
-                        || saved.transactionType !== expected.transactionType || saved.date !== expected.date
-                        || saved.partnerName !== expected.partnerName || saved.totalAmount !== expected.totalAmount
-                        || saved.paymentAmount !== expected.paymentAmount) {
-                        throw new Error('계산서가 변경되었습니다. 다시 조회해 주세요.');
-                    }
+                    assertUnchanged(saved, expected);
                 });
                 transaction.update(creditRef, sanitizeUpdate(updates, now));
                 // Concurrent credits for the same invoice must retry against the new balance.
-                transaction.update(invoiceRef, { updatedAt: now });
+                transaction.update(invoiceRef, { updatedAt: now, settlementRevision: increment(1) });
+                if (adjustment.matchedEntryId) {
+                    transaction.update(doc(records, adjustment.matchedEntryId), { settlementRevision: increment(1) });
+                }
             });
             clearCachedEntries();
             await workbookLedgerLogService.safeCreateLog({
@@ -473,7 +513,7 @@ export const createWorkbookLedgerService = (tenantKey: WorkbookLedgerTenant | st
             });
         },
 
-        async addEntries(entries: WorkbookLedgerEntryInput[]): Promise<WorkbookLedgerEntry[]> {
+        async addEntries(entries: WorkbookLedgerEntryInput[], expectedSale?: WorkbookLedgerEntry): Promise<WorkbookLedgerEntry[]> {
             if (entries.length === 0) return [];
             entries.forEach(validateNumericValues);
             const prepared = entries.map((entry) => ({ ...entry, id: entry.id || service.createEntryId() }));
@@ -482,9 +522,36 @@ export const createWorkbookLedgerService = (tenantKey: WorkbookLedgerTenant | st
             const now = new Date().toISOString();
             const createdEntries: WorkbookLedgerEntry[] = [];
 
-            for (let index = 0; index < prepared.length; index += BATCH_SIZE) {
+            if (expectedSale) {
+                const payment = prepared[0];
+                if (prepared.length !== 1 || !expectedSale.id || expectedSale.transactionType !== '매출'
+                    || payment.matchedEntryId !== expectedSale.id || payment.transactionType !== '매출'
+                    || payment.totalAmount !== 0 || payment.paymentAmount <= 0) throw new WorkbookSettlementConflict();
+                const records = collection(db, collectionName);
+                const invoiceRef = doc(records, expectedSale.id);
+                const paymentRef = doc(records, payment.id);
+                const payload = sanitizeEntry(payment, now);
+                await runTransaction(db, async (transaction) => {
+                    const invoice = await transaction.get(invoiceRef);
+                    assertUnchanged(invoice.exists() ? normalizeStoredEntry(invoice.id, invoice.data()) : null, expectedSale);
+                    transaction.set(paymentRef, payload);
+                    saleTargets([payment]).forEach((id) => {
+                        transaction.update(doc(records, id), { settlementRevision: increment(1) });
+                    });
+                });
+                clearCachedEntries();
+                const after = normalizeStoredEntry(paymentRef.id, payload);
+                await workbookLedgerLogService.safeCreateLog({
+                    action: 'created', tenantKey, after, source: 'workbookLedgerService.addEntries',
+                });
+                return [after];
+            }
+
+            // A linked row can touch both a source and a destination in addition to the row itself.
+            for (let index = 0; index < prepared.length;) {
                 const batch = writeBatch(db);
-                const chunk = prepared.slice(index, index + BATCH_SIZE);
+                const size = saleTargets(prepared.slice(index, index + BATCH_SIZE)).size > 100 ? 150 : BATCH_SIZE;
+                const chunk = prepared.slice(index, index + size);
                 const chunkEntries: WorkbookLedgerEntry[] = [];
 
                 chunk.forEach((entry) => {
@@ -499,6 +566,7 @@ export const createWorkbookLedgerService = (tenantKey: WorkbookLedgerTenant | st
                     });
                 });
 
+                markSettlements(batch, saleTargets(chunk));
                 try {
                     await batch.commit();
                 } catch (error) {
@@ -506,6 +574,7 @@ export const createWorkbookLedgerService = (tenantKey: WorkbookLedgerTenant | st
                     throw new WorkbookLedgerBatchError(cloneEntries(createdEntries), prepared.slice(index));
                 }
                 createdEntries.push(...chunkEntries);
+                index += chunk.length;
                 clearCachedEntries();
                 await Promise.all(chunkEntries.map((entry) =>
                     workbookLedgerLogService.safeCreateLog({
@@ -524,7 +593,6 @@ export const createWorkbookLedgerService = (tenantKey: WorkbookLedgerTenant | st
             validateNumericValues(updates);
             const now = new Date().toISOString();
             const payload = sanitizeUpdate(updates, now);
-            const entryRef = doc(collection(db, collectionName), id);
             const before = await getEntrySnapshot(id);
             if (before && before.totalAmount > 0 && (
                 (updates.transactionType !== undefined && updates.transactionType !== before.transactionType)
@@ -532,7 +600,7 @@ export const createWorkbookLedgerService = (tenantKey: WorkbookLedgerTenant | st
             )) {
                 await assertNoDependents([id]);
             }
-            await updateDoc(entryRef, payload);
+            await updateWithSettlements(id, payload, before ? [before, { ...before, ...updates }] : []);
             const after = await getEntrySnapshot(id);
 
             clearCachedEntries();
@@ -549,14 +617,13 @@ export const createWorkbookLedgerService = (tenantKey: WorkbookLedgerTenant | st
         async softDeleteEntry(id: string, deletedBy?: string): Promise<void> {
             await assertNoDependents([id]);
             const now = new Date().toISOString();
-            const entryRef = doc(collection(db, collectionName), id);
             const before = await getEntrySnapshot(id);
             const deletePayload = {
                 deletedAt: now,
                 deletedBy: normalizeText(deletedBy) || null,
                 updatedAt: now
             };
-            await updateDoc(entryRef, deletePayload);
+            await updateWithSettlements(id, deletePayload, before ? [before] : []);
 
             clearCachedEntries();
 
@@ -606,13 +673,21 @@ export const createWorkbookLedgerService = (tenantKey: WorkbookLedgerTenant | st
                 deletedBy: normalizeText(deletedBy) || null,
                 updatedAt: now
             };
-            for (let index = 0; index < normalizedIds.length; index += BATCH_SIZE) {
+            const deleting = new Set(normalizedIds);
+            const retainedTargets = (ids: string[]) => {
+                const targets = saleTargets(ids.map((id) => beforeEntries.get(id)!));
+                targets.forEach((id) => { if (deleting.has(id)) targets.delete(id); });
+                return targets;
+            };
+            for (let index = 0; index < normalizedIds.length;) {
                 const batch = writeBatch(db);
-                const chunk = normalizedIds.slice(index, index + BATCH_SIZE);
+                const size = retainedTargets(normalizedIds.slice(index, index + BATCH_SIZE)).size > 100 ? 150 : BATCH_SIZE;
+                const chunk = normalizedIds.slice(index, index + size);
 
                 chunk.forEach((id) => {
                     batch.update(doc(collection(db, collectionName), id), deletePayload);
                 });
+                markSettlements(batch, retainedTargets(chunk));
 
                 try {
                     await batch.commit();
@@ -621,6 +696,7 @@ export const createWorkbookLedgerService = (tenantKey: WorkbookLedgerTenant | st
                     throw new Error(`${index}건 삭제 완료, ${normalizedIds.length - index}건 미완료입니다. 새로고침 후 남은 항목을 확인해 주세요.`);
                 }
                 clearCachedEntries();
+                index += chunk.length;
                 await Promise.all(chunk.map((id) => {
                     const before = beforeEntries.get(id);
                     return workbookLedgerLogService.safeCreateLog({

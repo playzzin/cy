@@ -2,6 +2,7 @@ const mockGetDocs = jest.fn();
 const mockGetDoc = jest.fn();
 const mockUpdateDoc = jest.fn();
 const mockTransactionUpdate = jest.fn();
+const mockTransactionSet = jest.fn();
 const mockBatchCommit = jest.fn();
 const mockBatchSet = jest.fn();
 const mockBatchUpdate = jest.fn();
@@ -17,8 +18,9 @@ jest.mock('firebase/firestore', () => ({
     doc: (_base: unknown, id?: string) => ({ kind: 'doc', id: id ?? `generated-${++mockNextId}` }),
     getDoc: (...args: unknown[]) => mockGetDoc(...args),
     getDocs: (...args: unknown[]) => mockGetDocs(...args),
+    increment: (step: number) => ({ step }),
     runTransaction: (_db: unknown, work: (tx: unknown) => Promise<void>) =>
-        work({ get: mockGetDoc, update: mockTransactionUpdate }),
+        work({ get: mockGetDoc, update: mockTransactionUpdate, set: mockTransactionSet }),
     limit: (value: unknown) => mockLimit(value),
     orderBy: (fieldPath: unknown, directionStr: unknown) => mockOrderBy(fieldPath, directionStr),
     query: (base: unknown, ...constraints: unknown[]) => (mockQuery as any)(base, ...constraints),
@@ -127,10 +129,59 @@ describe('workbookLedgerService write integrity', () => {
         expect(mockTransactionUpdate).toHaveBeenCalledWith({ kind: 'doc', id: 'credit' }, {
             matchedEntryId: 'sale', updatedBy: 'operator', updatedAt: expect.any(String),
         });
-        expect(mockTransactionUpdate).toHaveBeenCalledWith({ kind: 'doc', id: 'sale' }, { updatedAt: expect.any(String) });
+        expect(mockTransactionUpdate).toHaveBeenCalledWith({ kind: 'doc', id: 'sale' }, {
+            updatedAt: expect.any(String), settlementRevision: { step: 1 },
+        });
         expect(mockSafeCreateLog).toHaveBeenCalledWith(expect.objectContaining({
             before: credit, after: expect.objectContaining({ id: 'credit', matchedEntryId: 'sale', totalAmount: -30000 }),
         }));
+    });
+
+    it('rejects a stale credit when a separate receipt commits between the balance check and transaction read', async () => {
+        const service = createWorkbookLedgerService();
+        const sale = makeStoredEntry('sale', { totalAmount: 5500000 });
+        const credit = makeStoredEntry('credit', { totalAmount: -3500000 });
+        const payment = makeStoredEntry('new-receipt', { totalAmount: 0, paymentAmount: 500000, matchedEntryId: sale.id });
+        let revision = 0;
+        mockGetDoc.mockImplementation(async ({ id }) => ({
+            id, exists: () => true, data: () => id === sale.id ? { ...sale, settlementRevision: revision } : credit,
+        }));
+        mockTransactionUpdate.mockImplementationOnce((ref, patch) => {
+            expect(ref.id).toBe(sale.id);
+            revision += patch.settlementRevision.step;
+        });
+        await service.addEntries([payment], sale);
+        expect(mockTransactionSet).toHaveBeenCalledTimes(1);
+        expect(revision).toBe(1);
+        await expect(service.linkSalesAdjustment(credit, sale, 'operator')).rejects.toThrow('변경');
+        expect(mockTransactionUpdate).toHaveBeenCalledTimes(1);
+        expect(mockSafeCreateLog).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects the reverse race when a credit commits while a receipt is open', async () => {
+        const service = createWorkbookLedgerService();
+        const sale = makeStoredEntry('sale');
+        mockGetDoc.mockResolvedValueOnce({ id: sale.id, exists: () => true, data: () => ({ ...sale, settlementRevision: 1 }) });
+        const payment = makeStoredEntry('receipt', { totalAmount: 0, paymentAmount: 50000, matchedEntryId: sale.id });
+        await expect(service.addEntries([payment], sale)).rejects.toThrow('변경');
+        expect(mockTransactionSet).not.toHaveBeenCalled();
+        expect(mockSafeCreateLog).not.toHaveBeenCalled();
+    });
+
+    it('updates the sale revision in the same batch as receipt imports, changes and deletions', async () => {
+        const service = createWorkbookLedgerService();
+        const payment = makeStoredEntry('receipt', { totalAmount: 0, paymentAmount: 50000, matchedEntryId: 'sale' });
+        const revision = [{ kind: 'doc', id: 'sale' }, { settlementRevision: { step: 1 } }];
+        mockGetDoc.mockImplementation(async ({ id }) => ({ id, exists: () => true, data: () => payment }));
+        await service.addEntries([payment]);
+        expect(mockBatchUpdate.mock.calls).toContainEqual(revision);
+        mockBatchUpdate.mockClear();
+        await service.updateEntry(payment.id, { paymentAmount: 40000 });
+        expect(mockBatchUpdate.mock.calls).toContainEqual(revision);
+        mockBatchUpdate.mockClear();
+        await service.softDeleteEntry(payment.id);
+        expect(mockBatchUpdate.mock.calls).toContainEqual(revision);
+        expect(mockBatchCommit).toHaveBeenCalledTimes(3);
     });
 
     it('refuses a changed target or a credit linked by another user since the balance check', async () => {

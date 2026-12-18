@@ -91,6 +91,7 @@ export const verifySalesAdjustment = (
     const current = buildSalesAdjustmentChoices(entries, adjustment, today, before).matches
         .find((match) => match.invoice.id === selected.invoice.id);
     if (!current?.invoice.id || current.invoice.updatedAt !== selected.invoice.updatedAt
+        || current.invoice.settlementRevision !== selected.invoice.settlementRevision
         || current.previous?.id !== selected.previous?.id || current.outstanding !== selected.outstanding
         || current.received !== selected.received) return false;
 

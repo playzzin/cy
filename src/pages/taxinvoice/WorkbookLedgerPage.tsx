@@ -24,7 +24,7 @@ import SalesAdjustmentDialog from './components/SalesAdjustmentDialog';
 import { buildSalesAdjustmentChoices, isSalesAdjustment, SalesAdjustmentMatch, verifySalesAdjustment } from './utils/workbookSalesAdjustments';
 import { getSalesAdjustmentTotal } from './WorkbookLedgerModel';
 import './WorkbookLedgerPage.css';
-import { WorkbookLedgerBatchError } from '../../services/workbookLedgerService';
+import { WorkbookLedgerBatchError, WorkbookSettlementConflict } from '../../services/workbookLedgerService';
 import { getWorkbookNumericIssues } from '../../utils/workbookLedgerValidation';
 import { prepareWorkbookImportEntries } from './utils/workbookLedgerImport';
 import { ADVANCE_USAGE_SOURCE_TYPE, DB_HEADERS, DB_PAGE_SIZE, EXCEL_REPORT_BORDER, INPUT_GRID_COLUMN_PROPS, INPUT_GRID_DERIVED_SOURCE, INPUT_GRID_MOUSE_COMMIT_SOURCE, INPUT_ROW_COUNT, KB_BANK_CODE_BY_NAME, QUARTER_VAT_OPTIONS, SETTLEMENT_AMOUNT_EPSILON, SUMMARY_ADVANCE_LOOKBACK_START, SUMMARY_MODE_TABS, SUMMARY_PAGE_SIZE, TENANT_TABS, WORKBOOK_TABS, applyExcelRangeStyle, applyInputGridDerivedValues, areInputGridValuesEqual, buildDefaultLedgerStart, buildEntryLoadQueryKey, buildLedgerExcelData, buildLedgerRows, buildPaymentMatchCandidates, buildPaymentMatchContext, buildQuarterVatReport, buildReceiptHistorySettlementEntries, buildSummaryBaseRowsForTransaction, buildSummaryExcelData, buildSummaryRows, canUseSummaryRangePreview, compareDbEntriesBySortState, createAllEntryLoadQuery, createDbEditDraft, createEmptyInputRows, createRangeEntryLoadQuery, createRecentDbEntryLoadQuery, createTransactionTypeEntryLoadQuery, emptyDbFilter, emptyInputRow, escapeHtml, filterSummaryRows, formatAmountInputValue, formatDateInput, formatNumber, getEntryLoadScopeText, getExcelFill, getInitialWorkbookTab, getLinkedPaymentTotal, getLinkedSettlementStatus, getMonthFromDate, getPaymentMappingStatusLabel, getPaymentMappingSuggestion, getQuarterFromMonth, getQuarterVatLabel, getSettlementLabels, getSummaryDisplayedSettledAmount, getVisibleWorkbookRemark, getWorkbookInputRowIssues, getWorkbookMonthRange, getYearFromDate, hasInputContent, isAdvanceUsageEntry, isInvoiceEntry, isPaymentEntry, isStandalonePaymentEntry, isSummarySettlementMode, isUnmappedPaymentEntry, mergeExcelCells, normalizeBankName, normalizeDate, normalizeInputGridAmountChanges, normalizeInputGridPastedData, normalizeInputRow, normalizeInputRows, normalizePartnerMatchKey, normalizeText, parseImportedDbEntries, parseInputYear, saveWorkbookTab, setExcelRowHeight, shiftWorkbookMonth, sortSummaryRowsByDate, sortWorkbookEntries, toDbRow, toNumberOrNull } from './WorkbookLedgerModel';
@@ -1715,8 +1715,13 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
             } else {
                 Swal.fire('연결 완료', '연결은 저장됐습니다. 새로고침으로 최신 잔액을 확인해 주세요.', 'info');
             }
-        } catch {
+        } catch (error) {
             setAdjustmentChoices(null);
+            if (error instanceof WorkbookSettlementConflict) {
+                await refreshPageData({ forceEntries: true });
+                Swal.fire('연결 보류', '다른 창에서 입금 또는 차감 내역이 바뀌어 연결하지 않았습니다. 새 잔액을 확인해 주세요.', 'warning');
+                return;
+            }
             Swal.fire('연결 확인 필요', '저장 결과를 확인할 수 없습니다. 새로고침 후 기존 연결과 잔액을 확인해 주세요.', 'error');
         } finally {
             setDbActionLoading(false);
@@ -2032,11 +2037,11 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
     const handleRegisterReceipt = useCallback(async (row: SummaryRow) => {
         if (summaryActionsBlockedRef.current) return;
         const labels = getSettlementLabels(row.transactionType);
-        const sourceInvoice = entries.find((entry) => entry.id === row.id && isInvoiceEntry(entry)) ?? {
-            id: row.id,
-            totalAmount: row.totalAmount,
-            paymentAmount: 0,
-        };
+        const sourceInvoice = entries.find((entry) => entry.id === row.id && isInvoiceEntry(entry));
+        if (!sourceInvoice) {
+            Swal.fire('확인 필요', '원본 계산서를 다시 조회해 주세요.', 'info');
+            return;
+        }
         const displayedSettledAmount = Math.max(row.totalAmount - row.outstandingAmount, 0);
         const verifyLatestSettlement = async () => {
             const linkedEntries = await ledgerService.getLinkedEntries(row.id);
@@ -2220,7 +2225,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                 note: normalizeText(note),
                 teamName: row.teamName,
                 createdBy: currentUser?.uid ?? ''
-            }]);
+            }], row.transactionType === '매출' ? sourceInvoice : undefined);
 
             await refreshPageData();
             const overpaidAmount = Math.max(amount - latestSettlement.outstandingAmount, 0);
@@ -2232,6 +2237,11 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                 'success'
             );
         } catch (error) {
+            if (error instanceof WorkbookSettlementConflict) {
+                await refreshPageData({ forceEntries: true });
+                Swal.fire('입금 보류', '입력 중 매출 또는 정산 내역이 변경됐습니다. 새 잔액을 확인해 주세요.', 'warning');
+                return;
+            }
             console.error(error);
             Swal.fire('오류', `${labels.action} 등록에 실패했습니다.`, 'error');
         } finally {
@@ -2457,17 +2467,22 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                 note: normalizeText(note),
                 teamName: row.teamName,
                 createdBy: currentUser?.uid ?? ''
-            }]);
+            }], row.transactionType === '매출' ? entries.find((entry) => entry.id === row.id) : undefined);
 
             await refreshPageData({ forceEntries: true });
             Swal.fire('처리 완료', `${formatNumber(amount)}원 ${labels.advance}을 ${labels.outstanding}에 사용 처리했습니다.`, 'success');
         } catch (error) {
+            if (error instanceof WorkbookSettlementConflict) {
+                await refreshPageData({ forceEntries: true });
+                Swal.fire('선수금 사용 보류', '정산 내역이 변경됐습니다. 새 잔액을 확인해 주세요.', 'warning');
+                return;
+            }
             console.error(error);
             Swal.fire('오류', `${labels.advance} 사용 처리에 실패했습니다.`, 'error');
         } finally {
             setSaving(false);
         }
-    }, [advanceRowsByPartnerKey, currentUser?.uid, ledgerService, refreshPageData, todayString]);
+    }, [advanceRowsByPartnerKey, currentUser?.uid, entries, ledgerService, refreshPageData, todayString]);
 
     const handleOpenReceiptHistory = useCallback((row: SummaryRow) => {
         setReceiptHistoryTargetId(row.id);
