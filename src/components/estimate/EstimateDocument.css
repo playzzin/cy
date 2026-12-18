@@ -149,3 +149,129 @@
         .estimate-amount-bar td:last-child { grid-column: span 3; }
     }
 }
+
+@media print {
+    .estimate-sheet {
+        --estimate-font-size-offset: 0pt;
+        --estimate-table-row-offset: 0px;
+        --estimate-table-padding-offset: 0px;
+        color: #0f172a;
+        font-variant-numeric: normal;
+    }
+
+    .estimate-sheet .estimate-parties {
+        flex-direction: row;
+        gap: 8px;
+    }
+
+    .estimate-sheet :is(.estimate-parties, .estimate-amount-bar, tr, .estimate-summary, .estimate-formulas) {
+        break-inside: avoid;
+    }
+
+    .estimate-sheet :is(th, td) {
+        font-size: 9pt !important;
+        padding: 4px !important;
+        letter-spacing: normal !important;
+        line-height: 1.35;
+        overflow-wrap: anywhere;
+    }
+
+    .estimate-parties > :first-child col:first-child { width: 24% !important; }
+    .estimate-parties .estimate-representative img { width: 30px; }
+
+    /* Keep all seven columns inside the paper, including the final amount. */
+    .estimate-amount-bar col:nth-child(1) { width: 9% !important; }
+    .estimate-amount-bar col:nth-child(2) { width: 5% !important; }
+    .estimate-amount-bar col:nth-child(4) { width: 19% !important; }
+    .estimate-amount-bar col:nth-child(5) { width: 17% !important; }
+    .estimate-amount-bar col:nth-child(6) { width: 6% !important; }
+    .estimate-amount-bar col:nth-child(7) { width: 19% !important; }
+    .estimate-sheet .estimate-amount-bar td:last-child { font-size: 10pt !important; }
+
+    /* Screen tables scroll horizontally and the rental notes stay pinned.
+       Print their contents in normal flow, with no editor-only columns. */
+    .estimate-sheet :is(.estimate-items, .estimate-section, .estimate-section > div) {
+        overflow: visible;
+        box-shadow: none;
+    }
+
+    .estimate-edit-table {
+        min-width: 0 !important;
+        table-layout: auto !important;
+        white-space: normal !important;
+    }
+
+    .estimate-edit-table col { width: auto !important; }
+    .estimate-edit-table col:last-child,
+    .estimate-edit-table thead tr:first-child th:last-child,
+    .estimate-edit-table td:last-child,
+    .estimate-terms textarea { display: none; }
+
+    .estimate-sheet .estimate-edit-table :is(th, td) {
+        position: static !important;
+        box-shadow: none !important;
+        overflow: visible !important;
+        font-size: 8.5pt !important;
+        padding: 4px 3px !important;
+        word-break: keep-all;
+        overflow-wrap: normal;
+    }
+
+    .estimate-edit-table select {
+        appearance: none;
+        field-sizing: content;
+        width: auto;
+        max-width: 100%;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        font: inherit;
+    }
+
+    /* Let descriptions wrap before compressing prices and totals. */
+    .estimate-sheet .estimate-edit-table td:has(input:not([inputmode], [type="number"])) {
+        max-width: 23mm;
+        overflow-wrap: anywhere;
+    }
+    .estimate-edit-table td:has(input[type="number"]) { text-align: right; }
+    .estimate-item-date { min-width: 6.5em; }
+    .estimate-edit-table tfoot { display: table-row-group; }
+    .estimate-edit-table tbody tr:last-child { break-after: avoid; }
+
+    .estimate-sheet .estimate-section {
+        margin-top: 10px;
+        break-inside: avoid;
+    }
+
+    .estimate-section > :first-child {
+        padding: 6px 10px;
+        break-after: avoid;
+    }
+
+    .estimate-sheet .estimate-summary {
+        margin: 8px 0;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 4px;
+    }
+
+    .estimate-sheet .estimate-summary + .estimate-summary {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+
+    .estimate-summary > div { padding: 5px 8px; }
+    .estimate-summary p:last-child { font-size: 10pt; }
+    .estimate-sheet .estimate-formulas { grid-template-columns: 1fr 2fr; gap: 8px; }
+    .estimate-formulas > div { padding: 10px; }
+    .estimate-formulas > div:first-child > div { grid-template-columns: repeat(3, 1fr); }
+    .estimate-formulas > div:last-child > div > div { padding: 4px; }
+
+    .estimate-sheet .estimate-terms {
+        margin-top: 16px;
+        font-size: 9pt;
+        line-height: 1.55;
+        overflow-wrap: anywhere;
+    }
+
+    .estimate-terms > :first-child { break-after: avoid; }
+}

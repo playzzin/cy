@@ -113,6 +113,8 @@ it.each(['standard', 'rental'] as const)('좁은 화면에서 %s 명세표를 �
     expect(body).toHaveClass('hidden');
     fireEvent.click(documentView);
     expect(registration).toHaveValue('000-00-99999');
+    expect(registration).toHaveClass('print:hidden');
+    expect(within(body).getByText('000-00-99999')).toHaveClass('print:inline');
     fireEvent.click(list);
     fireEvent.click(screen.getByRole('button', { name: mode === 'rental' ? '임대 명세표' : '새 명세표' }));
     expect(documentView).toHaveAttribute('aria-pressed', 'true');
@@ -165,8 +167,10 @@ describe.each(pages)('$type 상단 공급자 정보', ({ type, Page, save, edit 
         const document = within(screen.getByRole('main'));
         const companyInput = document.getByDisplayValue(updatedSupplier.supplierCompany);
         fireEvent.change(companyInput, { target: { value: '문서에서 변경한 공급사' } });
+        expect(document.getByText('문서에서 변경한 공급사')).toHaveClass('print:inline');
         expect(panel.getByLabelText('상호', { exact: true })).toHaveValue('문서에서 변경한 공급사');
         fireEvent.change(companyInput, { target: { value: updatedSupplier.supplierCompany } });
+        expect(document.queryByText('문서에서 변경한 공급사')).not.toBeInTheDocument();
         expect(document.getByDisplayValue(updatedSupplier.supplierName)).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('button', { name: '공급자 정보' }));

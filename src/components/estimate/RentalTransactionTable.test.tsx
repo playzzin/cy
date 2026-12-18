@@ -42,6 +42,9 @@ describe('RentalTransactionTable', () => {
 
         const noteInput = screen.getByDisplayValue('중앙 비고');
         expect(noteInput).toHaveStyle({ textAlign: 'center' });
+        expect(noteInput).toHaveClass('print:hidden');
+        expect(screen.getByText('중앙 비고')).toHaveClass('print:inline');
+        expect(screen.getByText('수직재 1900')).toHaveClass('print:inline');
         const noteCell = screen.getAllByRole('cell').find(cell => within(cell).queryByDisplayValue('중앙 비고'));
         expect(noteCell).toHaveStyle({ position: 'sticky', right: '55px', textAlign: 'center', overflow: 'hidden' });
     });
