@@ -20,6 +20,9 @@ import { createTaxInvoiceDuplicateFingerprint, TaxInvoiceExtractedCandidate, val
 import { calculateWorkbookTotalAmount, calculateWorkbookVatAmount } from '../../utils/workbookLedgerAmounts';
 import { applyWorkbookLedgerExcelStyle } from '../../utils/workbookLedgerExcelStyle';
 import TaxInvoiceBulkImportModal from './components/TaxInvoiceBulkImportModal';
+import SalesAdjustmentDialog from './components/SalesAdjustmentDialog';
+import { buildSalesAdjustmentChoices, isSalesAdjustment, SalesAdjustmentMatch, verifySalesAdjustment } from './utils/workbookSalesAdjustments';
+import { getSalesAdjustmentTotal } from './WorkbookLedgerModel';
 import './WorkbookLedgerPage.css';
 import { WorkbookLedgerBatchError } from '../../services/workbookLedgerService';
 import { getWorkbookNumericIssues } from '../../utils/workbookLedgerValidation';
@@ -88,6 +91,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
     const [kbReceiverDisplay, setKbReceiverDisplay] = useState(companyLabel);
     const [kbMemoSuffix, setKbMemoSuffix] = useState('');
     const [dbActionLoading, setDbActionLoading] = useState(false);
+    const [adjustmentChoices, setAdjustmentChoices] = useState<ReturnType<typeof buildSalesAdjustmentChoices> | null>(null);
     const [capturingView, setCapturingView] = useState<'ledger' | 'summary' | 'vat' | null>(null);
     const [printingLedger, setPrintingLedger] = useState(false);
     const [printingSummary, setPrintingSummary] = useState(false);
@@ -1667,6 +1671,58 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
         }
     }, [baseYear, currentUser?.uid, editingDbDraft, entries, refreshPageData]);
 
+    const openSalesAdjustment = async (anchorId: string) => {
+        if (summaryActionsBlockedRef.current || dbActionLoading) return;
+        const request = entryLoadRequestIdRef.current;
+        setDbActionLoading(true);
+        try {
+            // The DB tab initially contains only the latest entries. Earlier invoices are still eligible.
+            const sales = activeTab === 'database' && entryLoadScope !== 'all'
+                ? await ledgerService.getEntries({ transactionType: '매출', endDate: todayString, orderDirection: 'asc' })
+                : entries;
+            if (request !== entryLoadRequestIdRef.current) return;
+            const anchor = sales.find((entry) => entry.id === anchorId);
+            if (!anchor || anchor.transactionType !== '매출' || !(isInvoiceEntry(anchor) || isSalesAdjustment(anchor))) {
+                Swal.fire('확인 필요', '연결할 계산서가 없습니다. 발행일과 최신 장부를 확인해 주세요.', 'info');
+                return;
+            }
+            setAdjustmentChoices(buildSalesAdjustmentChoices(sales, anchor, todayString,
+                activeTab === 'summary' ? summaryBaseRows : undefined));
+        } catch {
+            Swal.fire('조회 실패', '마이너스 계산서와 매출 내역을 불러오지 못했습니다.', 'error');
+        } finally {
+            setDbActionLoading(false);
+        }
+    };
+
+    const saveSalesAdjustment = async (match: SalesAdjustmentMatch) => {
+        setDbActionLoading(true);
+        try {
+            const latest = await ledgerService.getEntries({
+                transactionType: '매출', endDate: todayString, orderDirection: 'asc', force: true,
+            });
+            if (!verifySalesAdjustment(latest, match, todayString)) {
+                setAdjustmentChoices(null);
+                await refreshPageData({ forceEntries: true });
+                Swal.fire('연결 보류', '잔액이나 다른 계산서의 연결 상태가 달라져 저장하지 않았습니다. 다시 확인해 주세요.', 'warning');
+                return;
+            }
+            await ledgerService.linkSalesAdjustment(match.adjustment, match.invoice, currentUser?.uid ?? '');
+            setAdjustmentChoices(null);
+            const refreshed = await refreshPageData({ forceEntries: true });
+            if (refreshed) {
+                Swal.fire('연결 완료', `마이너스 계산서 ${formatNumber(-match.adjustment.totalAmount)}원을 연결했습니다. 남은 미수금은 ${formatNumber(match.remaining)}원입니다.`, 'success');
+            } else {
+                Swal.fire('연결 완료', '연결은 저장됐습니다. 새로고침으로 최신 잔액을 확인해 주세요.', 'info');
+            }
+        } catch {
+            setAdjustmentChoices(null);
+            Swal.fire('연결 확인 필요', '저장 결과를 확인할 수 없습니다. 새로고침 후 기존 연결과 잔액을 확인해 주세요.', 'error');
+        } finally {
+            setDbActionLoading(false);
+        }
+    };
+
     const handleMapPaymentEntry = useCallback(async (paymentEntry: WorkbookLedgerEntry) => {
         if (!paymentEntry.id || !isStandalonePaymentEntry(paymentEntry)) {
             Swal.fire('안내', '매핑할 입금/지급 행을 다시 선택해 주세요.', 'info');
@@ -2195,6 +2251,23 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
             : [],
         [entries, hasValidSummaryDateRange, shouldBuildSummaryBaseRows, summaryTransactionType, todayString]
     );
+
+    const salesCredits = useMemo(() => {
+        const byId = new Map<string, WorkbookLedgerEntry>();
+        const lastUnlinkedDate = new Map<string, string>();
+        if (activeTab === 'summary' && summaryTransactionType === '매출') {
+            entries.forEach((entry) => {
+                if (!entry.id || !isSalesAdjustment(entry)) return;
+                byId.set(entry.id, entry);
+                const key = normalizePartnerMatchKey(entry.partnerName);
+                const date = normalizeDate(entry.date);
+                if (key && !entry.matchedEntryId && date <= todayString && date > (lastUnlinkedDate.get(key) ?? '')) {
+                    lastUnlinkedDate.set(key, date);
+                }
+            });
+        }
+        return { byId, lastUnlinkedDate };
+    }, [activeTab, entries, summaryTransactionType, todayString]);
 
     const advanceLookupRows = useMemo(() => {
         if (activeTab !== 'summary' || !isSummarySettlementMode(summaryFilter.mode)) return [];
@@ -3572,17 +3645,18 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
 
     const listedReceiptHistoryTotal = receiptHistoryLinkedTotal + receiptHistoryLegacyTotal;
 
+    const receiptHistoryAdjustment = receiptHistorySummaryRow ? getSalesAdjustmentTotal(receiptHistorySummaryRow) : 0;
     const receiptHistoryTotal = useMemo(
         () => receiptHistorySummaryRow
-            ? receiptHistorySummaryRow.settledAmount + receiptHistorySummaryRow.advanceUsedAmount
+            ? getSummaryDisplayedSettledAmount(receiptHistorySummaryRow) + receiptHistorySummaryRow.advanceUsedAmount
             : listedReceiptHistoryTotal,
         [listedReceiptHistoryTotal, receiptHistorySummaryRow]
     );
 
     const receiptHistoryOutstanding = useMemo(() => {
         if (!receiptHistoryInvoice) return 0;
-        return Math.max((receiptHistoryInvoice.totalAmount ?? 0) - receiptHistoryTotal, 0);
-    }, [receiptHistoryInvoice, receiptHistoryTotal]);
+        return Math.max((receiptHistoryInvoice.totalAmount ?? 0) - receiptHistoryTotal - receiptHistoryAdjustment, 0);
+    }, [receiptHistoryAdjustment, receiptHistoryInvoice, receiptHistoryTotal]);
 
     const receiptHistoryAdvanceAmount = useMemo(() => {
         if (!receiptHistoryInvoice) return 0;
@@ -5056,6 +5130,13 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                                 </>
                                             ) : (
                                                 <>
+                                                    {entryId && isSalesAdjustment(entry) && (
+                                                        <button type="button" className="workbook-toolbar-button workbook-inline-button workbook-map-button"
+                                                            disabled={summaryActionsBlocked || dbActionLoading}
+                                                            onClick={() => openSalesAdjustment(entryId)}>
+                                                            {entry.matchedEntryId ? '연결 변경' : '마이너스 연결'}
+                                                        </button>
+                                                    )}
                                                     {canMapPayment && (
                                                         <button
                                                             type="button"
@@ -5649,6 +5730,9 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                     .filter((sourceRow) => sourceRow.id !== row.id && sourceRow.advanceAmount > 0);
                                 const rowAvailableAdvance = rowAdvanceCandidates.reduce((total, sourceRow) => total + sourceRow.advanceAmount, 0);
                                 const canApplyAdvance = row.outstandingAmount > 0 && rowAvailableAdvance > 0;
+                                const credit = salesCredits.byId.get(row.id);
+                                const hasCredit = summaryFilter.mode === '미수금'
+                                    && (salesCredits.lastUnlinkedDate.get(normalizePartnerMatchKey(row.partnerName)) ?? '') >= row.issueDate;
 
                                 const isSelectedForPayment = summaryFilter.mode === '미지급금'
                                     && selectedSummaryRowIdSet.has(row.id);
@@ -5700,6 +5784,12 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                                     >
                                                         {summarySettlementLabels.history}
                                                     </button>
+                                                ) : credit ? (
+                                                    <button type="button" className="workbook-toolbar-button workbook-inline-button workbook-map-button"
+                                                        disabled={summaryActionsBlocked || dbActionLoading}
+                                                        onClick={() => openSalesAdjustment(row.id)}>
+                                                        {credit.matchedEntryId ? '연결 변경' : '원본 연결'}
+                                                    </button>
                                                 ) : '-'}
                                             </td>
                                         ) : (
@@ -5738,6 +5828,13 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                                         내역
                                                     </button>
                                                 </div>
+                                                {hasCredit && (
+                                                    <button type="button" className="workbook-toolbar-button workbook-inline-button workbook-map-button workbook-credit-action"
+                                                        disabled={summaryActionsBlocked || saving || dbActionLoading}
+                                                        onClick={() => openSalesAdjustment(row.id)}>
+                                                        마이너스 연결
+                                                    </button>
+                                                )}
                                             </td>
                                         )}
                                     </tr>
@@ -6530,6 +6627,11 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                     </div>
                 )}
 
+                {adjustmentChoices && (
+                    <SalesAdjustmentDialog choices={adjustmentChoices} onSave={saveSalesAdjustment}
+                        onClose={() => setAdjustmentChoices(null)} />
+                )}
+
                 {receiptHistoryTargetId && (
                     <div className="workbook-modal-overlay" onClick={handleCloseReceiptHistory}>
                         <div className="workbook-modal" role="dialog" aria-modal="true" aria-labelledby="workbook-receipt-history-title" onClick={(event) => event.stopPropagation()}>
@@ -6555,10 +6657,17 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                         <div><strong>현장명</strong><span>{receiptHistoryInvoice.siteName || '-'}</span></div>
                                         <div><strong>발행일</strong><span>{receiptHistoryInvoice.date}</span></div>
                                         <div><strong>합계</strong><span>{formatNumber(receiptHistoryInvoice.totalAmount)}원</span></div>
-                                        <div><strong>{receiptHistoryLabels.cumulative}</strong><span>{formatNumber(receiptHistoryTotal)}원</span></div>
+                                        <div><strong>{receiptHistoryLabels.cumulative}</strong><span>{formatNumber(receiptHistorySummaryRow?.transactionType === '매출'
+                                            ? getSummaryDisplayedSettledAmount(receiptHistorySummaryRow) : receiptHistoryTotal)}원</span></div>
                                         <div><strong>{receiptHistoryLabels.advance}사용</strong><span>{formatNumber(receiptHistorySummaryRow?.advanceUsedAmount ?? 0)}원</span></div>
                                         <div><strong>{receiptHistoryLabels.outstanding}</strong><span>{formatNumber(receiptHistoryOutstanding)}원</span></div>
                                         <div><strong>{receiptHistoryLabels.advance}</strong><span>{formatNumber(receiptHistoryAdvanceAmount)}원</span></div>
+                                        {receiptHistorySummaryRow?.salesAdjustments?.map((adjustment) => (
+                                            <div key={adjustment.id}>
+                                                <strong>마이너스 계산서 · {adjustment.manual ? '직접 연결' : '자동 반영'}</strong>
+                                                <span>{adjustment.date} · -{formatNumber(adjustment.amount)}원</span>
+                                            </div>
+                                        ))}
                                     </div>
 
                                     {canRegisterReceipt && (

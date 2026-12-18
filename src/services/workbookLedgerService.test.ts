@@ -1,6 +1,7 @@
 const mockGetDocs = jest.fn();
 const mockGetDoc = jest.fn();
 const mockUpdateDoc = jest.fn();
+const mockTransactionUpdate = jest.fn();
 const mockBatchCommit = jest.fn();
 const mockBatchSet = jest.fn();
 const mockBatchUpdate = jest.fn();
@@ -16,6 +17,8 @@ jest.mock('firebase/firestore', () => ({
     doc: (_base: unknown, id?: string) => ({ kind: 'doc', id: id ?? `generated-${++mockNextId}` }),
     getDoc: (...args: unknown[]) => mockGetDoc(...args),
     getDocs: (...args: unknown[]) => mockGetDocs(...args),
+    runTransaction: (_db: unknown, work: (tx: unknown) => Promise<void>) =>
+        work({ get: mockGetDoc, update: mockTransactionUpdate }),
     limit: (value: unknown) => mockLimit(value),
     orderBy: (fieldPath: unknown, directionStr: unknown) => mockOrderBy(fieldPath, directionStr),
     query: (base: unknown, ...constraints: unknown[]) => (mockQuery as any)(base, ...constraints),
@@ -113,6 +116,37 @@ describe('workbookLedgerService write integrity', () => {
         await expect(service.updateEntry('bad', overrides)).rejects.toThrow();
         expect(mockBatchSet).not.toHaveBeenCalled();
         expect(mockUpdateDoc).not.toHaveBeenCalled();
+    });
+
+    it('links the existing sales credit atomically without writing any payment or invoice amounts', async () => {
+        const service = createWorkbookLedgerService();
+        const invoice = makeStoredEntry('sale', { paymentAmount: 80000 });
+        const credit = makeStoredEntry('credit', { totalAmount: -30000 });
+        mockGetDoc.mockImplementation(async ({ id }) => ({ id, exists: () => true, data: () => id === 'sale' ? invoice : credit }));
+        await service.linkSalesAdjustment(credit, invoice, 'operator');
+        expect(mockTransactionUpdate).toHaveBeenCalledWith({ kind: 'doc', id: 'credit' }, {
+            matchedEntryId: 'sale', updatedBy: 'operator', updatedAt: expect.any(String),
+        });
+        expect(mockTransactionUpdate).toHaveBeenCalledWith({ kind: 'doc', id: 'sale' }, { updatedAt: expect.any(String) });
+        expect(mockSafeCreateLog).toHaveBeenCalledWith(expect.objectContaining({
+            before: credit, after: expect.objectContaining({ id: 'credit', matchedEntryId: 'sale', totalAmount: -30000 }),
+        }));
+    });
+
+    it('refuses a changed target or a credit linked by another user since the balance check', async () => {
+        const service = createWorkbookLedgerService();
+        const invoice = makeStoredEntry('sale');
+        const credit = makeStoredEntry('credit', { totalAmount: -30000 });
+        for (const [sale, correction] of [
+            [{ ...invoice, updatedAt: 'revised' }, credit],
+            [invoice, { ...credit, matchedEntryId: 'other' }],
+            [invoice, { ...credit, deletedAt: 'deleted' }],
+        ]) {
+            mockGetDoc.mockImplementation(async ({ id }) => ({ id, exists: () => true, data: () => id === 'sale' ? sale : correction }));
+            await expect(service.linkSalesAdjustment(credit, invoice, 'operator')).rejects.toThrow('변경');
+        }
+        expect(mockTransactionUpdate).not.toHaveBeenCalled();
+        expect(mockSafeCreateLog).not.toHaveBeenCalled();
     });
 
     it('blocks deleting an invoice when a linked payment exists outside the loaded recent page', async () => {

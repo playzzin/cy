@@ -6,6 +6,7 @@ import {
     limit as firestoreLimit,
     orderBy,
     query,
+    runTransaction,
     type QueryConstraint,
     updateDoc,
     where,
@@ -13,6 +14,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { normalizeWorkbookNumber } from '../utils/workbookLedgerParsing';
+import { normalizeWorkbookPartnerKey } from '../utils/workbookLedgerReceivables';
 import { workbookLedgerLogService } from './workbookLedgerLogService';
 import { getWorkbookNumericIssues } from '../utils/workbookLedgerValidation';
 
@@ -248,6 +250,7 @@ export interface WorkbookLedgerService {
     createEntryId(): string;
     getEntries(options?: GetEntriesOptions): Promise<WorkbookLedgerEntry[]>;
     getLinkedEntries(matchedEntryId: string): Promise<WorkbookLedgerEntry[]>;
+    linkSalesAdjustment(adjustment: WorkbookLedgerEntry, invoice: WorkbookLedgerEntry, updatedBy: string): Promise<void>;
     addEntries(entries: WorkbookLedgerEntryInput[]): Promise<WorkbookLedgerEntry[]>;
     updateEntry(id: string, updates: WorkbookLedgerEntryUpdate): Promise<void>;
     softDeleteEntry(id: string, deletedBy?: string): Promise<void>;
@@ -430,6 +433,44 @@ export const createWorkbookLedgerService = (tenantKey: WorkbookLedgerTenant | st
                 })
                 .filter((entry): entry is WorkbookLedgerEntry => entry !== null)
                 .sort(sortEntries);
+        },
+
+        async linkSalesAdjustment(adjustment, invoice, updatedBy) {
+            if (!adjustment.id || !invoice.id || adjustment.id === invoice.id
+                || adjustment.transactionType !== '매출' || invoice.transactionType !== '매출'
+                || adjustment.totalAmount >= 0 || adjustment.paymentAmount !== 0 || invoice.totalAmount <= 0
+                || adjustment.matchedEntryId === invoice.id || !normalizeWorkbookPartnerKey(invoice.partnerName)
+                || normalizeWorkbookPartnerKey(adjustment.partnerName) !== normalizeWorkbookPartnerKey(invoice.partnerName)) {
+                throw new Error('같은 거래처의 매출과 마이너스 계산서를 선택해 주세요.');
+            }
+            const records = collection(db, collectionName);
+            const creditRef = doc(records, adjustment.id);
+            const invoiceRef = doc(records, invoice.id);
+            const now = new Date().toISOString();
+            const updates = { matchedEntryId: invoice.id, updatedBy };
+            await runTransaction(db, async (transaction) => {
+                const snapshots = await Promise.all([transaction.get(creditRef), transaction.get(invoiceRef)]);
+                snapshots.forEach((snapshot, index) => {
+                    const expected = index === 0 ? adjustment : invoice;
+                    const saved = snapshot.exists() ? normalizeStoredEntry(snapshot.id, snapshot.data()) : null;
+                    if (!saved || saved.deletedAt || saved.updatedAt !== normalizeText(expected.updatedAt)
+                        || saved.matchedEntryId !== normalizeText(expected.matchedEntryId)
+                        || saved.transactionType !== expected.transactionType || saved.date !== expected.date
+                        || saved.partnerName !== expected.partnerName || saved.totalAmount !== expected.totalAmount
+                        || saved.paymentAmount !== expected.paymentAmount) {
+                        throw new Error('계산서가 변경되었습니다. 다시 조회해 주세요.');
+                    }
+                });
+                transaction.update(creditRef, sanitizeUpdate(updates, now));
+                // Concurrent credits for the same invoice must retry against the new balance.
+                transaction.update(invoiceRef, { updatedAt: now });
+            });
+            clearCachedEntries();
+            await workbookLedgerLogService.safeCreateLog({
+                action: 'updated', tenantKey, before: adjustment,
+                after: { ...adjustment, ...updates, updatedAt: now },
+                source: 'workbookLedgerService.linkSalesAdjustment',
+            });
         },
 
         async addEntries(entries: WorkbookLedgerEntryInput[]): Promise<WorkbookLedgerEntry[]> {
