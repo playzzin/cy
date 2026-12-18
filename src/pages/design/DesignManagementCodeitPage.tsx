@@ -5,6 +5,7 @@ import BusinessMotionStory from './BusinessMotionStory';
 import { MODULES } from './businessContent';
 import './DesignManagementPage.css';
 import './BusinessCompactLayout.css';
+import './BusinessFilm.css';
 
 const scrollTo = (element: HTMLElement | null) => {
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;

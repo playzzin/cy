@@ -1,0 +1,40 @@
+.cy-survey-grid path { stroke-dasharray: 1; animation: cy-plan-outline var(--film-duration) ease-in-out both; }
+.cy-survey-model { opacity: .76; animation: cy-blueprint-rise var(--film-duration) ease-out both; }
+.cy-survey-ray { opacity: 0; stroke-dasharray: 1; animation: cy-survey-ray .87s ease-out calc(.23s + var(--measure)*.56s) both; }
+.cy-survey-pin { animation: cy-target-lock .68s cubic-bezier(.12,.85,.37,1) calc(.55s + var(--measure)*.56s) backwards; }
+.cy-site-caption { animation: cy-film-annotation var(--film-duration) ease-out both; }
+.cy-level-sleeve { animation: cy-jack-adjust var(--film-duration) ease-in-out both; }
+.cy-level-gauge { animation: cy-gauge-align var(--film-duration) ease-in-out both; }
+.cy-level-bubble { animation: cy-bubble-centre var(--film-duration) ease-in-out both; }
+.cy-level-plane { animation: cy-level-confirm var(--film-duration) ease-in-out both; }
+.cy-rail-highlight path { stroke-dasharray: 1; animation: cy-rail-lock 2.25s ease-in-out both; }
+.cy-rail-highlight path + path { animation-delay: 1.8s; }
+.cy-inspection-tick { stroke-dasharray: 1; animation: cy-tick .44s ease-out calc(1.3s + var(--tick)*1.8s) backwards; }
+
+@keyframes cy-plan-outline {
+    0%, 10% { stroke-dashoffset: 1; fill-opacity: 0; }
+    66%, 100% { stroke-dashoffset: 0; fill-opacity: 1; }
+}
+@keyframes cy-blueprint-rise {
+    0%, 46% { opacity: .12; clip-path: inset(74% 0 0); }
+    86%, 100% { opacity: .76; clip-path: inset(0); }
+}
+@keyframes cy-survey-ray {
+    from { stroke-dashoffset: 1; opacity: 0; }
+    40%, 64% { stroke-dashoffset: 0; opacity: 1; }
+    to { stroke-dashoffset: -1; opacity: 0; }
+}
+@keyframes cy-target-lock {
+    from { opacity: 0; transform: scale(2.4); }
+    65% { transform: scale(.85); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes cy-jack-adjust {
+    0%, 15% { transform: translateY(var(--adjust)); }
+    46% { transform: translateY(-3px); }
+    59%, 100% { transform: none; }
+}
+@keyframes cy-gauge-align { 0%, 15% { transform: rotate(-10deg); } 46% { transform: rotate(2deg); } 59%, 100% { transform: none; } }
+@keyframes cy-bubble-centre { 0%, 20% { transform: translateX(72px); } 50% { transform: translateX(-22px); } 58% { transform: translateX(6px); } 68%, 100% { transform: none; } }
+@keyframes cy-level-confirm { 0%, 55% { opacity: 0; transform: translateY(-25px); } 74%, 100% { opacity: 1; transform: none; } }
+@keyframes cy-rail-lock { from { stroke-dashoffset: 1; fill-opacity: 0; } to { stroke-dashoffset: 0; } }

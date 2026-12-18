@@ -1,0 +1,299 @@
+/* The CRA site hides its sidebar, so the film uses the full width below its header. */
+.app.cheongyeon-mode #main-content:has(> .business-motion-page) {
+    width: 100%;
+    max-width: 100%;
+    margin-inline: 0;
+    padding: 0;
+}
+.app.cheongyeon-mode #main-content > .business-motion-page {
+    min-height: calc(100dvh - var(--header-height, 60px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+/* Chapter photography is cropped in the SVG viewport, never by stretching a scene. */
+.cy-field-still { display: block; width: 100%; height: 100%; pointer-events: none; }
+.business-motion-page .cy-intro-sky {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 230px;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: -1;
+    mask-image: linear-gradient(#000 55%, transparent);
+}
+.cy-intro-sky svg {
+    width: min(82%, 1000px);
+    margin-left: auto;
+    mask-image: linear-gradient(90deg, transparent, #000 50%, #0009 76%, transparent);
+    opacity: .82;
+    animation: cy-sky-arrive 4.6s cubic-bezier(.16,.68,.28,1) both;
+}
+.business-motion-page .cy-motion-copy { text-shadow: 0 2px 12px #020913; }
+.business-page.business-motion-page .cy-motion-description { color: #c2daeb; font-size: 13px; }
+.business-motion-page .cy-motion-topline { font-size: 10px; }
+.business-motion-page .cy-motion-logo { box-shadow: 0 10px 34px #010e20a1; }
+.business-motion-page .cy-story-chapters {
+    gap: 6px;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    overflow: visible;
+}
+.business-page.business-motion-page .cy-story-chapters button {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    min-height: clamp(68px, 5.6vw, 86px);
+    border-radius: 8px;
+    border: 1px solid #3a536a;
+    background: #0b1b2b;
+    box-shadow: none;
+}
+.cy-story-chapters .cy-field-still {
+    position: absolute;
+    inset: 0;
+    opacity: .62;
+    transition: opacity .3s, transform .65s cubic-bezier(.16,.74,.29,1);
+}
+.cy-story-chapters button::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(30deg,#021020f5, #0210209c 38%, transparent 89%);
+}
+.business-motion-page .cy-story-chapters button > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    position: absolute;
+    z-index: 1;
+    bottom: 11px;
+    left: 15px;
+    font: 700 15px/1.35 var(--cy-font-family);
+    color: #f2f9ff;
+    text-shadow: 0 1px 4px #020914;
+}
+.cy-story-chapters button:is(:hover,:focus-visible,[aria-pressed=true]) .cy-field-still { opacity: 1; transform: scale(1.06); }
+.business-page.business-motion-page .cy-story-chapters button[aria-pressed=true] { border-color: var(--story-accent); }
+.cy-story-chapters button[aria-pressed=true]::after { box-shadow: inset 0 -3px var(--story-accent); }
+.cy-story-chapters button[aria-pressed=true] > span svg { color: var(--story-accent); }
+.business-page.business-motion-page .cy-story-chapter-heading > div > p:last-child { font-size: 13px; color: #b3c8db; }
+.business-page.business-motion-page .cy-story-chapter-heading h2 { font-size: clamp(21px,1.8vw,26px); }
+.business-motion-page .cy-story-stage-label { font-size: 10px; }
+.business-page.business-motion-page .cy-cinema-toolbar button { font-size: 11px; min-height: 32px; }
+.business-page.business-motion-page .cy-story-stage .cy-story-timeline button {
+    font-size: 12px;
+    min-height: 54px;
+    padding-inline: 11px;
+    gap: 4px;
+}
+.business-motion-page .cy-story-theater { --panel-height: clamp(520px, calc(100vh - 335px), 680px); }
+.business-motion-page .cy-story .cy-story-stage .cy-cinematic-scene { background: #071724; }
+.cy-story[data-chapter] .cy-story-stage .cy-story-action-beats {
+    padding: 8px;
+    gap: 10px;
+}
+.business-motion-page .cy-story-action-beats li { font-size: 12px; font-weight: 600; }
+.business-motion-page .cy-story-stage .cy-story-player-status { font-size: 11px; }
+.business-page.business-motion-page .cy-story-player-controls .cy-story-autoplay { font-size: 12px; padding: 0 14px; }
+.business-page.business-motion-page .cy-story-player-controls button { min-width: 38px; height: 38px; }
+.business-motion-page .cy-story-gallery figure > div { aspect-ratio: 16 / 9; }
+.business-motion-page .cy-story-gallery figure img { position: absolute; max-width: none; object-fit: fill; transform: none; }
+.cy-story-photograph {
+    position: relative;
+    flex: none;
+    width: 100%;
+    height: clamp(132px, calc(var(--panel-height) * .3), 206px);
+    border-radius: 8px;
+    overflow: hidden;
+    background: linear-gradient(105deg, #102236, #174465);
+    margin-bottom: 14px;
+}
+.cy-story-photograph svg {
+    animation: cy-still-in var(--film-duration) cubic-bezier(.22,.55,.35,1) both;
+}
+.cy-story-photograph > span {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    border-radius: 4px;
+    padding: 2px 6px;
+    background: #051121ca;
+    color: #d2e1ee;
+    font-size: 10px;
+}
+.cy-reel-shot {
+    position: absolute;
+    inset: 0;
+    animation: cy-reel-cut var(--film-duration) ease-in-out both;
+}
+.cy-reel-shot:nth-child(2) { animation-name: cy-reel-middle; }
+.cy-reel-shot:nth-child(3) { animation-name: cy-reel-last; }
+.cy-reel-shot:first-child svg { animation: cy-reel-wide var(--film-duration) ease-out both; }
+.cy-reel-shot:nth-child(2) svg { animation: cy-reel-detail var(--film-duration) ease-out both; }
+.cy-reel-shot:nth-child(3) svg { animation: cy-reel-exit var(--film-duration) ease-out both; }
+.cy-reel-shot span {
+    position: absolute;
+    inset: auto 0 0;
+    background: linear-gradient(transparent, #021022de);
+    padding: 32px 12px 10px;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+}
+.cy-reel-shot span::before {
+    content: '';
+    display: inline-block;
+    width: 5px;
+    height: 5px;
+    margin: 0 7px 3px 0;
+    border-radius: 50%;
+    background: var(--story-accent);
+}
+.cy-reel-shot span { animation: cy-caption var(--film-duration) ease both; }
+.cy-reel-shot:nth-child(2) span { animation-name: cy-caption-middle; }
+.cy-reel-shot:nth-child(3) span { animation-name: cy-caption-last; }
+@keyframes cy-caption { 0%,30%,100% { opacity: 0; } 4%,26% { opacity: 1; } }
+@keyframes cy-caption-middle { 0%,33%,63%,100% { opacity: 0; } 37%,59% { opacity: 1; } }
+@keyframes cy-caption-last { 0%,66% { opacity: 0; } 70%,100% { opacity: 1; } }
+.cy-story[data-reel=true] .cy-story-action-eyebrow { color: var(--story-accent); }
+.cy-story[data-step-paused=true] .cy-story-photograph * { animation-play-state: paused !important; }
+@keyframes cy-reel-cut { 0%,35% { opacity: 1; } 40%,100% { opacity: 0; } }
+@keyframes cy-reel-middle { 0%,28%,73%,100% { opacity: 0; } 35%,68% { opacity: 1; } }
+@keyframes cy-reel-last { 0%,61% { opacity: 0; } 68%,100% { opacity: 1; } }
+@keyframes cy-reel-wide { from { transform: scale(1.12); } 40%,100% { transform: scale(1); } }
+@keyframes cy-reel-detail {
+    0%,28% { transform: scale(1.1) translateX(-3%); }
+    73%,100% { transform: scale(1.1) translateX(3%); }
+}
+@keyframes cy-reel-exit { 0%,61% { transform: scale(1); } to { transform: scale(1.1); } }
+@media (min-width: 1051px) {
+    .cy-story[data-reel=true] .cy-story-theater:not(.is-cinema) .cy-story-photograph {
+        flex: 1 1 auto;
+        min-height: 200px;
+        max-height: min(55%, 21.5vw);
+        margin-bottom: 24px;
+    }
+    .business-motion-page .cy-story[data-reel=true] .cy-story-theater.is-cinema .cy-story-narrative {
+        grid-template-columns: minmax(250px,1fr) 2fr;
+    }
+    .business-motion-page .cy-story[data-reel=true] .cy-story-workspace-link { margin-top: auto; }
+    .business-page.business-motion-page .cy-story[data-reel=true] .cy-story-current-action h4 { font-size: 25px; }
+    .business-page.business-motion-page .cy-story[data-reel=true] .cy-story-current-action p {
+        font-size: 15px;
+        word-break: keep-all;
+    }
+}
+.business-page.business-motion-page .cy-story-current-action p,
+.business-page.business-motion-page .cy-story-insights p,
+.business-page.business-motion-page .cy-story-info-tabs button,
+.business-page.business-motion-page .cy-story-workspace-link { font-size: 13px; }
+.business-page.business-motion-page .cy-story-current-action h4 { font-size: 19px; }
+.business-motion-page .cy-story-action-number { font-size: 20px; }
+.business-motion-page .cy-story-action-eyebrow { font-size: 11px; }
+.business-motion-page .cy-story-theater.is-cinema .cy-story-narrative { grid-template-columns: minmax(200px, .85fr) 1fr 1fr; }
+.business-motion-page .cy-story-theater.is-cinema .cy-story-current-action { grid-column: 2; }
+.business-motion-page .cy-story-theater.is-cinema .cy-story-information { grid-column: 3; }
+.cy-stage-skyline { animation: cy-stage-pan var(--film-duration) ease-out both; }
+@keyframes cy-tick { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.cy-cinematic-scene[data-scene] { background: #071724; }
+.cy-film-camera svg[data-motion-object] { filter: drop-shadow(0 7px 5px #010a1688); }
+@keyframes cy-stage-pan { from { transform: translateX(-18px); } to { transform: translateX(17px); } }
+@keyframes cy-camera-in {
+    from { transform: scale(.967) translateY(10px); opacity: .38; }
+    9% { opacity: 1; }
+    23% { transform: scale(.993) translateY(0); }
+    to { transform: scale(1); }
+}
+.cy-story .cy-path-signal {
+    stroke-dasharray: .055 1;
+    opacity: 0;
+    animation: cy-path-flow var(--film-duration) var(--signal-delay) ease-in-out both;
+}
+.cy-story .cy-location-pulse {
+    transform-box: fill-box;
+    transform-origin: center;
+    opacity: 0;
+    animation: cy-sonar calc(var(--film-duration) / 4) ease-out 4;
+}
+@keyframes cy-sky-arrive {
+    from { opacity: .28; transform: scale(1.07) translateX(1%); }
+}
+@keyframes cy-still-in {
+    from { opacity: .45; transform: scale(1.09); }
+    10% { opacity: 1; }
+    to { transform: scale(1); }
+}
+@keyframes cy-path-flow {
+    0%, 8%, 39%, 45%, 81%, 100% { opacity: 0; }
+    12%, 32%, 50%, 76% { opacity: 1; }
+    0%, 8%, 45% { stroke-dashoffset: .055; }
+    39%, 44%, 81%, 100% { stroke-dashoffset: -1; }
+}
+@keyframes cy-sonar { from { opacity: 1; transform: scale(.6); } to { opacity: 0; transform: scale(1.9); } }
+@media (max-width: 1050px) {
+    .business-motion-page .cy-story .cy-story-narrative,
+    .business-motion-page .cy-story-theater.is-cinema .cy-story-narrative { grid-template-columns: 1fr 1fr; }
+    .business-motion-page .cy-story-theater .cy-story-photograph { height: auto; aspect-ratio: 16/8; margin: 0; }
+    .business-motion-page .cy-story-theater.is-cinema .cy-story-current-action,
+    .business-motion-page .cy-story-theater .cy-story-current-action { grid-column: 2; grid-row: 1; }
+    .business-motion-page .cy-story-theater.is-cinema .cy-story-information,
+    .business-motion-page .cy-story-theater .cy-story-information { grid-column: 1/-1; }
+}
+@media (max-width: 700px) {
+    .business-motion-page .cy-intro-sky { height: 188px; }
+    .cy-intro-sky svg { opacity: .55; mask-image: linear-gradient(90deg,transparent, #0009 44%, #000); }
+    .business-page.business-motion-page .cy-motion-description { font-size: 11px; }
+    .business-motion-page .cy-story-chapters { gap: 4px; }
+    .business-motion-page .cy-story-chapters button > span {
+        inset: auto 0 7px;
+        font-size: clamp(10px,3vw,13px);
+        justify-content: center;
+        white-space: nowrap;
+    }
+    .cy-story-chapters button > span svg { display: none; }
+    .cy-story-chapters button::after { background: linear-gradient(0deg, #021020 3%, #021020a6 39%, transparent 80%); }
+    .business-page.business-motion-page .cy-story-stage .cy-story-timeline button { padding: 8px; font-size: 11px; }
+    .business-page.business-motion-page .cy-story-chapter-heading > div > p:last-child { font-size: 12px; min-height: 2lh; word-break: keep-all; }
+    .business-motion-page .cy-story-chapter-tag { display: none; }
+    .business-motion-page .cy-story-theater .cy-story-photograph { margin-bottom: 10px; }
+    .cy-story[data-chapter] .cy-story-stage .cy-story-action-beats { gap: 5px; padding: 8px 4px; }
+    .business-motion-page .cy-story-action-beats li { font-size: 10px; }
+    .business-motion-page .cy-story-action-beats li + li::before { margin-right: 1px; }
+    .business-page.business-motion-page .cy-story-player-controls .cy-story-autoplay { padding-inline: 4px; font-size: 11px; }
+    .business-page.business-motion-page .cy-story-player-controls button { min-width: 36px; }
+}
+.cy-film-viewport { display: contents; }
+.cy-film-pan-hint { display: none; }
+.business-page.business-motion-page .cy-cinema-toolbar button.cy-play-reel {
+    color: #062137;
+    background: var(--story-accent);
+    border-color: var(--story-accent);
+    padding-inline: 12px;
+    font-weight: 700;
+}
+.business-page.business-motion-page .cy-cinema-toolbar button.cy-play-reel[aria-pressed=true] {
+    color: var(--story-accent);
+    background: #102333;
+}
+.business-motion-page .cy-story-theater.is-cinema .cy-story-stage > .cy-film-viewport > .cy-cinematic-scene {
+    height: clamp(340px, 64vh, 810px);
+    max-height: none;
+}
+@media (max-width: 700px) {
+    .business-motion-page .cy-story-stage-label > span { display: none; }
+    .business-motion-page .cy-story-stage .cy-cinema-toolbar { width: 100%; justify-content: space-between; }
+    .business-motion-page .cy-story-stage .cy-cinema-toolbar button { min-height: 40px; }
+    .business-motion-page .cy-story-theater.is-cinema .cy-film-viewport {
+        display: block;
+        overflow-x: auto;
+        width: 100%;
+        scrollbar-width: thin;
+        scrollbar-color: #6193ad #061221;
+    }
+    .business-motion-page .cy-story-theater.is-cinema .cy-story-stage > .cy-film-viewport > .cy-cinematic-scene {
+        width: max(100%, 680px);
+        height: auto;
+        aspect-ratio: 16 / 9;
+    }
+    .cy-story .cy-film-pan-hint { display: block; font-size: 11px; text-align: center; padding: 4px 0; }
+}
