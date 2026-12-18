@@ -1,5 +1,6 @@
 @media screen {
     .workbook-ledger-page,
+    .workbook-modal-overlay,
     body:has(.workbook-ledger-page) > :is(.ht-portal, .swal2-container) {
         --cy-font-family: 'CY Sidebar NanumSquare Neo', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
         --team-screen-font: var(--cy-font-family);
@@ -1427,6 +1428,8 @@
     position: fixed;
     inset: 0;
     z-index: 1000;
+    color: #1f2937;
+    font-family: var(--cy-font-family);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1437,7 +1440,9 @@
 .workbook-modal {
     width: min(980px, 100%);
     max-height: calc(100vh - 48px);
+    max-height: calc(100dvh - 48px);
     overflow: auto;
+    overscroll-behavior: contain;
     border-radius: 20px;
     background: #ffffff;
     box-shadow: 0 30px 80px rgba(15, 23, 42, 0.3);
@@ -2318,6 +2323,7 @@
     border-color: #c7d2fe;
 }
 
+.workbook-modal-overlay.tenant-cheongyeon .sheet-table :is(th, td),
 .workbook-ledger-page.tenant-cheongyeon .sheet-control-table th,
 .workbook-ledger-page.tenant-cheongyeon .sheet-control-table td,
 .workbook-ledger-page.tenant-cheongyeon .sheet-table th,
@@ -2325,6 +2331,7 @@
     border-color: #d6dbff;
 }
 
+.workbook-modal-overlay.tenant-cheongyeon .sheet-table thead th,
 .workbook-ledger-page.tenant-cheongyeon .sheet-table thead th,
 .workbook-ledger-page.tenant-cheongyeon .workbook-input-grid .handsontable thead th {
     background: linear-gradient(180deg, #5b4ed6 0%, #4338ca 100%);
@@ -2353,6 +2360,7 @@
     border-color: #fecaca;
 }
 
+.workbook-modal-overlay.tenant-dawon .sheet-table :is(th, td),
 .workbook-ledger-page.tenant-dawon .sheet-control-table th,
 .workbook-ledger-page.tenant-dawon .sheet-control-table td,
 .workbook-ledger-page.tenant-dawon .sheet-table th,
@@ -2360,6 +2368,7 @@
     border-color: #ffd4d4;
 }
 
+.workbook-modal-overlay.tenant-dawon .sheet-table thead th,
 .workbook-ledger-page.tenant-dawon .sheet-table thead th,
 .workbook-ledger-page.tenant-dawon .workbook-input-grid .handsontable thead th {
     background: linear-gradient(180deg, #ef4444 0%, #dc2626 100%);
