@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import type { WorkbookLedgerEntry } from '../../services/workbookLedgerService';
 
 const mockGetEntries = jest.fn();
+const mockLinkSalesAdjustment = jest.fn();
 jest.mock('sweetalert2', () => ({ __esModule: true, default: { fire: jest.fn() } }));
 jest.mock('../../config/firebase', () => ({ db: {} }));
 jest.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ currentUser: { uid: 'search-test' } }) }));
@@ -18,7 +19,11 @@ jest.mock('../../services/taxInvoiceBulkImportService', () => ({ createTaxInvoic
 jest.mock('./components/TaxInvoiceBulkImportModal', () => () => null);
 jest.mock('../../components/common/AppIntroScreen', () => () => <div>조회 중</div>);
 jest.mock('../../services/workbookLedgerService', () => {
-    const service = { getEntries: (...args: unknown[]) => mockGetEntries(...args) };
+    const service = {
+        getEntries: (...args: unknown[]) => mockGetEntries(...args),
+        linkSalesAdjustment: (...args: unknown[]) => mockLinkSalesAdjustment(...args),
+        invalidateCache: jest.fn(),
+    };
     return { ...jest.requireActual('../../services/workbookLedgerService'), createWorkbookLedgerService: () => service };
 });
 
@@ -112,6 +117,84 @@ describe('sales and receivables payment history', () => {
 
         fireEvent.click(resultRow(/선수금 없는 현장/).getByRole('button', { name: '입금내역' }));
         expect(within(screen.getByRole('dialog', { name: '입금내역' })).getByText('등록된 입금내역이 없습니다.')).toBeInTheDocument();
+    });
+});
+
+describe('manual sales credit matching', () => {
+    const sale = makeInvoice('original', '가상 거래처', '기존 현장', '검증 팀');
+    const payment = { ...sale, id: 'receipt', date: '2026-09-02', totalAmount: 0, paymentAmount: 80000, matchedEntryId: sale.id };
+    const credit = { ...sale, id: 'credit', date: '2026-09-03', siteName: '정정 현장', totalAmount: -30000 };
+    let records: WorkbookLedgerEntry[];
+    beforeAll(() => {
+        HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+        HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+    });
+    beforeEach(() => {
+        window.sessionStorage.clear();
+        window.sessionStorage.setItem('workbook-ledger:cheongyeon:active-tab', 'summary');
+        records = [sale, payment, credit];
+        mockGetEntries.mockReset().mockImplementation(async () => records);
+        mockLinkSalesAdjustment.mockReset().mockImplementation(async (adjustment, invoice) => {
+            records = records.map((item) => item.id === adjustment.id ? { ...item, matchedEntryId: invoice.id } : item);
+        });
+    });
+    const openMatching = async () => {
+        render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><WorkbookLedgerPage /></MemoryRouter>);
+        setSearch('검색시작일', '2026-09-01');
+        setSearch('검색종료일', '2026-09-01');
+        submit();
+        fireEvent.click(await screen.findByRole('button', { name: '마이너스 연결' }));
+        return screen.findByRole('dialog', { name: '마이너스 계산서 연결' });
+    };
+    it('requires an explicit choice, refreshes outstanding rows and shows the credit separately in sales history', async () => {
+        const picker = within(await openMatching());
+        const save = picker.getByRole('button', { name: '연결 저장' });
+        expect(save).toBeDisabled();
+        expect(picker.getByText(/자동추천 · 잔액 일치/)).toBeInTheDocument();
+        fireEvent.click(picker.getByRole('radio', { name: /정정 현장/ }));
+        expect(picker.getByText(/연결 후 미수금 0원/)).toBeInTheDocument();
+        fireEvent.click(save);
+        await waitFor(() => expect(mockLinkSalesAdjustment).toHaveBeenCalledWith(credit, sale, 'search-test'));
+        expect(await screen.findByText('조회 결과가 없습니다.')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('tab', { name: '매출' }));
+        await waitFor(() => expect(screen.getByRole('button', { name: '입금내역' })).toBeEnabled());
+        fireEvent.click(screen.getByRole('button', { name: '입금내역' }));
+        const history = within(screen.getByRole('dialog', { name: '입금내역' }));
+        expect(history.getByText('마이너스 계산서 · 직접 연결')).toBeInTheDocument();
+        expect(history.getByText('2026-09-03 · -30,000원')).toBeInTheDocument();
+        expect(history.getByText('80,000원')).toBeInTheDocument();
+        expect(history.queryByText(/자동매칭 합계/)).not.toBeInTheDocument();
+    });
+    it('lets the user cancel and refuses to save an outdated balance', async () => {
+        const picker = within(await openMatching());
+        fireEvent.click(picker.getByRole('radio'));
+        fireEvent.click(picker.getByRole('button', { name: '취소' }));
+        expect(mockLinkSalesAdjustment).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: '마이너스 연결' }));
+        fireEvent.click(screen.getByRole('radio'));
+        records = [sale, { ...payment, paymentAmount: 85000 }, credit];
+        fireEvent.click(screen.getByRole('button', { name: '연결 저장' }));
+        await waitFor(() => expect(screen.getAllByRole('cell', { name: '25,000' }).length).toBeGreaterThan(0));
+        expect(mockLinkSalesAdjustment).not.toHaveBeenCalled();
+    });
+
+    it('loads older sales for a recent DB credit and never picks one of two equal balances by itself', async () => {
+        const another = { ...sale, id: 'second', paymentAmount: 80000, siteName: '다른 현장' };
+        records = [sale, payment, credit, another];
+        window.sessionStorage.setItem('workbook-ledger:cheongyeon:active-tab', 'database');
+        mockGetEntries.mockImplementation(async (options) => options.limitCount
+            ? records.filter((item) => item.id === credit.id) : records);
+        render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><WorkbookLedgerPage /></MemoryRouter>);
+        fireEvent.click(await screen.findByRole('button', { name: '마이너스 연결' }));
+        const picker = within(await screen.findByRole('dialog', { name: '마이너스 계산서 연결' }));
+        expect(picker.getAllByRole('radio')).toHaveLength(2);
+        expect(picker.queryByText(/자동추천/)).not.toBeInTheDocument();
+        expect(picker.getByRole('button', { name: '연결 저장' })).toBeDisabled();
+        fireEvent.change(picker.getByRole('searchbox'), { target: { value: '다른 현장' } });
+        fireEvent.click(picker.getByRole('radio'));
+        fireEvent.click(picker.getByRole('button', { name: '연결 저장' }));
+        await waitFor(() => expect(mockLinkSalesAdjustment).toHaveBeenCalledWith(credit, another, 'search-test'));
+        expect(await screen.findByRole('button', { name: '연결 변경' })).toBeEnabled();
     });
 });
 

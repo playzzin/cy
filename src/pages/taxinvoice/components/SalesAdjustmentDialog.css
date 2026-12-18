@@ -1,0 +1,142 @@
+.workbook-credit-dialog {
+    width: min(610px, calc(100vw - 24px));
+    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
+    margin: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 16px;
+    box-shadow: 0 24px 80px #0f172a35;
+    color: #172554;
+    background: white;
+    font: 14px/1.55 var(--cy-font-family);
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+}
+
+.workbook-credit-dialog[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+.workbook-credit-dialog::backdrop {
+    background: #0f172a80;
+}
+
+.workbook-credit-dialog header,
+.workbook-credit-dialog footer > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+
+.workbook-credit-dialog header {
+    padding: 12px 16px;
+}
+
+.workbook-credit-dialog h2 {
+    font-size: 18px;
+    font-weight: 800;
+    margin: 0;
+}
+
+.workbook-credit-dialog .credit-body {
+    padding: 0 16px 14px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.workbook-credit-dialog .credit-source,
+.workbook-credit-dialog .credit-choices label > span {
+    display: grid;
+    gap: 3px;
+}
+
+.workbook-credit-dialog .credit-source {
+    padding: 12px;
+    background: #eef2ff;
+    border-radius: 10px;
+}
+
+.workbook-credit-dialog p {
+    margin: 12px 0;
+    color: #475569;
+}
+
+.workbook-credit-dialog input[type="search"],
+.workbook-credit-dialog .credit-choices label {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+}
+
+.workbook-credit-dialog .credit-choices label {
+    margin-top: 8px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+}
+
+.workbook-credit-dialog .credit-choices input {
+    accent-color: #0f766e;
+    margin: 3px 0 0;
+    width: 16px;
+    height: 16px;
+    flex: none;
+}
+
+.workbook-credit-dialog .credit-choices label:has(:checked) {
+    border-color: #0f766e;
+    background: #f0fdfa;
+}
+
+.workbook-credit-dialog .credit-amounts {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 10px;
+}
+
+.workbook-credit-dialog .credit-amounts span {
+    white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+    .workbook-credit-dialog span.credit-amounts {
+        flex-direction: column;
+    }
+}
+
+.workbook-credit-dialog .credit-choices small {
+    color: #0f766e;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.workbook-credit-dialog footer {
+    padding: 12px 16px;
+    border-top: 1px solid #e2e8f0;
+}
+
+.workbook-credit-dialog footer p {
+    color: #9a3412;
+    margin: 0 0 6px;
+}
+
+.workbook-credit-dialog footer strong {
+    display: block;
+    margin-bottom: 10px;
+}
+
+.workbook-credit-dialog footer button {
+    flex: 1;
+    min-height: 42px;
+}
+
+.workbook-summary-table .workbook-credit-action {
+    margin-top: 4px;
+    min-height: 32px;
+}
