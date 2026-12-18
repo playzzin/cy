@@ -28,8 +28,9 @@ import RuntimeErrorBoundary from '../../app/bootstrap/RuntimeErrorBoundary';
 import { SiteModeProvider } from '../../contexts/SiteModeContext';
 import {
     applyDocumentTheme,
-    getStoredDarkModePreference,
     persistDarkModePreference,
+    resolveDarkModePreference,
+    THEME_STORAGE_KEY,
 } from '../../utils/themeMode';
 import { isDevAdminSessionEnabled } from '../../utils/devAdminSession';
 import { getMenuModeStorageKey } from '../../utils/menuModeStorage';
@@ -81,7 +82,7 @@ const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) =>
     const [activeNestedMenuItems, setActiveNestedMenuItems] = useState<{ [key: string]: boolean }>({});
     const [isAdmin, setIsAdmin] = useState(false);
     const [isAdminPanelOpen, setIsAdminPanelOpen] = useState(false);
-    const [isDarkMode, setIsDarkMode] = useState<boolean>(() => getStoredDarkModePreference(localStorage, true));
+    const [themePreference, setThemePreference] = useState(() => localStorage.getItem(THEME_STORAGE_KEY));
 
     // Dynamic Menu State
     const [siteData, setSiteData] = useState<SiteDataType | null>(null);
@@ -92,6 +93,8 @@ const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) =>
     const autoAppliedPositionForUserRef = useRef('');
 
     const location = useLocation();
+    const isCompanySite = currentSite === 'test' || location.pathname === SITE_HOME_PATHS.test;
+    const isDarkMode = resolveDarkModePreference(themePreference, !isCompanySite);
     const { isOpen: isMobileOpen, setOpen: setIsMobileOpen, navigateFromMenu: navigateSync } = useMobileSidebarHistory(isMobile);
     useMobileShellScroll(location.pathname, location.hash, navigationType, isMobileOpen, isMobile);
     const siteModeDashboardPath = siteData?.[currentSite]?.menu ? SITE_HOME_PATHS[currentSite] : undefined;
@@ -636,11 +639,7 @@ const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) =>
     const menuPaths = MENU_PATHS;
 
     const toggleDarkMode = () => {
-        setIsDarkMode(prev => {
-            const next = !prev;
-            persistDarkModePreference(next, localStorage);
-            return next;
-        });
+        setThemePreference(persistDarkModePreference(!isDarkMode, localStorage));
     };
 
     const shouldOpenInNewTab = (path: string | undefined): boolean => {

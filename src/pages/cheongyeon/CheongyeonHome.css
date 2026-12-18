@@ -1,0 +1,77 @@
+.company-intro-wash { background: linear-gradient(90deg, #dff8f2, #eef6ff, transparent); }
+.dashboard2-dark .company-intro-wash { background: linear-gradient(90deg, #103246, #13283f, transparent); }
+.company-intro-highlight { background-image: linear-gradient(90deg, #047857, #087ca0, #2059ce); }
+.dashboard2-dark .company-intro-highlight { background-image: linear-gradient(90deg, #55e7c4, #67e0ff, #7eaeff); }
+
+.company-intro-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: clamp(16px, 2vw, 26px);
+}
+
+.company-intro-bar p {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: clamp(16px, 2vw, 24px);
+    font-weight: 800;
+    letter-spacing: -.04em;
+    word-break: keep-all;
+}
+
+.company-intro-bar p::before {
+    content: '';
+    width: .22em;
+    height: .88em;
+    margin-inline: 4px;
+    background: #1467dd;
+    box-shadow: .33em 0 #0eb7d1;
+    transform: skewX(-23deg);
+}
+
+.company-erp-entry {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    min-height: 46px;
+    gap: 20px;
+    padding: 0 22px;
+    border-radius: 12px;
+    color: #fff;
+    background: linear-gradient(115deg, #1251c7, #096ad6);
+    border: 1px solid #8ebfff55;
+    box-shadow: 0 5px 14px #095bd626;
+    font-size: 16px;
+    font-weight: 750;
+    white-space: nowrap;
+}
+
+.company-erp-entry:focus-visible { outline: 3px solid #0284c7; outline-offset: 4px; }
+.company-erp-entry:hover { background: #064bbd; }
+.company-erp-entry:active { background: #113d8f; }
+
+@media (prefers-reduced-motion: no-preference) {
+    .company-erp-entry svg { transition: transform .22s ease-out; }
+    .company-erp-entry:hover svg { transform: translateX(3px); }
+}
+
+.company-intro-media {
+    display: grid;
+    grid-template-columns: minmax(0, 9fr) minmax(0, 16fr);
+    gap: clamp(14px, 2vw, 26px);
+}
+
+.company-intro-media > div {
+    overflow: hidden;
+    border-radius: 16px;
+    box-shadow: 0 14px 36px rgb(11 39 76 / 12%);
+}
+
+@media (max-width: 700px) {
+    .company-intro-media { grid-template-columns: minmax(0, 1fr); }
+    .company-hero-mark { height: clamp(170px, 54vw, 250px); }
+    .company-erp-entry { font-size: 14px; min-height: 44px; padding: 0 15px; gap: 12px; }
+}
