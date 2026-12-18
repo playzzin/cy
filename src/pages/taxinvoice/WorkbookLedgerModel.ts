@@ -111,6 +111,7 @@ export interface SummaryRow {
     outstandingAmount: number;
     advanceAmount: number;
     settlementEntryIds: string[];
+    salesAdjustments?: Array<{ id: string; date: string; amount: number; manual: boolean }>;
     note: string;
     teamName: string;
 }
@@ -1898,9 +1899,11 @@ export const getSettlementLabels = (transactionType: WorkbookTransactionType | u
     };
 };
 
-export const getSummaryDisplayedSettledAmount = (row: SummaryRow) => {
-    return row.settledAmount;
-};
+export const getSalesAdjustmentTotal = (row: SummaryRow) =>
+    row.salesAdjustments?.reduce((sum, adjustment) => sum + adjustment.amount, 0) ?? 0;
+
+// A credit settles the invoice but is not a deposit in the cash history, printout or workbook.
+export const getSummaryDisplayedSettledAmount = (row: SummaryRow) => row.settledAmount - getSalesAdjustmentTotal(row);
 
 export const buildLedgerExcelData = (rows: LedgerRow[], transactionType: WorkbookTransactionType) => {
     const isPurchase = transactionType === '매입';
@@ -2353,28 +2356,21 @@ export const buildSummaryBaseRowsForTransaction = (
         const adjustmentAmount = Math.abs(adjustmentEntry.totalAmount ?? 0);
         if (adjustmentAmount <= 0) return;
 
-        if (adjustmentEntry.matchedEntryId) {
-            const matchedInvoice = invoiceById.get(adjustmentEntry.matchedEntryId);
-            if (matchedInvoice) {
-                applyPaymentToInvoice(matchedInvoice, adjustmentAmount, adjustmentEntry.date, { note: adjustmentEntry.note, allowAdvance: false });
-            }
-            return;
-        }
+        // An explicit link takes precedence, even if its target is outside a preview range.
+        const target = adjustmentEntry.matchedEntryId
+            ? invoiceById.get(adjustmentEntry.matchedEntryId)
+            : findDirectOffsetInvoice(adjustmentEntry) ?? findLegacyMatchedInvoice(adjustmentEntry, adjustmentAmount);
+        if (!target) return;
 
-        const directOffsetInvoice = findDirectOffsetInvoice(adjustmentEntry);
-        if (directOffsetInvoice) {
-            applyPaymentToInvoice(directOffsetInvoice, adjustmentAmount, adjustmentEntry.date, { note: adjustmentEntry.note, allowAdvance: false });
-            return;
+        const unapplied = applyPaymentToInvoice(target, adjustmentAmount, adjustmentEntry.date, {
+            note: adjustmentEntry.note, allowAdvance: false, recordDate: transactionType !== '매출',
+        });
+        if (transactionType === '매출' && adjustmentAmount > unapplied) {
+            (target.salesAdjustments ??= []).push({
+                id: getWorkbookEntryKey(adjustmentEntry), date: adjustmentEntry.date,
+                amount: adjustmentAmount - unapplied, manual: Boolean(adjustmentEntry.matchedEntryId),
+            });
         }
-
-        const legacyMatchedInvoice = findLegacyMatchedInvoice(adjustmentEntry, adjustmentAmount);
-        if (legacyMatchedInvoice) {
-            applyPaymentToInvoice(legacyMatchedInvoice, adjustmentAmount, adjustmentEntry.date, { note: adjustmentEntry.note, allowAdvance: false });
-            return;
-        }
-
-        // Same rule for negative adjustments: only apply when the target invoice
-        // can be identified uniquely from the legacy data.
     });
 
     advanceUsageEntries.forEach(applyAdvanceUsageToInvoice);
