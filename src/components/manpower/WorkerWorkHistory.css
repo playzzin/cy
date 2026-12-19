@@ -186,12 +186,12 @@
     .worker-history__date-tile strong { font-size: 23px; }
     .worker-history__date-summary { gap: 4px; }
     .worker-history__date-title { font-size: 14px; }
-    .worker-history__accordion-hint { font-size: 10px; }
+    .worker-history__accordion-hint { font-size: 13px; }
     .worker-history__date-amount { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 10px; border-top: 1px solid #e2e8f0; }
     .worker-history__daily-total { flex-shrink: 0; gap: 6px; }
     .worker-history__daily-total strong { font-size: 23px; }
-    .worker-history__daily-wage { flex-direction: column; align-items: flex-end; margin-left: auto; text-align: right; font-size: 11px; }
-    .worker-history__daily-wage small { font-size: 10px; }
+    .worker-history__daily-wage { flex-direction: column; align-items: flex-end; margin-left: auto; text-align: right; font-size: 14px; }
+    .worker-history__daily-wage small, .worker-history__daily-total > small { font-size: 13px; }
     .worker-history__teams { grid-template-columns: minmax(0, 1fr); padding: 10px; gap: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -200,6 +200,19 @@
 
 /* Personal calendars keep the whole month compact; site/team calendars retain their detail. */
 @media screen and (max-width: 768px) {
+    .worker-history:not(.worker-history--personal) .worker-history__calendar-heading > div { width: 100%; }
+    .worker-history:not(.worker-history--personal) .worker-history__month-total { padding: 6px 8px; gap: 3px; }
+    .worker-history__zoom {
+        display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+        min-height: 44px; padding: 6px 9px; border: 1px solid #bfdbfe; border-radius: 9px;
+        background: #eff6ff; color: #1e40af; font-size: 14px; font-weight: 700;
+    }
+    .worker-history:not(.worker-history--personal) .worker-history__calendar { margin-inline: -8px; }
+    .worker-history:not(.worker-history--personal) .worker-history__day { min-height: 56px; }
+    .worker-history__calendar:not(.worker-history__calendar--large) .worker-history__day-team > b,
+    .worker-history:not(.worker-history--personal) .worker-history__calendar:not(.worker-history__calendar--large) .worker-history__day-total strong {
+        max-width: 100%; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;
+    }
     .worker-history__legend li { max-width: 100%; flex-wrap: wrap; overflow-wrap: anywhere; }
     .worker-history__legend strong { white-space: nowrap; }
     .worker-history__day-team { flex-direction: column; align-items: center; gap: 1px; padding: 3px 1px; border-left-width: 2px; font-size: 13px; }
@@ -207,6 +220,15 @@
     .worker-history__day--worked:focus-visible { box-shadow: inset 0 0 0 2px #1d4ed8; }
     .worker-history__team-number { display: inline; color: var(--work-team-text); font-weight: 700; white-space: nowrap; }
     .worker-history__team-name { display: none; }
+    .worker-history__calendar--large { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .worker-history__calendar--large .worker-history__day { padding: 9px; gap: 5px; }
+    .worker-history__calendar--large .worker-history__day-number { font-size: 16px; }
+    .worker-history__calendar--large .worker-history__day-total { gap: 4px; font-size: 14px; overflow-wrap: anywhere; }
+    .worker-history__calendar--large .worker-history__day-team { align-items: flex-start; padding: 6px; font-size: 14px; }
+    .worker-history__calendar--large .worker-history__team-number { display: none; }
+    .worker-history__calendar--large .worker-history__team-name { display: block; font-weight: 700; word-break: keep-all; }
+    .worker-history__calendar--large .worker-history__day-team > b { align-self: flex-end; font-size: 16px; }
+    .worker-history__calendar--large .worker-history__day-team > b::after { content: '공수'; margin-left: 3px; font-size: 13px; }
     .worker-history--personal { margin-top: 6px; padding: 8px; border-radius: 8px; }
     .worker-history--personal .worker-history__header { gap: 4px; }
     .worker-history--personal .worker-history__header h3 { font-size: 13px; }

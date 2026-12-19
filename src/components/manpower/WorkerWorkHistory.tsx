@@ -1,6 +1,6 @@
 import { useTeamMobile } from '../team-mobile/TeamMobileUI';
 import React, { useEffect, useId, useMemo, useState } from 'react';
-import { CalendarDays, ChevronDown, Users } from 'lucide-react';
+import { CalendarDays, ChevronDown, Users, ZoomIn, ZoomOut } from 'lucide-react';
 import type { DailyReportWorkerRow } from '../../services/dailyReportService';
 import ResponsiveDetailDialog from '../common/ResponsiveDetailDialog';
 import { resolveReportPayType } from '../../utils/payType';
@@ -19,6 +19,7 @@ const money = (value: number) => `${Math.round(value).toLocaleString('ko-KR')}�
 const days = (value: number) => value.toLocaleString('ko-KR', { maximumFractionDigits: 4 });
 const workerCount = (rows: DailyReportWorkerRow[]) => new Set(rows.map(row => row.workerId || row.workerName || row.name)).size;
 const EMPTY_TEAMS: WorkHistoryTeam[] = [];
+const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'];
 
 function SiteWorkDayDetails({ rows, teams }: { rows: DailyReportWorkerRow[]; teams: WorkHistoryTeam[] }) {
     const groups = groupWorkTeams(rows, teams);
@@ -79,6 +80,8 @@ export default function WorkerWorkHistory({ rows, month, workerName, siteName, l
     const mode = canChooseView ? selectedMode ?? (mobile ? 'list' : 'calendar') : 'calendar';
     const [selectedDate, setSelectedDate] = useState('');
     const [expandedDate, setExpandedDate] = useState('');
+    const [largeDays, setLargeDays] = useState(false);
+    const enlarged = mobile && isSite && largeDays;
     const id = useId();
     useEffect(() => { setSelectedDate(''); setExpandedDate(''); }, [month, subjectName, loading, error]);
     const grouped = useMemo(() => {
@@ -115,18 +118,24 @@ export default function WorkerWorkHistory({ rows, month, workerName, siteName, l
             {loading ? <p role="status">{title}{isSite ? '를' : '을'} 불러오는 중입니다.</p> : error ? <p role="alert">{error}</p> : mode === 'calendar' ? <>
                 <div className="worker-history__calendar-heading"><div><h4>{year}년 {monthNumber}월</h4>
                     <p className="worker-history__hint">{isSite ? '팀별 공수를 한눈에 확인하고 날짜를 눌러 작업자 내역을 보세요.' : '날짜를 누르면 현장과 금액을 자세히 볼 수 있습니다.'}</p></div>
-                    <span className="worker-history__month-total">월 합계 <strong>{days(totalDays)}</strong> 공수</span></div>
+                    <span className="worker-history__month-total">월 합계 <strong>{days(totalDays)}</strong> 공수</span>
+                    {mobile && isSite && <button type="button" className="worker-history__zoom" aria-controls={`${id}-calendar`}
+                        onClick={() => setLargeDays(value => !value)}>
+                        {enlarged ? <ZoomOut size={18} aria-hidden /> : <ZoomIn size={18} aria-hidden />}
+                        {enlarged ? '한 달 보기' : '달력 크게 보기'}
+                    </button>}
+                </div>
                 {isSite && monthTeams.length > 0 && <ul className="worker-history__legend" aria-label="팀별 색상과 월 공수">
                     {monthTeams.map(team => <li key={team.key} style={workTeamStyle(team.color) as React.CSSProperties}>
                         <i aria-hidden="true" /><span className="worker-history__team-number">#{teamNumbers.get(team.key)}</span>
                         <span>{team.name}</span><strong>{days(team.manDay)}공수</strong>
                     </li>)}
                 </ul>}
-                <div className="worker-history__calendar" aria-label={`${subjectName}의 ${month} 출력일보 달력`}>
-                    {['월', '화', '수', '목', '금', '토', '일'].map((day, index) => <span className={`worker-history__weekday${index === 5 ? ' worker-history__saturday' : index === 6 ? ' worker-history__sunday' : ''}`} key={day}>{day}</span>)}
+                <div className={`worker-history__calendar${enlarged ? ' worker-history__calendar--large' : ''}`} id={`${id}-calendar`} aria-label={`${subjectName}의 ${month} 출력일보 달력`}>
+                    {!enlarged && WEEKDAYS.map((day, index) => <span className={`worker-history__weekday${index === 5 ? ' worker-history__saturday' : index === 6 ? ' worker-history__sunday' : ''}`} key={day}>{day}</span>)}
                     {Array.from({ length: cellCount }, (_, index) => {
                         const day = index - offset + 1;
-                        if (day < 1 || day > dayCount) return <span key={index} className="worker-history__blank" />;
+                        if (day < 1 || day > dayCount) return enlarged ? null : <span key={index} className="worker-history__blank" />;
                         const date = `${month}-${String(day).padStart(2, '0')}`;
                         const entries = grouped.get(date) || [];
                         const sum = entries.reduce((value, row) => value + number(row.manDay), 0);
@@ -134,8 +143,8 @@ export default function WorkerWorkHistory({ rows, month, workerName, siteName, l
                         const dayClass = ['worker-history__day', entries.length ? 'worker-history__day--worked' : '',
                             date === todayDate ? 'worker-history__day--today' : '', index % 7 === 5 ? 'worker-history__saturday' : index % 7 === 6 ? 'worker-history__sunday' : ''].filter(Boolean).join(' ');
                         return <button type="button" key={index} className={dayClass} aria-current={date === todayDate ? 'date' : undefined}
-                            aria-label={`${date} 근무내역${entries.length ? ` ${days(sum)}공수` : ' 없음'}`} onClick={() => setSelectedDate(date)}>
-                            <span className="worker-history__day-number">{day}{date === todayDate && <span className="worker-history__today-label">오늘</span>}</span>
+                            aria-label={`${date}${enlarged ? ` ${WEEKDAYS[index % 7]}요일` : ''} 근무내역${entries.length ? ` ${days(sum)}공수` : ' 없음'}`} onClick={() => setSelectedDate(date)}>
+                            <span className="worker-history__day-number">{day}{enlarged && `일 (${WEEKDAYS[index % 7]})`}{date === todayDate && <span className="worker-history__today-label">오늘</span>}</span>
                             {entries.length > 0 && <><span className="worker-history__day-total"><strong>{days(sum)}</strong><small>공수</small></span>
                                 <small className="worker-history__day-count">{isSite ? `${workerCount(entries)}명` : sites.length > 1 ? `${sites.length}개 현장` : sites[0]}</small>
                                 {isSite && <span className="worker-history__day-teams">{groupWorkTeams(entries, teams).map(team => <span key={team.key}
