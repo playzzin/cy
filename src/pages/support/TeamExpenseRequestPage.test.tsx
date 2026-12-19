@@ -226,6 +226,9 @@ test('권한 또는 조회 실패 시 빈 성공 화면으로 숨기지 않는�
 test('사무실은 경비와 환급 반영 안내를 확인한 뒤 승인한다', async () => {
   service.list.mockResolvedValue({ ...data, canReview: true, requests: [request] });
   render(<TeamExpenseRequestPage />);
+  await screen.findByRole('heading', { name: '팀장 경비 승인' });
+  expect(screen.getByText(/승인 권한이 있는 계정입니다.*팀장이 입력한 경비/)).toBeInTheDocument();
+  expect(screen.queryByRole('form', { name: '새 경비 신청' })).toBeNull();
   fireEvent.click(await screen.findByRole('button', { name: '승인 및 반영' }));
   expect(screen.getByRole('dialog')).toHaveTextContent('사용팀 A팀청구팀 A팀');
   expect(screen.getByRole('dialog')).toHaveTextContent('청구팀에서 경비를 차감하고 사용팀에 선지급금을 환급');

@@ -5213,12 +5213,12 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                             </div>
 
                             <div className="flex w-full flex-wrap items-center gap-2 xl:w-auto">
-                                <div className="flex min-w-[214px] flex-1 items-center rounded-lg border border-slate-200 bg-slate-50 p-1 sm:flex-none">
+                                <div className="flex w-full min-w-0 flex-none items-center rounded-lg border border-slate-200 bg-slate-50 p-1 sm:w-auto">
                                     <button
                                         type="button"
                                         onClick={() => setDate((prev) => shiftDate(prev, -1))}
                                         disabled={loading || saving}
-                                        className="flex h-9 w-9 items-center justify-center rounded-md text-slate-600 hover:bg-white"
+                                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-600 hover:bg-white"
                                         title="이전일"
                                         aria-label="이전일"
                                     >
@@ -5236,7 +5236,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                                         type="button"
                                         onClick={() => setDate((prev) => shiftDate(prev, 1))}
                                         disabled={loading || saving}
-                                        className="flex h-9 w-9 items-center justify-center rounded-md text-slate-600 hover:bg-white"
+                                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-600 hover:bg-white"
                                         title="다음일"
                                         aria-label="다음일"
                                     >
@@ -5304,7 +5304,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                                                 type="date"
                                                 value={copySourceDate}
                                                 onChange={(event) => setCopySourceDate(event.target.value)}
-                                                className="h-9 min-w-0 flex-1 rounded-md border-0 bg-transparent px-2 text-sm font-bold text-slate-800 outline-none sm:w-[142px] sm:flex-none"
+                                                className="h-9 min-w-0 flex-1 rounded-md border-0 bg-transparent px-2 text-sm font-bold text-slate-800 outline-none sm:flex-none"
                                                 aria-label="복사할 일정 날짜"
                                             />
                                             <button

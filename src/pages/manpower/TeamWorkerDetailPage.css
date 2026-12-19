@@ -2603,23 +2603,11 @@
 }
 
 @media screen and (max-width: 768px) {
-    .tw-workspace--detail .mobile-list-return--worker {
-        position: fixed;
-        left: 16px;
-        right: 16px;
-        bottom: calc(72px + env(safe-area-inset-bottom, 0px));
-        width: auto;
-        margin: 0;
-        z-index: 40;
-        animation: none;
-    }
+    /* Keep the list action and selected name together in the document flow. */
+    .tw-workspace--detail .mobile-list-return--worker { margin-bottom: 8px; animation: none; }
     .tw-workspace--detail .mobile-list-return--worker::after,
     .tw-workspace--detail .mobile-list-return--worker svg { animation: none; }
-    .tw-workspace--detail .tw-detail-panel { padding-bottom: 150px; }
-}
-
-@media screen and (max-width: 768px) {
-    .tw-page--work-history .tw-detail-panel { padding: 8px 6px 124px; }
+    .tw-page--work-history .tw-detail-panel { padding: 8px 6px; }
     .tw-page--work-history .tw-worker-hero { flex-direction: row; align-items: center; gap: 8px; margin-bottom: 6px; padding: 6px 8px; box-shadow: none; }
     .tw-page--work-history .tw-worker-hero__avatar { flex: 0 0 30px; width: 30px; height: 30px; font-size: 15px; box-shadow: none; }
     .tw-page--work-history .tw-worker-hero__title { gap: 6px; }

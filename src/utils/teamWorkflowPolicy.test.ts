@@ -1,4 +1,4 @@
-import { isRestrictedTeamLeader, teamWorkflowDestination, hideTeamWorkflowLink, filterTeamWorkflowMenu } from './teamWorkflowPolicy';
+import { hasActiveOfficeRole, isRestrictedTeamLeader, teamWorkflowDestination, hideTeamWorkflowLink, filterTeamWorkflowMenu } from './teamWorkflowPolicy';
 import { ensureTeamPersonnelMenu } from './teamPersonnelMenu';
 import type { SiteDataType } from '../types/menu';
 test('현재 역할과 동적 직책을 판정하고 사무실 겸직 권한은 보존한다', () => {
@@ -6,6 +6,15 @@ test('현재 역할과 동적 직책을 판정하고 사무실 겸직 권한은 
     expect(isRestrictedTeamLeader({ role: 'user', position: '팀장', accountType: 'office' })).toBe(false);
     expect(isRestrictedTeamLeader({ role: 'admin', position: '팀장' })).toBe(false);
     expect(isRestrictedTeamLeader({ role: 'user', position: '일반' })).toBe(false);
+});
+test('개인정보 원문은 활성 사무실 권한을 명시적으로 확인한다', () => {
+    const positions = [{ id: 'dynamic', name: '사무실직원' }];
+    expect(hasActiveOfficeRole({ status: 'active', position: 'pos_dynamic' }, positions)).toBe(true);
+    expect(hasActiveOfficeRole({ status: 'active', role: 'admin' })).toBe(true);
+    expect(hasActiveOfficeRole({ status: 'suspended', role: 'admin' })).toBe(false);
+    expect(hasActiveOfficeRole({ status: 'active', role: '팀장' })).toBe(false);
+    expect(hasActiveOfficeRole({ status: 'active', role: 'user' })).toBe(false);
+    expect(hasActiveOfficeRole(null)).toBe(false);
 });
 test('쿼리로 입력 탭을 우회하지 못하고 기존 조회는 근무내역으로 안내한다', () => {
     for (const path of ['/reports/daily?tab=input', '/reports/daily?tab=list-v2', '/reports/daily?tab=board-input', '/assignment/off-duty-request/', '/database/manpower-db?tab=workers']) expect(teamWorkflowDestination(path)).toBe('blocked');

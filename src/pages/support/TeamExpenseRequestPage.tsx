@@ -306,7 +306,22 @@ export default function TeamExpenseRequestPage() {
     </TeamMobileDisclosure>;
 
   return <main className={`team-expense-request ${data && !data.canReview ? 'expense-quick-entry' : ''}`}>
-    <header className="expense-request-header expense-page-header"><div className="expense-page-heading"><span className="expense-page-icon"><ReceiptText size={25} aria-hidden="true" /></span><div><span className="expense-request-eyebrow">팀장 메뉴 · 경비관리</span><h1>{data?.canReview ? '팀장 경비 승인' : '팀 경비 신청'}</h1>{!tabs.active && <p>{data?.canReview ? '사용팀·청구팀과 영수증을 확인한 뒤 승인해 주세요.' : '영수증 첨부부터 승인 확인까지, 팀 경비를 한곳에서 관리하세요.'}</p>}</div></div><TeamPageActions><div className="expense-page-actions">{data && !data.canReview && <a href="#expense-request-history" onClick={tabs.showHistory}><FileText size={16} aria-hidden="true" />신청 내역</a>}<button type="button" onClick={() => void load(true)} disabled={loading || saving}><RefreshCw size={16} className={loading ? 'animate-spin' : undefined} aria-hidden="true" />새로고침</button></div></TeamPageActions></header>
+    <header className="expense-request-header expense-page-header">
+      <div className="expense-page-heading">
+        <span className="expense-page-icon"><ReceiptText size={25} aria-hidden="true" /></span>
+        <div>
+          <span className="expense-request-eyebrow">팀장 메뉴 · 경비관리</span>
+          <h1>{!data ? '팀 경비' : data.canReview ? '팀장 경비 승인' : '팀 경비 신청'}</h1>
+          {data && !tabs.active && <p>{data.canReview
+            ? '승인 권한이 있는 계정입니다. 팀장이 입력한 경비의 사용팀·청구팀과 영수증을 검토해 주세요.'
+            : '영수증을 첨부해 팀 경비를 신청하고 사무실 승인 결과를 확인하세요.'}</p>}
+        </div>
+      </div>
+      <TeamPageActions><div className="expense-page-actions">
+        {data && !data.canReview && <a href="#expense-request-history" onClick={tabs.showHistory}><FileText size={16} aria-hidden="true" />신청 내역</a>}
+        <button type="button" onClick={() => void load(true)} disabled={loading || saving}><RefreshCw size={16} className={loading ? 'animate-spin' : undefined} aria-hidden="true" />새로고침</button>
+      </div></TeamPageActions>
+    </header>
     <TeamRequestTabs tabs={tabs} disabled={saving || confirmOpen} />
     <dl hidden={(tabs.active && tabs.view === 'entry') || data?.historyLoaded === false} className="expense-request-summary" aria-label="경비 신청 요약" aria-busy={loading}>
       <div><dt><FileText size={16} aria-hidden="true" />전체 신청</dt><dd>{data ? data.requests.length.toLocaleString('ko-KR') : '—'}<span>건</span></dd><small>선택한 월 · 불러온 내역 기준</small></div>

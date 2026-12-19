@@ -30,10 +30,10 @@ test('팀장 명단은 같은 회사 여러 팀을 포함하지만 급여·타�
         'teams/a': { name: '내팀', legacyId: 'legacy-a', companyId: 'cy', privateNote: 'secret' },
         'teams/b': { name: '다른내부팀', companyId: 'legacy-cy' },
         'teams/c': { name: '외부팀', companyId: 'external' },
-        'workers/leader': { name: '가상팀장', teamId: 'a', role: '팀장' },
-        'workers/own': { name: '가상작업자', teamId: 'legacy-a', fileNameSaved: 'own-id', bankPhotoId: 'own-bank', directPayBankPhotoId: 'own-direct-bank', salary: 111 },
+        'workers/leader': { name: '가상팀장', teamId: 'a', role: '팀장', idNumber: '000000-0000000' },
+        'workers/own': { name: '가상작업자', teamId: 'legacy-a', idNumber: '9913321234567', contact: '010-0000-4321', fileNameSaved: 'own-id', bankPhotoId: 'own-bank', directPayBankPhotoId: 'own-direct-bank', salary: 111 },
         'workers/other': { name: '가상다른팀', teamId: 'b', idNumber: 'synthetic-id', contact: 'synthetic-phone', address: '가상주소', bloodType: 'A', fileNameSaved: 'private-id', bankPhotoId: 'private-bank', directPayBankPhotoId: 'private-direct-bank', salary: 999, bankAccount: 'private-account', notes: 'secret' },
-        'workers/retired': { name: '가상퇴사', teamId: 'b', status: '퇴사' },
+        'workers/retired': { name: '가상퇴사', teamId: 'b', status: '퇴사', idNumber: '990000-7654321', contact: '0200001111' },
         'workers/own-retired': { name: '가상내팀퇴사', teamId: 'a', status: '퇴사', fileNameSaved: 'retired-id' },
         'workers/blocked': { name: '가상출입금지', teamId: 'a', status: '출입금지', isActive: false },
         'workers/inactive': { name: '가상비활성', teamId: 'b', isActive: false },
@@ -54,13 +54,25 @@ test('팀장 명단은 같은 회사 여러 팀을 포함하지만 급여·타�
         assert.deepEqual(withRetired.documentWorkerIds, ['leader', 'own', 'own-retired']);
         assert.equal(withRetired.workers.find((worker: any) => worker.id === 'own-retired').fileNameSaved, 'retired-id');
         const other = directory.workers.find((worker: any) => worker.id === 'other');
-        assert.deepEqual(other, { id: 'other', name: '가상다른팀', teamId: 'b', idNumber: 'synthetic-id', contact: 'synthetic-phone', address: '가상주소', bloodType: 'A' });
+        assert.deepEqual(other, { id: 'other', name: '가상다른팀', teamId: 'b', idNumber: '******-*******', contact: '***-****-****', address: '가상주소', bloodType: 'A' });
+        const own = directory.workers.find((worker: any) => worker.id === 'own');
+        assert.equal(own.idNumber, '991332-*******');
+        assert.equal(own.contact, '***-****-4321');
+        const retired = withRetired.workers.find((worker: any) => worker.id === 'retired');
+        assert.equal(retired.idNumber, '990000-*******');
+        assert.equal(retired.contact, '***-****-1111');
+        assert.doesNotMatch(JSON.stringify(withRetired), /000000-0000000|9913321234567|010-0000-4321|7654321|0200001111|synthetic-id|synthetic-phone/);
         assert.equal(directory.workers.find((worker: any) => worker.id === 'own').fileNameSaved, 'own-id');
         assert.equal(directory.workers.find((worker: any) => worker.id === 'own').directPayBankPhotoId, 'own-direct-bank');
         assert.equal(JSON.stringify(directory).includes('private-direct-bank'), false);
         assert.equal(JSON.stringify(directory).includes('secret'), false);
         assert.equal(JSON.stringify(directory).includes('salary'), false);
-        assert.deepEqual((await call('workers')).rows.map((worker: any) => worker.id), ['blocked', 'leader', 'own', 'own-retired']);
+        const roster = (await call('workers')).rows;
+        assert.deepEqual(roster.map((worker: any) => worker.id), ['blocked', 'leader', 'own', 'own-retired']);
+        assert.equal(roster.find((worker: any) => worker.id === 'leader').idNumber, '000000-0000000');
+        assert.equal(roster.find((worker: any) => worker.id === 'own').idNumber, '991332-*******');
+        assert.equal(roster.find((worker: any) => worker.id === 'own').contact, '010-0000-4321');
+        assert.equal((await db.doc('workers/own').get()).data()?.idNumber, '9913321234567');
         for (const uid of ['pending', 'unlinked', 'missing', 'worker']) {
             await assert.rejects(call('worker_summary_directory', uid), (error: any) => error.code === 'permission-denied');
         }

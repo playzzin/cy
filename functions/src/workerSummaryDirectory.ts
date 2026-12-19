@@ -1,5 +1,5 @@
 import * as admin from 'firebase-admin';
-import { TeamRow, text } from './teamReadPolicy';
+import { directoryContact, teamResidentNumber, TeamRow, text } from './teamReadPolicy';
 import { queryByIds, queryRows, TeamQueryMetrics } from './teamScopedQuery';
 import { summaryDocumentWorker } from './supportTeamDocumentPolicy';
 
@@ -51,9 +51,13 @@ export async function readWorkerSummaryDirectory(db: admin.firestore.Firestore, 
     return {
         id: 'worker-summary',
         teams: allowedTeams.map(team => pick(team, ['id', 'legacyId', 'name', 'color', 'companyId', 'companyName'])),
-        workers: workers.map(worker => pick(worker, ['id', 'legacyId', 'name', 'teamId', 'teamName', 'color',
-            'idNumber', 'contact', 'address', 'bloodType', 'status', 'isActive',
-            ...(ownIds.has(text(worker.teamId)) ? ['fileNameSaved', 'bankPhotoId', 'directPayBankPhotoId'] : [])])),
+        workers: workers.map(worker => ({
+            ...pick(worker, ['id', 'legacyId', 'name', 'teamId', 'teamName', 'color',
+                'address', 'bloodType', 'status', 'isActive',
+                ...(ownIds.has(text(worker.teamId)) ? ['fileNameSaved', 'bankPhotoId', 'directPayBankPhotoId'] : [])]),
+            ...(worker.idNumber && { idNumber: teamResidentNumber(worker.idNumber) }),
+            ...(worker.contact && { contact: directoryContact(worker.contact) }),
+        })),
         documentWorkerIds,
     };
 }

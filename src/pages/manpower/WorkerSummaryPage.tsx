@@ -7,7 +7,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCopy, faSearch, faFilter, faPaperPlane, faXmark, faArrowRight, faUsers } from '@fortawesome/free-solid-svg-icons';
 import { toast } from '../../utils/swal';
 import { saveAs } from 'file-saver';
-import { useRestrictedTeamWorkflow } from '../../routes/TeamWorkflowGate';
+import { maskedContact, maskedResidentNumber, useWorkerReportPrivacy } from './workerReportPrivacy';
 import { getTeamScopedRows } from '../../services/teamScopedReadService';
 import WorkerIdImageShare from './WorkerIdImageShare';
 import WorkerBankPhotoRegistration from './WorkerBankPhotoRegistration';
@@ -381,7 +381,7 @@ const DocumentStatus: React.FC<{ document: string; registered: boolean; canView:
 };
 
 const WorkerSummaryPage: React.FC = () => {
-    const restricted = useRestrictedTeamWorkflow();
+    const { restrictedTeam: restricted, showIdentifiers } = useWorkerReportPrivacy();
     const summaryRef = React.useRef<HTMLTableElement>(null);
     const [baseWorkers, setWorkers] = useState<Worker[]>([]);
     const [baseTeams, setTeams] = useState<Team[]>([]);
@@ -423,8 +423,12 @@ const WorkerSummaryPage: React.FC = () => {
             if (!merged.has(person.id)) merged.set(person.id, { id: person.id, name: person.name, teamId: person.teamId,
                 teamName: person.teamName, role: person.role, status: person.status, isActive: person.isActive });
         });
-        return Array.from(merged.values()).filter(worker => isActiveWorker(worker) || (includeRetired && isRetiredWorker(worker)));
-    }, [baseWorkers, supportPeople, loadError, includeRetired]);
+        const visible = Array.from(merged.values()).filter(worker => isActiveWorker(worker) || (includeRetired && isRetiredWorker(worker)));
+        // Search, clipboard text and the captured table must use the same values.
+        return showIdentifiers ? visible : visible.map(worker => ({
+            ...worker, idNumber: maskedResidentNumber(worker.idNumber), contact: maskedContact(worker.contact),
+        }));
+    }, [baseWorkers, supportPeople, loadError, includeRetired, showIdentifiers]);
     const teams = useMemo(() => {
         const merged = new Map(baseTeams.map(team => [team.id, team]));
         supportPeople.forEach(person => {
@@ -809,7 +813,7 @@ const WorkerSummaryPage: React.FC = () => {
                         <input
                             type="search"
                             aria-label="작업자 검색"
-                            placeholder="이름 또는 주민번호 검색"
+                            placeholder={showIdentifiers ? '이름 또는 주민번호 검색' : '이름 또는 생년월일 검색'}
                             autoComplete="off"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}

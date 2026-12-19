@@ -5,7 +5,7 @@ import * as admin from 'firebase-admin';
 import { FieldPath, Timestamp } from 'firebase-admin/firestore';
 import * as functions from 'firebase-functions/v1';
 import { protectedRegion, requireCallableAuth } from './auth';
-import { belongsToTeam, filterTeamRows, isTeamLeader, list, TeamReadScope, TeamRow, text } from './teamReadPolicy';
+import { belongsToTeam, filterTeamRows, isTeamLeader, list, teamResidentNumber, TeamReadScope, TeamRow, text } from './teamReadPolicy';
 import { mergeTeamQueryRows, queryByIds, queryRows, queryTeamCandidates } from './teamScopedQuery';
 import { readTeamCatalog } from './teamCatalogCache';
 import { readTeamSettlementSupportDetails } from './teamSettlementSupportRead';
@@ -272,6 +272,11 @@ export const readTeamScopedData = async (input: any, context: functions.https.Ca
             }));
         } else {
             rows = filterTeamRows(collection, rows, scope);
+            if (collection === 'workers') {
+                // Preserve the linked user's own document fields and the team's call action.
+                rows = rows.map(row => !row.idNumber || anchors.some(anchor => anchor.id === row.id)
+                    ? row : { ...row, idNumber: teamResidentNumber(row.idNumber) });
+            }
         }
         rows = rows.filter(row => (!filters.yearMonth || collection === 'accommodation_billing_line_items' || row.yearMonth === filters.yearMonth)
             && (!filters.startDate || text(row.date) >= text(filters.startDate))

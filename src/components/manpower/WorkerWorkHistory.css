@@ -77,6 +77,7 @@
 .worker-history__day-team { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; padding: 5px 6px; border: 1px solid var(--work-team-border); border-left: 3px solid var(--work-team-color); border-radius: 5px; background: var(--work-team-tint); color: var(--work-team-text); font-size: 11px; line-height: 1.35; }
 .worker-history__day-team > span { min-width: 0; overflow-wrap: anywhere; }
 .worker-history__day-team > b { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.worker-history__team-number { display: none; }
 .worker-history__teams, .worker-history__teams ul { list-style: none; padding: 0; margin: 0; }
 .worker-history__teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 10px; padding: 12px; border-top: 1px solid #e2e8f0; }
 .worker-history__team-card { min-width: 0; border: 1px solid var(--work-team-border); border-top: 3px solid var(--work-team-color); border-radius: 8px; background: #fff; overflow: hidden; }
@@ -198,6 +199,12 @@
 
 /* Personal calendars keep the whole month compact; site/team calendars retain their detail. */
 @media screen and (max-width: 768px) {
+    .worker-history__legend li { max-width: 100%; flex-wrap: wrap; overflow-wrap: anywhere; }
+    .worker-history__legend strong { white-space: nowrap; }
+    .worker-history__day-team { flex-direction: column; align-items: center; gap: 1px; padding: 3px 1px; border-left-width: 2px; }
+    .worker-history__day-team > b { align-self: center; white-space: nowrap; font-size: 10px; }
+    .worker-history__team-number { display: inline; color: var(--work-team-text); font-weight: 700; white-space: nowrap; }
+    .worker-history__team-name { display: none; }
     .worker-history--personal { margin-top: 6px; padding: 8px; border-radius: 8px; }
     .worker-history--personal .worker-history__header { gap: 4px; }
     .worker-history--personal .worker-history__header h3 { font-size: 13px; }

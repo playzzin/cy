@@ -10,6 +10,20 @@ export const list = (value: unknown): any[] => {
 export const isTeamLeader = (value: unknown): boolean =>
     ['팀장', '반장', 'teamlead', 'teamleader', 'foreman'].includes(text(value).toLowerCase().replace(/[\s_-]/g, ''));
 
+export function teamResidentNumber(value: unknown): string {
+    const raw = text(value);
+    if (!raw) return '';
+    const match = /^(\d{6})-?[\d*]{7}$/.exec(raw);
+    return match ? `${match[1]}-*******` : '******-*******';
+}
+
+export function directoryContact(value: unknown): string {
+    const raw = text(value);
+    if (!raw) return '';
+    const match = /^[\d*]{5,7}(\d{4})$/.exec(raw.replace(/[-()\s]/g, ''));
+    return match ? `***-****-${match[1]}` : '***-****-****';
+}
+
 export interface TeamReadScope {
     teamIds: string[];
     workerIds: string[];

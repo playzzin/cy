@@ -93,6 +93,7 @@ export default function WorkerWorkHistory({ rows, month, workerName, siteName, l
     const supportDays = visibleRows.filter(row => recordedWorkTeam(row, teams).support).reduce((sum, row) => sum + number(row.manDay), 0);
     const hasOwnRows = visibleRows.some(row => !row.isSiteSupport);
     const monthTeams = groupWorkTeams(visibleRows, teams);
+    const teamNumbers = new Map(monthTeams.map((team, index) => [team.key, index + 1]));
     const [year, monthNumber] = month.split('-').map(Number);
     const offset = (new Date(year, monthNumber - 1, 1).getDay() + 6) % 7;
     const dayCount = new Date(year, monthNumber, 0).getDate();
@@ -117,7 +118,8 @@ export default function WorkerWorkHistory({ rows, month, workerName, siteName, l
                     <span className="worker-history__month-total">월 합계 <strong>{days(totalDays)}</strong> 공수</span></div>
                 {isSite && monthTeams.length > 0 && <ul className="worker-history__legend" aria-label="팀별 색상과 월 공수">
                     {monthTeams.map(team => <li key={team.key} style={workTeamStyle(team.color) as React.CSSProperties}>
-                        <i aria-hidden="true" /><span>{team.name}</span><strong>{days(team.manDay)}공수</strong>
+                        <i aria-hidden="true" /><span className="worker-history__team-number">#{teamNumbers.get(team.key)}</span>
+                        <span>{team.name}</span><strong>{days(team.manDay)}공수</strong>
                     </li>)}
                 </ul>}
                 <div className="worker-history__calendar" aria-label={`${subjectName}의 ${month} 출력일보 달력`}>
@@ -139,7 +141,8 @@ export default function WorkerWorkHistory({ rows, month, workerName, siteName, l
                                 {isSite && <span className="worker-history__day-teams">{groupWorkTeams(entries, teams).map(team => <span key={team.key}
                                     className="worker-history__day-team" style={workTeamStyle(team.color) as React.CSSProperties}
                                     title={`${team.name} ${days(team.manDay)}공수`}>
-                                    <span>{team.name}</span><b>{days(team.manDay)}</b>
+                                    <span className="worker-history__team-number">#{teamNumbers.get(team.key)}</span>
+                                    <span className="worker-history__team-name">{team.name}</span><b>{days(team.manDay)}</b>
                                 </span>)}</span>}</>}
                             {entries.length === 0 && <span className="worker-history__no-work" aria-hidden="true">—</span>}
                         </button>;

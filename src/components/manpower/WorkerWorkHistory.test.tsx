@@ -84,6 +84,9 @@ test('현재 명단에서 제외된 작업자도 일보 소속이 같은 팀이�
     const day = screen.getByRole('button', { name: '2026-10-01 근무내역 1.5공수' });
     expect(within(day).getAllByText('가람팀')).toHaveLength(1);
     const team = within(day).getByTitle('가람팀 1.5공수');
+    expect(within(team).getByText('#1')).toBeInTheDocument();
+    const legend = screen.getByRole('list', { name: '팀별 색상과 월 공수' });
+    expect(within(legend).getByRole('listitem')).toHaveTextContent('#1가람팀');
     expect(team.style.getPropertyValue('--work-team-color')).toBe('#686868');
     expect(screen.queryByText(/지원/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: '목록보기' }));

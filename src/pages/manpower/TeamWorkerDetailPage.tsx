@@ -43,7 +43,7 @@ import type { PaymentData } from '../payroll/components/PayslipTemplate';
 import WorkerWorkHistory from '../../components/manpower/WorkerWorkHistory';
 import TeamResourceStatusControl from '../../components/manpower/TeamResourceStatusControl';
 import { getWorkerStatusGroup, getWorkerStatusLabel, workerStatusMatches } from '../../utils/workerStatus';
-import { useRestrictedTeamWorkflow } from '../../routes/TeamWorkflowGate';
+import { maskedContact, maskedResidentNumber, useWorkerReportPrivacy } from './workerReportPrivacy';
 import ImageFileActions from '../../components/common/ImageFileActions';
 import type { DailyReportWorkerRow } from '../../services/dailyReportService';
 import type { Worker } from '../../services/manpowerService';
@@ -173,16 +173,14 @@ const maskResidentNumber = (value?: string | null, visible = false) => {
     if (!raw) return EMPTY_TEXT;
     if (visible) return raw;
 
-    const [front, back] = raw.split('-');
-    if (front && back) return `${front}-${back.slice(0, 1)}******`;
-    if (raw.length <= 6) return raw;
-    return `${raw.slice(0, 6)}-${'*'.repeat(Math.max(1, raw.length - 6))}`;
+    return maskedResidentNumber(raw);
 };
 
 const maskAccountNumber = (value?: string | null, visible = false) => {
     const raw = String(value ?? '').trim();
     if (!raw) return EMPTY_TEXT;
-    if (visible || raw.length <= 4) return raw;
+    if (visible) return raw;
+    if (raw.length <= 4) return '****';
     return `${'*'.repeat(Math.max(4, raw.length - 4))}${raw.slice(-4)}`;
 };
 
@@ -288,17 +286,17 @@ const rowMatchesTeam = (
     return false;
 };
 
-const getWorkerSearchText = (worker: Worker, teamLabel: string) =>
+const getWorkerSearchText = (worker: Worker, teamLabel: string, showSensitive: boolean) =>
     normalizeText([
         worker.name,
-        worker.contact,
-        worker.idNumber,
+        showSensitive ? worker.contact : maskedContact(worker.contact),
+        showSensitive ? worker.idNumber : maskedResidentNumber(worker.idNumber),
         worker.role,
         teamLabel,
         worker.siteName,
         worker.companyName,
         worker.bankName,
-        worker.accountNumber,
+        showSensitive ? worker.accountNumber : maskAccountNumber(worker.accountNumber),
     ].join(' '));
 
 const downloadCsv = (filename: string, rows: Array<Record<string, string | number>>) => {
@@ -333,7 +331,7 @@ const DetailField: React.FC<{ label: string; value?: React.ReactNode; wide?: boo
 );
 
 const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailView = 'profile' }) => {
-    const restrictedTeam = useRestrictedTeamWorkflow();
+    const { restrictedTeam, showIdentifiers } = useWorkerReportPrivacy();
     const isDocumentView = detailView !== 'profile';
     const payslipRef = useRef<HTMLDivElement | null>(null);
     const isTeamMobile = useTeamMobile();
@@ -351,7 +349,7 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
     const [dailyReportDisplayMode, setDailyReportDisplayMode] = useState<DailyReportDisplayMode>('calendar');
     const [profileSection, setProfileSection] = useState<'info' | 'work'>(() => new URLSearchParams(window.location.search).get('section') === 'work' ? 'work' : 'info');
     const [mobileView, setMobileView, workspaceRef] = useMobileDetailNavigation<MobileView>('list', true);
-    const [showSensitive, setShowSensitive] = useState(true);
+    const [sensitiveVisible, setSensitiveVisible] = useState(true);
     const [idCardImage, setIdCardImage] = useState({ workerId: '', url: '' });
     const idCardUrl = idCardImage.workerId === selectedWorkerId ? idCardImage.url : '';
     const [idCardLoading, setIdCardLoading] = useState(false);
@@ -369,6 +367,9 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
         .sort((left, right) => String(left.name ?? '').localeCompare(String(right.name ?? ''), 'ko-KR')),
     [rawTeams, workers]);
     const accessScope = useWorkerAccessScope(workers, teams);
+    const canShowSensitive = showIdentifiers && !accessScope.loading && accessScope.mode === 'all';
+    const showSensitive = canShowSensitive && sensitiveVisible;
+    const rosterStatus = loadingMaster || accessScope.loading ? '조회 중' : masterError ? '확인 필요' : null;
     const monthlyPendingText = loadingMaster || loadingOutput || accessScope.loading
         ? '조회 중' : masterError || outputError ? '확인 필요' : null;
 
@@ -433,14 +434,14 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
                 if (!workerStatusMatches(worker, statusFilter)) return false;
 
                 if (!query) return true;
-                return getWorkerSearchText(worker, getTeamLabel(worker, teamById)).includes(query);
+                return getWorkerSearchText(worker, getTeamLabel(worker, teamById), showSensitive).includes(query);
             })
             .sort((left, right) => {
                 const statusCompare = Number(isInactiveWorker(left)) - Number(isInactiveWorker(right));
                 if (statusCompare !== 0) return statusCompare;
                 return String(left.name ?? '').localeCompare(String(right.name ?? ''), 'ko-KR');
             });
-    }, [allTeamWorkers, searchQuery, statusFilter, teamById]);
+    }, [allTeamWorkers, searchQuery, statusFilter, teamById, showSensitive]);
 
     useEffect(() => {
         if (loadingMaster || accessScope.loading) return;
@@ -835,10 +836,10 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
                 </div>
 
                 <TeamPageActions><div className="tw-header-actions">
-                    <button type="button" className="tw-icon-button" onClick={() => setShowSensitive(prev => !prev)} title={showSensitive ? '민감정보 숨기기' : '민감정보 표시'} aria-label={showSensitive ? '민감정보 숨기기' : '민감정보 표시'}>
+                    {canShowSensitive && <button type="button" className="tw-icon-button" onClick={() => setSensitiveVisible(prev => !prev)} title={showSensitive ? '민감정보 숨기기' : '민감정보 표시'} aria-label={showSensitive ? '민감정보 숨기기' : '민감정보 표시'}>
                         {showSensitive ? <EyeOff size={18} /> : <Eye size={18} />}
                         <span>{showSensitive ? '숨김' : '표시'}</span>
-                    </button>
+                    </button>}
                     <button type="button" className="tw-icon-button" onClick={handleCsvDownload} title="CSV 내보내기" aria-label="CSV 내보내기" disabled={loadingMaster || loadingOutput || accessScope.loading || !!masterError || !!outputError || (isDocumentView && !selectedWorker)}>
                         <Download size={18} />
                         <span>CSV</span>
@@ -901,7 +902,7 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
                         {([{ value: 'active', label: '재직중' }, { value: 'retired', label: '퇴사자' }, { value: 'all', label: '전체' },
                             ...(allTeamWorkers.some(worker => getWorkerStatusGroup(worker) === 'inactive') ? [{ value: 'inactive', label: '기타' }] : [])]
                         ).map(option => <button type="button" key={option.value} aria-pressed={statusFilter === option.value}
-                            onClick={() => { setStatusFilter(option.value as StatusFilter); setMobileView('list'); }}>{option.label}{!isTeamMobile && ` (${allTeamWorkers.filter(worker => workerStatusMatches(worker, option.value as StatusFilter)).length})`}</button>)}
+                            onClick={() => { setStatusFilter(option.value as StatusFilter); setMobileView('list'); }}>{option.label}{!isTeamMobile && !rosterStatus && ` (${allTeamWorkers.filter(worker => workerStatusMatches(worker, option.value as StatusFilter)).length})`}</button>)}
                     </div>
                 </div>
             </section>
@@ -940,8 +941,8 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
                 <div className="tw-kpi" aria-label="팀 재직 인원">
                     <Users size={20} />
                     <span>재직 인원</span>
-                    <strong>{teamStats.activeWorkers}명</strong>
-                    <small className="tw-kpi-note">퇴사 {teamStats.retiredWorkers}명{teamStats.inactiveWorkers > 0 ? ` · 비활성 ${teamStats.inactiveWorkers}명` : ''} 별도</small>
+                    <strong>{rosterStatus ?? `${teamStats.activeWorkers}명`}</strong>
+                    {!rosterStatus && <small className="tw-kpi-note">퇴사 {teamStats.retiredWorkers}명{teamStats.inactiveWorkers > 0 ? ` · 비활성 ${teamStats.inactiveWorkers}명` : ''} 별도</small>}
                 </div>
                 <div className="tw-kpi">
                     <CalendarDays size={20} />
@@ -956,8 +957,8 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
                 <div className="tw-kpi tw-kpi--documents" aria-label="재직자 서류 등록 현황">
                     <ShieldCheck size={20} />
                     <span>재직자 서류</span>
-                    <strong>신분증 {teamStats.idCardCount}명<br />서명 {teamStats.signatureCount}명</strong>
-                    <small className="tw-kpi-note">재직 {teamStats.activeWorkers}명 기준</small>
+                    <strong>{rosterStatus ?? <>신분증 {teamStats.idCardCount}명<br />서명 {teamStats.signatureCount}명</>}</strong>
+                    {!rosterStatus && <small className="tw-kpi-note">재직 {teamStats.activeWorkers}명 기준</small>}
                 </div>
             </section>
 
@@ -1008,7 +1009,7 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
                             <strong>{selectedTeam?.name || '청연이엔지 소속팀'}</strong>
                         </div>
                         <div className="tw-panel-heading__count">
-                            <strong>{filteredWorkers.length.toLocaleString('ko-KR')}명</strong>
+                            <strong>{rosterStatus ?? `${filteredWorkers.length.toLocaleString('ko-KR')}명`}</strong>
                             <small>현재 목록</small>
                         </div>
                     </div>}
@@ -1033,7 +1034,7 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
                                     <span id="team-worker-list-count" className="tw-team-picker-button__meta">
                                         {filteredWorkers.length.toLocaleString('ko-KR')}명
                                     </span>
-                                ) : <span className="tw-team-picker-button__meta">재직 {teamStats.activeWorkers}명</span>}
+                                ) : <span className="tw-team-picker-button__meta">{rosterStatus ?? `재직 ${teamStats.activeWorkers}명`}</span>}
                                 <ChevronDown size={18} className={isTeamPickerOpen ? 'tw-team-picker-button__chevron tw-team-picker-button__chevron--open' : 'tw-team-picker-button__chevron'} />
                             </button>
                             {loadingMaster || accessScope.loading ? (
@@ -1154,7 +1155,7 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
                                 </div>
                                 <div>
                                     <span>현장</span>
-                                    <strong>{workerStats.siteCount.toLocaleString('ko-KR')}</strong>
+                                    <strong>{monthlyPendingText ?? workerStats.siteCount.toLocaleString('ko-KR')}</strong>
                                 </div>
                             </div>
 
@@ -1185,7 +1186,7 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
                                     <h3><FileText size={18} />인적 정보</h3>
                                     <div className="tw-detail-grid">
                                         <DetailField label="주민번호" value={maskResidentNumber(selectedWorker.idNumber, showSensitive)} />
-                                        <DetailField label="연락처" value={<span className="tw-inline-icon"><Phone size={15} />{asText(selectedWorker.contact)}</span>} />
+                                        <DetailField label="연락처" value={<span className="tw-inline-icon"><Phone size={15} />{asText(showSensitive ? selectedWorker.contact : maskedContact(selectedWorker.contact))}</span>} />
                                         <DetailField label="이메일" value={asText(selectedWorker.email)} />
                                         <DetailField label="혈액형" value={asText(selectedWorker.bloodType)} />
                                         <DetailField label="주소" value={<span className="tw-inline-icon"><MapPin size={15} />{asText(selectedWorker.address)}</span>} wide />

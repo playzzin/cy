@@ -122,14 +122,14 @@ describe.each([
         try {
             const search = await screen.findByRole('searchbox', { name: '자재 검색' });
             fireEvent.change(search, { target: { value: 'SYS-H18' } });
-            const qty = screen.getByRole('spinbutton', { name: '수평재 SYS-H18 수량' });
+            const qty = screen.getByRole('spinbutton', { name: '시스템 수평재 SYS-H18 수량' });
             fireEvent.change(qty, { target: { value: '7' } });
-            fireEvent.click(screen.getByRole('button', { name: '수평재 SYS-H18 수량 +10' }));
+            fireEvent.click(screen.getByRole('button', { name: '시스템 수평재 SYS-H18 수량 +10' }));
             fireEvent.change(search, { target: { value: '없는 규격' } });
             expect(screen.getByText('표시할 자재가 없습니다.')).toBeVisible();
             expect(screen.queryByRole('spinbutton')).toBeNull();
             fireEvent.change(search, { target: { value: 'SYS-H18' } });
-            expect(screen.getByRole('spinbutton', { name: '수평재 SYS-H18 수량' })).toHaveValue(17);
+            expect(screen.getByRole('spinbutton', { name: '시스템 수평재 SYS-H18 수량' })).toHaveValue(17);
         } finally {
             view.unmount();
             Object.defineProperty(window, 'matchMedia', { configurable: true, value: original });

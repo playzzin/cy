@@ -1619,7 +1619,13 @@
   }
 
   .erp-message-popover {
-    right: -56px;
+    position: fixed;
+    top: calc(var(--header-height, 60px) + 8px);
+    inset-inline: 12px;
+    margin-inline: auto;
+    width: auto;
+    max-width: 360px;
+    max-height: min(620px, calc(100dvh - var(--header-height, 60px) - 20px - env(safe-area-inset-bottom, 0px)));
   }
 }
 .erp-message-read-error {

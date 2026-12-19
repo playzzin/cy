@@ -13,7 +13,7 @@ import { showConfirmAlert } from '../../utils/swal';
 import { TeamMobileProvider } from '../../components/team-mobile/TeamMobileUI';
 
 jest.mock('../../config/firebase', () => ({ storage: {} }));
-jest.mock('../../routes/TeamWorkflowGate', () => ({ useRestrictedTeamWorkflow: jest.fn() }));
+jest.mock('../../routes/TeamWorkflowGate', () => ({ useRestrictedTeamWorkflow: jest.fn(), useActiveOfficeRole: () => true }));
 jest.mock('../../contexts/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../services/userService', () => ({ userService: {} }));
 jest.mock('../../services/manpowerService', () => ({ manpowerService: { getWorkers: jest.fn() } }));
@@ -67,6 +67,17 @@ test('빠른 검색 바로 아래에서 결과 수와 빈 결과를 알리고 �
     fireEvent.click(screen.getByRole('button', { name: '검색어 지우기' }));
     expect(status).toHaveTextContent('검색 결과 3명');
     expect(search).toHaveAccessibleDescription('검색 결과 3명');
+});
+
+test('팀장 상세의 주민번호·연락처는 가리고 전화 연결은 유지한다', async () => {
+    jest.mocked(useRestrictedTeamWorkflow).mockReturnValue(true);
+    (manpowerService.getWorkers as jest.Mock).mockResolvedValue([{ ...workers[0], idNumber: '991332-1234567', contact: '010-0000-4321' }]);
+    render(<TeamWorkerDetailPage />);
+    await screen.findByText('991332-*******');
+    expect(screen.getByText('***-****-4321')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '전화' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /민감정보/ })).toBeNull();
+    expect(document.body.innerHTML).not.toMatch(/1234567|010-0000-4321/);
 });
 
 test('모바일 작업자 목록은 신분증 이미지를 만들지 않고 상세에서만 표시한다', async () => {

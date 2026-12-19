@@ -288,7 +288,17 @@
   .team-settlement-page .team-settlement-page__final-card {
     min-height: 48px; padding: 6px 8px; border-radius: 8px; box-shadow: none;
   }
-  .team-settlement-page .team-settlement-page__final-card { flex-direction: row; align-items: center; gap: 8px; }
+  .team-settlement-page .team-settlement-page__final-card { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .team-settlement-page__summary-equation { grid-template-columns: repeat(auto-fit, minmax(min(100%, 226px), 1fr)); }
+  .team-settlement-page .tm-summary__primary > strong,
+  .team-settlement-page__summary-amount,
+  .team-settlement-page__transaction-totals > div > .text-lg,
+  .team-settlement-page__subtotal .font-extrabold {
+    max-width: 100%;
+    white-space: nowrap;
+    overflow-x: auto;
+    font-variant-numeric: tabular-nums;
+  }
   .team-settlement-page__summary-card .truncate,
   .team-settlement-page__final-card .truncate {
     overflow: visible; white-space: normal; font-variant-numeric: tabular-nums; font-size: 15px; line-height: 1.3;
