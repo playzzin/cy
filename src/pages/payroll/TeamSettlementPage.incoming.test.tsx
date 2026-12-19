@@ -9,8 +9,9 @@ import { teamService } from '../../services/teamService';
 import { companyService } from '../../services/companyService';
 import { teamExpenseCategoryService } from '../../services/teamExpenseCategoryService';
 import { useTeamSettlementAccess } from '../../hooks/useTeamSettlementAccess';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { useMobileSidebarHistory } from '../../hooks/useMobileSidebarHistory';
+import { installUnsavedRequestHistory } from '../../hooks/useUnsavedRequestGuard';
 
 jest.mock('../../hooks/useTeamSettlementAccess', () => ({ useTeamSettlementAccess: jest.fn() }));
 
@@ -284,6 +285,40 @@ it.each([
   expect(saves.map(([item]) => item.transactionMemo)).toEqual(save ? ['재확인할 메모'] : []);
   expect(Boolean(screen.queryByText('이동 완료'))).toBe(leave);
   expect(screen.queryByDisplayValue('재확인할 메모')).toBe(leave ? null : memo);
+});
+
+it('브라우저 뒤로가기에서 정산 메모를 한 번만 저장하고 활동 내역으로 돌아간다', async () => {
+  const removeGuard = installUnsavedRequestHistory();
+  window.history.replaceState({ idx: 0 }, '', '/activity');
+  const confirm = require('sweetalert2').fire;
+  let approve!: () => void;
+  confirm.mockReturnValueOnce(new Promise(resolve => { approve = () => resolve({ isConfirmed: true }); }));
+  jest.mocked(teamSettlementService.getTeamSettlement).mockResolvedValue({ ...document(), confirmedAt: null });
+  const view = render(<BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <Routes>
+      <Route path="/activity" element={<Link to="/payroll/team-settlement">활동 내역에서 팀 정산 열기</Link>} />
+      <Route path="/payroll/team-settlement" element={<TeamSettlementPage />} />
+    </Routes>
+  </BrowserRouter>);
+  try {
+    fireEvent.click(screen.getByRole('link', { name: '활동 내역에서 팀 정산 열기' }));
+    const memo = await screen.findByLabelText('정산 메모');
+    fireEvent.change(memo, { target: { value: '뒤로가기 저장 확인' } });
+    act(() => window.history.back());
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(window.location.pathname).toBe('/payroll/team-settlement');
+    expect(screen.getByLabelText('정산 메모')).toBe(memo);
+    expect(teamSettlementService.saveTeamSettlement).not.toHaveBeenCalled();
+    await act(async () => approve());
+    expect(await screen.findByRole('link', { name: '활동 내역에서 팀 정산 열기' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/activity');
+    expect(jest.mocked(teamSettlementService.saveTeamSettlement).mock.calls.map(([doc]) => doc.transactionMemo))
+      .toEqual(['뒤로가기 저장 확인']);
+  } finally {
+    view.unmount();
+    removeGuard();
+    window.history.replaceState(null, '', '/');
+  }
 });
 
 it('정산 메모 입력과 저장에는 일보 상세를 재조회하지 않고 새로고침에서 갱신한다', async () => {

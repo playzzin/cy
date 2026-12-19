@@ -1,6 +1,22 @@
 import { useContext, useEffect, useRef } from 'react';
 import { parsePath, UNSAFE_LocationContext, UNSAFE_NavigationContext } from 'react-router-dom';
 
+const popGuards = new Set<(event: PopStateEvent) => void>();
+
+function guardBrowserHistory(event: PopStateEvent) {
+  for (const guard of Array.from(popGuards)) {
+    guard(event);
+    if (event.cancelBubble) break;
+  }
+}
+
+// Chrome can deliver window popstate in registration order even for a capture
+// listener. Register before BrowserRouter so a blocked trip never reaches it.
+export function installUnsavedRequestHistory() {
+  window.addEventListener('popstate', guardBrowserHistory, true);
+  return () => window.removeEventListener('popstate', guardBrowserHistory, true);
+}
+
 /** BrowserRouter navigation (including programmatic menu navigation). */
 export function useUnsavedRequestGuard(
   dirty: boolean,
@@ -15,7 +31,7 @@ export function useUnsavedRequestGuard(
     const navigator = context.navigator;
     const push = navigator.push, replace = navigator.replace;
     let index = window.history.state?.idx as number | undefined;
-    let restoring: { index: number; delta: number } | null = null;
+    let restoring: { index: number; afterRestore?: () => void } | null = null;
     let permittedIndex: number | null = null;
     const currentPath = () => latest.current.route?.location.pathname ?? window.location.pathname;
     let disposed = false;
@@ -31,7 +47,10 @@ export function useUnsavedRequestGuard(
       // The save dialog may stay open across multiple clicks or Back events.
       confirming = true;
       void message().then(allowed => {
-        if (allowed && !disposed && !restoring) proceed();
+        if (!allowed || disposed) return;
+        // A second Back can still be returning to the draft when saving finishes.
+        if (restoring) restoring.afterRestore = proceed;
+        else proceed();
       }).catch(error => console.error('이동 전 저장 확인 실패', error))
         .finally(() => { confirming = false; });
     };
@@ -47,8 +66,7 @@ export function useUnsavedRequestGuard(
       if (leavesPage(args[0])) requestLeave(proceed);
       else if (!restoring && !confirming) proceed();
     };
-    // Native Back bypasses navigator.go. A capture listener keeps the form
-    // mounted while history is restored, before asking whether to proceed.
+    // Restore the current entry without unmounting the draft, then ask once.
     const onPop = (event: PopStateEvent) => {
       const nextIndex = event.state?.idx as number | undefined;
       if (restoring) {
@@ -57,28 +75,35 @@ export function useUnsavedRequestGuard(
           if (typeof nextIndex === 'number') window.history.go(restoring.index - nextIndex);
           return;
         }
-        const { delta } = restoring;
+        const { afterRestore } = restoring;
         restoring = null;
-        requestLeave(() => { permittedIndex = nextIndex + delta; window.history.go(delta); });
+        afterRestore?.();
         return;
       }
       if (nextIndex === permittedIndex) { permittedIndex = null; index = nextIndex; return; }
       // Menu open/close and hash changes keep this form mounted.
-      if (!latest.current.dirty || window.location.pathname === currentPath() ||
+      if ((!latest.current.dirty && !confirming) || window.location.pathname === currentPath() ||
           typeof index !== 'number' || typeof nextIndex !== 'number' || index === nextIndex) {
         index = nextIndex; return;
       }
       event.stopImmediatePropagation();
-      restoring = { index, delta: nextIndex - index };
-      window.history.go(index - nextIndex);
+      const delta = nextIndex - index;
+      restoring = { index };
+      if (!confirming) {
+        restoring.afterRestore = () => requestLeave(() => {
+          permittedIndex = nextIndex;
+          window.history.go(delta);
+        });
+      }
+      window.history.go(-delta);
     };
     navigator.push = guardedPush; navigator.replace = guardedReplace;
-    window.addEventListener('popstate', onPop, true);
+    popGuards.add(onPop);
     return () => {
       disposed = true;
       if (navigator.push === guardedPush) navigator.push = push;
       if (navigator.replace === guardedReplace) navigator.replace = replace;
-      window.removeEventListener('popstate', onPop, true);
+      popGuards.delete(onPop);
     };
   }, [context?.navigator]);
 }
