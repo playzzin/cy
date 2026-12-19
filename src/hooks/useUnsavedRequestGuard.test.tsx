@@ -1,8 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { BrowserRouter, MemoryRouter, Link, Route, Routes } from 'react-router-dom';
-import { useUnsavedRequestGuard } from './useUnsavedRequestGuard';
+import { installUnsavedRequestHistory, useUnsavedRequestGuard } from './useUnsavedRequestGuard';
 import { useMobileSidebarHistory } from './useMobileSidebarHistory';
+
+const removeHistoryGuard = installUnsavedRequestHistory();
+afterAll(removeHistoryGuard);
 
 function Draft() {
   useUnsavedRequestGuard(true);
@@ -29,6 +32,75 @@ function MobileDraft() {
       <button onClick={() => menu.navigateFromMenu('/other')}>메뉴 이동</button></>}
   </>;
 }
+
+it('비동기 저장 확인 중 중복 이동을 막고 뒤로가기 승인 전까지 기존 화면을 유지한다', async () => {
+  let allow!: (result: boolean) => void;
+  const ask = jest.fn(() => new Promise<boolean>(resolve => { allow = resolve; }));
+  function Unsaved() {
+    useUnsavedRequestGuard(true, ask);
+    return <Link to="/other">메뉴 이동</Link>;
+  }
+  window.history.replaceState({ idx: 0, key: 'start' }, '', '/other');
+  window.history.pushState({ idx: 1, key: 'draft' }, '', '/draft');
+  // Simulate Chrome delivering window popstate in registration order.
+  const routerEvents = jest.fn();
+  window.addEventListener('popstate', routerEvents, true);
+  const view = render(<BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <Routes><Route path="/draft" element={<Unsaved />} /><Route path="/other" element={<p>이전 화면</p>} /></Routes>
+  </BrowserRouter>);
+  act(() => window.history.back());
+  await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+  expect(window.location.pathname).toBe('/draft');
+  expect(routerEvents).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('메뉴 이동'));
+  expect(ask).toHaveBeenCalledTimes(1);
+  await act(async () => allow(false));
+  expect(screen.getByText('메뉴 이동')).toBeInTheDocument();
+  act(() => window.history.back());
+  await waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
+  await act(async () => allow(true));
+  expect(await screen.findByText('이전 화면')).toBeInTheDocument();
+  expect(routerEvents).toHaveBeenCalledTimes(1);
+  window.removeEventListener('popstate', routerEvents, true);
+  view.unmount();
+  window.history.replaceState(null, '', '/');
+});
+
+it.each([true, false])('연속 뒤로가기의 주소 복원 중 확인이 끝나도 한 번만 결정한다 (이동 %s)', async allowed => {
+  let decide!: (value: boolean) => void;
+  const ask = jest.fn(() => new Promise<boolean>(resolve => { decide = resolve; }));
+  function DraftPage() {
+    useUnsavedRequestGuard(true, ask);
+    return <input aria-label="메모" defaultValue="작성 중" />;
+  }
+  const pop = (idx: number) => act(() => {
+    window.history.replaceState({ idx }, '', idx === 1 ? '/draft' : '/activity');
+    window.dispatchEvent(new PopStateEvent('popstate', { state: { idx } }));
+  });
+  window.history.replaceState({ idx: 1 }, '', '/draft');
+  const go = jest.spyOn(window.history, 'go').mockImplementation(() => {});
+  const view = render(<BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <Routes><Route path="/draft" element={<DraftPage />} /><Route path="/activity" element={<p>활동 내역</p>} /></Routes>
+  </BrowserRouter>);
+  try {
+    const memo = screen.getByLabelText('메모');
+    pop(0);
+    pop(1);
+    pop(0);
+    await act(async () => decide(allowed));
+    expect(go.mock.calls).toEqual([[1], [1]]);
+    pop(1);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(go.mock.calls).toEqual(allowed ? [[1], [1], [-1]] : [[1], [1]]);
+    if (allowed) pop(0);
+    expect(window.location.pathname).toBe(allowed ? '/activity' : '/draft');
+    expect(screen.queryByLabelText('메모')).toBe(allowed ? null : memo);
+  } finally {
+    view.unmount();
+    go.mockRestore();
+    window.history.replaceState(null, '', '/');
+  }
+});
 
 it('실제 브라우저 뒤로가기를 취소하면 URL과 입력을 유지하고, 확인한 경우만 이동한다', async () => {
   window.history.replaceState({ idx: 0, key: 'previous' }, '', '/other');

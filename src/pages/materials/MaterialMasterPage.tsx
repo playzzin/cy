@@ -27,9 +27,9 @@ const getMaterialErrorMessage = (error: unknown, fallback: string): string => {
 
 const MaterialMasterPage: React.FC = () => {
     const canManageCatalog = useMaterialAdministration();
-    const [loading, setLoading] = useState(false);
+    const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(false);
     const [materials, setMaterials] = useState<Material[]>([]);
-    const [filteredMaterials, setFilteredMaterials] = useState<Material[]>([]);
     const [groupFilter, setGroupFilter] = useState<MaterialMasterDisplayGroupKey | ''>('');
     const [itemNameFilter, setItemNameFilter] = useState('');
     const [specFilter, setSpecFilter] = useState('');
@@ -71,10 +71,6 @@ const MaterialMasterPage: React.FC = () => {
     }, []);
 
     useEffect(() => {
-        applyFilters();
-    }, [materials, groupFilter, itemNameFilter, specFilter]);
-
-    useEffect(() => {
         if (showForm) specRef.current?.focus();
     }, [showForm]);
 
@@ -107,32 +103,24 @@ const MaterialMasterPage: React.FC = () => {
 
     const loadData = async () => {
         setLoading(true);
+        setLoadError(false);
         try {
             const data = await materialService.getUniqueMaterialsForSelection();
             setMaterials(data);
         } catch (error) {
             console.error('Failed to load materials:', error);
-            alert('자재 목록을 불러오지 못했습니다.');
+            setLoadError(true);
         } finally {
             setLoading(false);
         }
     };
 
-    const applyFilters = () => {
-        let result = [...materials];
-
-        if (groupFilter) {
-            result = result.filter(m => getMaterialMasterDisplayGroupKey(m) === groupFilter);
-        }
-        if (itemNameFilter) {
-            result = result.filter(m => m.itemName.toLowerCase().includes(itemNameFilter.toLowerCase()));
-        }
-        if (specFilter) {
-            result = result.filter(m => m.spec.toLowerCase().includes(specFilter.toLowerCase()));
-        }
-
-        setFilteredMaterials(result);
-    };
+    const filteredMaterials = useMemo(() => {
+        const name = itemNameFilter.trim().toLowerCase();
+        const spec = specFilter.trim().toLowerCase();
+        return materials.filter(item => (!groupFilter || getMaterialMasterDisplayGroupKey(item) === groupFilter)
+            && (item.itemName || '').toLowerCase().includes(name) && (item.spec || '').toLowerCase().includes(spec));
+    }, [materials, groupFilter, itemNameFilter, specFilter]);
 
     const handleAdd = () => {
         if (savingRef.current || editingItem) return;
@@ -466,7 +454,7 @@ const MaterialMasterPage: React.FC = () => {
                     {title === '기타' ? title : `시스템 ${title}`}
                 </h2>
                 <span className="rounded border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-500">
-                    {rows.filter(isCurrentCatalogMaterial).length || rows.length} 품목
+                    {rows.length} 품목
                 </span>
             </header>
             {renderMaterialTable(rows.filter(isCurrentCatalogMaterial).length > 0
@@ -607,11 +595,9 @@ const MaterialMasterPage: React.FC = () => {
                 {canManageCatalog && <p className="mb-3 text-xs text-slate-500">{editingItem ? '분류·품명은 목록에서 선택하세요. 새 품명은 직접 입력할 수 있습니다. Enter 저장 · Esc 취소' : '목록의 분류·품명·규격·단위를 누르면 바로 수정할 수 있습니다.'}</p>}
                 <div role="group" aria-label="자재 대분류" className="material-master-tabs mb-4 flex flex-shrink-0 flex-wrap gap-2">
                     {[{ key: '' as const, title: '전체' }, ...MATERIAL_GROUPS].map(group => {
-                        const catalogRows = materials.filter(isCurrentCatalogMaterial);
-                        const countedRows = catalogRows.length ? catalogRows : materials;
                         const count = group.key
-                            ? countedRows.filter(material => getMaterialMasterDisplayGroupKey(material) === group.key).length
-                            : countedRows.length;
+                            ? materials.filter(material => getMaterialMasterDisplayGroupKey(material) === group.key).length
+                            : materials.length;
                         return (
                             <button
                                 key={group.key}
@@ -623,7 +609,7 @@ const MaterialMasterPage: React.FC = () => {
                                     ? 'border-indigo-600 bg-indigo-600 text-white'
                                     : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'}`}
                             >
-                                {group.title} <span className="ml-1 text-xs">{count}</span>
+                                {group.title} <span className="ml-1 text-xs">{loading || loadError ? '—' : count}</span>
                             </button>
                         );
                     })}
@@ -648,8 +634,13 @@ const MaterialMasterPage: React.FC = () => {
                 </div>
 
                 {loading ? (
-                    <div className="text-center py-20 text-slate-400">
-                        로딩 중...
+                    <div role="status" className="text-center py-20 text-slate-500">
+                        자재 목록을 불러오는 중입니다.
+                    </div>
+                ) : loadError ? (
+                    <div role="alert" className="text-center py-8 text-rose-700">
+                        자재 목록을 불러오지 못했습니다.
+                        <button type="button" className="ml-2 underline" onClick={loadData}>다시 불러오기</button>
                     </div>
                 ) : filteredMaterials.length === 0 ? (
                     <div className="text-center py-20 text-slate-400">
@@ -659,6 +650,9 @@ const MaterialMasterPage: React.FC = () => {
                     </div>
                 ) : (
                     <div className="min-h-0 flex-1 overflow-visible lg:overflow-auto">
+                        {(itemNameFilter || specFilter) && <p role="status" className="mb-2 text-sm text-slate-600">
+                            검색 결과 {filteredMaterials.length}개 · {groupFilter ? MATERIAL_MASTER_CATEGORIES[groupFilter] : '전체 분류'} · 추가 등록 포함
+                        </p>}
                         <div className={`material-master-grid grid min-h-full grid-cols-1 gap-4 ${groupFilter ? 'material-master-grid--single' : ''}`}>
                             {MATERIAL_GROUPS
                                 .filter(group => !groupFilter || group.key === groupFilter)

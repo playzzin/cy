@@ -120,15 +120,22 @@
 .team-material-quantities > label:first-child { display: grid; gap: 4px; font-size: 14px; font-weight: 700; }
 .team-material-quantities input { min-width: 0; width: 100%; min-height: 44px; padding: 6px 10px; border: 1px solid #94a3b8; border-radius: 8px; font-size: 16px; }
 .team-material-quantities input[type="search"] { scroll-margin-top: calc(var(--header-height, 60px) + 28px); }
-.team-material-quantities:has(input[type="search"]:focus) { min-height: 55vh; }
-.team-material-quantities > p { margin: 6px 0; color: #475569; font-size: 13px; }
+.team-material-quantities:focus-within { min-height: 55vh; }
+.team-material-quantities > p { margin: 6px 0; color: #475569; font-size: 14px; line-height: 1.5; }
 .team-material-quantity { display: grid; grid-template-columns: minmax(0, 1fr) 78px; gap: 12px; align-items: center; border-top: 1px solid #e2e8f0; padding: 6px 0; }
-.team-material-quantity small { display: block; color: #475569; overflow-wrap: anywhere; }
-.team-material-quantity input { text-align: right; font-variant-numeric: tabular-nums; }
+.team-material-quantity .team-material-item { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; min-width: 0; padding: 4px 0; cursor: pointer; overflow-wrap: anywhere; }
+.team-material-category { padding: 3px 7px; border-radius: 5px; font-size: 14px; font-weight: 700; background: #f1f5f9; color: #334155; }
+.team-material-category[data-category="동바리"] { color: #1e40af; background: #dbeafe; }
+.team-material-category[data-category="비계"] { color: #115e59; background: #ccfbf1; }
+.team-material-quantity small { flex-basis: 100%; font-size: 15px; color: #334155; font-weight: 600; }
+.team-material-quantity input { height: 48px; text-align: right; font-variant-numeric: tabular-nums; }
 .team-material-steps { display: none; }
 .team-material-quantity:focus-within .team-material-steps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; grid-column: 1 / -1; }
 .team-material-steps button { min-height: 44px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; }
 .team-material-steps button:disabled { color: #94a3b8; }
+@media (max-width: 379px) {
+    .team-material-quantity:focus-within .team-material-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 .team-material-quantities > button, .team-material-extras summary { min-height: 44px; padding: 10px 4px; color: #334155; font-weight: 700; cursor: pointer; }
 .team-material-extras { margin: 12px 0; padding: 4px 10px; border: 1px solid #cbd5e1; border-radius: 10px; }
 .team-material-extras[open] .material-registration-header__fields { margin-bottom: 12px; }

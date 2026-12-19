@@ -1,18 +1,21 @@
 import React from 'react';
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import WorkerSummaryPage from './WorkerSummaryPage';
 import { manpowerService } from '../../services/manpowerService';
 import html2canvas from 'html2canvas';
-import { useRestrictedTeamWorkflow } from '../../routes/TeamWorkflowGate';
+import { useActiveOfficeRole, useRestrictedTeamWorkflow } from '../../routes/TeamWorkflowGate';
+import { TeamMobileProvider } from '../../components/team-mobile/TeamMobileUI';
 import { getTeamScopedRows } from '../../services/teamScopedReadService';
 import { deleteWorkerDirectPayAccount, readWorkerBankPhoto, saveWorkerBankPhoto } from '../../services/workerBankPhotoService';
 import { analyzeBankAccountPhoto } from '../../services/bankAccountPhotoService';
 import { supportTeamDocumentService } from '../../services/supportTeamDocumentService';
 
 let mockIsPreviewFrame = false;
+let mockDevAdmin = false;
+jest.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ currentUser: { uid: mockDevAdmin ? 'dev-admin' : 'test-user' } }) }));
 jest.mock('../../utils/devPreviewRuntime', () => ({ get isDevPreviewFrame() { return mockIsPreviewFrame; } }));
-jest.mock('../../routes/TeamWorkflowGate', () => ({ useRestrictedTeamWorkflow: jest.fn() }));
+jest.mock('../../routes/TeamWorkflowGate', () => ({ useRestrictedTeamWorkflow: jest.fn(), useActiveOfficeRole: jest.fn() }));
 jest.mock('../../services/teamScopedReadService', () => ({ getTeamScopedRows: jest.fn() }));
 jest.mock('../../services/supportTeamDocumentService', () => ({ supportTeamDocumentService: { list: jest.fn(), read: jest.fn() } }));
 
@@ -40,6 +43,8 @@ jest.mock('file-saver', () => ({ saveAs: jest.fn() }));
 beforeEach(() => {
     jest.clearAllMocks();
     mockIsPreviewFrame = false;
+    mockDevAdmin = false;
+    jest.mocked(useActiveOfficeRole).mockReturnValue(false);
     jest.mocked(supportTeamDocumentService.list).mockResolvedValue([]);
     (useRestrictedTeamWorkflow as jest.Mock).mockReturnValue(false);
     (manpowerService.getWorkers as jest.Mock).mockResolvedValue([
@@ -48,6 +53,70 @@ beforeEach(() => {
         { id: 'three', name: '가상다', teamId: 'b', teamName: '가상 B팀', status: '재직' },
         { id: 'inactive', name: '가상퇴사', teamId: 'a', status: '퇴사' }
     ]);
+});
+
+test.each([
+    ['팀장', true, false, false, false],
+    ['권한 미확인', false, false, false, false],
+    ['사무실의 팀장 메뉴', false, true, true, false],
+    ['사용자 미리보기', false, true, false, true],
+    ['개발 관리자', false, true, false, false],
+    ['사무실', false, true, false, false],
+] as const)('%s의 요약 표와 검색에서 같은 개인정보 범위를 적용한다', async (role, restricted, office, teamMenu, preview) => {
+    mockIsPreviewFrame = preview;
+    mockDevAdmin = role === '개발 관리자';
+    jest.mocked(useRestrictedTeamWorkflow).mockReturnValue(restricted);
+    jest.mocked(useActiveOfficeRole).mockReturnValue(office);
+    const worker = { id: 'one', teamId: 'a', name: '가상가', status: '재직', idNumber: '001332-1234567', contact: '01000004567' };
+    (manpowerService.getWorkers as jest.Mock).mockResolvedValue([worker]);
+    jest.mocked(getTeamScopedRows).mockResolvedValue([{ teams: [{ id: 'a', name: '가상팀' }], workers: [worker], documentWorkerIds: [] }]);
+    render(<TeamMobileProvider enabled={teamMenu}><WorkerSummaryPage /></TeamMobileProvider>);
+    fireEvent.click(await screen.findByRole('checkbox', { name: '가상가 선택' }));
+    const table = screen.getByRole('table');
+    const officeView = role === '사무실';
+    expect(table).toHaveTextContent(officeView ? worker.idNumber : '001332-*******');
+    expect(table).toHaveTextContent(officeView ? worker.contact : '***-****-4567');
+    expect(/1234567|01000004567/.test(document.body.innerHTML)).toBe(officeView);
+    expect(Boolean(screen.queryByRole('button', { name: '개인정보 전체보기' }))).toBe(restricted || teamMenu);
+    act(() => { window.dispatchEvent(new Event('beforeprint')); });
+    expect(screen.getByRole('table')).toHaveTextContent(officeView ? worker.idNumber : '001332-*******');
+    expect(/1234567|01000004567/.test(document.body.innerHTML)).toBe(officeView);
+    act(() => { window.dispatchEvent(new Event('afterprint')); });
+    fireEvent.change(screen.getByPlaceholderText(/이름 또는/), { target: { value: '1234567' } });
+    expect(Boolean(screen.queryByRole('checkbox', { name: '가상가 선택' }))).toBe(officeView);
+});
+
+test('팀장 요약은 선택 인원만 다시 조회하고, 취소한 응답이나 선택 변경 후에 원문을 남기지 않는다', async () => {
+    jest.mocked(useRestrictedTeamWorkflow).mockReturnValue(true);
+    const original = { id: 'one', idNumber: '991332-1234567', contact: '010-0000-4321' };
+    const directory = { teams: [{ id: 'a', name: '가상팀' }], documentWorkerIds: ['one'], workers: [
+        { id: 'one', name: '가상가', teamId: 'a', idNumber: '991332-*******', contact: '***-****-4321', address: '가상주소' },
+        { id: 'two', name: '가상나', teamId: 'a' },
+    ] };
+    let finish!: (rows: typeof original[]) => void;
+    jest.mocked(getTeamScopedRows).mockResolvedValueOnce([directory])
+        .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+        .mockResolvedValueOnce([original]).mockResolvedValueOnce([original]).mockRejectedValueOnce(new Error('denied'));
+    render(<WorkerSummaryPage />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: '가상가 선택' }));
+    const show = () => fireEvent.click(screen.getByRole('button', { name: '개인정보 전체보기' }));
+    show();
+    expect(getTeamScopedRows).toHaveBeenLastCalledWith('worker_report_identifiers', { workerIds: ['one'], view: 'summary', includeRetired: false });
+    fireEvent.click(screen.getByRole('button', { name: '개인정보 조회 취소' }));
+    await act(async () => finish([original]));
+    expect(document.body.innerHTML).not.toMatch(/1234567|010-0000|가상주소/);
+    show();
+    expect(await screen.findByText('991332-1234567')).toHaveAttribute('data-share-value', '991332-*******');
+    expect(screen.getByText('010-0000-4321')).toHaveAttribute('data-share-value', '***-****-4321');
+    act(() => { window.dispatchEvent(new Event('beforeprint')); });
+    expect(document.body.innerHTML).not.toMatch(/1234567|010-0000|가상주소/);
+    show();
+    await screen.findByText('991332-1234567');
+    fireEvent.click(screen.getByRole('checkbox', { name: '가상나 선택' }));
+    expect(document.body.innerHTML).not.toMatch(/1234567|010-0000|가상주소/);
+    show();
+    expect(await screen.findByRole('alert')).toHaveTextContent('개인정보를 불러오지 못했습니다');
+    expect(document.body.innerHTML).not.toMatch(/1234567|010-0000|가상주소/);
 });
 
 test('팀장 미리보기의 내 팀 서류도 동일한 조회 API를 사용하고 등록은 비활성화한다', async () => {
@@ -64,6 +133,7 @@ test('팀장 미리보기의 내 팀 서류도 동일한 조회 API를 사용하
     Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: jest.fn() });
     await openPage();
     fireEvent.click(screen.getByRole('checkbox', { name: '가상가 선택' }));
+    expect(screen.queryByRole('button', { name: '개인정보 전체보기' })).toBeNull();
     expect(screen.getByRole('button', { name: '직불용 통장사본 등록' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: '직불용 통장사본 공유' }));
     await screen.findByAltText('가상가 직불용 통장사본 공유 미리보기');

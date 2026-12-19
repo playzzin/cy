@@ -7,7 +7,8 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCopy, faSearch, faFilter, faPaperPlane, faXmark, faArrowRight, faUsers } from '@fortawesome/free-solid-svg-icons';
 import { toast } from '../../utils/swal';
 import { saveAs } from 'file-saver';
-import { useRestrictedTeamWorkflow } from '../../routes/TeamWorkflowGate';
+import { maskedContact, maskedResidentNumber, useWorkerReportPrivacy } from './workerReportPrivacy';
+import { WorkerPrivacyControl, useWorkerIdentifierView } from './WorkerPrivacyControl';
 import { getTeamScopedRows } from '../../services/teamScopedReadService';
 import WorkerIdImageShare from './WorkerIdImageShare';
 import WorkerBankPhotoRegistration from './WorkerBankPhotoRegistration';
@@ -381,7 +382,8 @@ const DocumentStatus: React.FC<{ document: string; registered: boolean; canView:
 };
 
 const WorkerSummaryPage: React.FC = () => {
-    const restricted = useRestrictedTeamWorkflow();
+    const privacy = useWorkerReportPrivacy();
+    const { restrictedTeam: restricted, showIdentifiers } = privacy;
     const summaryRef = React.useRef<HTMLTableElement>(null);
     const [baseWorkers, setWorkers] = useState<Worker[]>([]);
     const [baseTeams, setTeams] = useState<Team[]>([]);
@@ -423,8 +425,13 @@ const WorkerSummaryPage: React.FC = () => {
             if (!merged.has(person.id)) merged.set(person.id, { id: person.id, name: person.name, teamId: person.teamId,
                 teamName: person.teamName, role: person.role, status: person.status, isActive: person.isActive });
         });
-        return Array.from(merged.values()).filter(worker => isActiveWorker(worker) || (includeRetired && isRetiredWorker(worker)));
-    }, [baseWorkers, supportPeople, loadError, includeRetired]);
+        const visible = Array.from(merged.values()).filter(worker => isActiveWorker(worker) || (includeRetired && isRetiredWorker(worker)));
+        // Search, clipboard text and the captured table must use the same values.
+        return showIdentifiers ? visible : visible.map(worker => ({
+            ...worker, idNumber: maskedResidentNumber(worker.idNumber), contact: maskedContact(worker.contact),
+            address: worker.address ? '숨김' : '', bloodType: undefined,
+        }));
+    }, [baseWorkers, supportPeople, loadError, includeRetired, showIdentifiers]);
     const teams = useMemo(() => {
         const merged = new Map(baseTeams.map(team => [team.id, team]));
         supportPeople.forEach(person => {
@@ -572,6 +579,18 @@ const WorkerSummaryPage: React.FC = () => {
         () => workers.filter(w => selectedWorkerIds.has(w.id!)),
         [workers, selectedWorkerIds]
     );
+    const selection = useMemo(() => new Map(baseWorkers
+        .filter(worker => worker.id && selectedWorkerIds.has(worker.id))
+        .map(worker => [worker.id!, worker])), [baseWorkers, selectedWorkerIds]);
+    const identifiers = useWorkerIdentifierView(privacy, 'summary',
+        loading || loadError ? [] : Array.from(selection.keys()), JSON.stringify([mobileView, selectedTeam]), includeRetired);
+    const displayRows = identifiers.visible ? selectedWorkers.map(worker => {
+        const source = selection.get(worker.id!);
+        if (!source) return worker;
+        const original = identifiers.rows?.get(worker.id!) ?? source;
+        return { ...worker, address: source.address, bloodType: source.bloodType,
+            idNumber: original.idNumber, contact: original.contact };
+    }) : selectedWorkers;
     const selectedDocumentWorkers = useMemo(
         () => selectedWorkers.filter(worker => documentWorkerIds.has(worker.id!) || supportDocumentById.has(worker.id!)),
         [selectedWorkers, documentWorkerIds, supportDocumentById]
@@ -654,6 +673,9 @@ const WorkerSummaryPage: React.FC = () => {
             onclone: (_document: Document, table: HTMLElement) => {
                 // Keep the exported image tabular even when the screen uses mobile cards.
                 table.setAttribute('data-export', 'true');
+                table.querySelectorAll<HTMLElement>('[data-share-value]').forEach(field => {
+                    field.textContent = field.dataset.shareValue || '-';
+                });
                 table.style.width = '1080px';
                 table.style.minWidth = '1080px';
             }
@@ -809,7 +831,7 @@ const WorkerSummaryPage: React.FC = () => {
                         <input
                             type="search"
                             aria-label="작업자 검색"
-                            placeholder="이름 또는 주민번호 검색"
+                            placeholder={showIdentifiers ? '이름 또는 주민번호 검색' : '이름 또는 생년월일 검색'}
                             autoComplete="off"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
@@ -908,6 +930,8 @@ const WorkerSummaryPage: React.FC = () => {
                             </ActionButton>
                         </ActionButtons>
                     </CardHeader>
+                    <WorkerPrivacyControl state={identifiers} />
+                    {identifiers.visible && <p className="ws-share-guide">개인정보 원문은 이 화면에서만 보입니다. 명단 공유 시에는 가려집니다.</p>}
                     <p className="ws-share-guide">PC·모바일 공유는 명단만 보냅니다. 신분증·직불용 통장사본은 별도 공유 버튼을 이용해 주세요.
                         {restricted && <span> 팀장도 지원 이력과 관계없이 목록의 다른 팀 인원·팀장 서류를 확인하고 공유할 수 있습니다. 사진 등록은 내 팀만 가능합니다.</span>}
                         {restricted && selectedDocumentWorkers.length < selectedWorkers.length && <span> 선택 인원 중 {selectedWorkers.length - selectedDocumentWorkers.length}명은 서류 공유 대상에서 제외됩니다.</span>}
@@ -944,7 +968,7 @@ const WorkerSummaryPage: React.FC = () => {
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100 bg-white">
-                                    {selectedWorkers
+                                    {displayRows
                                         .map((w, index) => (
                                             <tr key={w.id} className="hover:bg-slate-50 transition-colors">
                                                 <td className="ws-number px-4 py-3 text-slate-500 text-center align-middle">{index + 1}</td>
@@ -955,11 +979,11 @@ const WorkerSummaryPage: React.FC = () => {
                                                 </td>
                                                 <td data-label="주민번호" className="px-2 py-3 text-slate-600 text-center text-sm align-middle">
                                                     <span className="ws-field-label" data-html2canvas-ignore>주민번호</span>
-                                                    {w.idNumber ? w.idNumber : '-'}
+                                                    <span data-share-value={selectedWorkers[index].idNumber || '-'}>{w.idNumber || '-'}</span>
                                                 </td>
                                                 <td data-label="연락처" className="px-2 py-3 text-slate-600 text-center text-sm align-middle">
                                                     <span className="ws-field-label" data-html2canvas-ignore>연락처</span>
-                                                    {w.contact || '-'}
+                                                    <span data-share-value={selectedWorkers[index].contact || '-'}>{w.contact || '-'}</span>
                                                 </td>
                                                 {/* <td className="px-6 py-3 text-slate-600 align-middle">
                                                     {w.teamName ? (
@@ -972,7 +996,7 @@ const WorkerSummaryPage: React.FC = () => {
                                                 </td> */}
                                                 <td data-label="주소" className="px-6 py-3 text-slate-600 whitespace-pre-wrap break-words align-middle">
                                                     <span className="ws-field-label" data-html2canvas-ignore>주소</span>
-                                                    {w.address || '-'}
+                                                    <span data-share-value={selectedWorkers[index].address || '-'}>{w.address || '-'}</span>
                                                 </td>
                                                 <td data-label="신분증" className="ws-document-cell px-4 py-3 text-center align-middle" data-html2canvas-ignore>
                                                     <span className="ws-field-label">신분증</span>
@@ -988,7 +1012,7 @@ const WorkerSummaryPage: React.FC = () => {
                                                     <span className="ws-field-label" data-html2canvas-ignore>혈액형</span>
                                                     {w.bloodType ? (
                                                         <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-red-50 text-red-700 border border-red-100">
-                                                            {w.bloodType}형
+                                                            <span data-share-value={selectedWorkers[index].bloodType ? `${selectedWorkers[index].bloodType}형` : '-'}>{w.bloodType}형</span>
                                                         </span>
                                                     ) : '-'}
                                                 </td>

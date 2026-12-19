@@ -64,6 +64,18 @@ const renderPage = (query: string) => render(
     </MemoryRouter>
 );
 
+test('일보가 도착하기 전에는 현장 수와 공수 합계를 표시하지 않는다', async () => {
+    let finish!: (reports: never[]) => void;
+    (dailyReportService.getReportsByRange as jest.Mock).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    renderPage('view=site');
+    await screen.findByText('현황 데이터를 불러오는 중입니다.');
+    expect(screen.queryByText('대상 현장 수')).toBeNull();
+    expect(screen.queryByText('내부 0개')).toBeNull();
+    finish([]);
+    expect(await screen.findByText('대상 현장 수')).toBeInTheDocument();
+    expect(screen.getByText('내부 0개')).toBeInTheDocument();
+});
+
 test('팀별 조회 URL의 선택은 일보 로딩이 끝나도 유지된다', async () => {
     (dailyReportService.getReportsByRange as jest.Mock).mockResolvedValue([
         { id: 'report', siteId: 'site-b', siteName: '두 번째 현장', companyId: 'company', teamId: 'b', teamName: '나팀', totalManDay: 2, workers: [] }

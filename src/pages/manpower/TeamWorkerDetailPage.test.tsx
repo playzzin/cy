@@ -9,11 +9,12 @@ import { useWorkerAccessScope } from '../../hooks/useWorkerAccessScope';
 import { useRestrictedTeamWorkflow } from '../../routes/TeamWorkflowGate';
 import { useAuth } from '../../contexts/AuthContext';
 import { teamResourceStatusService } from '../../services/teamResourceStatusService';
+import { getTeamScopedRows } from '../../services/teamScopedReadService';
 import { showConfirmAlert } from '../../utils/swal';
 import { TeamMobileProvider } from '../../components/team-mobile/TeamMobileUI';
 
 jest.mock('../../config/firebase', () => ({ storage: {} }));
-jest.mock('../../routes/TeamWorkflowGate', () => ({ useRestrictedTeamWorkflow: jest.fn() }));
+jest.mock('../../routes/TeamWorkflowGate', () => ({ useRestrictedTeamWorkflow: jest.fn(), useActiveOfficeRole: () => true }));
 jest.mock('../../contexts/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../services/userService', () => ({ userService: {} }));
 jest.mock('../../services/manpowerService', () => ({ manpowerService: { getWorkers: jest.fn() } }));
@@ -25,6 +26,7 @@ jest.mock('../../hooks/useWorkerAccessScope', () => ({
 jest.mock('../../components/SecureSignature', () => () => null);
 jest.mock('../../components/signatures/SignatureGeneratorModal', () => () => null);
 jest.mock('../../services/teamResourceStatusService', () => ({ teamResourceStatusService: { update: jest.fn() } }));
+jest.mock('../../services/teamScopedReadService', () => ({ getTeamScopedRows: jest.fn() }));
 jest.mock('../../utils/swal', () => ({ showConfirmAlert: jest.fn(), toast: { error: jest.fn(), success: jest.fn(), warning: jest.fn() } }));
 
 const workers = [
@@ -69,10 +71,49 @@ test('빠른 검색 바로 아래에서 결과 수와 빈 결과를 알리고 �
     expect(search).toHaveAccessibleDescription('검색 결과 3명');
 });
 
-test('모바일 작업자 목록은 신분증 이미지를 만들지 않고 상세에서만 표시한다', async () => {
+test('팀장 상세의 주민번호·연락처는 가리고 전화 연결은 유지한다', async () => {
+    jest.mocked(useRestrictedTeamWorkflow).mockReturnValue(true);
+    (manpowerService.getWorkers as jest.Mock).mockResolvedValue([{ ...workers[0], idNumber: '991332-1234567', contact: '010-0000-4321' }]);
+    render(<TeamWorkerDetailPage />);
+    await screen.findByText('991332-*******');
+    expect(screen.getByText('***-****-4321')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '전화' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /민감정보/ })).toBeNull();
+    expect(document.body.innerHTML).not.toMatch(/1234567|010-0000-4321/);
+});
+
+test('팀장은 선택한 작업자의 원문만 확인하고 숨기거나 대상을 바꾸면 다시 가린다', async () => {
+    jest.mocked(useRestrictedTeamWorkflow).mockReturnValue(true);
+    (manpowerService.getWorkers as jest.Mock).mockResolvedValue([
+        { ...workers[0], idNumber: '991332-*******', contact: '010-0000-4321', address: '가상상세주소', accountNumber: '888888777777' },
+        { ...workers[1], idNumber: '001332-*******' },
+    ]);
+    jest.mocked(getTeamScopedRows).mockResolvedValue([{ id: 'one', idNumber: '991332-1234567', contact: '010-0000-4321' }]);
+    render(<TeamWorkerDetailPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /가상하나.*검증팀/ }));
+    const show = await screen.findByRole('button', { name: '개인정보 전체보기' });
+    expect(document.body.innerHTML).not.toMatch(/1234567|가상상세주소|888888777777/);
+    fireEvent.click(show);
+    await screen.findByText('991332-1234567');
+    expect(getTeamScopedRows).toHaveBeenCalledWith('worker_report_identifiers', { workerIds: ['one'], view: 'detail', includeRetired: false });
+    expect(screen.getByText('010-0000-4321')).toBeInTheDocument();
+    expect(screen.getByText('가상상세주소')).toBeInTheDocument();
+    expect(screen.getByText('888888777777')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '개인정보 숨기기' }));
+    expect(document.body.innerHTML).not.toMatch(/1234567|가상상세주소|888888777777/);
+    fireEvent.click(screen.getByRole('button', { name: '개인정보 전체보기' }));
+    await screen.findByText('991332-1234567');
+    fireEvent.click(screen.getByRole('button', { name: /가상둘.*검증팀/ }));
+    expect(await screen.findByText('001332-*******')).toBeInTheDocument();
+    expect(screen.queryByText('991332-1234567')).toBeNull();
+});
+
+test('팀장 모바일에서 신분증은 상세 전체보기에서만 표시하고 상단에서 즉시 숨긴다', async () => {
     const previousScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: jest.fn() });
     window.matchMedia = jest.fn().mockReturnValue({ matches: true, addEventListener: jest.fn(), removeEventListener: jest.fn() });
+    jest.mocked(useRestrictedTeamWorkflow).mockReturnValue(true);
+    jest.mocked(getTeamScopedRows).mockResolvedValue([{ id: 'one' }]);
     (manpowerService.getWorkers as jest.Mock).mockResolvedValue([{ ...workers[0], fileNameSaved: 'https://example.invalid/fixture.png' }]);
     try {
         render(<TeamMobileProvider enabled><TeamWorkerDetailPage /></TeamMobileProvider>);
@@ -82,7 +123,11 @@ test('모바일 작업자 목록은 신분증 이미지를 만들지 않고 상�
         expect(worker).not.toHaveTextContent('검증팀');
         expect(screen.queryByAltText('가상하나 신분증')).not.toBeInTheDocument();
         fireEvent.click(worker);
+        expect(screen.queryByAltText('가상하나 신분증')).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: '개인정보 전체보기' }));
         expect(await screen.findByAltText('가상하나 신분증')).toHaveAttribute('src', 'https://example.invalid/fixture.png');
+        fireEvent.click(screen.getByRole('button', { name: '상단에서 개인정보 숨기기' }));
+        expect(screen.queryByAltText('가상하나 신분증')).not.toBeInTheDocument();
     } finally {
         if (previousScroll) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', previousScroll);
         else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');

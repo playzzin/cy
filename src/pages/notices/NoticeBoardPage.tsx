@@ -355,6 +355,7 @@ const NoticeBoardPage: React.FC = () => {
         if (targetNoticeId && openNoticeIds.has(targetNoticeId) && !inbox.loading && !isMetaLoading) void acknowledgeNotice(targetNoticeId);
     }, [targetNoticeId, openNoticeIds, inbox.messages, inbox.loading, isMetaLoading]);
 
+    const noticeCount = (count: number) => isLoading || isMetaLoading || loadError ? '—' : count.toLocaleString('ko-KR');
     const visibleCount = filteredNotices.length;
     const urgentCount = filteredNotices.filter((notice) => notice.priority === 'urgent').length;
     const pinnedCount = filteredNotices.filter((notice) => notice.pinned).length;
@@ -653,25 +654,25 @@ const NoticeBoardPage: React.FC = () => {
                                 <p className="mt-1 text-sm text-slate-500">함께 알아야 할 공지부터 나의 업무 알림까지</p>
                                 <p className="mt-1 text-xs text-slate-500">팀 공지는 해당 팀만, 청연공지는 팀장 전용 또는 전체 공개로 전달합니다.</p>
                                 <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-bold text-slate-500">
-                                    <span>내 직책: {viewerPositions.length > 0 ? viewerPositions.join(', ') : '미지정'}</span>
+                                    <span>내 직책: {isMetaLoading ? '확인 중' : viewerPositions.length > 0 ? viewerPositions.join(', ') : '미지정'}</span>
                                     {isNoticeAdmin && <span className="text-emerald-700">관리 가능</span>}
                                 </div>
                             </div>
                         </div>
                     </div>
 
-                    {!showNotifications && !showPreferences && !showDelivery && <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center">
+                    {!showNotifications && !showPreferences && !showDelivery && <div aria-busy={isLoading || isMetaLoading} className="grid grid-cols-3 gap-2 sm:flex sm:items-center">
                         <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
                             <div className="text-[11px] font-bold text-slate-500">공지</div>
-                            <div className="text-lg font-black text-slate-950">{visibleCount.toLocaleString('ko-KR')}</div>
+                            <div className="text-lg font-black text-slate-950">{noticeCount(visibleCount)}</div>
                         </div>
                         <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2">
                             <div className="text-[11px] font-bold text-rose-600">긴급 공지</div>
-                            <div className="text-lg font-black text-rose-800">{urgentCount.toLocaleString('ko-KR')}</div>
+                            <div className="text-lg font-black text-rose-800">{noticeCount(urgentCount)}</div>
                         </div>
                         <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
                             <div className="text-[11px] font-bold text-amber-700">고정 공지</div>
-                            <div className="text-lg font-black text-amber-900">{pinnedCount.toLocaleString('ko-KR')}</div>
+                            <div className="text-lg font-black text-amber-900">{noticeCount(pinnedCount)}</div>
                         </div>
                         {canCreateNotice && (
                             <button
