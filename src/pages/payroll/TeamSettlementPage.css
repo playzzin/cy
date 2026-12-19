@@ -290,6 +290,14 @@
   }
   .team-settlement-page .team-settlement-page__final-card { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 8px; }
   .team-settlement-page__summary-equation { grid-template-columns: repeat(auto-fit, minmax(min(100%, 226px), 1fr)); }
+  .team-settlement-page .team-settlement-page__overview .tm-summary__secondary,
+  .team-settlement-page .team-settlement-page__overview .text-xs,
+  .team-settlement-page .team-settlement-page__summary-equation [class~="text-[11px]"] {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .team-settlement-page .team-settlement-page__summary-card > .text-xs { color: #1e40af; }
+  .team-settlement-page .team-settlement-page__subtotal { font-size: 14px; flex-wrap: wrap; }
   .team-settlement-page .tm-summary__primary > strong,
   .team-settlement-page__summary-amount,
   .team-settlement-page__transaction-totals > div > .text-lg,

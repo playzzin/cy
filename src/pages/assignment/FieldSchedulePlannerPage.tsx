@@ -38,6 +38,7 @@ import {
 import { useSearchParams } from 'react-router-dom';
 import { dispatchService, DispatchAssignment } from '../../services/dispatchService';
 import { fieldScheduleRequestService, FieldScheduleRequest, isOffDutyOnlyFieldScheduleRequest } from '../../services/fieldScheduleRequestService';
+import './FieldSchedulePlannerPage.css';
 import { scheduleConfirmationBoardService } from '../../services/scheduleConfirmationBoardService';
 import { dailyReportService, DailyReport } from '../../services/dailyReportService';
 import { AnalyzedDailyReport, geminiService, KakaoAnalyzeContext } from '../../services/geminiService';
@@ -5212,7 +5213,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                                 ) : null}
                             </div>
 
-                            <div className="flex w-full flex-wrap items-center gap-2 xl:w-auto">
+                            <div className={`flex w-full flex-wrap items-center gap-2 xl:w-auto${isScheduleConfirmationInput ? ' schedule-confirmation-actions' : ''}`}>
                                 <div className="flex w-full min-w-0 flex-none items-center rounded-lg border border-slate-200 bg-slate-50 p-1 sm:w-auto">
                                     <button
                                         type="button"
@@ -5247,7 +5248,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                                     type="button"
                                     onClick={() => setDate(getTodayInputValue())}
                                     disabled={loading || saving}
-                                    className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+                                    className="schedule-today h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
                                 >
                                     오늘
                                 </button>
@@ -5267,7 +5268,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                                     </button>
                                 ) : null}
                                 {hasScopedPersonnelAccess ? (
-                                    <div className="flex h-10 flex-1 items-center justify-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 text-sm font-bold text-blue-700 sm:flex-none">
+                                    <div className="schedule-team-scope flex h-10 flex-1 items-center justify-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 text-sm font-bold text-blue-700 sm:flex-none">
                                         <MapPin size={16} />
                                         {workerAccessScope.mode === 'team'
                                             ? `${workerAccessScope.label} 팀 정보`

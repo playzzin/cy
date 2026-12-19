@@ -1,4 +1,5 @@
 import * as admin from 'firebase-admin';
+import { https } from 'firebase-functions/v1';
 import { directoryContact, teamResidentNumber, TeamRow, text } from './teamReadPolicy';
 import { queryByIds, queryRows, TeamQueryMetrics } from './teamScopedQuery';
 import { summaryDocumentWorker } from './supportTeamDocumentPolicy';
@@ -37,12 +38,42 @@ export function summaryDirectoryTeams(teams: TeamRow[], companies: TeamRow[], ow
     });
 }
 
-export async function readWorkerSummaryDirectory(db: admin.firestore.Firestore, ownTeams: TeamRow[], metrics?: TeamQueryMetrics, includeRetired = false) {
+async function directoryTeams(db: admin.firestore.Firestore, ownTeams: TeamRow[], metrics?: TeamQueryMetrics) {
     const [teams, companies] = await Promise.all([
         queryRows(db.collection('teams').select('legacyId', 'name', 'color', 'companyId', 'companyName', 'isActive', 'status'), metrics),
         queryRows(db.collection('companies').select('legacyId', 'name'), metrics),
     ]);
-    const allowedTeams = summaryDirectoryTeams(teams, companies, ownTeams);
+    return summaryDirectoryTeams(teams, companies, ownTeams);
+}
+
+// Only return the two unmasked fields for the selected documents. Never match
+// by worker name or accept a team/company supplied by the caller.
+export async function readWorkerReportIdentifiers(db: admin.firestore.Firestore, ownTeams: TeamRow[],
+    filters: Record<string, unknown>, metrics: TeamQueryMetrics) {
+    const ids = filters.workerIds;
+    if (!Array.isArray(ids) || !ids.length || ids.length > 100 || new Set(ids).size !== ids.length
+        || ids.some(id => typeof id !== 'string' || !id.trim() || id.includes('/'))
+        || !['summary', 'detail'].includes(text(filters.view))) {
+        throw new https.HttpsError('invalid-argument', '조회할 작업자를 확인해 주세요.');
+    }
+    const allowed = filters.view === 'summary' ? await directoryTeams(db, ownTeams, metrics) : ownTeams;
+    const teamIds = new Set(allowed.flatMap(team => [team.id, text(team.legacyId)]).filter(Boolean));
+    const docs = await db.getAll(...ids.map(id => db.collection('workers').doc(id)), {
+        fieldMask: ['teamId', 'status', 'isActive', 'idNumber', 'contact'],
+    });
+    metrics.queries += 1;
+    metrics.documents += docs.length;
+    return docs.map(doc => {
+        const worker = { ...doc.data(), id: doc.id } as TeamRow;
+        if (!doc.exists || !teamIds.has(text(worker.teamId)) || !summaryDocumentWorker(worker, filters.includeRetired === true)) {
+            throw new https.HttpsError('permission-denied', '선택한 작업자의 조회 권한을 확인해 주세요.');
+        }
+        return { id: worker.id, idNumber: text(worker.idNumber), contact: text(worker.contact) };
+    });
+}
+
+export async function readWorkerSummaryDirectory(db: admin.firestore.Firestore, ownTeams: TeamRow[], metrics?: TeamQueryMetrics, includeRetired = false) {
+    const allowedTeams = await directoryTeams(db, ownTeams, metrics);
     const teamIds = allowedTeams.flatMap(team => [team.id, text(team.legacyId)]).filter(Boolean);
     const ownIds = new Set(ownTeams.flatMap(team => [team.id, text(team.legacyId)]).filter(Boolean));
     const workers = (await queryByIds(db, 'workers', ['teamId'], teamIds, metrics))

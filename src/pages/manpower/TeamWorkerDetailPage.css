@@ -2397,15 +2397,8 @@
         grid-template-columns: 1fr !important;
     }
 
-    .tw-payslip-template-wrap table {
-        font-size: 11px;
-    }
-
-    .tw-payslip-template-wrap th,
-    .tw-payslip-template-wrap td {
-        padding-left: 6px !important;
-        padding-right: 6px !important;
-    }
+    .tw-payslip-template-wrap table { font-size: 12px; }
+    .tw-payslip-template-wrap :is(th, td) { padding-inline: 4px !important; }
 }
 
 @media (max-width: 640px) {
@@ -2574,6 +2567,14 @@
 .tw-profile-sections button[aria-selected=true] { background: #2563eb; color: #fff; }
 
 @media screen and (max-width: 768px) {
+    /* Fixed desktop widths otherwise consume the entire site-name column. */
+    .tw-payslip-template-wrap table { table-layout: auto; }
+    .tw-payslip-template-wrap table :is(th, td) { width: auto; word-break: keep-all; overflow-wrap: anywhere; }
+    .tw-payslip-template-wrap table th { min-width: 2.6em; }
+    .tw-payslip-template-wrap .overflow-hidden:has(> table) { overflow-x: auto; }
+    .tw-payslip-template-wrap table .text-right { white-space: nowrap; }
+    .tw-payslip-template-wrap .payslip-template-card :is(.p-4, .p-3) { padding-inline: 8px; }
+    .tw-payslip-template-wrap .payslip-template-card .grid > div { min-width: 0; }
     .tw-page--team-mobile .tw-mobile-filter-bar { gap: 4px; margin-bottom: 6px; }
     .tw-page--team-mobile .tw-worker-item__chevron {
         flex: 0 0 auto;
@@ -2602,9 +2603,58 @@
     .tw-page--team-mobile .tw-kpi { min-width: 0; overflow-wrap: anywhere; }
 }
 
+.tw-mobile-detail-nav { display: none; }
+
 @media screen and (max-width: 768px) {
-    /* Keep the list action and selected name together in the document flow. */
-    .tw-workspace--detail .mobile-list-return--worker { margin-bottom: 8px; animation: none; }
+    .tw-workspace--detail > .tw-detail-panel { overflow: clip; }
+    .tw-workspace--detail .tw-mobile-detail-nav {
+        position: sticky;
+        top: var(--header-height, 60px);
+        z-index: 19;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 0;
+        margin-bottom: 6px;
+        border-bottom: 1px solid #dbe4ef;
+        background: #fff;
+    }
+    .tw-mobile-detail-nav > strong {
+        flex: 1;
+        min-width: 0;
+        font-size: 16px;
+        line-height: 1.3;
+        text-align: right;
+        overflow-wrap: anywhere;
+    }
+    .tw-workspace--detail .tw-mobile-detail-nav .mobile-list-return--worker {
+        width: auto;
+        flex: none;
+        min-height: 44px;
+        margin: 0;
+        gap: 6px;
+        padding: 6px 10px;
+        font-size: 14px;
+        animation: none;
+        box-shadow: none;
+        border-radius: 9px;
+    }
+    .tw-mobile-detail-nav .mobile-list-return__arrow { flex-basis: 26px; height: 26px; }
+    .tw-mobile-detail-nav .mobile-list-return__list { display: none; }
+    .tw-mobile-detail-nav .tw-hide-personal {
+        flex: none;
+        min-height: 44px;
+        padding: 6px;
+        background: #eff6ff;
+        border: 1px solid #bfdbfe;
+        border-radius: 8px;
+        color: #1e40af;
+        font-size: 14px;
+        font-weight: 700;
+    }
+    .tw-workspace--detail .tw-detail-panel :is(button, input, [tabindex]) {
+        scroll-margin-top: calc(var(--header-height, 60px) + 66px);
+    }
     .tw-workspace--detail .mobile-list-return--worker::after,
     .tw-workspace--detail .mobile-list-return--worker svg { animation: none; }
     .tw-page--work-history .tw-detail-panel { padding: 8px 6px; }

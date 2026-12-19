@@ -73,12 +73,39 @@ test('팀장 명단은 같은 회사 여러 팀을 포함하지만 급여·타�
         assert.equal(roster.find((worker: any) => worker.id === 'own').idNumber, '991332-*******');
         assert.equal(roster.find((worker: any) => worker.id === 'own').contact, '010-0000-4321');
         assert.equal((await db.doc('workers/own').get()).data()?.idNumber, '9913321234567');
+        const reveal = (workerIds: string[], view = 'summary', includeRetired = false, uid = 'leader', token = {}) =>
+            getTeamScopedData.run({ collection: 'worker_report_identifiers', filters: {
+                workerIds, view, includeRetired, teamId: 'c', companyId: 'external',
+            } }, { auth: { uid, token } } as any);
+        const denied = (error: any) => error.code === 'permission-denied';
+        assert.deepEqual((await reveal(['own'], 'detail')).rows, [
+            { id: 'own', idNumber: '9913321234567', contact: '010-0000-4321' },
+        ]);
+        assert.deepEqual((await reveal(['other'])).rows, [
+            { id: 'other', idNumber: 'synthetic-id', contact: 'synthetic-phone' },
+        ]);
+        await assert.rejects(reveal(['other'], 'detail'), denied);
+        await assert.rejects(reveal(['retired']), denied);
+        assert.equal((await reveal(['retired'], 'summary', true)).rows[0].contact, '0200001111');
+        for (const id of ['external', 'missing', 'blocked', 'unassigned']) {
+            await assert.rejects(reveal(['own', id], 'summary', true), denied);
+        }
+        for (const ids of [[], ['own', 'own'], ['nested/id'], Array.from({ length: 101 }, (_, i) => String(i))]) {
+            await assert.rejects(reveal(ids), (error: any) => error.code === 'invalid-argument');
+        }
+        await assert.rejects(reveal(['own'], 'summary', false, 'cy-preview-check', {
+            devPreview: true, previewActorUid: 'office', previewTargetUid: 'leader', previewDevRole: 'dev',
+            previewExpiresAt: Math.floor(Date.now() / 1000) + 120,
+        }), denied);
         for (const uid of ['pending', 'unlinked', 'missing', 'worker']) {
+            await assert.rejects(reveal(['own'], 'summary', false, uid), denied);
             await assert.rejects(call('worker_summary_directory', uid), (error: any) => error.code === 'permission-denied');
         }
         await db.doc('teams/b').update({ companyId: 'external' });
+        await assert.rejects(reveal(['other']), denied);
         assert.deepEqual((await call('worker_summary_directory')).rows[0].workers.map((worker: any) => worker.id), ['leader', 'own']);
         await db.doc('users/leader').update({ status: 'blocked' });
+        await assert.rejects(reveal(['own']), denied);
         await assert.rejects(call('worker_summary_directory'), (error: any) => error.code === 'permission-denied');
         await assert.rejects(getTeamScopedData.run({ collection: 'worker_summary_directory' }, {} as any), (error: any) => error.code === 'unauthenticated');
     } finally {

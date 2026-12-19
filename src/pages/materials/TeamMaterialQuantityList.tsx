@@ -22,6 +22,7 @@ interface Props {
 
 export default function TeamMaterialQuantityList({ materials, quantities, search, onSearch, onQuantity, onStep }: Props) {
     const [limit, setLimit] = useState(10);
+    const inputPrefix = React.useId();
     const matches = useMemo(() => sortMaterialDisplayRows(materials.filter(item => matchesMaterialSearch(item, search))), [materials, search]);
     return <div className="team-material-quantities">
         <label>자재 검색<input type="search" value={search} placeholder="분류, 품명, 규격 검색"
@@ -34,8 +35,14 @@ export default function TeamMaterialQuantityList({ materials, quantities, search
             const category = item.category?.trim() || getMaterialMasterCategory(item);
             const label = [category, item.itemName, item.spec, '수량'].filter(Boolean).join(' ');
             return <div className="team-material-quantity" key={item.id}>
-                <span><strong>{item.itemName}</strong><small>{[category, item.spec, item.unit].filter(Boolean).join(' · ')}</small></span>
-                <input type="number" inputMode="numeric" min="0" step="1" placeholder="0"
+                {/* Keep the search field or previous step controls in place until the label click reaches its input. */}
+                <label htmlFor={inputPrefix + item.id} className="team-material-item"
+                    onMouseDown={event => { if (event.button === 0) event.preventDefault(); }}>
+                    <span className="team-material-category" data-category={getMaterialMasterCategory(item)}>{category}</span>
+                    <strong>{item.itemName}</strong>
+                    <small>{[item.spec, item.unit].filter(Boolean).join(' · ')}</small>
+                </label>
+                <input id={inputPrefix + item.id} type="number" inputMode="numeric" min="0" step="1" placeholder="0"
                     aria-label={label} value={quantities[item.id] || ''}
                     onFocus={e => e.target.select()} onChange={e => onQuantity(item.id, e.target.value)} />
                 <div className="team-material-steps">

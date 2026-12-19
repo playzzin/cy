@@ -15,9 +15,11 @@ export function useWorkerReportPrivacy() {
         || isTeamLeaderRole(site?.effectiveSite?.replace(/^pos_/, ''))
         || isTeamLeaderRole(site?.currentPositionData?.name)
         || isTeamLeaderRole(site?.currentSiteData?.name);
-    const showIdentifiers = office && !restrictedTeam && !teamSiteMenu && !isDevPreviewFrame
-        && Boolean(currentUser?.uid) && currentUser?.uid !== 'dev-admin';
-    return { restrictedTeam, teamSiteMenu, showIdentifiers };
+    const uid = currentUser?.uid;
+    const realSession = Boolean(uid) && uid !== 'dev-admin' && !isDevPreviewFrame;
+    const showIdentifiers = realSession && office && !restrictedTeam && !teamSiteMenu;
+    const canReveal = realSession && (restrictedTeam || (office && teamSiteMenu));
+    return { restrictedTeam, teamSiteMenu, showIdentifiers, canReveal, realSession, uid };
 }
 
 // Also handle older server responses and already masked directory rows.

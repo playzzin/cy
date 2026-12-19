@@ -44,6 +44,7 @@ import WorkerWorkHistory from '../../components/manpower/WorkerWorkHistory';
 import TeamResourceStatusControl from '../../components/manpower/TeamResourceStatusControl';
 import { getWorkerStatusGroup, getWorkerStatusLabel, workerStatusMatches } from '../../utils/workerStatus';
 import { maskedContact, maskedResidentNumber, useWorkerReportPrivacy } from './workerReportPrivacy';
+import { WorkerPrivacyControl, useWorkerIdentifierView } from './WorkerPrivacyControl';
 import ImageFileActions from '../../components/common/ImageFileActions';
 import type { DailyReportWorkerRow } from '../../services/dailyReportService';
 import type { Worker } from '../../services/manpowerService';
@@ -331,7 +332,8 @@ const DetailField: React.FC<{ label: string; value?: React.ReactNode; wide?: boo
 );
 
 const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailView = 'profile' }) => {
-    const { restrictedTeam, showIdentifiers } = useWorkerReportPrivacy();
+    const privacy = useWorkerReportPrivacy();
+    const { restrictedTeam, showIdentifiers } = privacy;
     const isDocumentView = detailView !== 'profile';
     const payslipRef = useRef<HTMLDivElement | null>(null);
     const isTeamMobile = useTeamMobile();
@@ -463,6 +465,14 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
         () => filteredWorkers.find(worker => String(worker.id ?? '') === selectedWorkerId) ?? null,
         [filteredWorkers, selectedWorkerId]
     );
+    const canReadSelection = !accessScope.loading && !loadingMaster && !masterError
+        && (restrictedTeam ? accessScope.mode !== 'self' : accessScope.mode === 'all')
+        && (detailView === 'payslip' || (detailView === 'profile' && profileSection === 'info'));
+    const identifiers = useWorkerIdentifierView(privacy, 'detail',
+        selectedWorker?.id && canReadSelection ? [selectedWorker.id] : [],
+        JSON.stringify([detailView, mobileView, selectedMonth, selectedTeamId]), statusFilter !== 'active');
+    const revealed = identifiers.rows?.get(selectedWorkerId);
+    const showPersonal = showSensitive || identifiers.visible;
 
     const selectedTeamWorkerIds = useMemo(
         () => new Set(allTeamWorkers.map(worker => String(worker.id ?? '')).filter(Boolean)),
@@ -701,7 +711,8 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
         [selectedWorker, selectedTeam, teamById]
     );
 
-    const showIdentityPhoto = !isDocumentView && (!isTeamMobile || mobileView === 'detail');
+    const concealDocuments = (restrictedTeam || privacy.teamSiteMenu || !privacy.realSession) && !identifiers.visible;
+    const showIdentityPhoto = !isDocumentView && (!isTeamMobile || mobileView === 'detail') && !concealDocuments;
     useEffect(() => {
         let mounted = true;
 
@@ -1091,7 +1102,15 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
                 </section>
 
                 <section className="tw-detail-panel">
-                    <MobileListReturnButton kind="worker" onClick={() => setMobileView('list')} />
+                    <div className="tw-mobile-detail-nav">
+                        <MobileListReturnButton kind="worker" onClick={() => setMobileView('list')} />
+                        {selectedWorker && <strong>{selectedWorker.name}</strong>}
+                        {isTeamMobile && identifiers.visible && (
+                            <button type="button" className="tw-hide-personal" onClick={identifiers.toggle} aria-label="상단에서 개인정보 숨기기">
+                                숨기기
+                            </button>
+                        )}
+                    </div>
                     {!selectedWorker ? (
                         <div className="tw-empty-detail">
                             <UserRound size={44} />
@@ -1144,6 +1163,12 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
                                 <button type="button" role="tab" aria-selected={profileSection === 'info'} onClick={() => setProfileSection('info')}>기본정보</button>
                                 <button type="button" role="tab" aria-selected={profileSection === 'work'} onClick={() => setProfileSection('work')}>근무내역</button>
                             </div>}
+                            <WorkerPrivacyControl state={identifiers} />
+                            {detailView === 'payslip' && identifiers.visible && <div className="tw-detail-grid print:hidden" aria-label="개인정보 확인">
+                                <DetailField label="주민번호" value={asText(revealed?.idNumber ?? selectedWorker.idNumber)} />
+                                <DetailField label="연락처" value={asText(revealed?.contact ?? selectedWorker.contact)} />
+                                <DetailField label="계좌번호" value={asText(selectedWorker.accountNumber)} wide />
+                            </div>}
                             <div className="tw-worker-stat-grid" role="region" aria-label="선택 작업자 월 요약">
                                 <div>
                                     <span>월 공수</span>
@@ -1185,11 +1210,11 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
                                 <section className="tw-detail-section">
                                     <h3><FileText size={18} />인적 정보</h3>
                                     <div className="tw-detail-grid">
-                                        <DetailField label="주민번호" value={maskResidentNumber(selectedWorker.idNumber, showSensitive)} />
-                                        <DetailField label="연락처" value={<span className="tw-inline-icon"><Phone size={15} />{asText(showSensitive ? selectedWorker.contact : maskedContact(selectedWorker.contact))}</span>} />
-                                        <DetailField label="이메일" value={asText(selectedWorker.email)} />
-                                        <DetailField label="혈액형" value={asText(selectedWorker.bloodType)} />
-                                        <DetailField label="주소" value={<span className="tw-inline-icon"><MapPin size={15} />{asText(selectedWorker.address)}</span>} wide />
+                                        <DetailField label="주민번호" value={maskResidentNumber(revealed?.idNumber ?? selectedWorker.idNumber, showPersonal)} />
+                                        <DetailField label="연락처" value={<span className="tw-inline-icon"><Phone size={15} />{asText(showPersonal ? revealed?.contact ?? selectedWorker.contact : maskedContact(selectedWorker.contact))}</span>} />
+                                        <DetailField label="이메일" value={asText(!showPersonal && selectedWorker.email ? '숨김' : selectedWorker.email)} />
+                                        <DetailField label="혈액형" value={asText(!showPersonal && selectedWorker.bloodType ? '숨김' : selectedWorker.bloodType)} />
+                                        <DetailField label="주소" value={<span className="tw-inline-icon"><MapPin size={15} />{asText(!showPersonal && selectedWorker.address ? '숨김' : selectedWorker.address)}</span>} wide />
                                     </div>
                                 </section>
 
@@ -1198,7 +1223,7 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
                                     <div className="tw-detail-grid">
                                         <DetailField label="은행" value={asText(selectedWorker.bankName)} />
                                         <DetailField label="예금주" value={asText(selectedWorker.accountHolder || selectedWorker.name)} />
-                                        <DetailField label="계좌번호" value={maskAccountNumber(selectedWorker.accountNumber, showSensitive)} wide />
+                                        <DetailField label="계좌번호" value={maskAccountNumber(selectedWorker.accountNumber, showPersonal)} wide />
                                         <DetailField label="단가" value={formatCurrency(selectedWorker.unitPrice)} />
                                         <DetailField label="급여유형" value={asText(selectedWorker.salaryModel || selectedWorker.payType)} />
                                     </div>
@@ -1213,7 +1238,9 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
                                                 {selectedWorker.fileNameSaved ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
                                             </div>
                                             <div className="tw-doc-preview__canvas">
-                                                {idCardLoading ? (
+                                                {concealDocuments ? (
+                                                    <span>{identifiers.enabled ? '개인정보 전체보기에서 확인' : '신분증 숨김'}</span>
+                                                ) : idCardLoading ? (
                                                     <span>불러오는 중</span>
                                                 ) : idCardUrl ? (
                                                     <img src={idCardUrl} alt={`${selectedWorker.name} 신분증`} />
@@ -1224,7 +1251,7 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
                                                     </div>
                                                 )}
                                             </div>
-                                            {idCardUrl && <ImageFileActions key={`${selectedWorkerId}:${idCardUrl}`} imageUrl={idCardUrl} name={`${selectedWorker.name} 신분증`} />}
+                                            {showIdentityPhoto && idCardUrl && <ImageFileActions key={`${selectedWorkerId}:${idCardUrl}`} imageUrl={idCardUrl} name={`${selectedWorker.name} 신분증`} />}
                                         </div>
 
                                         <div className="tw-doc-preview">
@@ -1233,7 +1260,9 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
                                                 {selectedWorker.signatureUrl ? <BadgeCheck size={16} /> : <AlertCircle size={16} />}
                                             </div>
                                             <div className="tw-doc-preview__canvas tw-doc-preview__canvas--signature">
-                                                {selectedWorker.signatureUrl ? (
+                                                {concealDocuments ? (
+                                                    <span>{identifiers.enabled ? '개인정보 전체보기에서 확인' : '서명 숨김'}</span>
+                                                ) : selectedWorker.signatureUrl ? (
                                                     <SecureSignature src={selectedWorker.signatureUrl} alt={`${selectedWorker.name} 서명`} />
                                                 ) : (
                                                     <div>

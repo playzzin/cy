@@ -63,8 +63,10 @@ it('수직재 기본 5+5개와 추가 2개의 합계를 맞추고 입고 P-04 �
     view.rerender(list('수직재'));
     expect(screen.getByRole('status')).toHaveTextContent('검색 결과 12개');
     view.rerender(list('P-04'));
-    expect(screen.getByText('동바리 · P-04 · EA')).toBeInTheDocument();
-    expect(screen.getByText('비계 · P-04 · EA')).toBeInTheDocument();
+    expect(screen.getByText('동바리')).toBeInTheDocument();
+    expect(screen.getByText('비계')).toBeInTheDocument();
+    expect(screen.getAllByText('P-04 · EA')).toHaveLength(2);
+    expect(screen.getByLabelText(/동바리.*P-04.*EA/)).toBe(screen.getByRole('spinbutton', { name: '동바리 수직재 P-04 수량' }));
     expect(screen.getByRole('spinbutton', { name: '비계 수직재 P-04 수량' })).toHaveValue(3);
     fireEvent.change(screen.getByRole('spinbutton', { name: '동바리 수직재 P-04 수량' }), { target: { value: '7' } });
     expect(onQuantity).toHaveBeenCalledWith('동바리/P-04', '7');

@@ -77,12 +77,46 @@ test.each([
     expect(table).toHaveTextContent(officeView ? worker.idNumber : '001332-*******');
     expect(table).toHaveTextContent(officeView ? worker.contact : '***-****-4567');
     expect(/1234567|01000004567/.test(document.body.innerHTML)).toBe(officeView);
+    expect(Boolean(screen.queryByRole('button', { name: '개인정보 전체보기' }))).toBe(restricted || teamMenu);
     act(() => { window.dispatchEvent(new Event('beforeprint')); });
     expect(screen.getByRole('table')).toHaveTextContent(officeView ? worker.idNumber : '001332-*******');
     expect(/1234567|01000004567/.test(document.body.innerHTML)).toBe(officeView);
     act(() => { window.dispatchEvent(new Event('afterprint')); });
     fireEvent.change(screen.getByPlaceholderText(/이름 또는/), { target: { value: '1234567' } });
     expect(Boolean(screen.queryByRole('checkbox', { name: '가상가 선택' }))).toBe(officeView);
+});
+
+test('팀장 요약은 선택 인원만 다시 조회하고, 취소한 응답이나 선택 변경 후에 원문을 남기지 않는다', async () => {
+    jest.mocked(useRestrictedTeamWorkflow).mockReturnValue(true);
+    const original = { id: 'one', idNumber: '991332-1234567', contact: '010-0000-4321' };
+    const directory = { teams: [{ id: 'a', name: '가상팀' }], documentWorkerIds: ['one'], workers: [
+        { id: 'one', name: '가상가', teamId: 'a', idNumber: '991332-*******', contact: '***-****-4321', address: '가상주소' },
+        { id: 'two', name: '가상나', teamId: 'a' },
+    ] };
+    let finish!: (rows: typeof original[]) => void;
+    jest.mocked(getTeamScopedRows).mockResolvedValueOnce([directory])
+        .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+        .mockResolvedValueOnce([original]).mockResolvedValueOnce([original]).mockRejectedValueOnce(new Error('denied'));
+    render(<WorkerSummaryPage />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: '가상가 선택' }));
+    const show = () => fireEvent.click(screen.getByRole('button', { name: '개인정보 전체보기' }));
+    show();
+    expect(getTeamScopedRows).toHaveBeenLastCalledWith('worker_report_identifiers', { workerIds: ['one'], view: 'summary', includeRetired: false });
+    fireEvent.click(screen.getByRole('button', { name: '개인정보 조회 취소' }));
+    await act(async () => finish([original]));
+    expect(document.body.innerHTML).not.toMatch(/1234567|010-0000|가상주소/);
+    show();
+    expect(await screen.findByText('991332-1234567')).toHaveAttribute('data-share-value', '991332-*******');
+    expect(screen.getByText('010-0000-4321')).toHaveAttribute('data-share-value', '***-****-4321');
+    act(() => { window.dispatchEvent(new Event('beforeprint')); });
+    expect(document.body.innerHTML).not.toMatch(/1234567|010-0000|가상주소/);
+    show();
+    await screen.findByText('991332-1234567');
+    fireEvent.click(screen.getByRole('checkbox', { name: '가상나 선택' }));
+    expect(document.body.innerHTML).not.toMatch(/1234567|010-0000|가상주소/);
+    show();
+    expect(await screen.findByRole('alert')).toHaveTextContent('개인정보를 불러오지 못했습니다');
+    expect(document.body.innerHTML).not.toMatch(/1234567|010-0000|가상주소/);
 });
 
 test('팀장 미리보기의 내 팀 서류도 동일한 조회 API를 사용하고 등록은 비활성화한다', async () => {
@@ -99,6 +133,7 @@ test('팀장 미리보기의 내 팀 서류도 동일한 조회 API를 사용하
     Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: jest.fn() });
     await openPage();
     fireEvent.click(screen.getByRole('checkbox', { name: '가상가 선택' }));
+    expect(screen.queryByRole('button', { name: '개인정보 전체보기' })).toBeNull();
     expect(screen.getByRole('button', { name: '직불용 통장사본 등록' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: '직불용 통장사본 공유' }));
     await screen.findByAltText('가상가 직불용 통장사본 공유 미리보기');

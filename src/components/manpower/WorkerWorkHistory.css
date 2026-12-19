@@ -152,30 +152,31 @@
     .work-day-dialog { width: 100%; }
     .work-day-dialog .cy-detail-dialog__header { padding: 16px; }
     .work-day-dialog .cy-detail-dialog__header h2 { font-size: 18px; }
-    .work-day-dialog .cy-detail-dialog__header p { font-size: 12px; }
+    .work-day-dialog .cy-detail-dialog__header p { font-size: 14px; }
     .work-day-dialog .cy-detail-dialog__body { padding: 14px 12px 20px; }
     .work-day__stats { padding: 16px 0; }
     .work-day__stats > div { padding: 0 12px; }
     .work-day__stats dd { font-size: 24px; }
-    .work-day__stats dt { font-size: 11px; }
+    .work-day__stats dt { font-size: 13px; }
     .work-day__wage-total { padding: 11px 12px; }
     .work-day__team-header { padding: 12px; }
     .work-day__team-identity { gap: 7px; }
-    .work-day__team-identity h3 { font-size: 14px; }
+    .work-day__team-identity h3 { font-size: 17px; }
+    .work-day__team-identity p { font-size: 13px; }
     .work-day__workers { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 10px; }
     .work-day__worker { padding: 12px; }
     .worker-history { padding: 10px; }
     .worker-history__calendar-heading h4 { font-size: 18px; }
     .worker-history__legend { gap: 5px; margin-bottom: 12px; }
-    .worker-history__legend li { padding: 6px 8px; font-size: 11px; }
+    .worker-history__legend li { padding: 7px 9px; font-size: 14px; }
+    .worker-history__legend strong { font-size: 14px; }
     .worker-history__day { padding: 5px 3px; min-height: 112px; gap: 4px; }
-    .worker-history__day-number { min-height: 20px; font-size: 11px; }
+    .worker-history__day-number { min-height: 20px; font-size: 13px; }
     .worker-history__today-label { display: none; }
     .worker-history__day-total { flex-wrap: wrap; gap: 1px; }
     .worker-history__day-total strong { font-size: 17px; }
-    .worker-history__day-total small { font-size: 9px; }
-    .worker-history__day-team { flex-direction: column; align-items: flex-start; gap: 2px; padding: 4px 2px; border-left-width: 2px; font-size: 10px; }
-    .worker-history__day-team > b { align-self: flex-end; }
+    .worker-history__day-total small, .worker-history__day-count { font-size: 12px; }
+    .worker-history:not(.worker-history--personal) .worker-history__day-total strong { font-size: clamp(13px, 4.1vw, 17px); }
     .worker-history__list-heading { padding: 12px 0; }
     .worker-history__list-heading h4 { font-size: 18px; }
     .worker-history__list { gap: 12px; }
@@ -201,8 +202,9 @@
 @media screen and (max-width: 768px) {
     .worker-history__legend li { max-width: 100%; flex-wrap: wrap; overflow-wrap: anywhere; }
     .worker-history__legend strong { white-space: nowrap; }
-    .worker-history__day-team { flex-direction: column; align-items: center; gap: 1px; padding: 3px 1px; border-left-width: 2px; }
-    .worker-history__day-team > b { align-self: center; white-space: nowrap; font-size: 10px; }
+    .worker-history__day-team { flex-direction: column; align-items: center; gap: 1px; padding: 3px 1px; border-left-width: 2px; font-size: 13px; }
+    .worker-history__day-team > b { align-self: center; white-space: nowrap; font-size: clamp(12px, 3.3vw, 14px); }
+    .worker-history__day--worked:focus-visible { box-shadow: inset 0 0 0 2px #1d4ed8; }
     .worker-history__team-number { display: inline; color: var(--work-team-text); font-weight: 700; white-space: nowrap; }
     .worker-history__team-name { display: none; }
     .worker-history--personal { margin-top: 6px; padding: 8px; border-radius: 8px; }
