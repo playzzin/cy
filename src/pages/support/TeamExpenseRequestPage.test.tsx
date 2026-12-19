@@ -302,6 +302,52 @@ test('분석을 확인해 적용한 항목과 팀 아이콘을 최종 미리보�
   await waitFor(() => expect(service.submit).toHaveBeenCalledWith(expect.objectContaining({ amount: 14000, paymentMethod: '경비카드 1234', category: 'meal', date: '2026-09-19' })));
 });
 
+test('경비 검색은 다음 페이지의 청구팀까지 확인하고 중간에 내역 없음으로 표시하지 않는다', async () => {
+  const slow = deferred<Awaited<ReturnType<typeof service.list>>>();
+  service.list.mockResolvedValueOnce({ ...data, requests: [request], nextCursor: 'page-2' })
+    .mockResolvedValueOnce({ ...data, requests: [{ ...request, id: 'a2' }], nextCursor: 'page-3' })
+    .mockReturnValueOnce(slow.promise);
+  render(<TeamExpenseRequestPage />);
+  fireEvent.change(await screen.findByRole('searchbox', { name: '내역 팀 검색' }), { target: { value: 'B팀' } });
+  expect(screen.queryByText('해당 조건의 경비 신청이 없습니다.')).not.toBeInTheDocument();
+  await waitFor(() => expect(service.list).toHaveBeenCalledTimes(3));
+  expect(screen.getByText(/남은 내역 검색 중/)).toBeInTheDocument();
+  await act(async () => slow.resolve({ ...data, requests: [{ ...request, id: 'b', description: '다음 팀 식대', chargeToTeamName: 'B팀' }], nextCursor: null }));
+  expect(await screen.findByText('다음 팀 식대')).toBeInTheDocument();
+  expect(screen.queryByText('점심 식대')).not.toBeInTheDocument();
+});
+
+test('상태 필터로 전체 검색 중 실패하면 빈 결과로 단정하지 않고 같은 페이지부터 재시도한다', async () => {
+  service.list.mockResolvedValueOnce({ ...data, requests: [request], nextCursor: 'page-2' })
+    .mockRejectedValueOnce(new Error('추가 검색 실패'))
+    .mockResolvedValueOnce({ ...data, requests: [{ ...request, id: 'b', description: '다음 승인', status: 'approved' }], nextCursor: null });
+  render(<TeamExpenseRequestPage />);
+  fireEvent.change(await screen.findByLabelText('상태'), { target: { value: 'approved' } });
+  expect(await screen.findByRole('alert')).toHaveTextContent('추가 검색 실패');
+  expect(screen.queryByText('해당 조건의 경비 신청이 없습니다.')).not.toBeInTheDocument();
+  expect(service.list).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', { name: '남은 내역 다시 검색' }));
+  expect(await screen.findByText('다음 승인')).toBeInTheDocument();
+  expect(service.list.mock.calls[1][1]).toBe('page-2');
+  expect(service.list.mock.calls[2][1]).toBe('page-2');
+});
+
+test('관리자 팀 필터의 이전 월 추가 응답이 새 월 검색 결과를 덮어쓰지 않는다', async () => {
+  const oldPage = deferred<Awaited<ReturnType<typeof service.list>>>();
+  const month = { ...data, canReview: true };
+  service.list.mockResolvedValueOnce({ ...month, requests: [request], nextCursor: 'previous-page' })
+    .mockReturnValueOnce(oldPage.promise)
+    .mockResolvedValueOnce({ ...month, requests: [{ ...request, teamId: 'team-b', description: '새 월 식대' }] });
+  render(<TeamExpenseRequestPage />);
+  fireEvent.change(await screen.findByLabelText('팀 필터'), { target: { value: 'team-b' } });
+  await waitFor(() => expect(service.list).toHaveBeenCalledTimes(2));
+  fireEvent.change(screen.getByLabelText('조회 월'), { target: { value: '2025-03' } });
+  expect(await screen.findByText('새 월 식대')).toBeInTheDocument();
+  await act(async () => oldPage.resolve({ ...month, requests: [{ ...request, teamId: 'team-b', description: '지난달 식대' }] }));
+  expect(screen.getByText('새 월 식대')).toBeInTheDocument();
+  expect(screen.queryByText('지난달 식대')).not.toBeInTheDocument();
+});
+
 test('추가 조회 실패를 재시도하고 같은 신청을 중복 표시하지 않는다', async () => {
   service.list.mockResolvedValueOnce({ ...data, requests: [request], nextCursor: 'request-a' }).mockRejectedValueOnce(new Error('추가 조회 실패')).mockResolvedValueOnce({ ...data, requests: [request, { ...request, id: 'request-b', description: '다음 신청' }], nextCursor: null });
   render(<TeamExpenseRequestPage />);
