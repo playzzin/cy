@@ -8,7 +8,7 @@ export interface SystemCollectionConfig {
 }
 
 export const SYSTEM_COLLECTIONS: SystemCollectionConfig[] = [
-    { id: 'companies', label: '회사/발주사/임대사 (Companies)', description: '시공사, 협력사, 발주사(원청), 임대사 통합 거래처 정보', source: 'firestore' },
+    { id: 'companies', label: '회사/건설사/임대사 (Companies)', description: '시공사, 협력사, 건설사(원청), 임대사 통합 거래처 정보', source: 'firestore' },
     { id: 'teams', label: '팀 (Teams)', description: '작업 팀 및 반장 정보', source: 'firestore' },
     { id: 'workers', label: '작업자 (Workers)', description: '등록된 건설 작업자 목록', source: 'firestore' },
     { id: 'office_staff', label: '사무실 직원 (Office Staff)', description: '사무실 직원 개인정보, 급여, 계좌, 계정 연동 정보', source: 'firestore' },
@@ -49,8 +49,8 @@ export const SYSTEM_COLLECTIONS: SystemCollectionConfig[] = [
     { id: 'support_cancellation_logs', label: '지원 처리내역 (Support Close Logs)', description: '차량/카드/숙소 사용취소·만료·정지 처리 이력', source: 'firestore' },
     { id: 'support_write_operations', label: '지원 저장 작업 로그 (Support Write Operations)', description: '지원자산 저장 작업의 성공·실패, operationId, 영향 문서 추적 로그', source: 'firestore' },
     { id: 'team_expense_claims', label: '후청구 내역 (Team Expense Claims)', description: '실제 후청구 저장 컬렉션. team_expense_ledgers는 기존 정책 명칭으로만 유지한다.', source: 'firestore' },
-    { id: 'support_client_site_allocations', label: '발주사 현장 배분 (Client Site Allocations)', description: '발주사/현장별 지원 정산 차액 배분 및 사무실 수입 라인', source: 'firestore' },
-    { id: 'progress_claims', label: '기성관리 (Progress Claims)', description: '발주사별 계약, 기성 대장, 청구서 및 바이백 관리 데이터', source: 'firestore' },
+    { id: 'support_client_site_allocations', label: '건설사 현장 배분 (Client Site Allocations)', description: '건설사/현장별 지원 정산 차액 배분 및 사무실 수입 라인', source: 'firestore' },
+    { id: 'progress_claims', label: '기성관리 (Progress Claims)', description: '건설사별 계약, 기성 대장, 청구서 및 바이백 관리 데이터', source: 'firestore' },
     { id: 'material_logs', label: '자재관리 로그 (Material Logs)', description: '자재 마스터/입고/출고 저장·수정·삭제 변경 이력', source: 'firestore' },
     { id: 'workbook_ledger_logs', label: '매입매출 장부 로그 (Workbook Ledger Logs)', description: '매입매출 장부 등록·수정·삭제 변경 이력', source: 'firestore' },
     { id: 'accommodations', label: '숙소 (Accommodations)', description: '작업자 숙소 정보', source: 'firestore' },
@@ -59,7 +59,7 @@ export const SYSTEM_COLLECTIONS: SystemCollectionConfig[] = [
     { id: 'accommodation_billing_logs', label: '숙소 청구 로그 (Accommodation Bill Logs)', description: '숙소 청구서 저장·수정·삭제 변경 이력', source: 'firestore' },
     { id: 'accommodation_billing_documents', label: '숙소 청구서 (A-Bills)', description: '월별 숙소비 청구 문서', source: 'firestore' },
     { id: 'accommodation_billing_line_items', label: '숙소 청구 항목 (A-Lines)', description: '숙소 청구서 상세 항목', source: 'firestore' },
-    { id: 'positions', label: '직책 (Positions)', description: '내부 직책과 발주사/임대사/소개소 메뉴 권한 설정', source: 'firestore' },
+    { id: 'positions', label: '직책 (Positions)', description: '내부 직책과 건설사/임대사/소개소 메뉴 권한 설정', source: 'firestore' },
     { id: 'menus', label: '메뉴 (Menus)', description: '사이드바 메뉴 구조 및 설정', source: 'firestore' },
     { id: 'menu_configs', label: '메뉴 설정 (Menu Configs)', description: '동적 메뉴 설정 데이터', source: 'firestore' },
     { id: 'settings', label: '환경 설정 (Settings)', description: '전역 시스템 설정', source: 'firestore' },

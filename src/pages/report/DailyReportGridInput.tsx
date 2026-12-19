@@ -448,7 +448,7 @@ const DailyReportTable: React.FC<{
     const ledgerSiteType = selectedSiteSnapshot.siteType;
     const ledgerPaymentMethod = selectedSiteSnapshot.paymentType;
     const siteSnapshotDisplayItems = [
-        { label: '발주', title: '발주사', value: selectedSiteSnapshot.clientCompanyName },
+        { label: '건설사', title: '건설사', value: selectedSiteSnapshot.clientCompanyName },
         { label: '시공', title: '시공사', value: selectedSiteSnapshot.constructorCompanyName },
         { label: '협력', title: '협력사', value: selectedSiteSnapshot.partnerName },
         { label: '책임자', title: '현장책임자', value: ledgerSiteManagerName },

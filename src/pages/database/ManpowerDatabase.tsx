@@ -260,7 +260,7 @@ function IntegratedDatabase() {
 
     const handleRebuildManDays = async () => {
         const ok = window.confirm(
-            '출력일보 전체를 기준으로 작업자/팀/현장/발주사/시공사/협력사 누적공수를 다시 계산합니다.\n기존 누적공수 값은 정확한 계산값으로 덮어씁니다. 계속할까요?'
+            '출력일보 전체를 기준으로 작업자/팀/현장/건설사/시공사/협력사 누적공수를 다시 계산합니다.\n기존 누적공수 값은 정확한 계산값으로 덮어씁니다. 계속할까요?'
         );
         if (!ok) return;
 
@@ -272,7 +272,7 @@ function IntegratedDatabase() {
                 `누적공수 재계산 완료\n` +
                 `일보 ${result.reportsProcessed}건 기준\n` +
                 `작업자 ${result.workersUpdated}명, 팀 ${result.teamsUpdated}개, 현장 ${result.sitesUpdated}곳, 회사 ${result.companiesUpdated}개 반영\n` +
-                `발주사 미연결 일보 ${result.reportsWithoutClientCompany}건, 시공사 미연결 일보 ${result.reportsWithoutConstructorCompany}건, 협력사 미연결 일보 ${result.reportsWithoutPartnerCompany}건`
+                `건설사 미연결 일보 ${result.reportsWithoutClientCompany}건, 시공사 미연결 일보 ${result.reportsWithoutConstructorCompany}건, 협력사 미연결 일보 ${result.reportsWithoutPartnerCompany}건`
             );
         } catch (error) {
             console.error('Failed to rebuild cumulative man-days:', error);
@@ -643,7 +643,7 @@ function IntegratedDatabase() {
         {
             id: 'companies',
             label: '회사 목록',
-            description: '시공사, 협력사, 발주사와 임대사 정보를 통합 관리합니다.',
+            description: '시공사, 협력사, 건설사와 임대사 정보를 통합 관리합니다.',
             badge: `${stats.companies.total}개사`,
             icon: faBuilding,
             iconClassName: 'bg-orange-50 text-orange-600',
@@ -836,7 +836,7 @@ function IntegratedDatabase() {
                                     {renderIssueCard('noIdCardWorkers', '신분증 미등록', issues.noIdCardWorkers.length, faIdBadge, 'text-orange-500')}
                                     {renderIssueCard('noAccountWorkers', '계좌 미등록', issues.noAccountWorkers.length, faCreditCard, 'text-amber-600')}
                                     {renderIssueCard('unassignedSites', '미배정 현장', issues.unassignedSites.length, faBuilding, 'text-rose-500', '곳')}
-                                    {renderIssueCard('unassignedBuilders', '미배정 발주사', issues.unassignedBuilders.length, faBuilding, 'text-orange-500', '개')}
+                                    {renderIssueCard('unassignedBuilders', '미배정 건설사', issues.unassignedBuilders.length, faBuilding, 'text-orange-500', '개')}
                                     {renderIssueCard('unassignedTeamLeaders', '미배정 팀장', issues.unassignedTeamLeaders.length, faUserSlash, 'text-rose-600')}
                                     {renderIssueCard('isolatedWorkers', '고립된 작업자', issues.isolatedWorkers.length, faLink, 'text-slate-600')}
                                     {renderIssueCard('duplicateWorkers', '중복 데이터', issues.duplicateWorkers.length, faUsers, 'text-purple-600', '건')}
@@ -869,7 +869,7 @@ function IntegratedDatabase() {
                                                 {expandedIssue === 'noIdCardWorkers' && '신분증 미등록 작업자 목록'}
                                                 {expandedIssue === 'noAccountWorkers' && '계좌번호 누락 작업자 목록'}
                                                 {expandedIssue === 'unassignedSites' && '담당 팀이 없는 현장 목록'}
-                                                {expandedIssue === 'unassignedBuilders' && '담당 현장이 없는 발주사 목록'}
+                                                {expandedIssue === 'unassignedBuilders' && '담당 현장이 없는 건설사 목록'}
                                                 {expandedIssue === 'unassignedTeamLeaders' && '직책이 팀장이지만 팀을 맡고 있지 않은 인원'}
                                                 {expandedIssue === 'isolatedWorkers' && '팀, 현장, 회사 어디에도 소속되지 않은 작업자'}
                                                 {expandedIssue === 'duplicateWorkers' && '중복 의심 데이터 (주민번호/연락처)'}

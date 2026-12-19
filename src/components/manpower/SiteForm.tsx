@@ -225,7 +225,7 @@ const SiteForm: React.FC<SiteFormProps> = ({ initialData, teams, companies, onSa
         });
     }, [currentSite.responsibleTeamId, teams, companyOptions, isCompanyTouched, isPartnerTouched]);
 
-    // Auto-select Client (발주사/건설사) based on selected Constructor (시공사)
+    // Auto-select Client (건설사) based on selected Constructor (시공사)
     useEffect(() => {
         const rawConstructorId = currentSite.companyId ? String(currentSite.companyId).trim() : '';
         if (!rawConstructorId) return;
@@ -325,7 +325,7 @@ const SiteForm: React.FC<SiteFormProps> = ({ initialData, teams, companies, onSa
 
     // ... (rest of code) ...
 
-    // Client (발주사)
+    // Client (건설사)
 
     const getErrorMessage = (error: unknown): string => {
         if (error instanceof Error) return error.message;
@@ -457,7 +457,7 @@ const SiteForm: React.FC<SiteFormProps> = ({ initialData, teams, companies, onSa
                 siteManagerId: siteManager?.id ?? null,
                 siteManagerName: siteManager?.name ?? null,
                 companyName: constructor ? constructor.name : null, // 시공사 (Constructor)
-                clientCompanyName: client ? client.name : null, // 발주사 (Client)
+                clientCompanyName: client ? client.name : null, // 건설사 (Client)
                 partnerName: partner ? partner.name : null, // 협력사 (Partner)
             };
 
@@ -874,7 +874,7 @@ const SiteForm: React.FC<SiteFormProps> = ({ initialData, teams, companies, onSa
                         {/* Row 3: Client (Searchable) */}
                         <div className="col-span-12 grid grid-cols-12 relative">
                             <div className="col-span-3 md:col-span-2 bg-slate-50 flex items-center px-4 py-3 font-semibold text-slate-700 border-r border-slate-200">
-                                발주사 (Client)
+                                건설사 (Client)
                             </div>
                             <div className="col-span-9 md:col-span-10 p-2">
                                 <div className="relative group">
@@ -885,7 +885,7 @@ const SiteForm: React.FC<SiteFormProps> = ({ initialData, teams, companies, onSa
                                         <div className="flex items-center gap-2 overflow-hidden">
                                             <FontAwesomeIcon icon={faBuilding} className={currentSite.clientCompanyId ? 'text-brand-500' : 'text-slate-300'} />
                                             <span className={`font-bold truncate ${currentSite.clientCompanyId ? 'text-slate-800' : 'text-slate-400'}`}>
-                                                {companyOptions.find(c => c.id === currentSite.clientCompanyId)?.name || '발주사명을 입력하거나 선택하세요...'}
+                                                {companyOptions.find(c => c.id === currentSite.clientCompanyId)?.name || '건설사명을 입력하거나 선택하세요...'}
                                             </span>
                                         </div>
                                         <FontAwesomeIcon icon={isClientMenuOpen ? faChevronDown : faChevronRight} className={`text-xs transition-transform duration-300 ${isClientMenuOpen ? 'rotate-180 text-brand-500' : 'text-slate-300'}`} />
@@ -915,7 +915,7 @@ const SiteForm: React.FC<SiteFormProps> = ({ initialData, teams, companies, onSa
                                                                     setClientSearch('');
                                                                 }
                                                             }}
-                                                            placeholder="발주사명 검색 (예: 현대, 삼성...)"
+                                                            placeholder="건설사명 검색 (예: 현대, 삼성...)"
                                                             className="w-full pl-9 pr-4 py-2 text-sm border-2 border-slate-100 rounded-lg focus:border-brand-400 focus:ring-0 font-bold"
                                                         />
                                                     </div>

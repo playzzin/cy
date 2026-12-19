@@ -27,7 +27,7 @@ const SITE_COLUMNS = [
     { key: 'address', label: '주소' },
     { key: 'responsibleTeamName', label: '담당팀' },
     { key: 'siteManagerName', label: '현장책임자' },
-    { key: 'clientCompanyName', label: '발주사' },
+    { key: 'clientCompanyName', label: '건설사' },
     { key: 'companyName', label: '시공사' },
     { key: 'partnerName', label: '협력사' },
     { key: 'siteType', label: '현장구분' },
@@ -793,7 +793,7 @@ const SiteDatabase: React.FC<SiteDatabaseProps> = ({ hideHeader = false, highlig
                                                                         }}
                                                                         className="border rounded px-2 py-1 w-full text-sm"
                                                                     >
-                                                                        <option value="">발주사 선택</option>
+                                                                        <option value="">건설사 선택</option>
                                                                         {companiesSortedByName
                                                                             .filter(c => {
                                                                                 const type = String(c.type ?? '').trim();

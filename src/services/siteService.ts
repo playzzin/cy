@@ -37,7 +37,7 @@ export const siteService = {
         clearSiteListCache();
         await logDatabaseChange('created', 'site', null, snapshotRecord(id, site as Record<string, unknown>), 'siteService.addSite');
 
-        // Sync: Add Site ID to Client Company (발주사) if selected
+        // Sync: Add Site ID to Client Company (건설사) if selected
         if (site.clientCompanyId) {
             try {
                 const clientCompanyRef = doc(db, 'companies', site.clientCompanyId);

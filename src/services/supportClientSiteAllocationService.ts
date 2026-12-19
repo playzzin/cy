@@ -103,7 +103,7 @@ const syncOfficeIncomeTransactions = async (
                 category: 'SITE_PAYBACK',
                 subCategory: '지원정산 차액 배분',
                 amount: toFiniteNumber(line.amount),
-                description: `${allocation.yearMonth} ${allocation.clientCompanyName || '발주사'} / ${allocation.siteName || '현장'} 차액 배분 - ${line.targetName || '사무실 수입'}`,
+                description: `${allocation.yearMonth} ${allocation.clientCompanyName || '건설사'} / ${allocation.siteName || '현장'} 차액 배분 - ${line.targetName || '사무실 수입'}`,
                 relatedSiteId: allocation.siteId || allocation.siteKey,
                 relatedYearMonth: allocation.yearMonth,
                 source: 'support_client_site_allocation',

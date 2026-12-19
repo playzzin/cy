@@ -443,7 +443,7 @@ const SiteImportModal: React.FC<SiteImportModalProps> = ({ sites, onClose, onImp
                             aria-label="현장 데이터 검색"
                             value={searchTerm}
                             onChange={setSearchTerm}
-                            placeholder="현장명, 발주사, 담당팀 검색"
+                            placeholder="현장명, 건설사, 담당팀 검색"
                             className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-8 pr-3 text-xs font-semibold text-slate-700 outline-none transition-all placeholder:text-slate-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
                             autoFocus
                         />
@@ -509,7 +509,7 @@ const SiteImportModal: React.FC<SiteImportModalProps> = ({ sites, onClose, onImp
                                         />
                                     </th>
                                     <th className="px-3 py-2 text-left font-black text-slate-500">현장명</th>
-                                    <th className="px-3 py-2 text-left font-black text-slate-500 w-28">발주사(공급받는자)</th>
+                                    <th className="px-3 py-2 text-left font-black text-slate-500 w-28">건설사(공급받는자)</th>
                                     <th className="px-3 py-2 text-center font-black text-slate-500 w-16">현장구분</th>
                                     <th className="px-3 py-2 text-center font-black text-slate-500 w-16">결제구분</th>
                                     <th className="px-3 py-2 text-left font-black text-slate-500 w-20">현장담당팀</th>

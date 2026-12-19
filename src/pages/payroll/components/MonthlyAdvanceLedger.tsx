@@ -2207,11 +2207,11 @@ const MonthlyAdvanceLedger = React.forwardRef(function MonthlyAdvanceLedger({
                                                 <tr className="bg-slate-50">
                                                     <td colSpan={totalColumnCount} className="border border-slate-300 px-2 py-1.5 text-[13px] text-slate-700">
                                                         {laborGroupSummaries.length > 0
-                                                            ? `기준그룹(노무현장+발주사): ${laborGroupSummaries
+                                                            ? `기준그룹(노무현장+건설사): ${laborGroupSummaries
                                                                 .map((summary) => `${summary.siteName}/${summary.clientLabel} · ${formatManDay(summary.manDay)}공수 · ${resolveCategoryLabel(summary.category)}`)
                                                                 .join(' | ')}`
-                                                            : '기준그룹(노무현장+발주사) 정보가 없습니다.'}
-                                                        {hasUnknownClient ? ' [발주사 미지정 데이터 포함: 그룹 기준 확인 필요]' : ''}
+                                                            : '기준그룹(노무현장+건설사) 정보가 없습니다.'}
+                                                        {hasUnknownClient ? ' [건설사 미지정 데이터 포함: 그룹 기준 확인 필요]' : ''}
                                                     </td>
                                                 </tr>
                                             )}

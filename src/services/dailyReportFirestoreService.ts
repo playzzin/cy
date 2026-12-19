@@ -116,7 +116,7 @@ export const dailyReportFirestoreService = {
     },
 
     /**
-     * 발주사 포털은 회사 ID 조건을 포함한 쿼리만 사용한다.
+     * 건설사 포털은 회사 ID 조건을 포함한 쿼리만 사용한다.
      * 날짜는 서비스 계층에서 추가로 좁혀, 보안 규칙이 회사 범위를 증명할 수 있게 한다.
      */
     async getReportsByClientCompany(companyId: string): Promise<DailyReportZod[]> {

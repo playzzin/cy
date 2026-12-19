@@ -420,7 +420,7 @@ export const taxInvoiceListService = {
 
     /**
      * 해당 월 출력일보 저장값 기준 공수 합산.
-     * 공급받는자는 현재 현장 마스터의 발주사명을 우선 사용합니다.
+     * 공급받는자는 현재 현장 마스터의 건설사명을 우선 사용합니다.
      */
     async fetchMonthlySiteData(yearMonth: string): Promise<SiteWorkSummary[]> {
         const [year, month] = yearMonth.split('-');

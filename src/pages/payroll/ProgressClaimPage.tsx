@@ -573,7 +573,7 @@ const getProgressItemBucket = (
 };
 
 const getProgressClientName = (site: Site): string =>
-    getProgressDisplayText(site.clientCompanyName, site.companyName, site.constructorCompanyName, site.partnerName, '발주사 미지정');
+    getProgressDisplayText(site.clientCompanyName, site.companyName, site.constructorCompanyName, site.partnerName, '건설사 미지정');
 
 const getProgressClientKey = (site: Site): string =>
     normalizeSiteId(site.clientCompanyId) || `client:${getProgressClientName(site)}`;
@@ -3919,9 +3919,9 @@ const ProgressClaimPage: React.FC<ProgressClaimPageProps> = ({ mode = 'full' }) 
                     />
                 </label>
                 <label>
-                    <span className="text-xs font-black text-slate-500">발주사 선택</span>
+                    <span className="text-xs font-black text-slate-500">건설사 선택</span>
                     <select
-                        aria-label="발주사 선택"
+                        aria-label="건설사 선택"
                         value={selectedClientGroup?.key || ''}
                         onChange={(event) => requestClientChange(event.target.value)}
                         className={`${selectInputClass} mt-1`}
@@ -3932,7 +3932,7 @@ const ProgressClaimPage: React.FC<ProgressClaimPageProps> = ({ mode = 'full' }) 
                                 {group.clientName} ({group.sites.length}개)
                             </option>
                         ))}
-                        {siteClientGroups.length === 0 && <option value="">발주사 없음</option>}
+                        {siteClientGroups.length === 0 && <option value="">건설사 없음</option>}
                     </select>
                 </label>
                 <label>
@@ -4147,12 +4147,12 @@ const ProgressClaimPage: React.FC<ProgressClaimPageProps> = ({ mode = 'full' }) 
                 <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                         <div>
-                            <h3 className="text-base font-black text-slate-950">선택 발주사 현장별 기성 비교</h3>
-                            <p className="mt-1 text-sm text-slate-500">{selectedOverviewClientGroup?.clientName || '전체 발주사'} · 금회기성 상위 현장</p>
+                            <h3 className="text-base font-black text-slate-950">선택 건설사 현장별 기성 비교</h3>
+                            <p className="mt-1 text-sm text-slate-500">{selectedOverviewClientGroup?.clientName || '전체 건설사'} · 금회기성 상위 현장</p>
                         </div>
                         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
                             <select
-                                aria-label="현장별 기성 비교 발주사 선택"
+                                aria-label="현장별 기성 비교 건설사 선택"
                                 value={selectedOverviewClientGroup?.key || ''}
                                 onChange={(event) => setSelectedOverviewClientKey(event.target.value)}
                                 className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-700 outline-none focus:border-indigo-400 focus:ring-1 focus:ring-indigo-100 sm:w-64"
@@ -4163,7 +4163,7 @@ const ProgressClaimPage: React.FC<ProgressClaimPageProps> = ({ mode = 'full' }) 
                                         {group.clientName}
                                     </option>
                                 ))}
-                                {overviewClientGroups.length === 0 && <option value="">발주사 없음</option>}
+                                {overviewClientGroups.length === 0 && <option value="">건설사 없음</option>}
                             </select>
                             <span className="rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1 text-xs font-black text-emerald-700">
                                 {selectedClientSiteChartRows.length}개 현장
@@ -4211,14 +4211,14 @@ const ProgressClaimPage: React.FC<ProgressClaimPageProps> = ({ mode = 'full' }) 
                 <div className="rounded-lg border border-slate-200 bg-white shadow-sm xl:col-span-2">
                     <div className="flex flex-col gap-3 border-b border-slate-100 p-4 lg:flex-row lg:items-start lg:justify-between">
                         <div>
-                            <h3 className="text-base font-black text-slate-950">발주사 현장별 월별 기성현황</h3>
+                            <h3 className="text-base font-black text-slate-950">건설사 현장별 월별 기성현황</h3>
                             <p className="mt-1 text-sm text-slate-500">
-                                {selectedOverviewClientGroup?.clientName || '발주사 미선택'} · 현장별 월별 금회·누계·잔여기성·공정률
+                                {selectedOverviewClientGroup?.clientName || '건설사 미선택'} · 현장별 월별 금회·누계·잔여기성·공정률
                             </p>
                         </div>
                         <div className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto lg:items-center">
                             <select
-                                aria-label="발주사 현장별 월별 기성현황 발주사 선택"
+                                aria-label="건설사 현장별 월별 기성현황 건설사 선택"
                                 value={selectedOverviewClientGroup?.key || ''}
                                 onChange={(event) => setSelectedOverviewClientKey(event.target.value)}
                                 className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-700 outline-none focus:border-indigo-400 focus:ring-1 focus:ring-indigo-100 sm:w-72"
@@ -4229,7 +4229,7 @@ const ProgressClaimPage: React.FC<ProgressClaimPageProps> = ({ mode = 'full' }) 
                                         {group.clientName} ({group.rows.length}개 현장)
                                     </option>
                                 ))}
-                                {overviewClientGroups.length === 0 && <option value="">발주사 없음</option>}
+                                {overviewClientGroups.length === 0 && <option value="">건설사 없음</option>}
                             </select>
                             <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black text-slate-600">
                                 {selectedClientSiteMonthlyRows.length}행
@@ -4291,7 +4291,7 @@ const ProgressClaimPage: React.FC<ProgressClaimPageProps> = ({ mode = 'full' }) 
                                 {selectedClientSiteMonthlyRows.length === 0 && (
                                     <tr>
                                         <td colSpan={9} className="px-4 py-10 text-center font-bold text-slate-400">
-                                            선택한 발주사의 월별 현장 기성자료가 없습니다.
+                                            선택한 건설사의 월별 현장 기성자료가 없습니다.
                                         </td>
                                     </tr>
                                 )}
@@ -4315,13 +4315,13 @@ const ProgressClaimPage: React.FC<ProgressClaimPageProps> = ({ mode = 'full' }) 
                 {renderProgressDashboardCharts()}
                 <ProgressSection
                     title="월별 기성현황"
-                    description="발주사를 좌측 메뉴에서 선택하고, 계약·전회·금회·누계·잔여·공수를 우측 테이블로 확인합니다."
+                    description="건설사를 좌측 메뉴에서 선택하고, 계약·전회·금회·누계·잔여·공수를 우측 테이블로 확인합니다."
                     action={(
                         <>
                             <input
                                 value={searchTerm}
                                 onChange={(event) => setSearchTerm(event.target.value)}
-                                placeholder="발주사, 현장, 담당팀 검색"
+                                placeholder="건설사, 현장, 담당팀 검색"
                                 className="w-72 rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-indigo-400 focus:ring-1 focus:ring-indigo-100"
                             />
                             <button
@@ -4338,7 +4338,7 @@ const ProgressClaimPage: React.FC<ProgressClaimPageProps> = ({ mode = 'full' }) 
                     <div className="grid gap-4 p-4 xl:grid-cols-[320px_minmax(0,1fr)]">
                         <aside className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
                             <div className="border-b border-slate-200 bg-slate-900 px-4 py-3 text-white">
-                                <div className="text-sm font-black">발주사</div>
+                                <div className="text-sm font-black">건설사</div>
                                 <div className="mt-1 text-xs text-slate-300">{overviewClientGroups.length}개 그룹</div>
                             </div>
                             <div className="max-h-[680px] space-y-2 overflow-y-auto p-2">
@@ -4366,7 +4366,7 @@ const ProgressClaimPage: React.FC<ProgressClaimPageProps> = ({ mode = 'full' }) 
                                 })}
                                 {overviewClientGroups.length === 0 && (
                                     <div className="rounded-lg border border-dashed border-slate-200 bg-white px-3 py-10 text-center text-sm font-bold text-slate-400">
-                                        표시할 발주사가 없습니다.
+                                        표시할 건설사가 없습니다.
                                     </div>
                                 )}
                             </div>
@@ -4379,7 +4379,7 @@ const ProgressClaimPage: React.FC<ProgressClaimPageProps> = ({ mode = 'full' }) 
                                         <div className="flex flex-col gap-2 border-b border-slate-100 px-4 py-3 md:flex-row md:items-center md:justify-between">
                                             <div>
                                                 <h3 className="text-lg font-black text-slate-950">{activeGroup.clientName}</h3>
-                                                <p className="mt-1 text-sm text-slate-500">발주사 합계와 현장별 기성 흐름입니다.</p>
+                                                <p className="mt-1 text-sm text-slate-500">건설사 합계와 현장별 기성 흐름입니다.</p>
                                             </div>
                                             <span className="rounded-full border border-indigo-100 bg-indigo-50 px-3 py-1 text-xs font-black text-indigo-700">
                                                 현장 {activeGroup.rows.length}개
@@ -5249,7 +5249,7 @@ const ProgressClaimPage: React.FC<ProgressClaimPageProps> = ({ mode = 'full' }) 
                 <ProgressSection title="선택 현장 기본정보">
                     <div className="grid gap-3 p-4 text-sm md:grid-cols-3">
                         <div><span className="font-bold text-slate-500">현장명</span><div className="mt-1 font-black text-slate-900">{selectedSite.name || '-'}</div></div>
-                        <div><span className="font-bold text-slate-500">발주사/수신</span><div className="mt-1 font-black text-slate-900">{selectedSite.clientCompanyName || '-'}</div></div>
+                        <div><span className="font-bold text-slate-500">건설사/수신</span><div className="mt-1 font-black text-slate-900">{selectedSite.clientCompanyName || '-'}</div></div>
                         <div><span className="font-bold text-slate-500">시공사</span><div className="mt-1 font-black text-slate-900">{selectedSite.companyName || selectedSite.constructorCompanyName || '-'}</div></div>
                         <div><span className="font-bold text-slate-500">담당팀</span><div className="mt-1 font-black text-slate-900">{selectedSite.responsibleTeamName || '-'}</div></div>
                         <div><span className="font-bold text-slate-500">현장책임자</span><div className="mt-1 font-black text-slate-900">{selectedSite.siteManagerName || '-'}</div></div>

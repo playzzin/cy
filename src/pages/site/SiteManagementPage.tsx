@@ -697,7 +697,7 @@ const SiteDetailModal: React.FC<SiteDetailModalProps> = ({ site, onClose }) => {
                                             <dd className="text-sm font-medium text-slate-300">{site.responsibleTeamName || '-'}</dd>
                                             <dt className="text-sm text-slate-500">시공사</dt>
                                             <dd className="text-sm font-medium text-slate-300">{getContractorDisplayName(site)}</dd>
-                                            <dt className="text-sm text-slate-500">발주사</dt>
+                                            <dt className="text-sm text-slate-500">건설사</dt>
                                             <dd className="text-sm font-medium text-slate-300">{site.clientCompanyName || '-'}</dd>
                                         </dl>
                                     </div>

@@ -8,7 +8,7 @@ const PRIMARY_ACCOUNT_DOCUMENT_ID = 'primary_account';
 export const PRIMARY_ACCOUNT_PAGES = [
     { id: 'labor-cost-statement-generator', label: '노무비 지급명세서 생성기', path: '/payroll/labor-cost-statement-generator', useCommon: true },
     { id: 'monthly-wage', label: '월급제 · 국민은행 이체', path: '/payroll/monthly-wage', useCommon: true },
-    { id: 'client-site-labor', label: '건설사별 발주사/현장 노임명세서', path: '/payroll/client-site-labor', useCommon: true },
+    { id: 'client-site-labor', label: '시공사별 건설사/현장 노임명세서', path: '/payroll/client-site-labor', useCommon: true },
     { id: 'support-team', label: '외부지원간곳', path: '/payroll/support-team', useCommon: false },
     { id: 'support-team-incoming', label: '외부지원온곳', path: '/payroll/support-team-incoming', useCommon: false },
     { id: 'support-team-internal', label: '내부지원간곳', path: '/payroll/support-team-internal', useCommon: false },

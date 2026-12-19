@@ -637,14 +637,14 @@ const enrichRows = (
         .filter((row) => !row.isEmptyReport && safeNumber(row.manDay) > 0)
         .map((row, index) => {
             const master = workerMap.get(text(row.workerId)) || workerMap.get(normalizeKey(row.workerName));
-            const constructionCompanyName = text(row.constructorCompanyName, '건설사 미지정');
+            const constructionCompanyName = text(row.constructorCompanyName, '시공사 미지정');
             const constructionCompanyKey = buildIdentityKey(
                 'construction-company',
                 row.constructorCompanyId,
                 constructionCompanyName,
                 `construction-company-${index}`
             );
-            const clientCompanyName = text(row.companyName, '발주사 미지정');
+            const clientCompanyName = text(row.companyName, '건설사 미지정');
             const clientCompanyKey = buildIdentityKey(
                 'client-company',
                 row.companyId,
@@ -838,7 +838,7 @@ const buildSummaries = (rows: EnrichedWorkerRow[]): ConstructionCompanySummary[]
                         key: clientKey,
                         constructionCompanyKey: constructionCompany.key,
                         constructionCompanyName: constructionCompany.constructionCompanyName,
-                        clientCompanyName: clientSites[0]?.clientCompanyName || '발주사 미지정',
+                        clientCompanyName: clientSites[0]?.clientCompanyName || '건설사 미지정',
                         siteCount: clientSites.length,
                         workerCount: clientWorkerKeys.size,
                         totalManDay: clientSites.reduce((sum, site) => sum + site.totalManDay, 0),
@@ -1097,7 +1097,7 @@ const SiteLaborStatementPreview: React.FC<{
                         정산 주체: <span className="border-b-2 border-slate-300 px-2 text-slate-900">{targetTitle}</span>
                     </p>
                     <p className="text-sm font-bold text-slate-600">
-                        발주사: <span className="border-b-2 border-slate-300 px-2 text-slate-900">{preview.clientCompanyName}</span>
+                        건설사: <span className="border-b-2 border-slate-300 px-2 text-slate-900">{preview.clientCompanyName}</span>
                     </p>
                     <p className="text-sm font-bold text-slate-600">
                         담당/작업팀: <span className="border-b-2 border-slate-300 px-2 text-slate-900">{preview.responsibleTeamNames} / {preview.sourceTeamNames}</span>
@@ -1293,7 +1293,7 @@ const ProgressClaimInvoicePreview: React.FC<{
                     <div className="mt-3 grid gap-2 text-xs font-bold text-slate-600 sm:grid-cols-2">
                         <div><span className="text-slate-400">현장</span><div className="mt-1 text-slate-900">{site.siteName}</div></div>
                         <div><span className="text-slate-400">발주처</span><div className="mt-1 text-slate-900">{site.clientCompanyName || '-'}</div></div>
-                        <div><span className="text-slate-400">건설사</span><div className="mt-1 text-slate-900">{site.constructionCompanyName || '-'}</div></div>
+                        <div><span className="text-slate-400">시공사</span><div className="mt-1 text-slate-900">{site.constructionCompanyName || '-'}</div></div>
                         <div><span className="text-slate-400">계약</span><div className="mt-1 text-slate-900">{contract?.siteName || claim.siteName || '-'}</div></div>
                     </div>
                 </div>
@@ -2109,7 +2109,7 @@ const ClientSiteLaborPage: React.FC = () => {
 
         downloadCsv(
             `client-site-labor-${selectedYearMonth}${selectedSite ? `-${selectedSite.siteName}` : ''}.csv`,
-            ['월', '일자', '건설사', '발주사', '현장', '팀', '작업자', '직책', '근태', '공수', '단가', '기본급', '수당', '세전총액', '소득세', '지방소득세', '기타공제', '총공제', '실지급', '처리상태', '비고'],
+            ['월', '일자', '시공사', '건설사', '현장', '팀', '작업자', '직책', '근태', '공수', '단가', '기본급', '수당', '세전총액', '소득세', '지방소득세', '기타공제', '총공제', '실지급', '처리상태', '비고'],
             exportRows.map(({ entry, adjustment, calculation }) => [
                 selectedYearMonth,
                 entry.date,
@@ -2148,7 +2148,7 @@ const ClientSiteLaborPage: React.FC = () => {
                             <FileText size={23} strokeWidth={2.4} />
                         </div>
                         <div className="min-w-0">
-                            <h1 className="truncate text-2xl font-black tracking-normal text-slate-900">건설사별 발주사/현장 출력/노임명세서</h1>
+                            <h1 className="truncate text-2xl font-black tracking-normal text-slate-900">시공사별 건설사/현장 출력/노임명세서</h1>
                             <p className="mt-1 text-sm font-medium text-slate-500">일보 기준 출력 인원과 노임 합계</p>
                         </div>
                     </div>
@@ -2214,7 +2214,7 @@ const ClientSiteLaborPage: React.FC = () => {
                         </span>
                     </label>
                     <label className="flex flex-col gap-1 text-xs font-bold text-slate-500">
-                        건설사
+                        시공사
                         <select
                             value={selectedConstructionCompanyKey}
                             onChange={(event) => {
@@ -2225,14 +2225,14 @@ const ClientSiteLaborPage: React.FC = () => {
                             }}
                             className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                         >
-                            <option value="">전체 건설사</option>
+                            <option value="">전체 시공사</option>
                             {constructionCompanyOptions.map((option) => (
                                 <option key={option.key} value={option.key}>{option.label}</option>
                             ))}
                         </select>
                     </label>
                     <label className="flex flex-col gap-1 text-xs font-bold text-slate-500">
-                        발주사
+                        건설사
                         <select
                             value={selectedClientCompanyKey}
                             onChange={(event) => {
@@ -2242,7 +2242,7 @@ const ClientSiteLaborPage: React.FC = () => {
                             }}
                             className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                         >
-                            <option value="">전체 발주사</option>
+                            <option value="">전체 건설사</option>
                             {clientCompanyOptions.map((option) => (
                                 <option key={option.key} value={option.key}>{option.label}</option>
                             ))}
@@ -2299,7 +2299,7 @@ const ClientSiteLaborPage: React.FC = () => {
                                 type="search"
                                 value={searchTerm}
                                 onChange={(event) => setSearchTerm(event.target.value)}
-                                placeholder="건설사, 발주사, 현장, 작업자, 팀"
+                                placeholder="시공사, 건설사, 현장, 작업자, 팀"
                                 className="h-10 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-sm font-semibold text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                             />
                         </span>
@@ -2309,8 +2309,8 @@ const ClientSiteLaborPage: React.FC = () => {
 
             <main className="flex-1 overflow-auto p-4">
                 <section className="grid grid-cols-2 gap-3 lg:grid-cols-4 2xl:grid-cols-8">
-                    <StatCard icon={<Building2 size={20} />} label="건설사" value={`${constructionCompanySummaries.length}`} tone="bg-emerald-100 text-emerald-700" />
-                    <StatCard icon={<Building2 size={20} />} label="발주사" value={`${totalClientCount}`} tone="bg-teal-100 text-teal-700" />
+                    <StatCard icon={<Building2 size={20} />} label="시공사" value={`${constructionCompanySummaries.length}`} tone="bg-emerald-100 text-emerald-700" />
+                    <StatCard icon={<Building2 size={20} />} label="건설사" value={`${totalClientCount}`} tone="bg-teal-100 text-teal-700" />
                     <StatCard icon={<MapPin size={20} />} label="현장" value={`${totalSiteCount}`} tone="bg-sky-100 text-sky-700" />
                     <StatCard icon={<UsersRound size={20} />} label="출력 인원" value={`${totalWorkerCount}`} tone="bg-indigo-100 text-indigo-700" />
                     <StatCard icon={<CalendarDays size={20} />} label="총 공수" value={formatManDay(totalManDay)} tone="bg-amber-100 text-amber-700" />
@@ -2340,11 +2340,11 @@ const ClientSiteLaborPage: React.FC = () => {
                         </div>
                         <div className="grid gap-2 sm:grid-cols-3 lg:min-w-[560px]">
                             <div className="min-w-0 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
-                                <p className="text-[11px] font-black text-slate-400">건설사</p>
+                                <p className="text-[11px] font-black text-slate-400">시공사</p>
                                 <p className="mt-0.5 truncate text-sm font-bold text-slate-800">{selectedSite?.constructionCompanyName || '전체'}</p>
                             </div>
                             <div className="min-w-0 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
-                                <p className="text-[11px] font-black text-slate-400">발주사</p>
+                                <p className="text-[11px] font-black text-slate-400">건설사</p>
                                 <p className="mt-0.5 truncate text-sm font-bold text-slate-800">{selectedSite?.clientCompanyName || '전체'}</p>
                             </div>
                             <div className="min-w-0 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2">
@@ -2360,7 +2360,7 @@ const ClientSiteLaborPage: React.FC = () => {
                         <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3">
                             <div>
                                 <h2 className="text-base font-black text-slate-900">현장 선택</h2>
-                                <p className="mt-0.5 text-xs font-medium text-slate-500">건설사 · 발주사 · 현장 순서</p>
+                                <p className="mt-0.5 text-xs font-medium text-slate-500">시공사 · 건설사 · 현장 순서</p>
                             </div>
                             <div className="flex items-center gap-2">
                                 <span className="rounded-md bg-white px-2 py-1 text-xs font-black text-slate-500 ring-1 ring-slate-200">{selectedMonthLabel}</span>
@@ -2385,10 +2385,10 @@ const ClientSiteLaborPage: React.FC = () => {
                                             <div className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100/95 px-4 py-3 backdrop-blur">
                                                 <div className="flex flex-wrap items-center justify-between gap-3">
                                                     <div className="min-w-0">
-                                                        <div className="mb-1 inline-flex rounded bg-slate-700 px-1.5 py-0.5 text-[10px] font-black text-white">건설사</div>
+                                                        <div className="mb-1 inline-flex rounded bg-slate-700 px-1.5 py-0.5 text-[10px] font-black text-white">시공사</div>
                                                         <h3 className="truncate text-sm font-black text-slate-950">{constructionCompany.constructionCompanyName}</h3>
                                                         <p className="mt-0.5 text-xs font-semibold text-slate-500">
-                                                            {constructionCompany.clientCount}개 발주사 · {constructionCompany.siteCount}개 현장
+                                                            {constructionCompany.clientCount}개 건설사 · {constructionCompany.siteCount}개 현장
                                                         </p>
                                                     </div>
                                                     <div className="grid grid-cols-2 gap-3 text-right text-xs">
@@ -2422,7 +2422,7 @@ const ClientSiteLaborPage: React.FC = () => {
                                                                         {isClientExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                                                                     </span>
                                                                     <span className="min-w-0">
-                                                                        <span className="mb-0.5 inline-flex rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black text-emerald-700">발주사</span>
+                                                                        <span className="mb-0.5 inline-flex rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black text-emerald-700">건설사</span>
                                                                         <span className="block truncate text-sm font-black text-slate-900">{client.clientCompanyName}</span>
                                                                         <span className="mt-0.5 block truncate text-xs font-semibold text-slate-500">
                                                                             {client.siteCount}개 현장 · {formatManDay(client.totalManDay)}공수
