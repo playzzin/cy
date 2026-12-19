@@ -4,11 +4,13 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { TEAM_HISTORY_LABEL, TEAM_HISTORY_PATH } from '../constants/teamWorkflowActions';
 import { invalidateTeamScopedCache } from '../services/teamScopedReadService';
-import { isRestrictedTeamLeader, teamWorkflowDestination } from '../utils/teamWorkflowPolicy';
+import { hasActiveOfficeRole, isRestrictedTeamLeader, teamWorkflowDestination } from '../utils/teamWorkflowPolicy';
 import type { UserData } from '../services/userService';
 
 const RestrictedTeamContext = createContext(false);
+const ActiveOfficeContext = createContext(false);
 export const useRestrictedTeamWorkflow = () => useContext(RestrictedTeamContext);
+export const useActiveOfficeRole = () => useContext(ActiveOfficeContext);
 export default function TeamWorkflowGate({ profile, children }: { profile: UserData | null; children: React.ReactNode }) {
     const location = useLocation();
     const [workers, setWorkers] = useState<Record<string, any>>({});
@@ -55,5 +57,9 @@ export default function TeamWorkflowGate({ profile, children }: { profile: UserD
         && new URLSearchParams(location.search).get('section') === 'work';
     if (destination === 'work' || legacyWorkSection) return <Navigate to="/manpower/team-worker-history" replace />;
     if (destination === 'blocked') return <div className="p-6"><h1 className="text-xl font-bold">팀장 조회 메뉴를 이용해 주세요</h1><p className="my-3">일보 입력·수정과 전체 인원 관리는 사무실에서 처리합니다.</p><nav aria-label="팀장 조회 메뉴" className="flex flex-wrap gap-3"><Link className="inline-flex min-h-11 items-center rounded-lg border px-4 py-2" to="/dashboard">대시보드로</Link><Link className="inline-flex min-h-11 items-center rounded-lg border px-4 py-2" to={TEAM_HISTORY_PATH}>{TEAM_HISTORY_LABEL}</Link><Link className="inline-flex min-h-11 items-center rounded-lg border px-4 py-2" to="/manpower/site-responsible-detail">현장정보 보기</Link></nav></div>;
-    return <RestrictedTeamContext.Provider value={restricted}><React.Fragment key={revision}>{children}</React.Fragment></RestrictedTeamContext.Provider>;
+    return <RestrictedTeamContext.Provider value={restricted}>
+        <ActiveOfficeContext.Provider value={hasActiveOfficeRole(profile, positions)} key={revision}>
+            {children}
+        </ActiveOfficeContext.Provider>
+    </RestrictedTeamContext.Provider>;
 }

@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useId, useRef
 import { flushSync } from 'react-dom';
 import './TeamMobileUI.css';
 
-const TeamMobileContext = createContext(false);
+const TeamMobileContext = createContext({ enabled: false, printing: false });
 export const TEAM_MOBILE_QUERY = '(max-width: 768px)';
 
 /** Presentation only. Authorization continues to come from the existing route/services. */
@@ -29,10 +29,16 @@ export function TeamMobileProvider({ enabled, children }: { enabled: boolean; ch
             else root.setAttribute('data-team-mobile', previous);
         };
     }, [enabled]);
-    return <TeamMobileContext.Provider value={enabled && !printing}>{children}</TeamMobileContext.Provider>;
+    const value = React.useMemo(() => ({ enabled, printing }), [enabled, printing]);
+    return <TeamMobileContext.Provider value={value}>{children}</TeamMobileContext.Provider>;
 }
 
-export const useTeamPresentation = () => useContext(TeamMobileContext);
+export const useTeamMenuActive = () => useContext(TeamMobileContext).enabled;
+
+export function useTeamPresentation() {
+    const { enabled, printing } = useContext(TeamMobileContext);
+    return enabled && !printing;
+}
 
 export function useTeamMobile() {
     const enabled = useTeamPresentation();

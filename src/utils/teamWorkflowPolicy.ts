@@ -5,9 +5,15 @@ import { teamAccountApprovalEnabled } from './teamAccountApprovalFeature';
 const key = (value: unknown) => String(value ?? '').toLowerCase().replace(/[\s_-]/g, '');
 export const isTeamLeaderRole = (value: unknown) => ['팀장', 'teamlead', 'teamleader'].includes(key(value));
 const officeRoles = new Set(['admin', 'administrator', 'superadmin', 'owner', 'developer', 'dev', 'systemadmin', '관리자', '사장', '실장', '개발자', 'office', 'officestaff', '사무실직원', '사무직원', '사무', 'manager', 'manager1', 'manager2', 'manager3', 'sitemanager', '현장관리자', '현장소장', '매니저', '메니저', 'payrollmanager', 'finance', 'accounting', '회계', '재무', '경리']);
-export function isRestrictedTeamLeader(profile: any, positions: Array<{id: string; name: string}> = [], workers: any[] = []) {
-    const roles = [profile?.role, profile?.position, profile?.systemRole, profile?.accountType, ...(profile?.roles || []), ...(profile?.additionalPositions || [])]
+function resolvedRoles(profile: any, positions: Array<{id: string; name: string}>) {
+    return [profile?.role, profile?.position, profile?.systemRole, profile?.accountType, ...(profile?.roles || []), ...(profile?.additionalPositions || [])]
         .flatMap(value => [value, positions.find(position => value === position.id || value === `pos_${position.id}`)?.name]);
+}
+export function hasActiveOfficeRole(profile: any, positions: Array<{id: string; name: string}> = []) {
+    return profile?.status === 'active' && resolvedRoles(profile, positions).some(value => officeRoles.has(key(value)));
+}
+export function isRestrictedTeamLeader(profile: any, positions: Array<{id: string; name: string}> = [], workers: any[] = []) {
+    const roles = resolvedRoles(profile, positions);
     if (roles.some(value => officeRoles.has(key(value)))) return false;
     return [...roles, ...workers.map(worker => worker.role)].some(isTeamLeaderRole);
 }

@@ -1,6 +1,6 @@
 import React from 'react';
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Timestamp } from 'firebase/firestore';
 import NoticeBoardPage from './NoticeBoardPage';
@@ -39,6 +39,18 @@ beforeEach(() => {
     (noticeService.isNoticeVisibleToPositions as jest.Mock).mockReturnValue(true);
 });
 const openPage = (path = '/notices') => render(<MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><NoticeBoardPage /></MemoryRouter>);
+
+it('공지 조회가 끝난 뒤에만 공지·긴급·고정 건수를 0으로 표시한다', async () => {
+    let finish!: (notices: never[]) => void;
+    (noticeService.subscribeNotices as jest.Mock).mockImplementationOnce(next => { finish = next; return jest.fn(); });
+    openPage();
+    expect(await screen.findByText('공지사항을 불러오는 중입니다.')).toBeInTheDocument();
+    expect(screen.getAllByText('—')).toHaveLength(3);
+    expect(screen.queryByText('표시할 공지사항이 없습니다.')).toBeNull();
+    act(() => finish([]));
+    await screen.findByText('표시할 공지사항이 없습니다.');
+    expect(screen.getAllByText('0')).toHaveLength(3);
+});
 
 it('opens a notice explicitly, acknowledges its linked alert, and keeps edit actions outside the disclosure button', async () => {
     openPage();

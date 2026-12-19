@@ -248,16 +248,22 @@ export default function TeamWorkerRequestPage() {
     </label>
   );
   const accountHolderWarning = differentHolder && <p className="worker-warning">이름과 예금주가 다릅니다. 통장 원본과 예금주를 확인해 주세요.</p>;
-  const registrationGuide = <p>서류를 첨부하고 정보를 확인하면, 사무실 승인 후 작업자가 등록됩니다.</p>;
+  const registrationGuide = <p>{data?.canReview
+    ? '승인 권한이 있는 계정입니다. 팀장이 신청한 신규 작업자의 서류와 급여 조건을 검토해 주세요.'
+    : '서류를 첨부하고 정보를 확인하면, 사무실 승인 후 작업자가 등록됩니다.'}</p>;
   return <main className="team-worker-request">
     <header className="worker-page-heading">
-      <div className="worker-page-title"><div className="worker-eyebrow"><Users size={16} />팀별 작업자 관리</div><h1>{data?.canReview ? '작업자 등록 승인' : '신규 작업자 등록'}</h1>{!mobile && registrationGuide}</div>
+      <div className="worker-page-title">
+        <div className="worker-eyebrow"><Users size={16} />팀별 작업자 관리</div>
+        <h1>{!data ? '작업자 등록' : data.canReview ? '작업자 등록 승인' : '신규 작업자 등록'}</h1>
+        {data && (!mobile || data.canReview) && registrationGuide}
+      </div>
       <TeamPageActions>
         <div className="worker-heading-actions">
           {!tabs.active && <a className="worker-history-link" href="#worker-request-history" onClick={tabs.showHistory}><ArrowDown size={16} />신청 내역</a>}
           <button type="button" className="primary" disabled={disabled} onClick={() => void load(true, preferFormOnly.current)}><RefreshCw size={16} className={loading ? 'worker-spin' : ''} />새로고침</button>
         </div>
-        {mobile && registrationGuide}
+        {mobile && data && !data.canReview && registrationGuide}
       </TeamPageActions>
     </header>
     <TeamRequestTabs tabs={tabs} disabled={Boolean(busy) || confirm} />
