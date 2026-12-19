@@ -1,0 +1,27 @@
+@media screen and (max-width: 768px) {
+    .schedule-confirmation-actions > :first-child {
+        flex: 0 0 100%;
+        width: 100%;
+    }
+    .schedule-confirmation-actions > :first-child input { flex: 1; }
+    .schedule-confirmation-actions > button,
+    .schedule-confirmation-actions > .schedule-team-scope {
+        min-height: 44px;
+        height: auto;
+        padding: 8px 6px;
+        gap: 5px;
+        line-height: 1.4;
+    }
+    .schedule-confirmation-actions > button {
+        flex: 1 1 110px;
+        white-space: nowrap;
+    }
+    .schedule-confirmation-actions:has(.schedule-team-scope) > .schedule-today { flex: 0 0 64px; }
+    .schedule-confirmation-actions > .schedule-team-scope {
+        flex: 1 0 calc(100% - 72px);
+        min-width: 0;
+        overflow-wrap: anywhere;
+        word-break: keep-all;
+    }
+    .schedule-confirmation-actions svg { flex-shrink: 0; }
+}

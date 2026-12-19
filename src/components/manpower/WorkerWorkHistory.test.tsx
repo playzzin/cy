@@ -2,6 +2,7 @@ import React from 'react';
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import WorkerWorkHistory from './WorkerWorkHistory';
+import { TeamMobileProvider } from '../team-mobile/TeamMobileUI';
 import type { DailyReportWorkerRow } from '../../services/dailyReportService';
 
 const rows = [
@@ -9,6 +10,28 @@ const rows = [
     { reportId: 'b', date: '2026-10-01', workerId: 'worker', workerName: '가상작업자', siteName: '두 번째 검증현장', manDay: 0.5, unitPrice: 100000 },
 ] as DailyReportWorkerRow[];
 const props = { rows, month: '2026-10', workerName: '가상작업자', loading: false, error: '' };
+
+test('팀장 모바일 현장 달력을 확대해도 날짜·요일·팀명과 합계가 유지되고 월간으로 돌아간다', () => {
+    const original = window.matchMedia;
+    window.matchMedia = jest.fn().mockReturnValue({ matches: true, addEventListener: jest.fn(), removeEventListener: jest.fn() });
+    try {
+        const entries = rows.map(row => ({ ...row, teamId: 'a', workerTeamId: 'a', workerTeamName: '가상시공팀' }));
+        render(<TeamMobileProvider enabled><WorkerWorkHistory rows={entries} siteName="검증현장" month="2026-10" loading={false} error="" /></TeamMobileProvider>);
+        fireEvent.click(screen.getByRole('tab', { name: '달력보기' }));
+        fireEvent.click(screen.getByRole('button', { name: '달력 크게 보기' }));
+        expect(screen.getAllByRole('button', { name: /요일 근무내역/ })).toHaveLength(31);
+        const first = screen.getByRole('button', { name: '2026-10-01 목요일 근무내역 1.5공수' });
+        expect(within(first).getByTitle('가상시공팀 1.5공수')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: '2026-10-31 토요일 근무내역 없음' })).toBeEnabled();
+        fireEvent.click(first);
+        expect(within(screen.getByRole('dialog')).getByText('가상시공팀')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: '상세 닫기' }));
+        fireEvent.click(screen.getByRole('button', { name: '한 달 보기' }));
+        expect(screen.getByRole('button', { name: '2026-10-01 근무내역 1.5공수' })).toBeEnabled();
+    } finally {
+        window.matchMedia = original;
+    }
+});
 
 test('같은 날짜의 모든 현장과 금액을 상세에서 확인하고 닫으면 날짜로 포커스가 돌아온다', async () => {
     render(<WorkerWorkHistory {...props} />);
@@ -84,6 +107,9 @@ test('현재 명단에서 제외된 작업자도 일보 소속이 같은 팀이�
     const day = screen.getByRole('button', { name: '2026-10-01 근무내역 1.5공수' });
     expect(within(day).getAllByText('가람팀')).toHaveLength(1);
     const team = within(day).getByTitle('가람팀 1.5공수');
+    expect(within(team).getByText('#1')).toBeInTheDocument();
+    const legend = screen.getByRole('list', { name: '팀별 색상과 월 공수' });
+    expect(within(legend).getByRole('listitem')).toHaveTextContent('#1가람팀');
     expect(team.style.getPropertyValue('--work-team-color')).toBe('#686868');
     expect(screen.queryByText(/지원/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: '목록보기' }));

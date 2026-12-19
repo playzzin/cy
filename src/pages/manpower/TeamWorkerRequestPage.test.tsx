@@ -117,7 +117,10 @@ test('분석 실패 후 직접 입력할 수 있고 제출 실패 시 동일한 
 test('사무실이 내용을 검토하고 반려 사유 또는 승인으로 처리한다', async () => {
   const row: any = { id: 'request', ownerUid: 'other-leader', name: '테스트 작업자', address: '테스트 주소', contact: '01000000000', teamId: team.id, teamName: team.name, companyName: data.company.name, submitterName: '다른 팀장', status: 'pending', submittedAt: '2026-09-20T00:00:00Z', attachments: [] };
   service.list.mockResolvedValue({ ...data, teams: [], canReview: true, requests: [row] });
-  render(<TeamWorkerRequestPage />); fireEvent.click(await screen.findByRole('button', { name: '서류 및 신청 내용 검토' }));
+  render(<TeamWorkerRequestPage />);
+  await screen.findByRole('heading', { name: '작업자 등록 승인' });
+  expect(screen.getByText(/승인 권한이 있는 계정입니다.*팀장이 신청한 신규 작업자/)).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole('button', { name: '서류 및 신청 내용 검토' }));
   fireEvent.click(screen.getByRole('button', { name: '반려' })); expect(service.review).not.toHaveBeenCalled();
   expect(screen.getByRole('alert')).toHaveTextContent('반려 사유');
   fireEvent.click(screen.getByRole('button', { name: '승인 후 통합DB 등록' }));

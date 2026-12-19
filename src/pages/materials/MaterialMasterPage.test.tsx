@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useMaterialAdministration } from '../../hooks/useMaterialAdministration';
 import MaterialMasterPage from './MaterialMasterPage';
+import TeamMaterialQuantityList from './TeamMaterialQuantityList';
 import materialService, { buildMaterialBusinessKey } from '../../services/materialService';
 import { EXCEL_MATERIAL_CATALOG } from '../../constants/materialCatalog';
 
@@ -29,6 +30,49 @@ beforeEach(() => {
     );
 });
 afterEach(() => { window.matchMedia = originalMatchMedia; });
+
+it('조회 중인 마스터는 0을 표시하지 않고 완료 후에만 빈 목록을 표시한다', async () => {
+    let finish!: (rows: never[]) => void;
+    (materialService.getUniqueMaterialsForSelection as jest.Mock).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    render(<MaterialMasterPage />);
+    expect(screen.getByRole('status')).toHaveTextContent('불러오는 중');
+    expect(screen.getByRole('group', { name: '자재 대분류' })).not.toHaveTextContent('0');
+    expect(screen.queryByText('등록된 자재가 없습니다.')).toBeNull();
+    finish([]);
+    expect(await screen.findByText('등록된 자재가 없습니다.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '전체 0' })).toBeInTheDocument();
+});
+
+it('수직재 기본 5+5개와 추가 2개의 합계를 맞추고 입고 P-04 수량은 분류별로 구분한다', async () => {
+    const rows = EXCEL_MATERIAL_CATALOG.filter(group => group.itemName === '수직재').flatMap(group =>
+        [...group.specs, '추가규격'].map(spec => ({
+            id: `${group.category}/${spec}`, category: group.category, itemName: group.itemName, spec, unit: 'EA', isActive: true,
+        })));
+    (materialService.getUniqueMaterialsForSelection as jest.Mock).mockResolvedValue(rows);
+    const view = render(<MaterialMasterPage />);
+    await screen.findByRole('button', { name: '전체 12' });
+    fireEvent.change(screen.getByLabelText('품명 검색'), { target: { value: '수직재' } });
+    expect(screen.getByRole('status')).toHaveTextContent('검색 결과 12개 · 전체 분류 · 추가 등록 포함');
+    fireEvent.click(screen.getByRole('button', { name: '동바리 6' }));
+    expect(screen.getByRole('status')).toHaveTextContent('검색 결과 6개 · 동바리');
+    expect(screen.getByText('추가 등록 자재 1개')).toBeInTheDocument();
+    const onQuantity = jest.fn();
+    const onStep = jest.fn();
+    const list = (search: string) => <TeamMaterialQuantityList materials={rows} quantities={{ '비계/P-04': 3 }} search={search}
+        onSearch={jest.fn()} onQuantity={onQuantity} onStep={onStep} />;
+    view.rerender(list('수직재'));
+    expect(screen.getByRole('status')).toHaveTextContent('검색 결과 12개');
+    view.rerender(list('P-04'));
+    expect(screen.getByText('동바리')).toBeInTheDocument();
+    expect(screen.getByText('비계')).toBeInTheDocument();
+    expect(screen.getAllByText('P-04 · EA')).toHaveLength(2);
+    expect(screen.getByLabelText(/동바리.*P-04.*EA/)).toBe(screen.getByRole('spinbutton', { name: '동바리 수직재 P-04 수량' }));
+    expect(screen.getByRole('spinbutton', { name: '비계 수직재 P-04 수량' })).toHaveValue(3);
+    fireEvent.change(screen.getByRole('spinbutton', { name: '동바리 수직재 P-04 수량' }), { target: { value: '7' } });
+    expect(onQuantity).toHaveBeenCalledWith('동바리/P-04', '7');
+    fireEvent.click(screen.getByRole('button', { name: '비계 수직재 P-04 수량 +10' }));
+    expect(onStep).toHaveBeenCalledWith('비계/P-04', 10);
+});
 
 it('엑셀 91개 품목을 세 구역에 원본 순서로 표시하고 규격으로 검색한다', async () => {
     const rows = EXCEL_MATERIAL_CATALOG.flatMap(group => group.specs.map(spec => ({

@@ -5,18 +5,19 @@ import * as admin from 'firebase-admin';
 import { FieldPath, Timestamp } from 'firebase-admin/firestore';
 import * as functions from 'firebase-functions/v1';
 import { protectedRegion, requireCallableAuth } from './auth';
-import { belongsToTeam, filterTeamRows, isTeamLeader, list, TeamReadScope, TeamRow, text } from './teamReadPolicy';
+import { belongsToTeam, filterTeamRows, isTeamLeader, list, teamResidentNumber, TeamReadScope, TeamRow, text } from './teamReadPolicy';
 import { mergeTeamQueryRows, queryByIds, queryRows, queryTeamCandidates } from './teamScopedQuery';
 import { readTeamCatalog } from './teamCatalogCache';
 import { readTeamSettlementSupportDetails } from './teamSettlementSupportRead';
 import { readTeamSettlementIncoming } from './teamSettlementRead';
 import { projectSiteWorkReports, responsibleSites, validateSiteWorkRange } from './siteWorkReports';
 import { readWhiteboardParticipation, readWhiteboardSource } from './whiteboardParticipation';
-import { readWorkerSummaryDirectory } from './workerSummaryDirectory';
+import { readWorkerReportIdentifiers, readWorkerSummaryDirectory } from './workerSummaryDirectory';
+import { isPreviewIdentity } from './devPreviewPolicy';
 import { projectTeamVehicleOil } from './teamVehicleOilSummary';
 
 const COLLECTIONS = new Set([
-    'worker_summary_directory',
+    'worker_summary_directory', 'worker_report_identifiers',
     'vehicle_oil_summary',
     'site_work_reports',
     'message_recipients',
@@ -63,6 +64,11 @@ export const readTeamScopedData = async (input: any, context: functions.https.Ca
     const anchors = linked.filter(doc => doc.exists && doc.data()?.isActive !== false && !['퇴사', 'inactive', 'retired', 'archived'].includes(text(doc.data()?.status))).map(doc => ({ ...doc.data(), id: doc.id } as TeamRow));
     const menu = menuSnapshot.data();
     const roles = resolvedRoleNames(user, menu);
+    if (requests.some(request => text(request.collection) === 'worker_report_identifiers')
+        && (user.status !== 'active' || !roles.some(isTeamLeader) || !context.auth
+            || isPreviewIdentity(context.auth.uid, context.auth.token) || context.auth.uid === 'dev-admin')) {
+        throw new functions.https.HttpsError('permission-denied', '팀장 계정에서만 개인정보를 확인할 수 있습니다.');
+    }
     if (!roles.some(isTeamLeader) && (user.accountType === 'worker' || roles.some(role => ['worker', '작업자', '일반'].includes(text(role).toLowerCase())))) {
         return serialize(await readWorkerScopedData(db, auth.uid, user, anchors, requests, batch));
     }
@@ -159,7 +165,7 @@ export const readTeamScopedData = async (input: any, context: functions.https.Ca
     if (teamIds.length > 30) throw new functions.https.HttpsError('failed-precondition', '팀 연결 수를 확인해 주세요.');
     resolvedTeamIds = teamIds;
     scope.teamIds = teamIds;
-    const needsWorkers = requests.some(request => !['teams', 'materials', 'whiteboard_participation', 'whiteboard_source_report', 'worker_summary_directory'].includes(text(request.collection)));
+    const needsWorkers = requests.some(request => !['teams', 'materials', 'whiteboard_participation', 'whiteboard_source_report', 'worker_summary_directory', 'worker_report_identifiers'].includes(text(request.collection)));
     const requiresSites = (request: any) => ['site_work_reports', 'sites', 'companies', 'materialInbounds', 'materialOutbounds', 'materialPhotoBatches'].includes(text(request.collection))
         || (request.collection === 'system_configs' && (!text(request.filters?.configId) || request.filters.configId === 'support_site_rates'));
     const needsSites = requests.some(requiresSites);
@@ -175,6 +181,9 @@ export const readTeamScopedData = async (input: any, context: functions.https.Ca
     const resolveRows = async (request: any) => {
         const collection = text(request.collection);
         const filters = request.filters || {};
+        if (collection === 'worker_report_identifiers') {
+            return { rows: await readWorkerReportIdentifiers(db, teams, filters, metrics) };
+        }
         if (collection === 'worker_summary_directory') {
             return { rows: serialize([await readWorkerSummaryDirectory(db, teams, metrics, filters.includeRetired === true)]) };
         }
@@ -272,6 +281,11 @@ export const readTeamScopedData = async (input: any, context: functions.https.Ca
             }));
         } else {
             rows = filterTeamRows(collection, rows, scope);
+            if (collection === 'workers') {
+                // Preserve the linked user's own document fields and the team's call action.
+                rows = rows.map(row => !row.idNumber || anchors.some(anchor => anchor.id === row.id)
+                    ? row : { ...row, idNumber: teamResidentNumber(row.idNumber) });
+            }
         }
         rows = rows.filter(row => (!filters.yearMonth || collection === 'accommodation_billing_line_items' || row.yearMonth === filters.yearMonth)
             && (!filters.startDate || text(row.date) >= text(filters.startDate))

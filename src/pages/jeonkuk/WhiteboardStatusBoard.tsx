@@ -1521,12 +1521,12 @@ const WhiteboardStatusContent: React.FC<{
                 />}
 
                 {errorMessage && (
-                    <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+                    <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
                         {errorMessage}
                     </div>
                 )}
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {!loading && !errorMessage && <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                     <div className="flex items-center justify-between bg-slate-900 text-slate-50 px-4 py-3 rounded-2xl shadow-sm">
                         <div className="text-xs font-semibold text-slate-400 uppercase tracking-wide flex items-center gap-1">
                             <FontAwesomeIcon icon={viewMode === 'site' ? faBuilding : faUserGroup} className="text-slate-300" />
@@ -1562,7 +1562,7 @@ const WhiteboardStatusContent: React.FC<{
                             </div>
                         </div>
                     </div>
-                </div>
+                </div>}
 
                 {/* Logic Explanation Text */}
                 <div className="bg-slate-50 rounded-lg p-3 text-center border border-slate-100">
@@ -1625,12 +1625,12 @@ const WhiteboardStatusContent: React.FC<{
                     style={{ backgroundImage: 'radial-gradient(#4f46e5 1px, transparent 1px)', backgroundSize: '20px 20px' }}>
                 </div>
 
-                {loading && rawReports.length === 0 ? (
-                    <div className="flex h-full flex-col items-center justify-center text-slate-500">
+                {loading ? (
+                    <div role="status" className="flex h-full flex-col items-center justify-center text-slate-500">
                         <div className="mb-4 h-8 w-8 animate-spin rounded-full border-2 border-indigo-500 border-t-transparent" />
                         <p className="font-semibold">현황 데이터를 불러오는 중입니다.</p>
                     </div>
-                ) : dashboardItems.length > 0 ? (
+                ) : errorMessage ? null : sortedItems.length > 0 ? (
                     <div key={`${viewMode}:${year}-${month}:${selectedCompanyId}:${selectedTeamId}`} className="whiteboard-site-grid">
                         <AnimatePresence mode="popLayout">
                         {sortedItems.map((item, itemIndex) => {

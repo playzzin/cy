@@ -10,8 +10,10 @@ import { setupPwaInstallPromptCapture } from './pwaInstallPrompt';
 import { registerServiceWorker } from './serviceWorkerRegistration';
 import { installBrowserDownloadAudit } from './services/fileTransferAuditService';
 import { isDevPreviewFrame } from './utils/devPreviewRuntime';
+import { installUnsavedRequestHistory } from './hooks/useUnsavedRequestGuard';
 
 setupChunkLoadRecovery();
+installUnsavedRequestHistory();
 if (!isDevPreviewFrame) {
   setupPwaInstallPromptCapture();
   setupDeferredSentry();

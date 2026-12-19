@@ -454,6 +454,28 @@
     font-weight: 900;
 }
 
+.workbook-filter-notice {
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+    border-color: #fcd34d;
+    background: #fffbeb;
+    color: #854d0e;
+}
+
+.workbook-load-progress {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    background: #eef2ff;
+    border-color: #c7d2fe;
+    color: #3730a3;
+}
+
+.workbook-load-progress [role="status"] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+}
+
 @media (max-width: 768px) {
     .workbook-settlement-current-notice {
         align-items: flex-start;

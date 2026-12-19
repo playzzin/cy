@@ -226,6 +226,9 @@ test('권한 또는 조회 실패 시 빈 성공 화면으로 숨기지 않는�
 test('사무실은 경비와 환급 반영 안내를 확인한 뒤 승인한다', async () => {
   service.list.mockResolvedValue({ ...data, canReview: true, requests: [request] });
   render(<TeamExpenseRequestPage />);
+  await screen.findByRole('heading', { name: '팀장 경비 승인' });
+  expect(screen.getByText(/승인 권한이 있는 계정입니다.*팀장이 입력한 경비/)).toBeInTheDocument();
+  expect(screen.queryByRole('form', { name: '새 경비 신청' })).toBeNull();
   fireEvent.click(await screen.findByRole('button', { name: '승인 및 반영' }));
   expect(screen.getByRole('dialog')).toHaveTextContent('사용팀 A팀청구팀 A팀');
   expect(screen.getByRole('dialog')).toHaveTextContent('청구팀에서 경비를 차감하고 사용팀에 선지급금을 환급');
@@ -300,6 +303,52 @@ test('분석을 확인해 적용한 항목과 팀 아이콘을 최종 미리보�
   fireEvent.click(screen.getByRole('button', { name: '등록 전 미리보기' }));
   fireEvent.click(screen.getByRole('button', { name: '확인 후 승인 요청' }));
   await waitFor(() => expect(service.submit).toHaveBeenCalledWith(expect.objectContaining({ amount: 14000, paymentMethod: '경비카드 1234', category: 'meal', date: '2026-09-19' })));
+});
+
+test('경비 검색은 다음 페이지의 청구팀까지 확인하고 중간에 내역 없음으로 표시하지 않는다', async () => {
+  const slow = deferred<Awaited<ReturnType<typeof service.list>>>();
+  service.list.mockResolvedValueOnce({ ...data, requests: [request], nextCursor: 'page-2' })
+    .mockResolvedValueOnce({ ...data, requests: [{ ...request, id: 'a2' }], nextCursor: 'page-3' })
+    .mockReturnValueOnce(slow.promise);
+  render(<TeamExpenseRequestPage />);
+  fireEvent.change(await screen.findByRole('searchbox', { name: '내역 팀 검색' }), { target: { value: 'B팀' } });
+  expect(screen.queryByText('해당 조건의 경비 신청이 없습니다.')).not.toBeInTheDocument();
+  await waitFor(() => expect(service.list).toHaveBeenCalledTimes(3));
+  expect(screen.getByText(/남은 내역 검색 중/)).toBeInTheDocument();
+  await act(async () => slow.resolve({ ...data, requests: [{ ...request, id: 'b', description: '다음 팀 식대', chargeToTeamName: 'B팀' }], nextCursor: null }));
+  expect(await screen.findByText('다음 팀 식대')).toBeInTheDocument();
+  expect(screen.queryByText('점심 식대')).not.toBeInTheDocument();
+});
+
+test('상태 필터로 전체 검색 중 실패하면 빈 결과로 단정하지 않고 같은 페이지부터 재시도한다', async () => {
+  service.list.mockResolvedValueOnce({ ...data, requests: [request], nextCursor: 'page-2' })
+    .mockRejectedValueOnce(new Error('추가 검색 실패'))
+    .mockResolvedValueOnce({ ...data, requests: [{ ...request, id: 'b', description: '다음 승인', status: 'approved' }], nextCursor: null });
+  render(<TeamExpenseRequestPage />);
+  fireEvent.change(await screen.findByLabelText('상태'), { target: { value: 'approved' } });
+  expect(await screen.findByRole('alert')).toHaveTextContent('추가 검색 실패');
+  expect(screen.queryByText('해당 조건의 경비 신청이 없습니다.')).not.toBeInTheDocument();
+  expect(service.list).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', { name: '남은 내역 다시 검색' }));
+  expect(await screen.findByText('다음 승인')).toBeInTheDocument();
+  expect(service.list.mock.calls[1][1]).toBe('page-2');
+  expect(service.list.mock.calls[2][1]).toBe('page-2');
+});
+
+test('관리자 팀 필터의 이전 월 추가 응답이 새 월 검색 결과를 덮어쓰지 않는다', async () => {
+  const oldPage = deferred<Awaited<ReturnType<typeof service.list>>>();
+  const month = { ...data, canReview: true };
+  service.list.mockResolvedValueOnce({ ...month, requests: [request], nextCursor: 'previous-page' })
+    .mockReturnValueOnce(oldPage.promise)
+    .mockResolvedValueOnce({ ...month, requests: [{ ...request, teamId: 'team-b', description: '새 월 식대' }] });
+  render(<TeamExpenseRequestPage />);
+  fireEvent.change(await screen.findByLabelText('팀 필터'), { target: { value: 'team-b' } });
+  await waitFor(() => expect(service.list).toHaveBeenCalledTimes(2));
+  fireEvent.change(screen.getByLabelText('조회 월'), { target: { value: '2025-03' } });
+  expect(await screen.findByText('새 월 식대')).toBeInTheDocument();
+  await act(async () => oldPage.resolve({ ...month, requests: [{ ...request, teamId: 'team-b', description: '지난달 식대' }] }));
+  expect(screen.getByText('새 월 식대')).toBeInTheDocument();
+  expect(screen.queryByText('지난달 식대')).not.toBeInTheDocument();
 });
 
 test('추가 조회 실패를 재시도하고 같은 신청을 중복 표시하지 않는다', async () => {

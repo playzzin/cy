@@ -28,9 +28,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useSiteReportOutput } from '../../hooks/useSiteReportOutput';
 import TeamResourceStatusControl from '../../components/manpower/TeamResourceStatusControl';
 import { isClosedSite, normalizeSiteStatus } from '../../utils/siteStatus';
-import { useRestrictedTeamWorkflow } from '../../routes/TeamWorkflowGate';
-import { useOptionalSiteMode } from '../../contexts/SiteModeContext';
-import { isTeamLeaderRole } from '../../utils/teamWorkflowPolicy';
+import { maskedContact, maskedResidentNumber, useWorkerReportPrivacy } from './workerReportPrivacy';
 import { manpowerService, Worker } from '../../services/manpowerService';
 import { siteService, Site } from '../../services/siteService';
 import { teamService, Team } from '../../services/teamService';
@@ -298,9 +296,9 @@ const SiteResponsibleDetailPage: React.FC<{ view?: 'siteInfo' | 'dailyReport' }>
     const [isResponsiblePickerOpen, setIsResponsiblePickerOpen] = useState(false);
     const [isSummaryOpen, setIsSummaryOpen] = useState(false);
     const [loadingMaster, setLoadingMaster] = useState(true);
+    const [masterError, setMasterError] = useState('');
     const [refreshRevision, setRefreshRevision] = useState(0);
-    const restrictedTeam = useRestrictedTeamWorkflow();
-    const siteMode = useOptionalSiteMode();
+    const { restrictedTeam, teamSiteMenu, showIdentifiers } = useWorkerReportPrivacy();
     const detailView = view ?? (restrictedTeam ? 'siteInfo' : selectedDetailView);
 
     const { startDate, endDate } = useMemo(() => getMonthRange(selectedMonth), [selectedMonth]);
@@ -316,10 +314,7 @@ const SiteResponsibleDetailPage: React.FC<{ view?: 'siteInfo' | 'dailyReport' }>
     const accessScope = useWorkerAccessScope(workers, teams);
     // Menu presentation is independent of permissions: office/admin accounts
     // can open the team-leader menu while retaining their broader read scope.
-    const teamSiteMenu = siteMode?.effectiveSite === 'pos_leader'
-        || isTeamLeaderRole(siteMode?.effectiveSite.replace(/^pos_/, ''))
-        || isTeamLeaderRole(siteMode?.currentPositionData?.name)
-        || isTeamLeaderRole(siteMode?.currentSiteData?.name);
+    const showPersonalData = showIdentifiers && !accessScope.loading && accessScope.mode === 'all';
     const monthlySitesOnly = detailView === 'siteInfo'
         && (restrictedTeam || accessScope.mode === 'team' || teamSiteMenu);
 
@@ -328,6 +323,7 @@ const SiteResponsibleDetailPage: React.FC<{ view?: 'siteInfo' | 'dailyReport' }>
 
         const loadMaster = async () => {
             setLoadingMaster(true);
+            setMasterError('');
             try {
                 const [nextSites, nextTeams, nextWorkers] = await Promise.all([
                     siteService.getSites(),
@@ -345,8 +341,9 @@ const SiteResponsibleDetailPage: React.FC<{ view?: 'siteInfo' | 'dailyReport' }>
                 setCalendarTeams(nextTeams);
                 setWorkers(nextWorkers);
             } catch (error) {
+                if (!mounted) return;
                 console.error(error);
-                toast.error('현장/담당 데이터를 불러오지 못했습니다.');
+                setMasterError('현장/담당 데이터를 불러오지 못했습니다. 새로고침해 주세요.');
             } finally {
                 if (mounted) setLoadingMaster(false);
             }
@@ -397,10 +394,10 @@ const SiteResponsibleDetailPage: React.FC<{ view?: 'siteInfo' | 'dailyReport' }>
     }, [workers]);
 
     const workerByName = useMemo(() => {
-        const map = new Map<string, Worker>();
+        const map = new Map<string, Worker | null>();
         workers.forEach(worker => {
             const name = normalizeText(worker.name);
-            if (name) map.set(name, worker);
+            if (name) map.set(name, map.has(name) ? null : worker);
         });
         return map;
     }, [workers]);
@@ -693,19 +690,20 @@ const SiteResponsibleDetailPage: React.FC<{ view?: 'siteInfo' | 'dailyReport' }>
 
         selectedSiteRows.forEach(row => {
             const key = String(row.workerId || row.workerName || '').trim() || `${row.workerName}-${row.date}`;
-            const workerMaster = workerById.get(String(row.workerId ?? '').trim()) ?? workerByName.get(normalizeText(row.workerName));
+            const workerId = String(row.workerId ?? '').trim();
+            const workerMaster = workerId ? workerById.get(workerId) : workerByName.get(normalizeText(row.workerName));
             const day = extractDayOfMonth(row.date);
             const current = map.get(key) ?? {
                 key,
                 index: 0,
                 workerId: String(row.workerId ?? ''),
                 workerName: row.workerName || row.name || workerMaster?.name || EMPTY_TEXT,
-                workerSsn: workerMaster?.idNumber || '',
-                workerPhone: workerMaster?.contact || '',
-                workerAddress: workerMaster?.address || '',
+                workerSsn: showPersonalData ? workerMaster?.idNumber || '' : maskedResidentNumber(workerMaster?.idNumber),
+                workerPhone: showPersonalData ? workerMaster?.contact || '' : maskedContact(workerMaster?.contact),
+                workerAddress: showPersonalData ? workerMaster?.address || '' : '',
                 bankName: workerMaster?.bankName || '',
                 bankOwner: workerMaster?.accountHolder || workerMaster?.name || row.workerName || '',
-                bankAccount: workerMaster?.accountNumber || '',
+                bankAccount: showPersonalData ? workerMaster?.accountNumber || '' : '',
                 teamName: row.workerTeamName || workerMaster?.teamName || '',
                 days: Array.from({ length: 31 }, () => 0),
                 totalManDay: 0,
@@ -732,7 +730,7 @@ const SiteResponsibleDetailPage: React.FC<{ view?: 'siteInfo' | 'dailyReport' }>
         return Array.from(map.values())
             .sort((left, right) => left.workerName.localeCompare(right.workerName, 'ko-KR'))
             .map((row, index) => ({ ...row, index: index + 1 }));
-    }, [selectedSiteRows, workerById, workerByName]);
+    }, [selectedSiteRows, workerById, workerByName, showPersonalData]);
 
     const laborStatementSummary = useMemo(() => {
         const dailyTotals = Array.from({ length: statementLastDay }, (_, index) => (
@@ -780,6 +778,11 @@ const SiteResponsibleDetailPage: React.FC<{ view?: 'siteInfo' | 'dailyReport' }>
         })));
     };
 
+    const loadingSites = loadingMaster || accessScope.loading || (monthlySitesOnly && loadingOutput)
+        || (responsibleGroups.length > 0 && !selectedResponsible);
+    const siteError = masterError || (monthlySitesOnly ? outputError : '');
+    const showSiteCounts = !loadingSites && !siteError;
+    const reportStatus = masterError || outputError ? '확인 필요' : loadingSites || loadingOutput ? '조회 중' : null;
     const renderResponsibleItem = (group: ResponsibleGroup) => (
         <button
             key={group.key}
@@ -793,13 +796,13 @@ const SiteResponsibleDetailPage: React.FC<{ view?: 'siteInfo' | 'dailyReport' }>
                 <small>{group.siteCount.toLocaleString('ko-KR')}개 현장</small>
             </span>
             <span className="tw-team-item__meta">
-                <strong>{formatManDay(group.totalManDay)}</strong>
-                <small>{detailView === 'siteInfo' ? '월 공수' : `${restrictedTeam ? '내 팀 ' : ''}${formatCurrency(group.totalAmount)}`}</small>
+                <strong>{reportStatus ?? formatManDay(group.totalManDay)}</strong>
+                <small>{detailView === 'siteInfo' ? '월 공수' : !reportStatus && `${restrictedTeam ? '내 팀 ' : ''}${formatCurrency(group.totalAmount)}`}</small>
             </span>
         </button>
     );
 
-    const filterSummary = (
+    const filterSummary = showSiteCounts && (
         <div className="sr-filter-summary" aria-live="polite">
             {monthlySitesOnly && <span>{selectedMonth} {accessScope.mode === 'all' ? '' : '내 팀 '}투입 현장</span>}
             <span>전체 {selectedResponsibleStatusCounts.all.toLocaleString('ko-KR')}개</span>
@@ -812,7 +815,7 @@ const SiteResponsibleDetailPage: React.FC<{ view?: 'siteInfo' | 'dailyReport' }>
     const siteSummary = (
         <TeamMobileDisclosure title="현장 요약 더보기" onOpenChange={setIsSummaryOpen}>
             {prioritizeMonth && filterSummary}
-            <section className="tw-kpi-grid" aria-label="현장담당 요약">
+            {reportStatus ? <p role="status">현장 요약 {reportStatus}</p> : <section className="tw-kpi-grid" aria-label="현장담당 요약">
                 <div className="tw-kpi">
                     <Building2 size={20} />
                     <span>현장</span>
@@ -833,11 +836,10 @@ const SiteResponsibleDetailPage: React.FC<{ view?: 'siteInfo' | 'dailyReport' }>
                     <span>작업자</span>
                     <strong>{selectedResponsibleStats.workerCount.toLocaleString('ko-KR')}</strong>
                 </div>
-            </section>
+            </section>}
             {prioritizeMonth && cumulativeOutput.error && <p className="sr-annual-error" role="status">누적공수를 불러오지 못했습니다. 새로고침해 주세요.</p>}
         </TeamMobileDisclosure>
     );
-    const showSiteCounts = !loadingMaster && !accessScope.loading && !(monthlySitesOnly && (loadingOutput || outputError));
 
     return (
         <div className={`tw-page sr-page${isTeamMobile ? ' sr-page--team-mobile' : ''}`}>
@@ -916,7 +918,7 @@ const SiteResponsibleDetailPage: React.FC<{ view?: 'siteInfo' | 'dailyReport' }>
                             <option key={value} value={value}>
                                 {prioritizeMonth
                                     ? mobileLabel + (showSiteCounts ? ` ${selectedResponsibleStatusCounts[value].toLocaleString('ko-KR')}곳` : '')
-                                    : `${label} (${selectedResponsibleStatusCounts[value]})`}
+                                    : label + (showSiteCounts ? ` (${selectedResponsibleStatusCounts[value]})` : '')}
                             </option>
                         ))}
                     </select>
@@ -924,9 +926,9 @@ const SiteResponsibleDetailPage: React.FC<{ view?: 'siteInfo' | 'dailyReport' }>
             </section>
 
             {!prioritizeMonth && filterSummary}
-            {isTeamMobile && !prioritizeMonth && <TeamMobileSummary label="조회 현장" value={loadingMaster || accessScope.loading || (monthlySitesOnly && loadingOutput) ? '조회 중' : `${selectedResponsibleStats.siteCount}곳`}>
-                <span>{selectedMonth} · {loadingOutput ? '조회 중' : outputError ? '확인 필요' : `${formatManDay(selectedResponsibleStats.totalManDay)} 공수`}</span>
-                <span>출역 {loadingOutput ? '조회 중' : outputError ? '확인 필요' : `${selectedResponsibleStats.workerCount}명`}</span>
+            {isTeamMobile && !prioritizeMonth && <TeamMobileSummary label="조회 현장" value={showSiteCounts ? `${selectedResponsibleStats.siteCount}곳` : reportStatus}>
+                <span>{selectedMonth} · {reportStatus ?? `${formatManDay(selectedResponsibleStats.totalManDay)} 공수`}</span>
+                <span>출역 {reportStatus ?? `${selectedResponsibleStats.workerCount}명`}</span>
             </TeamMobileSummary>}
             {!prioritizeMonth && siteSummary}
             {!prioritizeMonth && <div className="sr-mobile-switch" role="tablist" aria-label="모바일 현장 선택 안내">
@@ -937,7 +939,7 @@ const SiteResponsibleDetailPage: React.FC<{ view?: 'siteInfo' | 'dailyReport' }>
                     role="tab"
                     aria-selected={mobileView === 'sites'}
                 >
-                    현장 목록 ({selectedResponsibleSites.length.toLocaleString('ko-KR')})
+                    현장 목록{showSiteCounts && ` (${selectedResponsibleSites.length.toLocaleString('ko-KR')})`}
                 </button>
                 <button
                     type="button"
@@ -956,7 +958,7 @@ const SiteResponsibleDetailPage: React.FC<{ view?: 'siteInfo' | 'dailyReport' }>
                     <div className="tw-panel-heading">
                         <div>
                             <span>현장담당 / 현장</span>
-                            <strong>{selectedResponsibleSites.length.toLocaleString('ko-KR')}개</strong>
+                            <strong>{showSiteCounts ? `${selectedResponsibleSites.length.toLocaleString('ko-KR')}개` : reportStatus}</strong>
                         </div>
                         <small>{selectedResponsible?.name || '청연이엔지 소속팀 선택'}</small>
                     </div>
@@ -975,12 +977,12 @@ const SiteResponsibleDetailPage: React.FC<{ view?: 'siteInfo' | 'dailyReport' }>
                                     <small>청연이엔지 현장담당 선택</small>
                                     <strong>{selectedResponsible?.name || '소속팀 선택'}</strong>
                                 </span>
-                                {!prioritizeMonth && <span className="tw-team-picker-button__meta">
+                                {!prioritizeMonth && showSiteCounts && <span className="tw-team-picker-button__meta">
                                     {selectedResponsibleStats.siteCount}개
                                 </span>}
                                 <ChevronDown size={18} className={isResponsiblePickerOpen ? 'tw-team-picker-button__chevron tw-team-picker-button__chevron--open' : 'tw-team-picker-button__chevron'} />
                             </button>
-                            {loadingMaster || accessScope.loading || (monthlySitesOnly && loadingOutput) ? (
+                            {siteError ? null : loadingSites ? (
                                 <div className="tw-empty-state">현장담당 데이터를 불러오는 중입니다.</div>
                             ) : responsibleGroups.length === 0 ? (
                                 <div className="tw-empty-state">{monthlySitesOnly ? '선택한 달에 투입된 현장담당 팀이 없습니다.' : '청연이엔지 소속 현장담당 팀이 없습니다.'}</div>
@@ -992,10 +994,10 @@ const SiteResponsibleDetailPage: React.FC<{ view?: 'siteInfo' | 'dailyReport' }>
                         </div>}
 
                         {!prioritizeMonth && <div className="tw-list-block-title tw-list-block-title--workers">{monthlySitesOnly ? '선택월 투입 현장' : '현장 목록'}</div>}
-                        {loadingMaster || accessScope.loading || (monthlySitesOnly && loadingOutput) ? (
-                            <div className="tw-empty-state">현장 데이터를 불러오는 중입니다.</div>
-                        ) : monthlySitesOnly && outputError ? (
-                            <div className="tw-empty-state" role="alert">{outputError}</div>
+                        {siteError ? (
+                            <div className="tw-empty-state" role="alert">{siteError}</div>
+                        ) : loadingSites ? (
+                            <div className="tw-empty-state" role="status">현장 데이터를 불러오는 중입니다.</div>
                         ) : selectedResponsibleSites.length === 0 ? (
                             <div className="tw-empty-state">{monthlySitesOnly ? '선택한 달에 조건에 맞는 투입 현장이 없습니다.' : '조건에 맞는 현장이 없습니다.'}</div>
                         ) : (
@@ -1022,8 +1024,8 @@ const SiteResponsibleDetailPage: React.FC<{ view?: 'siteInfo' | 'dailyReport' }>
                                             <span className={`sr-site-status sr-site-status--${statusLabel(site)}`}>
                                                 {statusLabel(site)}
                                             </span>
-                                            <small>{formatManDay(stats.totalManDay)}</small>
-                                            <small>{detailView === 'siteInfo' ? '월 공수' : `${restrictedTeam ? '내 팀 ' : ''}${formatCurrency(stats.totalAmount)}`}</small>
+                                            <small>{reportStatus ?? formatManDay(stats.totalManDay)}</small>
+                                            <small>{detailView === 'siteInfo' ? '월 공수' : !reportStatus && `${restrictedTeam ? '내 팀 ' : ''}${formatCurrency(stats.totalAmount)}`}</small>
                                         </span>
                                     </button>
                                 );
@@ -1059,7 +1061,7 @@ const SiteResponsibleDetailPage: React.FC<{ view?: 'siteInfo' | 'dailyReport' }>
                                 </div>
                             </div>
 
-                            <div className="tw-worker-stat-grid">
+                            {reportStatus ? <p role="status">월간 요약 {reportStatus}</p> : <div className="tw-worker-stat-grid">
                                 <div>
                                     <span>월 공수</span>
                                     <strong>{formatManDay(selectedSiteStats.totalManDay)}</strong>
@@ -1072,7 +1074,7 @@ const SiteResponsibleDetailPage: React.FC<{ view?: 'siteInfo' | 'dailyReport' }>
                                     <span>작업자</span>
                                     <strong>{selectedSiteStats.workerCount.toLocaleString('ko-KR')}</strong>
                                 </div>
-                            </div>
+                            </div>}
 
                             {!restrictedTeam && !view && <div className="tw-view-tabs" role="tablist" aria-label="월별 현장 문서">
                                 <button
@@ -1137,17 +1139,17 @@ const SiteResponsibleDetailPage: React.FC<{ view?: 'siteInfo' | 'dailyReport' }>
                                             <DetailField label="시작일" value={asText(selectedSite.startDate)} />
                                             <DetailField label="종료일" value={asText(selectedSite.endDate)} />
                                             <DetailField label="상태" value={statusLabel(selectedSite)} />
-                                            <DetailField label="월 출력일" value={`${selectedSiteStats.workDays.toLocaleString('ko-KR')}일`} />
+                                            <DetailField label="월 출력일" value={reportStatus ?? `${selectedSiteStats.workDays.toLocaleString('ko-KR')}일`} />
                                         </div>
                                     </section>
 
                                     <section className="tw-detail-section">
                                         <h3><ShieldCheck size={18} />월간 요약</h3>
                                         <div className="tw-detail-grid">
-                                            <DetailField label="총 공수" value={formatManDay(selectedSiteStats.totalManDay)} />
-                                            <DetailField label="선택 월까지 누적공수" value={cumulativeValue(siteCumulativeManDay)} />
-                                            <DetailField label="작업자" value={`${selectedSiteStats.workerCount.toLocaleString('ko-KR')}명`} />
-                                            <DetailField label="출력일보" value={`${selectedSiteRows.length.toLocaleString('ko-KR')}건`} />
+                                            <DetailField label="총 공수" value={reportStatus ?? formatManDay(selectedSiteStats.totalManDay)} />
+                                            <DetailField label="선택 월까지 누적공수" value={reportStatus ?? cumulativeValue(siteCumulativeManDay)} />
+                                            <DetailField label="작업자" value={reportStatus ?? `${selectedSiteStats.workerCount.toLocaleString('ko-KR')}명`} />
+                                            <DetailField label="출력일보" value={reportStatus ?? `${selectedSiteRows.length.toLocaleString('ko-KR')}건`} />
                                         </div>
                                     </section>
                                     <SiteMonthlyManDays rows={selectedSiteYearRows} month={selectedMonth}

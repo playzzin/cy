@@ -5,6 +5,7 @@ import SiteResponsibleDetailPage from './SiteResponsibleDetailPage';
 import { dailyReportService } from '../../services/dailyReportService';
 import { useRestrictedTeamWorkflow } from '../../routes/TeamWorkflowGate';
 import { siteService } from '../../services/siteService';
+import { manpowerService } from '../../services/manpowerService';
 import { teamResourceStatusService } from '../../services/teamResourceStatusService';
 import { showConfirmAlert } from '../../utils/swal';
 import { SiteModeProvider, SiteModeContextType } from '../../contexts/SiteModeContext';
@@ -16,9 +17,9 @@ jest.mock('../../services/siteService', () => ({ siteService: { getSites: jest.f
 jest.mock('../../services/teamService', () => ({ teamService: { getTeams: async () => [
     { id: 'a', name: '검증팀', companyName: '청연이엔지' },
 ] } }));
-jest.mock('../../services/manpowerService', () => ({ manpowerService: { getWorkers: async () => [] } }));
+jest.mock('../../services/manpowerService', () => ({ manpowerService: { getWorkers: jest.fn() } }));
 jest.mock('../../services/dailyReportService', () => ({ dailyReportService: { getWorkerRows: jest.fn() } }));
-jest.mock('../../routes/TeamWorkflowGate', () => ({ useRestrictedTeamWorkflow: jest.fn() }));
+jest.mock('../../routes/TeamWorkflowGate', () => ({ useRestrictedTeamWorkflow: jest.fn(), useActiveOfficeRole: () => true }));
 jest.mock('../../hooks/useWorkerAccessScope', () => ({
     useWorkerAccessScope: jest.fn(),
     workerAccessMatchesReportRow: (_scope: unknown, row: { teamId: string }) => row.teamId === 'a',
@@ -29,6 +30,7 @@ jest.mock('../../utils/swal', () => ({ showConfirmAlert: jest.fn(), toast: { err
 
 beforeEach(() => {
     jest.clearAllMocks();
+    jest.mocked(manpowerService.getWorkers).mockResolvedValue([]);
     (useWorkerAccessScope as jest.Mock).mockReturnValue({ mode: 'team', loading: false });
     (siteService.getSites as jest.Mock).mockResolvedValue([
         { id: 'site-a', name: '가상 가현장', responsibleTeamId: 'a', responsibleTeamName: '검증팀', status: 'active' },
@@ -133,6 +135,36 @@ test('팀장 현장정보는 출력일보와 팀·지원팀별 공수 영역을 
     expect(screen.queryByRole('region', { name: '현장 팀·작업자별 공수' })).not.toBeInTheDocument();
     expect(screen.queryByText(/노무비/)).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: '월별 누적공수' })).toBeInTheDocument();
+});
+
+test('현장담당과 일보를 조회할 때 0건이나 빈 결과를 먼저 노출하지 않는다', async () => {
+    let finish!: (rows: never[]) => void;
+    const pending = new Promise<never[]>(resolve => { finish = resolve; });
+    (dailyReportService.getWorkerRows as jest.Mock).mockReturnValue(pending);
+    render(<SiteResponsibleDetailPage view="siteInfo" />);
+    await waitFor(() => expect(dailyReportService.getWorkerRows).toHaveBeenCalled());
+    expect(screen.getByText('현장 데이터를 불러오는 중입니다.')).toBeInTheDocument();
+    expect(screen.queryByText(/현재 표시 0개|진행중 현장 \(0\)|투입 현장이 없습니다/)).toBeNull();
+    expect(screen.queryByLabelText('현장담당 요약')).toBeNull();
+    finish([]);
+    expect(await screen.findByText('선택한 달에 조건에 맞는 투입 현장이 없습니다.')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '진행중 현장 (0)' })).toBeInTheDocument();
+});
+
+test.each([true, false])('사무실의 현장 노임명세서에서 팀장 메뉴 여부에 따라 원문을 제한한다 (%s)', async teamMenu => {
+    jest.mocked(useRestrictedTeamWorkflow).mockReturnValue(false);
+    (useWorkerAccessScope as jest.Mock).mockReturnValue({ mode: 'all', loading: false });
+    (manpowerService.getWorkers as jest.Mock).mockResolvedValueOnce([
+        { id: 'one', name: '동명작업자', idNumber: '9913321234567', contact: '010-0000-1234', accountNumber: '9876543210' },
+        { id: 'different', name: '동명작업자', idNumber: '990000-7654321', contact: '010-0000-1111' },
+    ]);
+    render(<SiteModeProvider {...menuContext(teamMenu ? { effectiveSite: 'pos_leader' } : {})}><SiteResponsibleDetailPage /></SiteModeProvider>);
+    await screen.findByRole('heading', { name: '가상 가현장' });
+    fireEvent.click(screen.getByRole('button', { name: '노임명세서' }));
+    await screen.findByText(teamMenu ? '991332-*******' : '9913321234567');
+    expect(screen.getByText(teamMenu ? '***-****-1234' : '010-0000-1234')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/990000|010-0000-1111/);
+    expect(/9913321234567|010-0000-1234|9876543210/.test(document.body.innerHTML)).toBe(!teamMenu);
 });
 
 test('사무실의 기존 현장 노임명세서와 출력일보 목록은 유지한다', async () => {

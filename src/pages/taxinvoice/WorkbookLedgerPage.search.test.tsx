@@ -1,6 +1,6 @@
 import React from 'react';
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { WorkbookLedgerEntry } from '../../services/workbookLedgerService';
 
@@ -17,7 +17,8 @@ jest.mock('../../services/aiSettingsService', () => ({ aiSettingsService: {} }))
 jest.mock('../../services/quarterVatPaymentService', () => ({ createQuarterVatPaymentService: () => ({ getPayments: async () => [] }) }));
 jest.mock('../../services/taxInvoiceBulkImportService', () => ({ createTaxInvoiceDuplicateFingerprint: () => '' }));
 jest.mock('./components/TaxInvoiceBulkImportModal', () => () => null);
-jest.mock('../../components/common/AppIntroScreen', () => () => <div>조회 중</div>);
+jest.mock('file-saver', () => ({ saveAs: jest.fn() }));
+jest.mock('xlsx-js-style', () => ({ ...jest.requireActual('xlsx-js-style'), write: jest.fn(() => new ArrayBuffer(0)) }));
 jest.mock('../../services/workbookLedgerService', () => {
     const service = {
         getEntries: (...args: unknown[]) => mockGetEntries(...args),
@@ -198,6 +199,100 @@ describe('manual sales credit matching', () => {
     });
 });
 
+describe('미수금 조회 진행 상태', () => {
+    const mountSummary = () => {
+        window.sessionStorage.clear();
+        window.sessionStorage.setItem('workbook-ledger:cheongyeon:active-tab', 'summary');
+        render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><WorkbookLedgerPage /></MemoryRouter>);
+    };
+
+    it('미연결 마이너스가 있으면 과거 이력 확인을 안내하고 재시도 이후 늦은 응답을 무시한다', async () => {
+        let release!: (items: WorkbookLedgerEntry[]) => void;
+        const slow = new Promise<WorkbookLedgerEntry[]>(resolve => { release = resolve; });
+        const credit = { ...entries[0], id: 'credit', totalAmount: -110000, supplyAmount: -100000, taxAmount: -10000 };
+        mockGetEntries.mockReset().mockResolvedValueOnce([entries[0], credit]).mockReturnValueOnce(slow).mockResolvedValue([]);
+        mountSummary();
+        expect(await screen.findByText(/과거 입금·차감 이력 확인 중/)).toBeInTheDocument();
+        expect(screen.queryByLabelText('청연ENG ERP 로딩 중')).not.toBeInTheDocument();
+        expect(screen.queryByText('조회 결과가 없습니다.')).not.toBeInTheDocument();
+        expect(screen.getByLabelText('거래처 검색')).toBeEnabled();
+        expect(screen.getByRole('button', { name: '인쇄' })).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: '조회 취소' }));
+        expect(screen.getByRole('alert')).toHaveTextContent('조회를 취소했습니다');
+        fireEvent.click(screen.getByRole('button', { name: '다시 불러오기' }));
+        expect(await screen.findByText('조회 결과가 없습니다.')).toBeInTheDocument();
+        await act(async () => release([{ ...entries[0], date: mockGetEntries.mock.calls[0][0].startDate }]));
+        expect(screen.getByText('조회 결과가 없습니다.')).toBeInTheDocument();
+        expect(screen.queryByText(/과거 입금·차감 이력 확인 중/)).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: '조회 취소' })).not.toBeInTheDocument();
+        expect(mockGetEntries).toHaveBeenCalledTimes(4);
+    });
+
+    it('기간 조회 중 재시도하면 취소된 요청이 과거 이력 조회를 시작하지 않는다', async () => {
+        let release!: (items: WorkbookLedgerEntry[]) => void;
+        mockGetEntries.mockReset().mockReturnValueOnce(new Promise(resolve => { release = resolve; })).mockResolvedValue([]);
+        mountSummary();
+        expect(await screen.findByText('기간 내 거래 조회 중')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: '다시 조회' }));
+        expect(await screen.findByText('조회 결과가 없습니다.')).toBeInTheDocument();
+        await act(async () => release(entries));
+        expect(mockGetEntries).toHaveBeenCalledTimes(3);
+    });
+
+    it('미리보기 단계에서 내역 수정과 출력을 막고 취소 후 같은 기간 조회도 다시 실행한다', async () => {
+        let finish!: (items: WorkbookLedgerEntry[]) => void;
+        const pending = new Promise<WorkbookLedgerEntry[]>(resolve => { finish = resolve; });
+        mockGetEntries.mockReset()
+            .mockImplementationOnce(async options => [{ ...entries[0], date: options.startDate }])
+            .mockReturnValueOnce(pending)
+            .mockResolvedValue([]);
+        mountSummary();
+        expect(await screen.findByRole('button', { name: '내역' })).toBeDisabled();
+        for (const name of ['입금', '인쇄', '엑셀 다운로드', '화면 복사']) {
+            expect(screen.getByRole('button', { name })).toBeDisabled();
+        }
+        fireEvent.click(screen.getByRole('button', { name: '조회 취소' }));
+        expect(screen.queryByRole('button', { name: '입금' })).not.toBeInTheDocument();
+        setSearch('거래처 검색', '테스트건설 B');
+        submit();
+        expect(await screen.findByText('조회 결과가 없습니다.')).toBeInTheDocument();
+        await act(async () => finish([]));
+        expect(mockGetEntries).toHaveBeenCalledTimes(4);
+    });
+
+    it('매출 내역 새로고침 중 날짜만 바꾸면 진행 중인 매출 응답을 새 기간에 적용한다', async () => {
+        mockGetEntries.mockReset().mockResolvedValue([]);
+        mountSummary();
+        await screen.findByText('조회 결과가 없습니다.');
+        fireEvent.click(screen.getByRole('tab', { name: '매출' }));
+        await screen.findByText('조회 결과가 없습니다.');
+        let finish!: (items: WorkbookLedgerEntry[]) => void;
+        mockGetEntries.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+        fireEvent.click(screen.getByRole('button', { name: '새로고침' }));
+        await screen.findByText('매출 내역 조회 중');
+        setSearch('검색시작일', '2026-09-01');
+        setSearch('검색종료일', '2026-09-30');
+        submit();
+        await act(async () => finish(entries));
+        expect(resultCells('광명 현장')).toHaveLength(3);
+        expect(screen.getByRole('button', { name: '엑셀 다운로드' })).toBeEnabled();
+    });
+
+    it('자동완성용 목록을 기다리는 동안에도 검증된 장부는 사용할 수 있다', async () => {
+        const { companyService } = require('../../services/companyService');
+        let finish!: (items: never[]) => void;
+        const catalog = jest.spyOn(companyService, 'getActiveCompanies').mockImplementationOnce(() =>
+            new Promise<never[]>(resolve => { finish = resolve; }));
+        mockGetEntries.mockReset().mockResolvedValue([]);
+        mountSummary();
+        expect(await screen.findByText('조회 결과가 없습니다.')).toBeInTheDocument();
+        expect(catalog).toHaveBeenCalledTimes(1);
+        expect(screen.getByRole('button', { name: '인쇄' })).toBeEnabled();
+        await act(async () => finish([]));
+        catalog.mockRestore();
+    });
+});
+
 describe.each(['ledger', 'summary'] as const)('%s combined search', (tab) => {
     beforeEach(() => {
         window.sessionStorage.clear();
@@ -212,6 +307,40 @@ describe.each(['ledger', 'summary'] as const)('%s combined search', (tab) => {
         submit();
         await waitFor(() => expect(resultCells('광명 현장')).toHaveLength(3));
     };
+
+    it('조건이 달라지면 이전 거래처 자료 출력을 막고 조회 후 새 거래처 자료만 내보낸다', async () => {
+        await mount();
+        setSearch('거래처 검색', '테스트건설 A');
+        submit();
+        const excel = screen.getByRole('button', { name: '엑셀 다운로드' });
+        await waitFor(() => expect(excel).toBeEnabled());
+        setSearch('거래처 검색', '테스트건설 B');
+        expect(resultCells('테스트건설 A')).toHaveLength(3);
+        expect(screen.getByText('조회 필요')).toBeInTheDocument();
+        expect(screen.getByText(/적용된 조건/)).toHaveTextContent('테스트건설 A');
+        expect(excel).toBeDisabled();
+        expect(screen.getByRole('button', { name: '인쇄' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: '화면 복사' })).toBeDisabled();
+        const saveAs = require('file-saver').saveAs;
+        fireEvent.click(excel);
+        expect(saveAs).not.toHaveBeenCalled();
+        submit();
+        await waitFor(() => expect(excel).toBeEnabled());
+        expect(screen.queryByText('조회 필요')).not.toBeInTheDocument();
+        expect(resultCells('테스트건설 B')).toHaveLength(1);
+        fireEvent.click(excel);
+        await waitFor(() => expect(saveAs).toHaveBeenCalledTimes(1));
+        const xlsx = require('xlsx-js-style');
+        const book = xlsx.write.mock.calls[0][0];
+        const cells = xlsx.utils.sheet_to_json(book.Sheets[book.SheetNames[0]], { header: 1 }).flat();
+        expect(cells).toContain('테스트건설 B');
+        expect(cells).not.toContain('테스트건설 A');
+        expect(xlsx.utils.sheet_to_json(book.Sheets['조회 조건'], { header: 1 })).toContainEqual(['거래처', '테스트건설 B']);
+        setSearch('검색시작일', '2026-09-02');
+        expect(excel).toBeDisabled();
+        setSearch('검색시작일', '2026-09-01');
+        expect(excel).toBeEnabled();
+    });
 
     it('keeps the partner when narrowing, changing, and clearing the site', async () => {
         await mount();

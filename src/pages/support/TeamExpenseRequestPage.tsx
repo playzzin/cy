@@ -55,6 +55,8 @@ export default function TeamExpenseRequestPage() {
   const [submittedId, setSubmittedId] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState('');
+  const loadedCursors = useRef(new Set<string>());
   const [refreshing, setRefreshing] = useState(false);
   const refreshAfterSaveMonth = useRef<string | null>(null);
   const [preparing, setPreparing] = useState(false);
@@ -109,6 +111,10 @@ export default function TeamExpenseRequestPage() {
 
   const load = useCallback(async (forceReload = false, background = false, formOnly = false) => {
     const sequence = ++generation.current;
+    moreLock.current = false;
+    loadedCursors.current.clear();
+    setMoreError('');
+    setLoadingMore(false);
     fullReadInFlight.current = !formOnly;
     setLoading(!background); setRefreshing(background);
     setError('');
@@ -145,18 +151,39 @@ export default function TeamExpenseRequestPage() {
   useEffect(() => {
     if (needsHistory && !fullReadInFlight.current) void load();
   }, [load, needsHistory]);
-  const loadMore = async () => {
-    if (!data?.nextCursor || moreLock.current || loading || refreshing) return;
-    moreLock.current = true; setLoadingMore(true); setError('');
+  const nextCursor = data?.nextCursor;
+  const filteringHistory = Boolean(searchKey(historyTeamSearch)) || teamFilter !== 'all' || filter !== 'all';
+  const searchRemaining = filteringHistory && Boolean(nextCursor) && !preferFormOnly.current;
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || moreLock.current || loading || refreshing || saving) return;
+    moreLock.current = true; setLoadingMore(true); setMoreError('');
     const sequence = generation.current;
     try {
-      const next = await teamExpenseRequestService.list(yearMonth, data.nextCursor);
+      const next = await teamExpenseRequestService.list(yearMonth, nextCursor);
       if (sequence !== generation.current) return;
+      if (next.nextCursor && (next.nextCursor === nextCursor || loadedCursors.current.has(next.nextCursor))) {
+        throw new Error('다음 내역으로 이동할 수 없습니다. 새로고침해 주세요.');
+      }
+      loadedCursors.current.add(nextCursor);
       if (!next.canReview) setReview(null);
       setData(previous => previous ? { ...next, requests: [...new Map([...previous.requests.filter(row => next.canReview || row.ownerUid === activeUid.current), ...next.requests].map(row => [row.id, row])).values()].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))) } : previous);
-    } catch (cause) { if (sequence === generation.current) setError(cause instanceof Error ? cause.message : '추가 내역을 불러오지 못했습니다.'); }
-    finally { moreLock.current = false; setLoadingMore(false); }
-  };
+    } catch (cause) {
+      if (sequence !== generation.current) return;
+      if (/permission-denied|unauthenticated/.test(String((cause as { code?: string })?.code))) {
+        setData(null); setReview(null); setError('경비 내역 조회 권한을 확인한 후 새로고침해 주세요.');
+      } else setMoreError(cause instanceof Error ? cause.message : '추가 내역을 불러오지 못했습니다.');
+    } finally {
+      if (sequence === generation.current) { moreLock.current = false; setLoadingMore(false); }
+    }
+  }, [loading, nextCursor, refreshing, saving, yearMonth]);
+
+  // The API pages the authorized month, not the filtered result. Keep each page
+  // for subsequent filters and stop requesting pages when the user clears them.
+  useEffect(() => {
+    if (!searchRemaining || loadingMore || moreError || loading || refreshing || saving) return;
+    const timer = window.setTimeout(() => void loadMore(), 150);
+    return () => window.clearTimeout(timer);
+  }, [searchRemaining, loadingMore, moreError, loading, refreshing, saving, loadMore]);
   useEffect(() => () => { preparation.current++; }, []);
   useEffect(() => {
     if (!preparing && !receipts.length && !form.description && !form.amount && !form.memo) return;
@@ -306,7 +333,22 @@ export default function TeamExpenseRequestPage() {
     </TeamMobileDisclosure>;
 
   return <main className={`team-expense-request ${data && !data.canReview ? 'expense-quick-entry' : ''}`}>
-    <header className="expense-request-header expense-page-header"><div className="expense-page-heading"><span className="expense-page-icon"><ReceiptText size={25} aria-hidden="true" /></span><div><span className="expense-request-eyebrow">팀장 메뉴 · 경비관리</span><h1>{data?.canReview ? '팀장 경비 승인' : '팀 경비 신청'}</h1>{!tabs.active && <p>{data?.canReview ? '사용팀·청구팀과 영수증을 확인한 뒤 승인해 주세요.' : '영수증 첨부부터 승인 확인까지, 팀 경비를 한곳에서 관리하세요.'}</p>}</div></div><TeamPageActions><div className="expense-page-actions">{data && !data.canReview && <a href="#expense-request-history" onClick={tabs.showHistory}><FileText size={16} aria-hidden="true" />신청 내역</a>}<button type="button" onClick={() => void load(true)} disabled={loading || saving}><RefreshCw size={16} className={loading ? 'animate-spin' : undefined} aria-hidden="true" />새로고침</button></div></TeamPageActions></header>
+    <header className="expense-request-header expense-page-header">
+      <div className="expense-page-heading">
+        <span className="expense-page-icon"><ReceiptText size={25} aria-hidden="true" /></span>
+        <div>
+          <span className="expense-request-eyebrow">팀장 메뉴 · 경비관리</span>
+          <h1>{!data ? '팀 경비' : data.canReview ? '팀장 경비 승인' : '팀 경비 신청'}</h1>
+          {data && !tabs.active && <p>{data.canReview
+            ? '승인 권한이 있는 계정입니다. 팀장이 입력한 경비의 사용팀·청구팀과 영수증을 검토해 주세요.'
+            : '영수증을 첨부해 팀 경비를 신청하고 사무실 승인 결과를 확인하세요.'}</p>}
+        </div>
+      </div>
+      <TeamPageActions><div className="expense-page-actions">
+        {data && !data.canReview && <a href="#expense-request-history" onClick={tabs.showHistory}><FileText size={16} aria-hidden="true" />신청 내역</a>}
+        <button type="button" onClick={() => void load(true)} disabled={loading || saving}><RefreshCw size={16} className={loading ? 'animate-spin' : undefined} aria-hidden="true" />새로고침</button>
+      </div></TeamPageActions>
+    </header>
     <TeamRequestTabs tabs={tabs} disabled={saving || confirmOpen} />
     <dl hidden={(tabs.active && tabs.view === 'entry') || data?.historyLoaded === false} className="expense-request-summary" aria-label="경비 신청 요약" aria-busy={loading}>
       <div><dt><FileText size={16} aria-hidden="true" />전체 신청</dt><dd>{data ? data.requests.length.toLocaleString('ko-KR') : '—'}<span>건</span></dd><small>선택한 월 · 불러온 내역 기준</small></div>
@@ -361,10 +403,17 @@ export default function TeamExpenseRequestPage() {
       </section>}
       <section id="expense-request-history" {...tabs.panel('history')} className="expense-request-panel expense-request-history" aria-busy={loading || refreshing}><div className="expense-request-history-title"><h2><FileText size={19} aria-hidden="true" />{data.canReview ? '경비 신청 목록' : '내 신청 내역'}</h2>{data.historyLoaded !== false && <span>대기 {summary.pending}건 · {money(summary.pendingAmount)}</span>}</div>
         {refreshing && <p role="status" className="expense-request-loading"><Loader2 className="animate-spin" size={18} />내역을 갱신하고 있습니다. 다음 경비를 입력할 수 있어요.</p>}
-        {data.historyLoaded !== false && <p className="expense-request-note">불러온 {data.requests.length}건 기준으로 필터와 대기 합계를 표시합니다.</p>}
-        {data.nextCursor && <button type="button" disabled={loading || loadingMore || saving} onClick={() => void loadMore()}>{loadingMore ? '추가 조회 중…' : '다음 100건 더 보기'}</button>}
+        {data.historyLoaded !== false && <p className="expense-request-note">대기 합계는 불러온 {data.requests.length}건 전체 기준입니다.</p>}
+        {nextCursor && !filteringHistory && <button type="button" disabled={loading || refreshing || loadingMore || saving} onClick={() => void loadMore()}>{loadingMore ? '추가 조회 중…' : '다음 100건 더 보기'}</button>}
         <div className="expense-request-filters"><label>조회 월<input type="month" aria-label="조회 월" value={yearMonth} disabled={saving} onChange={event => { if (event.target.value) setYearMonth(event.target.value); }} /></label><label>상태<select value={filter} onChange={event => setFilter(event.target.value)}><option value="all">전체 상태</option><option value="pending">승인 대기</option><option value="approved">승인 완료</option><option value="rejected">반려</option></select></label><label>내역 팀 검색<input type="search" placeholder="사용팀 또는 청구팀 이름" value={historyTeamSearch} onChange={event => setHistoryTeamSearch(event.target.value)} /></label>{data.canReview && <label>팀 필터<select value={teamFilter} onChange={event => setTeamFilter(event.target.value)}><option value="all">전체 팀</option>{data.teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select></label>}</div>
-        {!rows.length && !loading && data.historyLoaded !== false && <div className="expense-request-empty"><FileText size={30} /><p>해당 조건의 경비 신청이 없습니다.</p></div>}
+        {moreError && <div className="expense-request-error" role="alert">
+          {moreError}
+          {filteringHistory && <button type="button" onClick={() => void loadMore()} disabled={saving}>남은 내역 다시 검색</button>}
+        </div>}
+        {filteringHistory && !loading && !refreshing && data.historyLoaded !== false && <p className="expense-request-note" role="status">
+          {nextCursor ? (moreError ? '일부 내역만 확인했습니다' : '남은 내역 검색 중…') : '선택한 월 전체 검색 완료'} · 일치 {rows.length}건
+        </p>}
+        {!rows.length && !nextCursor && !loading && !refreshing && data.historyLoaded !== false && <div className="expense-request-empty"><FileText size={30} /><p>해당 조건의 경비 신청이 없습니다.</p></div>}
         {rows.map(row => <article key={row.id} data-submitted={row.id === submittedId || undefined} className="expense-request-card"><div className="expense-request-card-top"><span className={`expense-request-badge ${row.status}`}>{labels[row.status]}</span><strong>{money(row.amount)}</strong></div><h3>{row.description}</h3><RequestTeams row={row} teams={data.teams} /><p>{row.date} · {row.categoryLabel} · {row.paymentMethod}</p>{data.canReview && <p>신청자: {row.submitterName}</p>}{row.memo && <p className="expense-request-memo">{row.memo}</p>}<div className="expense-request-attachments">{row.attachments.map((attachment, index) => <SecureExpenseReceipt key={attachment.id} fullPath={attachment.fullPath} name={`영수증 ${index + 1}`} />)}</div>{row.reviewedAt && <p className="expense-request-note">{row.reviewerName} · {new Date(row.reviewedAt).toLocaleString('ko-KR')}{row.reviewReason && <><br />처리 사유: {row.reviewReason}</>}</p>}{data.canReview && row.status === 'pending' && <div className="expense-request-actions"><button type="button" disabled={saving || loading} onClick={() => { setReview({ row, decision: 'rejected' }); setReason(''); }}>반려</button><button type="button" className="primary" disabled={saving || loading} onClick={() => { setReview({ row, decision: 'approved' }); setReason(''); }}>승인 및 반영</button></div>}</article>)}
       </section>
     </div>}
