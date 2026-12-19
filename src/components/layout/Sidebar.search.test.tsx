@@ -49,6 +49,54 @@ const app = (props: Partial<React.ComponentProps<typeof Sidebar>> = {}) => (
 );
 const searchFor = (value: string) => fireEvent.change(screen.getByRole('searchbox', { name: '메뉴 검색' }), { target: { value } });
 
+it('DEV 검색과 직책 비교에도 기존 숨김·권한·연결 변경을 반영하며 화면 진입과 미리보기를 분리한다', async () => {
+    const onPreview = jest.fn();
+    const navigateMenuPath = jest.fn();
+    const path = '/support/team-expense-requests';
+    const linked: MenuItem[] = [
+        { id: linkedMenuId('pos_leader'), text: '팀장', sub: [
+            { text: '경비입력', path }, { text: '비공개', path: '/private', roles: ['admin'] },
+        ] },
+        { id: linkedMenuId('pos_office'), text: '사무실', sub: [{ text: '경비 승인', path }] },
+    ];
+    function DevSidebar({ preview, groups }: { preview: boolean; groups: MenuItem[] }) {
+        const [host, setHost] = React.useState<HTMLDivElement | null>(null);
+        return <><div ref={setHost} />{app({
+            currentSite: 'pos_dev', currentSiteData: { ...site, menu: [...menu, ...groups] },
+            devWorkspace: { tab: 'home', host, onPreview: preview ? onPreview : undefined },
+            navigateMenuPath,
+        })}</>;
+    }
+    const view = render(<DevSidebar groups={linked} preview />);
+    const search = await screen.findByRole('searchbox', { name: 'DEV 메뉴 검색' });
+    const type = (value: string) => fireEvent.change(search, { target: { value } });
+    for (const word of ['급여 숨김', '/restricted', '/private']) {
+        type(word);
+        expect(screen.getByText(/검색 결과가 없습니다/)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: '화면 열기' })).not.toBeInTheDocument();
+    }
+    type('경비 입력');
+    expect(screen.getByRole('link', { name: '경비 신청·승인 바로 열기' })).toHaveAttribute('href', path);
+    const role = screen.getByRole('combobox', { name: '직책별 보기' });
+    fireEvent.change(role, { target: { value: 'pos_leader' } });
+    expect(screen.getByRole('link', { name: '경비입력 바로 열기' })).toHaveAttribute('href', path);
+    expect(onPreview).not.toHaveBeenCalled();
+    expect(navigateMenuPath).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '팀장 경비입력 사용자 화면 확인' }));
+    expect(onPreview).toHaveBeenCalledWith('pos_leader', path);
+    fireEvent.click(screen.getByRole('button', { name: '화면 열기' }));
+    expect(navigateMenuPath).toHaveBeenCalledWith(path);
+    view.rerender(<DevSidebar groups={linked} preview={false} />);
+    expect(screen.queryByRole('button', { name: /사용자 화면 확인/ })).not.toBeInTheDocument();
+    view.rerender(<DevSidebar groups={[]} preview={false} />);
+    expect(screen.queryByRole('link', { name: /경비입력/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: '팀장' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '기존 메뉴 보기' }));
+    expect(screen.getByRole('searchbox', { name: '메뉴 검색' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'DEV 메뉴로 돌아가기' }));
+    expect(screen.queryByRole('searchbox', { name: '메뉴 검색' })).not.toBeInTheDocument();
+});
+
 it.each(['하위 메뉴', '메뉴 검색'])('모바일 %s 선택은 목적지로 이동하고 뒤로 가기에 메뉴 기록을 남기지 않는다', async mode => {
     const MobileSidebar = () => {
         const { isOpen, setOpen, navigateFromMenu } = useMobileSidebarHistory(true);

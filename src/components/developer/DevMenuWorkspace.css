@@ -1,0 +1,206 @@
+.dev-rail {
+    flex: 1;
+    min-height: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    overflow-y: auto;
+    margin: 10px;
+    padding: 16px 12px;
+    border-radius: 16px;
+    background: #112e3c;
+    color: #e3f1f6;
+}
+.dev-rail p {
+    margin: 8px 12px 16px;
+    color: #b5cedb;
+    font-size: 13px;
+}
+.dev-rail .dev-rail-hint { line-height: 1.75; margin-top: 24px; white-space: normal; word-break: keep-all; }
+.dev-rail-hint strong { display: block; margin-bottom: 6px; color: #9ce6d6; }
+.dev-rail button, .dev-directory button, .dev-directory input, .dev-directory select {
+    border: 0;
+    color: inherit;
+    background: transparent;
+    font: inherit;
+}
+.dev-rail button, .dev-directory button, .dev-directory select { cursor: pointer; }
+.dev-rail button, .dev-directory-tabs button {
+    display: flex;
+    width: 100%;
+    min-height: 48px;
+    align-items: center;
+    gap: 12px;
+    padding: 0 12px;
+    border-radius: 9px;
+    font-size: 15px;
+    font-weight: 650;
+}
+.dev-rail button + button { margin-top: 5px; }
+.dev-rail button:hover { background: #224b59; }
+.dev-rail button[aria-current], .dev-directory-tabs button[aria-current] {
+    background: #d0f6eb;
+    color: #085f51;
+}
+.dev-rail:not(.dev-rail--classic) .dev-rail-toggle {
+    margin-top: 26px;
+    border-top: 1px solid #426370;
+    border-radius: 0 0 9px 9px;
+    font-size: 14px;
+}
+.dev-rail--classic {
+    flex: none;
+    padding: 0;
+    border-radius: 9px;
+}
+.dev-rail--compact { margin: 5px; padding: 0; }
+.dev-rail--compact button { justify-content: center; padding: 0; }
+.dev-directory {
+    --dev-border: #d7e3ed;
+    --dev-muted: #476079;
+    --dev-accent: #006e60;
+    max-width: 1150px;
+    margin: auto;
+    color: #162f45;
+    font-size: 14px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.dev-directory :is(h1, h2, h3, p) { margin: 0; color: inherit; line-height: 1.4; }
+.dev-directory-tabs, .dev-directory .dev-directory-return { display: none; }
+.dev-directory-toolbar, .dev-directory-role, .dev-directory-search, .dev-directory-heading,
+.dev-directory-filters, .dev-directory-source {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.dev-directory-toolbar { justify-content: space-between; }
+.dev-directory-search, .dev-directory-role select {
+    min-width: 0;
+    background: white;
+    border: 1px solid var(--dev-border);
+    border-radius: 10px;
+    padding: 0 12px;
+    min-height: 44px;
+}
+.dev-directory-search { flex: 1; max-width: 520px; color: var(--dev-muted); }
+.dev-directory-search input { min-width: 0; width: 100%; height: 42px; font-size: 16px; color: #162f45; outline: none; padding: 0; }
+.dev-directory-search:focus-within, .dev-directory :is(button, a, select):focus-visible, .dev-rail button:focus-visible {
+    outline: 3px solid #359bc5;
+    outline-offset: 1px;
+}
+.dev-directory-role { font-size: 13px; font-weight: 600; }
+.dev-directory-role select { font-size: 15px; max-width: 200px; }
+.dev-directory-heading { margin: 24px 0 6px; justify-content: space-between; }
+.dev-directory h1 { font-size: 27px; font-weight: 800; }
+.dev-directory .dev-directory-caption { color: var(--dev-muted); margin-bottom: 18px; }
+.dev-directory-filters { flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+.dev-directory-filters button, .dev-directory-heading button, .dev-directory .dev-directory-return {
+    border: 1px solid var(--dev-border);
+    border-radius: 9px;
+    background: white;
+    padding: 8px 12px;
+    font-weight: 600;
+}
+.dev-directory-filters button[aria-pressed="true"] { background: #112e3c; color: white; }
+.dev-directory-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1.23fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 16px;
+}
+.dev-directory-list, .dev-directory-detail {
+    padding: 20px;
+    background: white;
+    border: 1px solid var(--dev-border);
+    border-radius: 16px;
+    scroll-margin-top: calc(var(--header-height, 60px) + 12px);
+}
+.dev-directory-list section + section { border-top: 1px solid var(--dev-border); margin-top: 16px; padding-top: 16px; }
+.dev-directory-list h2 { display: flex; justify-content: space-between; align-items: center; font-size: 17px; font-weight: 700; margin: 0 0 12px; }
+.dev-directory-list small, .dev-directory-count {
+    display: block;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--dev-muted);
+}
+.dev-directory-row {
+    display: flex;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    align-items: center;
+    margin-top: 4px;
+}
+.dev-directory-row:hover { background: #f3f7fa; }
+.dev-directory-row[data-selected="true"] { background: #e3f8f2; border-color: #93dfc9; color: var(--dev-accent); }
+.dev-directory-row button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+    justify-content: space-between;
+    padding: 12px 0 12px 12px;
+    font-size: 15px;
+    font-weight: 650;
+    text-align: left;
+    border-radius: 9px;
+}
+.dev-directory-row small { margin-top: 3px; }
+.dev-directory-count { flex: none; max-width: 30%; }
+.dev-directory-row a, .dev-directory-source button {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    min-height: 44px;
+    color: var(--dev-accent);
+    border-radius: 9px;
+    flex-shrink: 0;
+}
+.dev-directory-row a:hover, .dev-directory-source button:hover { background: #ccefe6; }
+.dev-directory-detail { position: sticky; top: calc(var(--header-height, 60px) + 14px); }
+.dev-directory-detail > p { color: var(--dev-muted); font-size: 13px; }
+.dev-directory-detail h2 { font-size: 22px; font-weight: 700; margin: 10px 0; }
+.dev-directory-detail code { display: block; padding: 11px; border-radius: 8px; background: #f1f6f9; font-size: 13px; white-space: normal; }
+.dev-directory .dev-directory-open {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    min-height: 44px;
+    background: var(--dev-accent);
+    color: white;
+    font-weight: 650;
+    border-radius: 9px;
+    margin-top: 12px;
+}
+.dev-directory .dev-directory-open:hover { background: #00594d; }
+.dev-directory-detail h3 { font-size: 15px; font-weight: 650; margin: 22px 0 6px; }
+.dev-directory-detail .dev-directory-filters { margin: 12px 0 0; color: var(--dev-accent); }
+.dev-directory-source { border-bottom: 1px solid #e2ecf2; padding: 4px 0; min-height: 52px; }
+.dev-directory-source span { flex: 0 0 58px; text-align: center; background: #ecf2f6; border-radius: 6px; padding: 4px; font-size: 13px; font-weight: 600; }
+.dev-directory-source span[data-active="true"] { color: var(--dev-accent); background: #dff5ef; }
+.dev-directory-source button { margin-left: auto; }
+.dev-directory-detail .dev-directory-help { background: #eff8f6; padding: 12px; border-radius: 9px; margin-top: 15px; }
+@media (min-width: 1081px) {
+    .dev-directory-detail { max-height: calc(100dvh - var(--header-height, 60px) - 32px); overflow-y: auto; }
+}
+@media (max-width: 1080px) {
+    .dev-directory-columns { grid-template-columns: minmax(0, 1fr); }
+    .dev-directory-detail { position: static; }
+    .dev-directory .dev-directory-return { display: block; margin: 16px auto 0; }
+}
+@media (max-width: 768px) {
+    .dev-directory-tabs { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); background: #112e3c; color: white; border-radius: 12px; padding: 4px; margin-bottom: 14px; }
+    .dev-directory-tabs button { flex-direction: column; padding: 8px 0; gap: 5px; font-size: clamp(10px, 3.1vw, 13px); }
+    .dev-directory-toolbar { flex-direction: column; align-items: stretch; }
+    .dev-directory-search { flex: auto; max-width: none; }
+    .dev-directory-role { justify-content: space-between; }
+    .dev-directory-role select { font-size: 16px; }
+    .dev-directory-heading { margin-top: 16px; }
+    .dev-directory h1 { font-size: 23px; }
+    .dev-directory-list, .dev-directory-detail { padding: 14px 10px; }
+    .dev-directory-row button { padding-left: 8px; gap: 6px; }
+    .dev-directory-count { font-size: 12px; }
+    .dev-directory-source { gap: 6px; }
+}

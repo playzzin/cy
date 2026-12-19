@@ -63,8 +63,12 @@ import SidebarMenuBranch from './SidebarMenuBranch';
 import { sidebarRowStyle, sidebarColors, sidebarColorSource } from '../../utils/sidebarColors';
 import { useSidebarFonts } from '../../hooks/useSidebarFonts';
 import { sidebarFontFamily } from '../../constants/sidebarFonts';
+import type { DevWorkspace } from '../developer/devMenuNavigation';
+
+const DevMenuWorkspace = React.lazy(() => import('../developer/DevMenuWorkspace'));
 
 interface SidebarProps {
+    devWorkspace?: DevWorkspace;
     siteData?: SiteDataType | null;
     side?: SidebarSide;
     currentSite: string;
@@ -223,6 +227,7 @@ const inferMenuIconName = (text: string, path?: string, explicitIcon?: string): 
 };
 
 const Sidebar: React.FC<SidebarProps> = ({
+    devWorkspace,
     siteData,
     side = 'left',
     currentSite,
@@ -462,6 +467,8 @@ const Sidebar: React.FC<SidebarProps> = ({
     const panelColors = sidebarColors(liveHoveredMenuItem || {}, panelSite);
     const [hoveredItemTop, setHoveredItemTop] = useState<number>(0);
     const [isPanelHovered, setIsPanelHovered] = useState(false);
+    const [classicMenu, setClassicMenu] = useState(false);
+    const showMenuTree = !devWorkspace || classicMenu;
     const timeoutRef = React.useRef<NodeJS.Timeout | null>(null);
 
     const handleItemMouseEnter = (item: MenuItem, e: React.MouseEvent<HTMLLIElement>) => {
@@ -569,7 +576,21 @@ const Sidebar: React.FC<SidebarProps> = ({
                         <FontAwesomeIcon icon={faXmark} />
                     </button>
                 </div>
-                <SidebarMenuSearch
+                {devWorkspace && (
+                    <React.Suspense fallback={<span role="status">메뉴 준비 중</span>}>
+                        <DevMenuWorkspace
+                            workspace={devWorkspace}
+                            items={filteredMenu}
+                            menuPaths={menuPaths}
+                            displayText={getMenuDisplayText}
+                            onNavigate={openMenuPath}
+                            collapsed={isSidebarCollapsed && !isMobile}
+                            classic={classicMenu}
+                            onToggleClassic={() => setClassicMenu(previous => !previous)}
+                        />
+                    </React.Suspense>
+                )}
+                {showMenuTree && <SidebarMenuSearch
                     colorSource={colorSource}
                     key={`${currentSite}-${safeCurrentSiteData.sidebarSearchEnabled === true}`}
                     enabled={safeCurrentSiteData.sidebarSearchEnabled === true}
@@ -690,11 +711,11 @@ const Sidebar: React.FC<SidebarProps> = ({
                         })}
                     </ul>
                 </div>
-                </SidebarMenuSearch>
+                </SidebarMenuSearch>}
             </nav>
 
             {/* Hover Submenu Panel for Collapsed Mode (Portal to body) */}
-            {isSidebarCollapsed && !isMobile && liveHoveredMenuItem && createPortal(
+            {showMenuTree && isSidebarCollapsed && !isMobile && liveHoveredMenuItem && createPortal(
                 <div
                     className={`submenu-panel ${side === 'right' ? 'submenu-panel--right' : ''} ${liveHoveredMenuItem ? 'open' : ''}`}
                     onMouseEnter={handlePanelMouseEnter}
