@@ -43,6 +43,11 @@ const entries = [
 const setSearch = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const submit = () => fireEvent.click(screen.getByRole('button', { name: '조회' }));
 const resultCells = (value: string) => within(screen.getByRole('table')).queryAllByRole('cell', { name: value });
+const renderLedgerInApp = () => render(
+    <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <main><WorkbookLedgerPage /></main>
+    </MemoryRouter>
+);
 
 describe('sales and receivables payment history', () => {
     const withAdvance = makeInvoice('with-advance', '테스트건설 A', '선수금 보유 현장', '검증 팀');
@@ -82,7 +87,7 @@ describe('sales and receivables payment history', () => {
     });
 
     const mountSummary = async () => {
-        render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><WorkbookLedgerPage /></MemoryRouter>);
+        renderLedgerInApp();
         setSearch('검색시작일', '2026-09-01');
         setSearch('검색종료일', '2026-09-01');
         submit();
@@ -111,10 +116,13 @@ describe('sales and receivables payment history', () => {
         await waitFor(() => expect(resultRow(/완납 현장/).getByRole('button', { name: '입금내역' })).toBeEnabled());
 
         fireEvent.click(resultRow(/완납 현장/).getByRole('button', { name: '입금내역' }));
-        const history = within(screen.getByRole('dialog', { name: '입금내역' }));
+        const dialog = screen.getByRole('dialog', { name: '입금내역' });
+        expect(screen.getByRole('main')).not.toContainElement(dialog);
+        const history = within(dialog);
         expect(history.getByRole('row', { name: '2026-09-02 130,000 계좌 입금 확인' })).toBeInTheDocument();
         expect(history.getAllByRole('button')).toEqual([history.getByRole('button', { name: '내역 닫기' })]);
         fireEvent.click(history.getByRole('button', { name: '내역 닫기' }));
+        expect(dialog).not.toBeInTheDocument();
 
         fireEvent.click(resultRow(/선수금 없는 현장/).getByRole('button', { name: '입금내역' }));
         expect(within(screen.getByRole('dialog', { name: '입금내역' })).getByText('등록된 입금내역이 없습니다.')).toBeInTheDocument();
@@ -140,7 +148,7 @@ describe('manual sales credit matching', () => {
         });
     });
     const openMatching = async () => {
-        render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><WorkbookLedgerPage /></MemoryRouter>);
+        renderLedgerInApp();
         setSearch('검색시작일', '2026-09-01');
         setSearch('검색종료일', '2026-09-01');
         submit();
@@ -160,11 +168,17 @@ describe('manual sales credit matching', () => {
         fireEvent.click(screen.getByRole('tab', { name: '매출' }));
         await waitFor(() => expect(screen.getByRole('button', { name: '입금내역' })).toBeEnabled());
         fireEvent.click(screen.getByRole('button', { name: '입금내역' }));
-        const history = within(screen.getByRole('dialog', { name: '입금내역' }));
+        const dialog = screen.getByRole('dialog', { name: '입금내역' });
+        const history = within(dialog);
         expect(history.getByText('마이너스 계산서 · 직접 연결')).toBeInTheDocument();
         expect(history.getByText('2026-09-03 · -30,000원')).toBeInTheDocument();
         expect(history.getByText('80,000원')).toBeInTheDocument();
         expect(history.queryByText(/자동매칭 합계/)).not.toBeInTheDocument();
+        expect(screen.getByRole('main')).not.toContainElement(dialog);
+        fireEvent.click(history.getByText('마이너스 계산서 · 직접 연결'));
+        expect(dialog).toBeInTheDocument();
+        fireEvent.click(history.getByRole('button', { name: '내역 닫기' }));
+        expect(dialog).not.toBeInTheDocument();
     });
     it('lets the user cancel and refuses to save an outdated balance', async () => {
         const picker = within(await openMatching());
