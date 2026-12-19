@@ -9,6 +9,8 @@ import { teamService } from '../../services/teamService';
 import { companyService } from '../../services/companyService';
 import { teamExpenseCategoryService } from '../../services/teamExpenseCategoryService';
 import { useTeamSettlementAccess } from '../../hooks/useTeamSettlementAccess';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { useMobileSidebarHistory } from '../../hooks/useMobileSidebarHistory';
 
 jest.mock('../../hooks/useTeamSettlementAccess', () => ({ useTeamSettlementAccess: jest.fn() }));
 
@@ -205,7 +207,7 @@ it('정산 항목 바로가기는 현재 정산의 매출·공제·메모 제목
   const links = within(await screen.findByRole('navigation', { name: '정산 항목 바로가기' }));
   for (const [name, id] of [['매출·매입', 'settlement-transactions'], ['공제·추가', 'settlement-deductions'], ['정산 메모', 'settlement-memo']]) {
     expect(links.getByRole('link', { name })).toHaveAttribute('href', `#${id}`);
-    expect(window.document.getElementById(id)).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByText((_, element) => element?.id === id)).toHaveAttribute('tabindex', '-1');
   }
 });
 
@@ -243,6 +245,45 @@ it('팀 목록 조회에 실패하면 조회 실패 상태를 표시하고 화�
   expect(teamSettlementService.getTeamSettlement).not.toHaveBeenCalled();
   fireEvent.click(within(alert).getByRole('button', { name: '다시 조회' }));
   expect(await screen.findByRole('region', { name: '정산 요약' })).toBeVisible();
+});
+
+function SettlementTestMenu() {
+  const { navigateFromMenu } = useMobileSidebarHistory(false);
+  return <button onClick={() => navigateFromMenu('/dashboard')}>대시보드로 이동</button>;
+}
+
+it.each([
+  { choice: '취소', save: false, leave: false },
+  { choice: '저장 실패', save: true, leave: false },
+  { choice: '저장 후 계속', save: true, leave: true },
+  { choice: '저장 안 함', save: false, leave: true },
+])('미저장 정산 메모가 있는 메뉴 이동에서 $choice 선택을 따른다', async ({ choice, save, leave }) => {
+  const confirm = require('sweetalert2').fire;
+  let answer!: () => void;
+  confirm.mockReturnValueOnce(new Promise(resolve => {
+    answer = () => resolve({ isConfirmed: save, isDenied: choice === '저장 안 함' });
+  }));
+  jest.mocked(teamSettlementService.getTeamSettlement).mockResolvedValue({ ...document(), confirmedAt: null });
+  if (choice === '저장 실패') jest.mocked(teamSettlementService.saveTeamSettlement).mockRejectedValueOnce(new Error('저장 실패'));
+  render(<MemoryRouter initialEntries={['/payroll/team-settlement']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <SettlementTestMenu />
+    <Routes>
+      <Route path="/payroll/team-settlement" element={<TeamSettlementPage />} />
+      <Route path="/dashboard" element={<div>이동 완료</div>} />
+    </Routes>
+  </MemoryRouter>);
+  const memo = await screen.findByLabelText('정산 메모');
+  fireEvent.change(memo, { target: { value: '재확인할 메모' } });
+  fireEvent.click(screen.getByRole('button', { name: '대시보드로 이동' }));
+  expect(confirm).toHaveBeenCalledWith(expect.objectContaining({
+    confirmButtonText: '저장 후 계속', denyButtonText: '저장 안 함', cancelButtonText: '취소'
+  }));
+  expect(screen.getByLabelText('정산 메모')).toBe(memo);
+  await act(async () => answer());
+  const saves = jest.mocked(teamSettlementService.saveTeamSettlement).mock.calls;
+  expect(saves.map(([item]) => item.transactionMemo)).toEqual(save ? ['재확인할 메모'] : []);
+  expect(Boolean(screen.queryByText('이동 완료'))).toBe(leave);
+  expect(screen.queryByDisplayValue('재확인할 메모')).toBe(leave ? null : memo);
 });
 
 it('정산 메모 입력과 저장에는 일보 상세를 재조회하지 않고 새로고침에서 갱신한다', async () => {
@@ -972,7 +1013,7 @@ it('지원단가 누락과 같은 지원건의 0원 오류는 한 번만 보여�
   render(<TeamSettlementPage />);
   fireEvent.click(await screen.findByRole('button', { name: '지원단가 미등록 1건' }));
   const missing = within(screen.getByRole('region', { name: '정산 누락' }));
-  await waitFor(() => expect(window.document.activeElement).toHaveAttribute('id', 'settlement-rate-validation'));
+  await waitFor(() => expect(screen.getByText((_, element) => element?.id === 'settlement-rate-validation')).toHaveFocus());
   expect(missing.getByText('현장 지원단가 미등록')).toBeVisible();
   expect(missing.getAllByText(/매입의 공수는 있지만/)).toHaveLength(1);
   expect(missing.getByText(/별도 누락 현장.*매입의 공수는 있지만/)).toBeVisible();

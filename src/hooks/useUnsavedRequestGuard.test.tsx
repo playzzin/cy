@@ -30,6 +30,33 @@ function MobileDraft() {
   </>;
 }
 
+it('비동기 저장 확인 중 중복 이동을 막고 뒤로가기 승인 전까지 기존 화면을 유지한다', async () => {
+  let allow!: (result: boolean) => void;
+  const ask = jest.fn(() => new Promise<boolean>(resolve => { allow = resolve; }));
+  function Unsaved() {
+    useUnsavedRequestGuard(true, ask);
+    return <Link to="/other">메뉴 이동</Link>;
+  }
+  window.history.replaceState({ idx: 0, key: 'start' }, '', '/other');
+  window.history.pushState({ idx: 1, key: 'draft' }, '', '/draft');
+  const view = render(<BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <Routes><Route path="/draft" element={<Unsaved />} /><Route path="/other" element={<p>이전 화면</p>} /></Routes>
+  </BrowserRouter>);
+  act(() => window.history.back());
+  await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+  expect(window.location.pathname).toBe('/draft');
+  fireEvent.click(screen.getByText('메뉴 이동'));
+  expect(ask).toHaveBeenCalledTimes(1);
+  await act(async () => allow(false));
+  expect(screen.getByText('메뉴 이동')).toBeInTheDocument();
+  act(() => window.history.back());
+  await waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
+  await act(async () => allow(true));
+  expect(await screen.findByText('이전 화면')).toBeInTheDocument();
+  view.unmount();
+  window.history.replaceState(null, '', '/');
+});
+
 it('실제 브라우저 뒤로가기를 취소하면 URL과 입력을 유지하고, 확인한 경우만 이동한다', async () => {
   window.history.replaceState({ idx: 0, key: 'previous' }, '', '/other');
   window.history.pushState({ idx: 1, key: 'draft' }, '', '/draft');

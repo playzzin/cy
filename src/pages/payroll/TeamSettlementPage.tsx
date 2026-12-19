@@ -5,6 +5,7 @@ import { TeamMobileDisclosure, TeamMobileSummary, useTeamMobile } from '../../co
 import { TeamSettlementDisclosure } from '../../components/payroll/TeamSettlementDisclosure';
 import './TeamSettlementPage.css';
 import { useTeamSettlementAccess } from '../../hooks/useTeamSettlementAccess';
+import { useUnsavedRequestGuard } from '../../hooks/useUnsavedRequestGuard';
 import CompanyTeamSelector, { readCompanyTeamOrder } from '../../components/common/CompanyTeamSelector';
 import { applySupportTeamOrder } from '../../utils/supportTeamOrder';
 import { calculateTeamSettlementOfficeExpense, LEGACY_TEAM_SETTLEMENT_OFFICE_RATES } from '../../utils/teamSettlementOfficeExpense';
@@ -1638,6 +1639,8 @@ export const TeamSettlementPage: React.FC = () => {
     }
     return result.isDenied;
   }, [isDirty, persistCurrentDocument]);
+
+  useUnsavedRequestGuard(isDirty || saveState === 'saving', () => confirmBeforeDiscard('다른 화면으로 이동하기'));
 
   const handleSave = useCallback(async () => {
     await persistCurrentDocument(true);

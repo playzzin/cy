@@ -44,6 +44,24 @@ const loadWorkbookInputHotTable = () => {
 
 const WorkbookInputHotTable = React.lazy(loadWorkbookInputHotTable);
 
+type SummaryLoadPhase = 'period' | 'history' | 'preview' | 'transactions';
+
+const hasPendingFilters = (
+    draft: LedgerFilter | SummaryFilter, applied: LedgerFilter | SummaryFilter, month: string | null
+) => {
+    const range = month === null ? draft : getWorkbookMonthRange(month);
+    return range?.startDate !== applied.startDate || range?.endDate !== applied.endDate
+        || draft.partnerName !== applied.partnerName || draft.siteName !== applied.siteName || draft.teamName !== applied.teamName;
+};
+
+const PendingFiltersNotice = ({ filter }: { filter: LedgerFilter | SummaryFilter }) => (
+    <div role="status" className="workbook-settlement-current-notice workbook-filter-notice">
+        <strong>조회 필요</strong>
+        <span>조건이 바뀌었습니다. 조회를 눌러 결과를 갱신해 주세요.</span>
+        <span>적용된 조건 · {filter.startDate} ~ {filter.endDate} · 거래처 {filter.partnerName || '전체'} · 현장 {filter.siteName || '전체'} · 팀 {filter.teamName || '전체'}</span>
+    </div>
+);
+
 interface WorkbookLedgerPageProps {
     tenantKey?: WorkbookLedgerTenant;
     companyLabel?: string;
@@ -74,11 +92,10 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
     const [activeTab, setActiveTab] = useState<WorkbookTab>(() => getInitialWorkbookTab(tenantKey));
     const [loading, setLoading] = useState(false);
     const [loadingMessage, setLoadingMessage] = useState('');
-    const [summaryVerificationLoading, setSummaryVerificationLoading] = useState(false);
+    const [summaryLoadPhase, setSummaryLoadPhase] = useState<SummaryLoadPhase | null>(null);
+    const summaryVerificationLoading = summaryLoadPhase !== null;
     const [entryLoadError, setEntryLoadError] = useState('');
-    const summaryActionsBlocked = loading || summaryVerificationLoading || Boolean(entryLoadError);
-    const summaryActionsBlockedRef = useRef(summaryActionsBlocked);
-    summaryActionsBlockedRef.current = summaryActionsBlocked;
+    const [retryAttempt, setRetryAttempt] = useState(0);
     const [saving, setSaving] = useState(false);
     const [uploadingDb, setUploadingDb] = useState(false);
     const [downloadingDb, setDownloadingDb] = useState(false);
@@ -116,7 +133,8 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
     const partnerSeedNamesRef = useRef<string[]>([]);
     const siteSeedNamesRef = useRef<string[]>([]);
     const teamSeedNamesRef = useRef<string[]>([]);
-    const catalogsLoadedRef = useRef(false);
+    const catalogRequestId = useRef(0);
+    const [catalogLoadFailed, setCatalogLoadFailed] = useState(false);
     const entriesLoadedRef = useRef(false);
     const entryLoadRequestIdRef = useRef(0);
     const entryLoadQueryRef = useRef<EntryLoadQuery>({ scope: 'none' });
@@ -170,6 +188,12 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
         partnerName: '',
         siteName: '',
     });
+    const summaryPending = hasPendingFilters(summaryDraft, summaryFilter, summaryDateSearchMode === 'month' ? summaryMonth : null);
+    const ledgerPending = hasPendingFilters(ledgerDraft, ledgerFilter, ledgerDateSearchMode === 'month' ? ledgerMonth : null);
+    const ledgerActionsBlocked = loading || Boolean(entryLoadError) || ledgerPending;
+    const summaryActionsBlocked = loading || summaryVerificationLoading || Boolean(entryLoadError) || (activeTab === 'summary' && summaryPending);
+    const summaryActionsBlockedRef = useRef(summaryActionsBlocked);
+    summaryActionsBlockedRef.current = summaryActionsBlocked;
     const [quarterVatDraft, setQuarterVatDraft] = useState<QuarterVatFilter>({
         year: currentYear,
         quarter: currentQuarter,
@@ -279,15 +303,66 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
         setTeamNames(Array.from(nextTeamNames).sort((left, right) => left.localeCompare(right, 'ko')));
     }, []);
 
+    // Autocomplete suggestions must not delay or invalidate verified ledger rows.
+    const loadCatalogs = useCallback(async () => {
+        const requestId = ++catalogRequestId.current;
+        setCatalogLoadFailed(false);
+        try {
+            const [companies, sites, teams] = await Promise.all([
+                companyService.getActiveCompanies(), siteService.getSites(), teamService.getTeams()
+            ]);
+            if (catalogRequestId.current !== requestId) return;
+            partnerSeedNamesRef.current = companies.map(company => company.name).filter((name): name is string => Boolean(name));
+            siteSeedNamesRef.current = sites.map(site => site.name).filter((name): name is string => Boolean(name));
+            teamSeedNamesRef.current = teams.map(team => team.name).filter((name): name is string => Boolean(name));
+            rebuildLookupOptions(entriesRef.current);
+        } catch {
+            if (catalogRequestId.current === requestId) setCatalogLoadFailed(true);
+        }
+    }, [rebuildLookupOptions]);
+
+    useEffect(() => {
+        void loadCatalogs();
+        return () => { catalogRequestId.current++; };
+    }, [loadCatalogs]);
+
+    const clearEntryResults = useCallback(() => {
+        entriesRef.current = [];
+        setEntries([]);
+        entriesLoadedRef.current = false;
+        setEntriesLoaded(false);
+        setEntryLoadScope('none');
+        entryLoadQueryKeyRef.current = '';
+        setReceiptHistoryTargetId(null);
+        setShowKbPreview(false);
+        setAdjustmentChoices(null);
+    }, []);
+
+    const cancelSummaryLoad = useCallback(() => {
+        // Firestore reads cannot be aborted. Invalidate the preview and ignore late completions.
+        entryLoadRequestIdRef.current++;
+        ledgerService.invalidateCache();
+        clearEntryResults();
+        setSummaryLoadPhase(null);
+        setLoading(false);
+        setLoadingMessage('');
+        setEntryLoadError('조회를 취소했습니다. 다시 불러오기를 눌러 확인해 주세요.');
+    }, [clearEntryResults, ledgerService]);
+
     const refreshPageData = useCallback(async (options?: RefreshPageDataOptions): Promise<WorkbookLedgerEntry[] | null> => {
         let loadedEntries: WorkbookLedgerEntry[] | null = null;
         const requestedEntryQuery = options?.entryQuery ?? entryLoadQueryRef.current;
         const requestId = entryLoadRequestIdRef.current + 1;
         entryLoadRequestIdRef.current = requestId;
         const shouldLoadEntries = options?.loadEntries ?? entriesLoadedRef.current;
+        if (options?.forceCatalogs) void loadCatalogs();
         const shouldShowLoading = !options?.silent;
         if (shouldLoadEntries) setEntryLoadError('');
-        if (shouldLoadEntries && requestedEntryQuery.scope === 'summary') setSummaryVerificationLoading(true);
+        const isSummaryRead = shouldLoadEntries && (requestedEntryQuery.scope === 'summary' || requestedEntryQuery.scope === 'type');
+        setSummaryLoadPhase(isSummaryRead ? (requestedEntryQuery.scope === 'summary' ? 'period' : 'transactions') : null);
+        if (isSummaryRead && entryLoadQueryKeyRef.current !== buildEntryLoadQueryKey(requestedEntryQuery)) {
+            clearEntryResults();
+        }
         const nextLoadingMessage = shouldLoadEntries
             ? requestedEntryQuery.scope === 'all'
                 ? `${companyLabel} 전체 DB 장부를 불러오는 중`
@@ -296,9 +371,6 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
         if (shouldShowLoading) {
             setLoadingMessage(nextLoadingMessage);
             setLoading(true);
-        }
-        if (requestedEntryQuery.scope !== 'summary') {
-            setSummaryVerificationLoading(false);
         }
 
         const commitLoadedEntries = (savedEntries: WorkbookLedgerEntry[], scope: EntryLoadScope) => {
@@ -314,7 +386,6 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
         };
 
         try {
-            const shouldLoadCatalogs = options?.forceCatalogs || !catalogsLoadedRef.current;
             const loadVerifiedSummaryEntries = async () => {
                 const startDate = requestedEntryQuery.startDate ?? '';
                 const searchEndDate = requestedEntryQuery.endDate ?? '';
@@ -326,6 +397,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                     ledgerService.invalidateCache();
                 }
 
+                let previewShown = false;
                 try {
                     const rangeEntries = await ledgerService.getEntries({
                         startDate,
@@ -334,9 +406,9 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                         orderDirection: 'asc',
                     });
 
-                    if (canUseSummaryRangePreview(rangeEntries) && entryLoadRequestIdRef.current === requestId) {
+                    if (entryLoadRequestIdRef.current === requestId && canUseSummaryRangePreview(rangeEntries)) {
                         commitLoadedEntries(rangeEntries, 'summary');
-                        setSummaryVerificationLoading(true);
+                        previewShown = true;
                         if (shouldShowLoading) {
                             setLoading(false);
                             setLoadingMessage('');
@@ -346,6 +418,8 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                     console.warn('[WorkbookLedgerPage] Period summary preview failed; waiting for verified history.', rangeError);
                 }
 
+                if (entryLoadRequestIdRef.current !== requestId) return null;
+                setSummaryLoadPhase(previewShown ? 'preview' : 'history');
                 return ledgerService.getEntries({
                     endDate: contextEndDate,
                     transactionType,
@@ -364,28 +438,8 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                         limitCount: requestedEntryQuery.limitCount,
                         orderDirection: requestedEntryQuery.orderDirection
                     });
-            const [savedEntries, companies, sites, teams] = await Promise.all([
-                savedEntriesPromise,
-                shouldLoadCatalogs ? companyService.getActiveCompanies() : Promise.resolve(null),
-                shouldLoadCatalogs ? siteService.getSites() : Promise.resolve(null),
-                shouldLoadCatalogs ? teamService.getTeams() : Promise.resolve(null)
-            ]);
-
+            const savedEntries = await savedEntriesPromise;
             if (entryLoadRequestIdRef.current !== requestId) return null;
-
-            if (shouldLoadCatalogs) {
-                partnerSeedNamesRef.current = (companies ?? [])
-                    .map((company) => company.name)
-                    .filter((name): name is string => Boolean(name));
-                siteSeedNamesRef.current = (sites ?? [])
-                    .map((site) => site.name)
-                    .filter((name): name is string => Boolean(name));
-                teamSeedNamesRef.current = (teams ?? [])
-                    .map((team) => team.name)
-                    .filter((name): name is string => Boolean(name));
-                catalogsLoadedRef.current = true;
-                rebuildLookupOptions(savedEntries ?? entriesRef.current);
-            }
 
             if (savedEntries) {
                 loadedEntries = savedEntries;
@@ -395,21 +449,15 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
             console.error(error);
             if (entryLoadRequestIdRef.current !== requestId) return null;
             if (shouldLoadEntries) {
-                entriesRef.current = [];
-                setEntries([]);
-                entriesLoadedRef.current = false;
-                setEntriesLoaded(false);
-                setReceiptHistoryTargetId(null);
-                setShowKbPreview(false);
-                entryLoadQueryKeyRef.current = '';
+                clearEntryResults();
                 setEntryLoadError('장부 조회 또는 정산 이력 검증에 실패했습니다. 새로고침으로 다시 확인해 주세요.');
             }
-            if (shouldShowLoading) {
+            if (shouldShowLoading && !isSummaryRead) {
                 Swal.fire('오류', '전용 장부 데이터를 불러오지 못했습니다.', 'error');
             }
         } finally {
             if (entryLoadRequestIdRef.current === requestId) {
-                setSummaryVerificationLoading(false);
+                setSummaryLoadPhase(null);
             }
             if (shouldShowLoading && entryLoadRequestIdRef.current === requestId) {
                 setLoading(false);
@@ -418,11 +466,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
         }
 
         return loadedEntries;
-    }, [companyLabel, ledgerService, rebuildLookupOptions]);
-
-    useEffect(() => {
-        refreshPageData({ forceCatalogs: true, loadEntries: false, silent: true });
-    }, [refreshPageData]);
+    }, [clearEntryResults, companyLabel, ledgerService, loadCatalogs, rebuildLookupOptions]);
 
     useEffect(() => {
         saveWorkbookTab(tenantKey, activeTab);
@@ -482,15 +526,31 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
         todayString
     ]);
 
+    // A change to local filters can keep the very same in-flight sales query.
+    // Retire it only on tab exit or when refreshPageData starts a newer read.
     useEffect(() => {
-        if (activeTab === 'input') return;
+        if (activeTab !== 'summary') return;
+        return () => { entryLoadRequestIdRef.current++; };
+    }, [activeTab]);
+
+    useEffect(() => {
+        if (activeTab === 'input') {
+            if (entryLoadQueryRef.current.scope === 'summary' || entryLoadQueryRef.current.scope === 'type') {
+                clearEntryResults();
+            }
+            setEntryLoadError('');
+            setSummaryLoadPhase(null);
+            setLoading(false);
+            setLoadingMessage('');
+            return;
+        }
 
         const entryQuery = getEntryLoadQueryForTab(activeTab);
         const nextQueryKey = buildEntryLoadQueryKey(entryQuery);
         if (entriesLoadedRef.current && entryLoadQueryKeyRef.current === nextQueryKey) return;
 
         refreshPageData({ loadEntries: true, entryQuery });
-    }, [activeTab, getEntryLoadQueryForTab, refreshPageData]);
+    }, [activeTab, clearEntryResults, getEntryLoadQueryForTab, refreshPageData, retryAttempt]);
 
     useEffect(() => {
         if (activeTab !== 'vat') return;
@@ -2485,6 +2545,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
     }, [advanceRowsByPartnerKey, currentUser?.uid, entries, ledgerService, refreshPageData, todayString]);
 
     const handleOpenReceiptHistory = useCallback((row: SummaryRow) => {
+        if (summaryActionsBlockedRef.current) return;
         setReceiptHistoryTargetId(row.id);
         setEditingReceiptDraft(null);
     }, []);
@@ -2807,6 +2868,9 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
     }, [applyLedgerMonthFilter, defaultLedgerStart, ledgerDateSearchMode, ledgerDraft, ledgerMonth, todayString]);
 
     const applySummaryFilter = useCallback(() => {
+        // Team and partner filters normally reuse loaded rows. After cancellation
+        // even an unchanged date range needs a new read.
+        if (entryLoadError) setRetryAttempt(previous => previous + 1);
         if (summaryDateSearchMode === 'month') {
             applySummaryMonthFilter(summaryMonth);
             return;
@@ -2834,8 +2898,9 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                 endDate: draft.startDate
             };
 
+        setSummaryDraft(nextFilter);
         setSummaryFilter(nextFilter);
-    }, [applySummaryMonthFilter, defaultLedgerStart, summaryDateSearchMode, summaryDraft, summaryMonth, todayString]);
+    }, [applySummaryMonthFilter, defaultLedgerStart, entryLoadError, summaryDateSearchMode, summaryDraft, summaryMonth, todayString]);
 
     const applyQuarterVatFilter = useCallback(() => {
         const nextYear = Number(quarterVatDraft.year);
@@ -3710,7 +3775,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
         quarterVatPaymentReady, loading, savingQuarterVatPayment]);
 
     const handleDownloadView = useCallback(async (view: 'ledger' | 'summary') => {
-        if (downloadingView || loading || (view === 'summary' && summaryActionsBlockedRef.current)) return;
+        if (downloadingView || (view === 'summary' ? summaryActionsBlockedRef.current : ledgerActionsBlocked)) return;
         const isLedger = view === 'ledger';
         if ((isLedger ? ledgerRows : summaryRows).length === 0) {
             Swal.fire('안내', '다운로드할 조회 결과가 없습니다.', 'info');
@@ -3747,9 +3812,10 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
         } finally {
             setDownloadingView(null);
         }
-    }, [companyLabel, downloadingView, ledgerFilter, ledgerRows, loading, summaryFilter, summaryRows, summaryVerificationLoading, todayString]);
+    }, [companyLabel, downloadingView, ledgerActionsBlocked, ledgerFilter, ledgerRows, summaryFilter, summaryRows, todayString]);
 
     const handlePrintLedger = useCallback(() => {
+        if (ledgerActionsBlocked) return;
         if (ledgerRows.length === 0) {
             Swal.fire('안내', '인쇄할 조회 결과가 없습니다.', 'info');
             return;
@@ -3805,7 +3871,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                 Swal.fire('오류', '인쇄 실행 중 오류가 발생했습니다.', 'error');
             }
         }, 150);
-    }, [ledgerFilter, ledgerRows, ledgerTotals, tenantKey]);
+    }, [ledgerActionsBlocked, ledgerFilter, ledgerRows, ledgerTotals, tenantKey]);
 
     const handlePrintSummary = useCallback(() => {
         if (summaryActionsBlockedRef.current) return;
@@ -5359,11 +5425,12 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                         </div>
                     </div>
                 </div>
+                {ledgerPending && <PendingFiltersNotice filter={ledgerFilter} />}
                 <div className="workbook-query-toolbar">
                     <div className="sheet-button-count">{getEntryLoadScopeText(entryLoadScope, ledgerRows.length)}</div>
                     <div className="workbook-query-actions" role="group" aria-label="거래장 작업">
 
-                        <button type="button" className="excel-button excel-button-green" onClick={() => handleDownloadView('ledger')} disabled={loading || downloadingView !== null || ledgerRows.length === 0}>
+                        <button type="button" className="excel-button excel-button-green" onClick={() => handleDownloadView('ledger')} disabled={ledgerActionsBlocked || downloadingView !== null || ledgerRows.length === 0}>
                             <FontAwesomeIcon icon={downloadingView === 'ledger' ? faSpinner : faDownload} spin={downloadingView === 'ledger'} />
                             엑셀 다운로드
                         </button>
@@ -5371,7 +5438,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                             type="button"
                             className="excel-button excel-button-blue"
                             onClick={() => handleCopyCapture('ledger', ledgerCaptureRef.current, '거래장')}
-                            disabled={capturingView === 'ledger'}
+                            disabled={ledgerActionsBlocked || capturingView === 'ledger'}
                         >
                             <FontAwesomeIcon icon={capturingView === 'ledger' ? faSpinner : faCopy} spin={capturingView === 'ledger'} />
                             화면 복사
@@ -5380,7 +5447,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                             type="button"
                             className="excel-button excel-button-gray"
                             onClick={handlePrintLedger}
-                            disabled={printingLedger}
+                            disabled={ledgerActionsBlocked || printingLedger}
                         >
                             <FontAwesomeIcon icon={printingLedger ? faSpinner : faPrint} spin={printingLedger} />
                             인쇄
@@ -5590,8 +5657,9 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                         </div>
                     </div>
                 </div>
+                {summaryPending && <PendingFiltersNotice filter={summaryFilter} />}
                 <div className="workbook-query-toolbar">
-                    <div className="sheet-button-count">{getEntryLoadScopeText(entryLoadScope, summaryRows.length)}</div>
+                    <div className="sheet-button-count">{loading ? '조회 중' : entryLoadError ? '조회 대기' : getEntryLoadScopeText(entryLoadScope, summaryRows.length)}</div>
                     <div className="workbook-query-actions" role="group" aria-label="전체조회 작업">
 
                         <button type="button" className="excel-button excel-button-green" onClick={() => handleDownloadView('summary')} disabled={summaryActionsBlocked || downloadingView !== null || summaryRows.length === 0} title={summaryVerificationLoading ? '정산 이력 검증이 완료되면 다운로드할 수 있습니다.' : '현재 조회 조건에 해당하는 모든 페이지의 결과를 다운로드합니다.'}>
@@ -5632,10 +5700,25 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                     </div>
                 </div>
 
-                {summaryVerificationLoading && (
-                    <div className="workbook-settlement-current-notice" role="status">
-                        <strong>기간 결과를 먼저 표시했습니다</strong>
-                        <span>과거 정산 이력을 백그라운드에서 검증하고 있으며, 완료되면 같은 표에 자동 반영됩니다.</span>
+                {summaryLoadPhase && (
+                    <div className="workbook-settlement-current-notice workbook-load-progress">
+                        <div role="status">
+                            <strong>
+                                {summaryLoadPhase === 'period' ? '기간 내 거래 조회 중'
+                                    : summaryLoadPhase === 'transactions' ? `${summaryFilter.mode} 내역 조회 중`
+                                    : `과거 ${summaryFilter.mode === '미지급금' ? '지급' : '입금'}·차감 이력 확인 중`}
+                            </strong>
+                            <span>{summaryLoadPhase === 'preview'
+                                ? '기간 결과를 먼저 표시했습니다. 잔액 확인이 끝나면 처리와 내보내기가 가능합니다.'
+                                : '다른 메뉴로 이동하거나 조회 조건을 변경할 수 있습니다.'}</span>
+                        </div>
+                        <div className="workbook-query-actions">
+                            <button type="button" className="workbook-toolbar-button" onClick={cancelSummaryLoad}>조회 취소</button>
+                            <button type="button" className="workbook-toolbar-button" disabled={summaryPending}
+                                onClick={() => void refreshPageData({ forceEntries: true, loadEntries: true, entryQuery: getEntryLoadQueryForTab('summary') })}>
+                                다시 조회
+                            </button>
+                        </div>
                     </div>
                 )}
 
@@ -5713,7 +5796,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                             className="workbook-summary-select-checkbox"
                                             checked={areAllSelectableSummaryRowsSelected}
                                             onChange={handleToggleAllSummaryRowSelection}
-                                            disabled={summaryFilter.mode !== '미지급금' || selectableSummaryRowIds.length === 0}
+                                            disabled={summaryActionsBlocked || summaryFilter.mode !== '미지급금' || selectableSummaryRowIds.length === 0}
                                         />
                                         <span>전체</span>
                                     </label>
@@ -5735,7 +5818,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                             </tr>
                         </thead>
                         <tbody>
-                            {summaryRows.length === 0 && (
+                            {!summaryActionsBlocked && summaryRows.length === 0 && (
                                 <tr>
                                     <td colSpan={canRegisterReceipt ? 15 : 14} className="sheet-empty-state">조회 결과가 없습니다.</td>
                                 </tr>
@@ -5765,7 +5848,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                                     className="workbook-summary-select-checkbox"
                                                     checked={selectedSummaryRowIdSet.has(row.id)}
                                                     onChange={() => handleToggleSummaryRowSelection(row.id)}
-                                                    disabled={summaryFilter.mode !== '미지급금' || row.outstandingAmount <= 0}
+                                                    disabled={summaryActionsBlocked || summaryFilter.mode !== '미지급금' || row.outstandingAmount <= 0}
                                                 />
                                                 <span>{selectedSummaryRowIdSet.has(row.id) ? '해제' : '선택'}</span>
                                             </label>
@@ -5838,7 +5921,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                                         type="button"
                                                         className="workbook-toolbar-button workbook-inline-button"
                                                         onClick={() => handleOpenReceiptHistory(row)}
-                                                        disabled={saving}
+                                                        disabled={summaryActionsBlocked || saving}
                                                     >
                                                         내역
                                                     </button>
@@ -5856,7 +5939,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                 );
                             })}
                         </tbody>
-                        <tfoot>
+                        {!loading && !entryLoadError && <tfoot>
                             <tr>
                                 <td />
                                 <td />
@@ -5872,7 +5955,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                 <td className="align-right">{showSalesReceiptHistory ? null : formatNumber(summaryTotals.advanceAmount)}</td>
                                 <td colSpan={canRegisterReceipt ? 3 : 2} />
                             </tr>
-                        </tfoot>
+                        </tfoot>}
                     </table>
                 </div>
 
@@ -6354,10 +6437,16 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
 
     return (
         <div className={`workbook-ledger-page ${tenantKey === 'cheongyeon' ? 'tenant-cheongyeon' : 'tenant-dawon'}`}>
-            {loading && loadingMessage && (
+            {loading && loadingMessage && !summaryVerificationLoading && (
                 <AppIntroScreen message={loadingMessage} />
             )}
             <div className="workbook-shell">
+                {catalogLoadFailed && (
+                    <div className="workbook-settlement-current-notice workbook-filter-notice" role="status">
+                        <span>거래처·현장·팀 자동완성 목록을 불러오지 못했습니다.</span>
+                        <button type="button" className="workbook-toolbar-button" onClick={() => void loadCatalogs()}>목록 다시 받기</button>
+                    </div>
+                )}
                 {entryLoadError && (
                     <div className="workbook-settlement-current-notice" role="alert">
                         <strong>조회 결과를 사용할 수 없습니다</strong>
@@ -6377,7 +6466,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                             type="button"
                             className="workbook-toolbar-button"
                             onClick={handleLoadAllEntries}
-                            disabled={loading || entryLoadScope === 'all'}
+                            disabled={loading || summaryVerificationLoading || entryLoadScope === 'all'}
                         >
                             <FontAwesomeIcon icon={faDatabase} />
                             전체 DB 불러오기
