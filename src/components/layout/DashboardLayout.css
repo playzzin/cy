@@ -2339,3 +2339,55 @@ body.dashboard2-codeit-theme .codeit-dashboard2.dashboard2-dark [class*="border-
 
 #main-header .app-menu-toggle { width: auto; min-width: 72px; min-height: 44px; gap: 8px; padding: 8px 10px; font-size: 14px; font-weight: 700; }
 #main-header .app-menu-toggle svg { font-size: 18px; }
+
+/* CRA home and business overview: keep both end buttons reachable even when
+   all six admin tools are present. Only the middle tools share the spare width. */
+@media (max-width: 440px) {
+    body.dashboard2-codeit-theme .app.cheongyeon-mode #main-header {
+        padding-inline: 6px;
+        gap: 3px;
+    }
+
+    .dashboard2-codeit-theme .cheongyeon-header .header-left-group,
+    .dashboard2-codeit-theme .cheongyeon-header .profile-menu-container {
+        flex: none;
+        margin-inline: 0;
+    }
+
+    .dashboard2-codeit-theme .cheongyeon-header .header-right-group {
+        min-width: 0;
+        gap: 3px;
+    }
+
+    .dashboard2-codeit-theme .cheongyeon-header .header-quick-tool-group {
+        min-width: 0;
+        margin: 0;
+        padding-right: 3px;
+        gap: 0;
+    }
+
+    .dashboard2-codeit-theme .cheongyeon-header .header-quick-tool-group > * {
+        min-width: 0;
+        flex: 0 1 40px;
+    }
+
+    .dashboard2-codeit-theme .cheongyeon-header :is(.header-tool-btn, .erp-message-button) {
+        max-width: 100%;
+        height: 44px;
+    }
+
+    .dashboard2-codeit-theme .cheongyeon-header .profile-btn {
+        width: 44px;
+        height: 44px;
+        padding: 0;
+    }
+}
+
+@media (max-width: 374px) {
+    .dashboard2-codeit-theme #main-header.cheongyeon-header .app-menu-toggle {
+        width: 44px;
+        min-width: 44px;
+    }
+
+    .dashboard2-codeit-theme .cheongyeon-header .app-menu-toggle span { display: none; }
+}
