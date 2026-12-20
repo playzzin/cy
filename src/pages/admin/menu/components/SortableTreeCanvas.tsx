@@ -4,8 +4,8 @@ import { SortableContext, verticalListSortingStrategy, useSortable } from '@dnd-
 import { CSS } from '@dnd-kit/utilities';
 import { MenuItem } from '../../../../services/menuServiceV11';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faFolder, faLink, faGripVertical, faEye, faEyeSlash, faArrowRight, faArrowLeft, faChartPie, faTrash } from '@fortawesome/free-solid-svg-icons';
-import { resolveIcon } from '../../../../constants/iconMap';
+import { faFolder, faLink, faGripVertical, faEye, faEyeSlash, faArrowRight, faArrowLeft, faTrash } from '@fortawesome/free-solid-svg-icons';
+import { resolveMenuIcon } from '../../../../constants/menuIconCatalog';
 import { getDividerAppearance, isMenuDivider } from '../../../../utils/menuDivider';
 import { getLinkedMenuRef, isLinkedMenuContainer } from '../../../../utils/linkedPositionMenus';
 import { sidebarRowStyle, sidebarColors, SidebarColorSource } from '../../../../utils/sidebarColors';
@@ -63,11 +63,7 @@ const SortableMenuNode: React.FC<SortableItemProps> = ({ item, colorSource, dept
         opacity: isDragging ? 0.5 : 1,
     };
 
-    // Icon Resolution
-    // Use resolveIcon for safe lookup
-    // Default to faFolder (if folder) or faLink (if leaf) if resolve fails/returns default
-    const resolved = resolveIcon(item.icon);
-    const IconComponent = resolved !== faChartPie ? resolved : (item.sub ? faFolder : faLink);
+    const IconComponent = resolveMenuIcon(item.icon, item.sub ? faFolder : faLink);
 
     const isSelected = selectedIds.includes(item.id || '');
     const isDivider = isMenuDivider(item);

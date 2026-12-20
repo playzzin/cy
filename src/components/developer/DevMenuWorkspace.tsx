@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowUpRight, ChevronRight, Database, Eye, House, LayoutGrid, ListTree, Search, Settings2, ShieldCheck, Activity } from 'lucide-react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { resolveIcon } from '../../constants/iconMap';
+import { resolveMenuIcon } from '../../constants/menuIconCatalog';
 import { useSidebarFonts } from '../../hooks/useSidebarFonts';
 import { sidebarColors, sidebarRowStyle, type SidebarColorSource } from '../../utils/sidebarColors';
 import type { MenuItem } from '../../types/menu';
@@ -46,7 +46,7 @@ function usePresentation(layout?: DevMenuLayout, source?: SidebarColorSource) {
     const icon = (id: string, active = false, fallback?: React.ReactNode) => {
         const item = styles.get(id);
         const color = active ? item?.activeColor : item?.iconColor;
-        return item?.icon ? <FontAwesomeIcon icon={resolveIcon(item.icon)} style={{ color }} /> : fallback;
+        return item?.icon ? <FontAwesomeIcon icon={resolveMenuIcon(item.icon)} style={{ color }} /> : fallback;
     };
     return { styles, groups, groupTitles, quickLabel, style, icon };
 }

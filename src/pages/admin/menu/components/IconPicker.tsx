@@ -1,9 +1,8 @@
 
 import React, { useState, useMemo } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import * as Fas from '@fortawesome/free-solid-svg-icons';
-import { IconDefinition } from '@fortawesome/fontawesome-svg-core';
-import { faSearch, faTimes } from '@fortawesome/free-solid-svg-icons';
+import { faIcons, faSearch, faTimes } from '@fortawesome/free-solid-svg-icons';
+import { menuIconNames, resolveMenuIcon } from '../../../../constants/menuIconCatalog';
 
 interface IconPickerProps {
     isOpen: boolean;
@@ -12,20 +11,13 @@ interface IconPickerProps {
     currentIcon?: string;
 }
 
-// 1. Pre-filter icons to avoid heavy computation on every render
-// Exclude sensitive or large icon sets if necessary, but here we just take all solid icons.
-// We'll create a static list of icon names.
-const ICON_LIST = Object.keys(Fas)
-    .filter(key => key !== 'fas' && key !== 'prefix') // keys are mostly 'faAd', 'faAddressBook' etc.
-    .sort();
-
 const IconPicker: React.FC<IconPickerProps> = ({ isOpen, onClose, onSelect, currentIcon }) => {
     const [searchTerm, setSearchTerm] = useState('');
 
     const filteredIcons = useMemo(() => {
-        if (!searchTerm) return ICON_LIST;
+        if (!searchTerm) return menuIconNames;
         const lower = searchTerm.toLowerCase();
-        return ICON_LIST.filter(name => name.toLowerCase().includes(lower));
+        return menuIconNames.filter(name => name.toLowerCase().includes(lower));
     }, [searchTerm]);
 
     if (!isOpen) return null;
@@ -39,7 +31,7 @@ const IconPicker: React.FC<IconPickerProps> = ({ isOpen, onClose, onSelect, curr
                 {/* Header */}
                 <div className="p-4 border-b border-gray-700 flex items-center justify-between bg-gray-900/50">
                     <h3 className="text-lg font-bold text-gray-100 flex items-center gap-2">
-                        <FontAwesomeIcon icon={Fas.faIcons} className="text-blue-400" />
+                        <FontAwesomeIcon icon={faIcons} className="text-blue-400" />
                         아이콘 선택 (Select Icon)
                     </h3>
                     <button onClick={onClose} className="text-gray-400 hover:text-white transition-colors">
@@ -66,9 +58,7 @@ const IconPicker: React.FC<IconPickerProps> = ({ isOpen, onClose, onSelect, curr
                 <div className="flex-1 overflow-y-auto p-4 custom-scrollbar bg-gray-900/30">
                     <div className="grid grid-cols-6 sm:grid-cols-8 gap-3">
                         {filteredIcons.map(iconName => {
-                            const iconDef = (Fas as any)[iconName] as IconDefinition;
-                            if (!iconDef) return null;
-
+                            const iconDef = resolveMenuIcon(iconName);
                             const isSelected = currentIcon === iconName;
 
                             return (
