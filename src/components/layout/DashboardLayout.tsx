@@ -8,6 +8,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import { MessageManager } from '../../constants/messages';
 // ROLE_SITE_MAP removed - now fully dynamic
 import './DashboardLayout.css';
+import './SidebarThemes.css';
+import { useSidebarPresentation } from './useSidebarPresentation';
 import '../common/WorkflowTheme.css';
 
 import Header from './Header';
@@ -58,7 +60,6 @@ const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) =>
     const { currentUser } = useAuth();
     const [isMobile, setIsMobile] = useState(false);
     const navigationType = useNavigationType();
-    const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
     const [isBottomPanelOpen, setIsBottomPanelOpen] = useState(false);
     const [activeQuickTool, setActiveQuickTool] = useState<QuickTool>('calculator');
     const [isPositionPanelOpen, setIsPositionPanelOpen] = useState(false);
@@ -135,17 +136,6 @@ const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) =>
         handleResize();
         window.addEventListener('resize', handleResize);
         return () => window.removeEventListener('resize', handleResize);
-    }, []);
-
-    useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') {
-                closeAll();
-            }
-        };
-
-        document.addEventListener('keydown', handleKeyDown);
-        return () => document.removeEventListener('keydown', handleKeyDown);
     }, []);
 
     // 청연사이트 모드일 때 /dashboard 접근 시 /dashboard2로 리다이렉트
@@ -307,7 +297,7 @@ const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) =>
         if (isMobile) {
             setIsMobileOpen(!isMobileOpen);
         } else {
-            setIsSidebarCollapsed(!isSidebarCollapsed);
+            presentation.toggleDesktop();
         }
     };
 
@@ -510,6 +500,8 @@ const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) =>
     const sourceSiteData = siteData
         ? (siteData[effectiveSite] || siteData[fallbackSite] || null)
         : null;
+    const presentation = useSidebarPresentation(effectiveSite, sourceSiteData?.sidebarTheme, isMobile, isMobileOpen);
+    const { collapsed: isSidebarCollapsed, dismiss: dismissDrawer } = presentation;
     const restrictedTeam = useRestrictedTeamWorkflow();
     const devMenuEnabled = !isSiteLayerMode && !restrictedTeam && !isDevPreviewFrame && isDevPositionSite(siteData, effectiveSite);
     const devMenuTab = devMenuEnabled ? readDevMenuTab(location.pathname, location.search) : null;
@@ -528,6 +520,7 @@ const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) =>
 
         // 1. Direct Path (Priority)
         if (item.path) {
+            dismissDrawer();
             navigateSync(item.path);
             if (isMobile) {
                 closeAll();
@@ -557,19 +550,25 @@ const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) =>
         return;
     };
 
-    const closePanels = () => {
+    const closePanels = React.useCallback(() => {
         setIsBottomPanelOpen(false);
         setIsAdminPanelOpen(false);
         setIsPositionPanelOpen(false);
-    };
+    }, []);
 
-    const closeAll = () => {
+    const closeAll = React.useCallback(() => {
         setIsMobileOpen(false);
+        dismissDrawer();
         closePanels();
-        // if (!isMobile) {
-        //     setIsSidebarCollapsed(true); // Auto-collapse sidebar on PC - REMOVED to prevent layout thrashing
-        // }
-    };
+    }, [setIsMobileOpen, dismissDrawer, closePanels]);
+
+    useEffect(() => {
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape' && !event.defaultPrevented) closeAll();
+        };
+        document.addEventListener('keydown', handleKeyDown);
+        return () => document.removeEventListener('keydown', handleKeyDown);
+    }, [closeAll]);
 
     const changeSite = (siteKey: string) => {
         setUserPreview(null);
@@ -736,12 +735,13 @@ const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) =>
         const isNation = currentSite === 'nation';
         return (
             <SiteModeProvider {...siteModeValue}>
-                <div className={`app cheongyeon-mode ${isNation ? 'nation-mode' : currentSite === ALLIANCE_SITE_KEY ? 'alliance-mode' : ''} ${isDarkMode ? '' : 'cy-light'} ${isSidebarCollapsed ? 'sidebar-collapsed' : ''} ${isMobileOpen ? 'mobile-open' : ''}`}>
+                <div {...presentation.attributes} className={`app cheongyeon-mode ${isNation ? 'nation-mode' : currentSite === ALLIANCE_SITE_KEY ? 'alliance-mode' : ''} ${isDarkMode ? '' : 'cy-light'} ${isSidebarCollapsed ? 'sidebar-collapsed' : ''} ${isMobileOpen ? 'mobile-open' : ''}`}>
                     <div className="backdrop" id="backdrop" onClick={closeAll}></div>
 
                     {/* Same Header as Admin ERP */}
                     <Header
                         toggleSidebar={toggleSidebar}
+                        sidebarOpen={presentation.open}
                         togglePanel={togglePanel}
                         openQuickTool={openQuickTool}
                         activeQuickTool={activeQuickTool}
@@ -780,6 +780,8 @@ const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) =>
                             handleLogoClick={handleLogoClick}
                             menuPaths={menuPaths}
                             isSidebarCollapsed={isSidebarCollapsed}
+                            railEvents={presentation.railEvents}
+                            mobileOpen={isMobileOpen}
                             isMobile={isMobile}
                             openMobileSidebar={() => setIsMobileOpen(true)}
                             toggleSidebar={toggleSidebar}
@@ -826,11 +828,12 @@ const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) =>
 
     return (
         <SiteModeProvider {...siteModeValue}>
-            <div className={`app ${sidebarSide === 'right' ? 'sidebar-right' : ''} ${isSidebarCollapsed ? 'sidebar-collapsed' : ''} ${isMobileOpen ? 'mobile-open' : ''}`}>
+            <div {...presentation.attributes} className={`app ${sidebarSide === 'right' ? 'sidebar-right' : ''} ${isSidebarCollapsed ? 'sidebar-collapsed' : ''} ${isMobileOpen ? 'mobile-open' : ''}`}>
                 <div className="backdrop" id="backdrop" onClick={closeAll}></div>
 
                 <Header
                     toggleSidebar={toggleSidebar}
+                    sidebarOpen={presentation.open}
                     togglePanel={togglePanel}
                     openQuickTool={openQuickTool}
                     activeQuickTool={activeQuickTool}
@@ -871,6 +874,8 @@ const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) =>
                         handleLogoClick={handleLogoClick}
                         menuPaths={menuPaths}
                         isSidebarCollapsed={isSidebarCollapsed}
+                        railEvents={presentation.railEvents}
+                        mobileOpen={isMobileOpen}
                         isMobile={isMobile}
                         openMobileSidebar={() => setIsMobileOpen(true)}
                         toggleSidebar={toggleSidebar}

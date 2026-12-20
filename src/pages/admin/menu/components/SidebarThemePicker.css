@@ -1,0 +1,72 @@
+.st-trigger {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    flex: none; margin-left: 10px; padding: 7px 11px; min-height: 36px;
+    background: #263c59; color: #deecff; border: 1px solid #506989; border-radius: 8px;
+    font-size: 13px; font-weight: 600; white-space: nowrap;
+}
+.st-trigger:hover { background: #334f73; }
+.st-trigger strong { color: #9accff; border-left: 1px solid #58708c; padding-left: 8px; }
+.st-dialog {
+    position: fixed; inset: 0; margin: auto; padding: 0; border: none;
+    width: min(720px, calc(100vw - 28px)); max-width: none; max-height: 94dvh;
+    background: #fff; color: #172d49; border-radius: 20px; box-shadow: 0 24px 85px #0c234955;
+    font: 14px/1.5 'Pretendard', 'Malgun Gothic', sans-serif; text-align: left; color-scheme: light;
+}
+.st-dialog::backdrop { background: rgb(9 22 41 / .59); }
+.st-body { display: flex; flex-direction: column; max-height: 94dvh; }
+.st-body header, .st-body footer, .st-help {
+    display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 16px 24px;
+}
+.st-body header { padding-bottom: 12px; }
+.st-body h2 { color: #132640; margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -.5px; }
+.st-body p { margin: 2px 0 0; color: #506078; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.st-body p b { color: #1d59bc; }
+.st-body button {
+    display: inline-flex; justify-content: center; align-items: center; gap: 5px; flex: none; min-height: 42px;
+    font-size: 14px; font-weight: 650; color: #344965; border-radius: 9px; padding: 0 13px;
+    border: 1px solid #d5deea; background: white; cursor: pointer;
+}
+.st-body header button { width: 42px; padding: 0; border: none; }
+.st-body button:hover { background: #f1f6ff; }
+.st-body button:focus-visible, .st-trigger:focus-visible { outline: 3px solid #65a9ff; outline-offset: 2px; }
+.st-options {
+    display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px;
+    padding: 6px 24px 14px; overflow-y: auto; overscroll-behavior: contain; min-height: 0;
+}
+.st-options button {
+    position: relative; display: flex; flex-direction: column; align-items: stretch; border-radius: 12px;
+    padding: 9px; min-width: 0; gap: 7px; text-align: center;
+}
+.st-options button[aria-pressed=true] { border-color: #2362d4; box-shadow: inset 0 0 0 1px #2362d4; background: #eef5ff; color: #154dad; }
+.st-options i { display: grid; place-items: center; position: absolute; top: 5px; right: 5px; width: 23px; height: 23px; border: 2px solid white; color: white; background: #2563d4; border-radius: 50%; }
+.st-options small { margin-left: 6px; padding: 2px 5px; border-radius: 5px; background: #dceae9; color: #126055; font-size: 11px; vertical-align: middle; }
+.st-diagram { width: 100%; height: clamp(54px,10.8dvh,103px); border-radius: 6px; background: #ecf2f9; }
+.st-diagram g { transition: transform .24s ease; }
+.st-diagram rect { transition: width .24s ease; }
+.st-help { margin: 0 24px 14px; padding: 9px 14px; border-radius: 10px; min-height: 65px; background: #f2f6fc; }
+.st-help p { color: #364f70; margin: 0; word-break: keep-all; }
+.st-help button { border-color: #cedff7; color: #1c53b5; font-size: 13px; }
+.st-body footer { border-top: 1px solid #e1e7ef; }
+.st-body footer button:first-child { margin-right: auto; padding-inline: 4px; border: none; }
+.st-body button.st-apply { color: #fff; background: #185acb; border-color: transparent; padding-inline: 24px; }
+.st-body .st-apply:disabled { color: #60718a; background: #e5ebf4; cursor: default; }
+@media(max-width: 960px) { .st-trigger strong { display: none; } }
+@media(max-width: 560px) {
+    .st-dialog { width: calc(100vw - 16px); border-radius: 14px; }
+    .st-body header, .st-body footer { padding: 10px 14px; }
+    .st-body h2 { font-size: 18px; }
+    .st-body p { font-size: 13px; }
+    .st-options { padding: 5px 12px 12px; gap: 7px; grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .st-options button { padding: 6px; gap: 4px; font-size: 13px; }
+    .st-diagram { height: 62px; }
+    .st-help { margin: 0 12px 10px; padding: 9px; gap: 6px; }
+    .st-help button { padding-inline: 6px; font-size: 12px; }
+    .st-body footer button, .st-body button.st-apply { padding-inline: 11px; }
+    .st-trigger { padding: 6px; margin-left: 4px; }
+}
+@media(max-height: 480px) {
+    .st-body header, .st-body footer { padding-block: 5px; }
+    .st-diagram { height: 43px; }
+    .st-help { min-height: 0; margin-bottom: 4px; padding-block: 4px; }
+}
+@media(prefers-reduced-motion: reduce) { .st-diagram :is(g,rect) { transition: none; } }

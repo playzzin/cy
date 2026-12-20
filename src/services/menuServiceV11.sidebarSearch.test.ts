@@ -30,6 +30,8 @@ it('검색 사용/미사용 값을 저장 검증 과정에서 유지하고 재�
             screens: [{ path: '/summary?tab=year', title: '연말 집계', group: '급여·정산' }],
         },
     };
+    config.pos_leader.sidebarTheme = 'two-column';
+    config.pos_dev.sidebarTheme = 'overlay';
     const saved = await menuServiceV11.saveMenuConfig(config);
     const persisted = (setDoc as jest.Mock).mock.calls[0][1];
     expect(persisted.admin.sidebarSearchEnabled).toBe(true);
@@ -45,6 +47,9 @@ it('검색 사용/미사용 값을 저장 검증 과정에서 유지하고 재�
     expect(reloaded?.pos_leader.sidebarBackgroundColor).toBe('#224466');
     expect(reloaded?.pos_leader.sidebarSelectedBackgroundColor).toBe('#ffffdd');
     expect(reloaded?.pos_leader.sidebarFontPreset).toBe('wanted-sans');
+    expect(reloaded?.pos_leader.sidebarTheme).toBe('two-column');
+    expect(reloaded?.pos_dev.sidebarTheme).toBe('overlay');
+    expect(reloaded?.custom.sidebarTheme).toBeUndefined();
     expect(reloaded?.pos_leader.teamFontPreset).toBe('pretendard');
     expect(reloaded?.custom.teamFontPreset).toBeUndefined();
     expect(reloaded?.pos_dev.devMenuLayout).toEqual(config.pos_dev.devMenuLayout);

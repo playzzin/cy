@@ -48,7 +48,7 @@ jest.mock('../../services/menuServiceV11', () => ({
                 pos_rental: { name: '임대사', menu: [] },
                 pos_client: { name: '건설', menu: [] },
                 pos_referral: { name: '소개소', menu: [] },
-                pos_office: { name: '사무실', menu: [] },
+                pos_office: { name: '사무실', menu: [], sidebarTheme: 'overlay' },
                 test: { name: '청연', menu: [] },
             });
             return () => undefined;
@@ -63,6 +63,19 @@ const MenuProbe = () => {
 // eslint-disable-next-line testing-library/no-node-access
 const layoutShell = () => document.querySelector('.app');
 const app = () => <MemoryRouter><DashboardLayout><MenuProbe /></DashboardLayout></MemoryRouter>;
+
+it('직책 변경 시 해당 메뉴 테마를 적용하고 드로어는 Escape로 닫는다', async () => {
+    render(app());
+    await waitFor(() => expect(screen.getByTestId('menu-mode')).toHaveTextContent('pos_leader'));
+    expect(layoutShell()).not.toHaveAttribute('data-sidebar-theme');
+    fireEvent.click(screen.getByText('사무실 메뉴로 전환'));
+    await waitFor(() => expect(layoutShell()).toHaveAttribute('data-sidebar-theme', 'overlay'));
+    expect(layoutShell()).toHaveAttribute('data-drawer-open', 'false');
+    fireEvent.click(screen.getByRole('button', { name: '메뉴 토글' }));
+    expect(layoutShell()).toHaveAttribute('data-drawer-open', 'true');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(layoutShell()).toHaveAttribute('data-drawer-open', 'false');
+});
 
 beforeEach(() => {
     localStorage.clear();

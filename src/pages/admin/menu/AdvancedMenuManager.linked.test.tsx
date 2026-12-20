@@ -1,6 +1,6 @@
 import React from 'react';
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import AdvancedMenuManager from './AdvancedMenuManager';
 import { menuServiceV11 } from '../../../services/menuServiceV11';
@@ -43,6 +43,37 @@ const openEditor = () => {
     return view;
 };
 const openLinked = () => fireEvent.click(screen.getByRole('button', { name: '팀장 연결 메뉴 펼치기' }));
+
+it('테마 미리보기는 저장하지 않고 적용·실행 취소·복원은 선택한 직책만 변경한다', async () => {
+    stored.pos_leader.sidebarSearchEnabled = true;
+    stored.pos_leader.sidebarFontPreset = 'maru-buri';
+    const original = JSON.parse(JSON.stringify(stored));
+    const view = openEditor();
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    click('팀장');
+    click('사이드 메뉴 테마 · 기본 메뉴');
+    expect(within(screen.getByRole('group', { name: '테마 선택' })).getAllByRole('button', { pressed: false })).toHaveLength(8);
+    click('푸시 드로어');
+    click('접기 미리보기');
+    click('취소');
+    expect(menuServiceV11.saveMenuConfig).not.toHaveBeenCalled();
+    click('사이드 메뉴 테마 · 기본 메뉴');
+    click('2단 사이드바');
+    click('테마 적용');
+    await waitFor(() => expect(stored.pos_leader.sidebarTheme).toBe('two-column'));
+    expect(stored).toEqual({ ...original, pos_leader: { ...original.pos_leader, sidebarTheme: 'two-column' } });
+    fireEvent.click(screen.getByTitle('실행 취소 (Undo)'));
+    await waitFor(() => expect(stored).toEqual(original));
+    fireEvent.click(screen.getByTitle('다시 실행 (Redo)'));
+    await waitFor(() => expect(stored.pos_leader.sidebarTheme).toBe('two-column'));
+    view.unmount();
+    openEditor();
+    click('팀장');
+    click('사이드 메뉴 테마 · 2단 사이드바');
+    click('기본 메뉴');
+    click('테마 적용');
+    await waitFor(() => expect(stored).toEqual(original));
+});
 
 it('DEV 직책은 기존 트리와 속성에서 바로 수정하며 실행 취소와 다시 실행을 지원한다', async () => {
     const original = config();

@@ -63,6 +63,7 @@ import SidebarMenuBranch from './SidebarMenuBranch';
 import { sidebarRowStyle, sidebarColors, sidebarColorSource } from '../../utils/sidebarColors';
 import { useSidebarFonts } from '../../hooks/useSidebarFonts';
 import { sidebarFontFamily } from '../../constants/sidebarFonts';
+import { isSidebarDrawer, sidebarTheme } from '../../constants/sidebarThemes';
 import type { DevWorkspace } from '../developer/devMenuNavigation';
 
 const DevMenuWorkspace = React.lazy(() => import('../developer/DevMenuWorkspace'));
@@ -84,6 +85,8 @@ interface SidebarProps {
     handleLogoClick: () => void;
     menuPaths: { [key: string]: string };
     isSidebarCollapsed: boolean;
+    mobileOpen?: boolean;
+    railEvents?: Pick<React.HTMLAttributes<HTMLElement>, 'onMouseEnter' | 'onMouseLeave' | 'onFocus' | 'onBlur'>;
     isMobile: boolean;
     openMobileSidebar: () => void;
     toggleSidebar?: () => void;
@@ -243,6 +246,8 @@ const Sidebar: React.FC<SidebarProps> = ({
     handleLogoClick,
     menuPaths: legacyPaths,
     isSidebarCollapsed,
+    mobileOpen,
+    railEvents,
     isMobile,
     openMobileSidebar,
     toggleSidebar,
@@ -274,6 +279,8 @@ const Sidebar: React.FC<SidebarProps> = ({
         menu: []
     };
     const colorSource = sidebarColorSource(siteData, safeCurrentSiteData);
+    const theme = sidebarTheme(safeCurrentSiteData.sidebarTheme);
+    const drawer = isSidebarDrawer(theme);
     const menuPaths = safeCurrentSiteData.menuRegistrationVersion ? storedPaths : legacyPaths;
     const getMenuDisplayText = safeCurrentSiteData.menuRegistrationVersion ? storedMenuText : legacyMenuText;
 
@@ -406,12 +413,12 @@ const Sidebar: React.FC<SidebarProps> = ({
     const openMenuPath = (path: string) => {
         if (shouldOpenInNewTab(path)) {
             window.open(path, '_blank', 'noopener,noreferrer');
-            if (isMobile) closeAll();
+            if (isMobile || drawer) closeAll();
             return;
         }
         if (navigateMenuPath) navigateMenuPath(path);
         else navigate(path);
-        if (isMobile) closeAll();
+        if (isMobile || drawer) closeAll();
     };
 
     const isMenuEntryActive = (entry: string | MenuItem): boolean => {
@@ -455,28 +462,62 @@ const Sidebar: React.FC<SidebarProps> = ({
         .map((item: MenuItem) => filterMenuEntry(item))
         .filter((item: string | MenuItem | null): item is MenuItem => Boolean(item) && typeof item !== 'string');
 
-    const finalMenu = [...filteredMenu];
+    const finalMenu: MenuItem[] = filteredMenu;
     useSidebarFonts(filteredMenu, colorSource);
 
     // State for hover menu in collapsed mode
     const [hoveredMenuItem, setHoveredMenuItem] = useState<MenuItem | null>(null);
     const liveHoveredMenuItem = hoveredMenuItem
-        ? finalMenu.find(item => item.id ? item.id === hoveredMenuItem.id : item === hoveredMenuItem) || null
+        ? finalMenu.find(item => item.id ? item.id === hoveredMenuItem.id : !hoveredMenuItem.id && item.text === hoveredMenuItem.text) || null
         : null;
     const panelSite = colorSource(liveHoveredMenuItem?.id);
     const panelColors = sidebarColors(liveHoveredMenuItem || {}, panelSite);
     const [hoveredItemTop, setHoveredItemTop] = useState<number>(0);
     const [isPanelHovered, setIsPanelHovered] = useState(false);
-    const [classicMenu, setClassicMenu] = useState(false);
+    const panelRef = React.useRef<HTMLDivElement>(null);
+    const railTrigger = React.useRef<HTMLButtonElement | null>(null);
+    const closePanel = React.useCallback(() => {
+        setHoveredMenuItem(null);
+        railTrigger.current?.focus({ preventScroll: true });
+        railTrigger.current = null;
+    }, []);
+    useEffect(() => {
+        if (!hoveredMenuItem || theme !== 'icon-rail') return;
+        const dismissPanel = (event: KeyboardEvent) => { if (event.key === 'Escape') closePanel(); };
+        document.addEventListener('keydown', dismissPanel);
+        return () => document.removeEventListener('keydown', dismissPanel);
+    }, [hoveredMenuItem, theme, closePanel]);
+    const treeTheme = theme === 'two-column' || theme === 'accordion';
+    const [classicMenu, setClassicMenu] = useState(treeTheme);
     const showMenuTree = !devWorkspace || classicMenu;
     const timeoutRef = React.useRef<NodeJS.Timeout | null>(null);
+    const [mobileExpanded, setMobileExpanded] = useState(false);
+    const mobileRail = isMobile && showMenuTree && !mobileExpanded && (theme === 'icon-rail' || theme === 'expanding-rail');
+    const groupId = (item: MenuItem, index: number) => item.id || `menu-${index}`;
+    const hasGroup = (item: MenuItem) => Array.isArray(item.sub) && (!item.path || item.sub.length > 0);
+    const split = !isSidebarCollapsed && (theme === 'two-column' || (mobileRail && theme === 'icon-rail'));
+    const selectedGroup = split ? finalMenu.find((item, i) => hasGroup(item) && activeMenuItems[groupId(item, i)]) : undefined;
+    const column = selectedGroup || (split && theme === 'two-column'
+        ? finalMenu.find(item => hasGroup(item) && isParentActive(item)) || finalMenu.find(hasGroup)
+        : undefined);
+    const columnId = column && groupId(column, finalMenu.indexOf(column));
+
+    useEffect(() => {
+        setClassicMenu(treeTheme);
+        setHoveredMenuItem(null);
+    }, [currentSite, treeTheme, theme]);
+    useEffect(() => { setMobileExpanded(false); }, [currentSite, theme, mobileOpen]);
+    useEffect(() => {
+        if (!isSidebarCollapsed) setHoveredMenuItem(null);
+        return () => { if (timeoutRef.current) clearTimeout(timeoutRef.current); };
+    }, [isSidebarCollapsed]);
 
     const handleItemMouseEnter = (item: MenuItem, e: React.MouseEvent<HTMLLIElement>) => {
         if (timeoutRef.current) {
             clearTimeout(timeoutRef.current);
             timeoutRef.current = null;
         }
-        if (isSidebarCollapsed && !isMobile && item.sub) {
+        if (isSidebarCollapsed && !isMobile && !railEvents && item.sub) {
             const rect = e.currentTarget.getBoundingClientRect();
             setHoveredMenuItem(item);
             setHoveredItemTop(rect.top);
@@ -524,11 +565,15 @@ const Sidebar: React.FC<SidebarProps> = ({
         }
     }, [logoUrl]);
 
-    const shouldShowLogoText = !isSidebarCollapsed && !isRunningAsStandaloneApp();
+    const mini = mobileRail && !column;
+    const shouldShowLogoText = !mini && !isSidebarCollapsed && !isRunningAsStandaloneApp();
 
     return (
         <>
-            <nav id="sidebar" onMouseLeave={handleMouseLeaveNav} style={sidebarStyle} className={isCheongyeon ? 'cheongyeon-sidebar' : ''}>
+            <nav id="sidebar" tabIndex={theme !== 'default' ? -1 : undefined} aria-label="사이드 메뉴"
+                data-mobile-rail={mobileRail || undefined} data-mini={mini || undefined} {...railEvents}
+                onMouseLeave={railEvents?.onMouseLeave ?? handleMouseLeaveNav}
+                style={sidebarStyle} className={isCheongyeon ? 'cheongyeon-sidebar' : ''}>
                 <div className="sidebar-header">
                     <div className="logo-group" onClick={toggleSidebar ? toggleSidebar : handleLogoClick} title="메뉴 토글" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: isSidebarCollapsed ? 'center' : 'flex-start', flex: isSidebarCollapsed ? '0 0 100%' : '1 1 auto', minWidth: 0, overflow: 'hidden' }}>
                         {logoUrl ? (
@@ -566,8 +611,8 @@ const Sidebar: React.FC<SidebarProps> = ({
                         <button
                             className="sidebar-pc-toggle-btn"
                             onClick={toggleSidebar}
-                            title="메뉴 접기"
-                            aria-label="메뉴 접기"
+                            title={railEvents ? '메뉴 고정' : '메뉴 접기'}
+                            aria-label={railEvents ? '메뉴 고정' : '메뉴 접기'}
                         >
                             <FontAwesomeIcon icon={side === 'right' ? faChevronRight : faChevronLeft} />
                         </button>
@@ -594,26 +639,29 @@ const Sidebar: React.FC<SidebarProps> = ({
                         />
                     </React.Suspense>
                 )}
+                {mobileRail && <button type="button" className="sidebar-show-labels" onClick={() => setMobileExpanded(true)}>
+                    메뉴 이름 펼치기
+                </button>}
                 {showMenuTree && <SidebarMenuSearch
                     colorSource={colorSource}
                     key={`${currentSite}-${safeCurrentSiteData.sidebarSearchEnabled === true}`}
                     enabled={safeCurrentSiteData.sidebarSearchEnabled === true}
-                    collapsed={isSidebarCollapsed && !isMobile}
+                    collapsed={mini || (isSidebarCollapsed && !isMobile)}
                     items={filteredMenu}
                     menuPaths={menuPaths}
                     displayText={getMenuDisplayText}
                     isActive={isActiveCheck}
                     onNavigate={openMenuPath}
-                    onExpand={toggleSidebar}
+                    onExpand={mini ? () => setMobileExpanded(true) : toggleSidebar}
                 >
-                <div className="menu-list-wrapper">
-                    <ul className="menu-list" style={{ paddingBottom: '20px' }}>
+                <div className={`menu-list-wrapper${column ? ' sidebar-columns' : ''}`}>
+                    <ul className="menu-list" aria-label="상위 메뉴" style={{ paddingBottom: '20px' }}>
                         {finalMenu.map((item: MenuItem, index: number) => {
-                            if (isMenuDivider(item)) return <li key={`divider-${item.id || index}`}><MenuDivider item={item} collapsed={isSidebarCollapsed && !isMobile} /></li>;
-                            const hasSub = Array.isArray(item.sub) && (!item.path || item.sub.length > 0);
-                            const uniqueKey = item.id || `menu-${index}`;
+                            if (isMenuDivider(item)) return <li key={`divider-${item.id || index}`}><MenuDivider item={item} collapsed={mobileRail || (isSidebarCollapsed && !isMobile)} /></li>;
+                            const hasSub = hasGroup(item);
+                            const uniqueKey = groupId(item, index);
                             const itemId = uniqueKey;
-                            const isExpanded = activeMenuItems[itemId];
+                            const isExpanded = split ? column === item : !mobileRail && activeMenuItems[itemId];
                             const isChildActive = isParentActive(item);
 
                             const sourceSite = colorSource(item.id);
@@ -624,6 +672,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                                 <li
                                     key={`root-${uniqueKey}-${index}`}
                                     className="menu-item"
+                                    data-expanded={isExpanded || undefined}
                                     onMouseEnter={(e) => handleItemMouseEnter(item, e)}
                                 >
                                     {hasSub ? (
@@ -633,6 +682,12 @@ const Sidebar: React.FC<SidebarProps> = ({
                                             aria-expanded={isSidebarCollapsed && !isMobile ? liveHoveredMenuItem === item : Boolean(isExpanded)}
                                             onClick={(e) => {
                                                 e.stopPropagation();
+                                                if (theme === 'two-column' && column === item) return;
+                                                if (mobileRail && theme === 'expanding-rail') {
+                                                    setMobileExpanded(true);
+                                                    if (!activeMenuItems[itemId]) toggleSubmenu(itemId);
+                                                    return;
+                                                }
                                                 if (isMobile) {
                                                     openMobileSidebar();
                                                     toggleSubmenu(itemId);
@@ -640,11 +695,16 @@ const Sidebar: React.FC<SidebarProps> = ({
                                                     e.preventDefault();
                                                     setHoveredMenuItem(item);
                                                     setHoveredItemTop(e.currentTarget.getBoundingClientRect().top);
+                                                    if (theme === 'icon-rail' && e.detail === 0) {
+                                                        railTrigger.current = e.currentTarget;
+                                                        requestAnimationFrame(() => panelRef.current?.querySelector<HTMLElement>('a, .submenu-header-btn')?.focus());
+                                                    }
                                                 } else {
                                                     toggleSubmenu(itemId);
                                                 }
                                             }}
                                             data-tooltip={getMenuDisplayText(item.text)}
+                                            title={isSidebarCollapsed || mobileRail ? getMenuDisplayText(item.text) : undefined}
                                             style={{ ...sidebarRowStyle(colors), fontWeight: isChildActive ? 600 : undefined }}
                                         >
                                             <FontAwesomeIcon
@@ -675,6 +735,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                                             }}
                                             onMouseEnter={() => isSidebarCollapsed && setHoveredMenuItem(null)}
                                             data-tooltip={getMenuDisplayText(item.text)}
+                                            title={isSidebarCollapsed || mobileRail ? getMenuDisplayText(item.text) : undefined}
                                             style={sidebarRowStyle(colors, isCurrent)}
                                         >
                                             <FontAwesomeIcon
@@ -683,7 +744,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                                                 style={{ color: isCurrent ? colors.active : colors.icon }}
                                             />
                                             <span className="menu-text">{getMenuDisplayText(item.text)}</span>
-                                            {!isSidebarCollapsed && (item.path || menuPaths[item.text]) && (
+                                            {!isSidebarCollapsed && !mobileRail && !column && (item.path || menuPaths[item.text]) && (
                                                 <button
                                                     className="menu-open-new-btn"
                                                     onClick={(e) => {
@@ -700,9 +761,10 @@ const Sidebar: React.FC<SidebarProps> = ({
                                             )}
                                         </a>
                                     )}
-                                    {hasSub && isExpanded && (!isSidebarCollapsed || isMobile) && (
+                                    {hasSub && isExpanded && !column && (!isSidebarCollapsed || isMobile) && (
                                         <ul className="submenu-list" style={{ maxHeight: isExpanded ? 'none' : 0, fontFamily: sidebarFontFamily(sourceSite?.sidebarFontPreset) }}>
                                             <SidebarMenuBranch items={item.sub || []} parentId={itemId}
+                                                accordion={theme === 'accordion'}
                                                 sourceSite={sourceSite}
                                                 expanded={activeNestedMenuItems} onToggle={toggleNestedSubmenu}
                                                 menuPaths={menuPaths} onNavigate={openMenuPath} isActive={isActiveCheck}
@@ -714,13 +776,24 @@ const Sidebar: React.FC<SidebarProps> = ({
                             );
                         })}
                     </ul>
+                    {column && columnId && <section className="sidebar-column" key={columnId} aria-label={`${getMenuDisplayText(column.text)} 하위 메뉴`}>
+                        <h3>{getMenuDisplayText(column.text)}</h3>
+                        <ul>
+                            <SidebarMenuBranch panel items={column.sub || []} parentId={columnId}
+                                sourceSite={colorSource(column.id)} expanded={activeNestedMenuItems} onToggle={toggleNestedSubmenu}
+                                menuPaths={menuPaths} onNavigate={openMenuPath} isActive={isActiveCheck}
+                                displayText={getMenuDisplayText} iconName={inferMenuIconName} />
+                            {!column.sub?.length && <li className="px-3 py-3 text-xs">등록된 메뉴가 없습니다.</li>}
+                        </ul>
+                    </section>}
                 </div>
                 </SidebarMenuSearch>}
             </nav>
 
             {/* Hover Submenu Panel for Collapsed Mode (Portal to body) */}
-            {showMenuTree && isSidebarCollapsed && !isMobile && liveHoveredMenuItem && createPortal(
+            {showMenuTree && isSidebarCollapsed && !railEvents && !isMobile && liveHoveredMenuItem && createPortal(
                 <div
+                    ref={panelRef}
                     className={`submenu-panel ${side === 'right' ? 'submenu-panel--right' : ''} ${liveHoveredMenuItem ? 'open' : ''}`}
                     onMouseEnter={handlePanelMouseEnter}
                     onMouseLeave={handlePanelMouseLeave}
@@ -743,7 +816,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                             />
                             {getMenuDisplayText(liveHoveredMenuItem.text)}
                         </span>
-                        <button className="submenu-close-btn" onClick={() => setHoveredMenuItem(null)} aria-label="하위 메뉴 닫기" title="하위 메뉴 닫기">
+                        <button className="submenu-close-btn" onClick={closePanel} aria-label="하위 메뉴 닫기" title="하위 메뉴 닫기">
                             <FontAwesomeIcon icon={faXmark} />
                         </button>
                     </div>
