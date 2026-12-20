@@ -148,6 +148,31 @@ describe('대납출력부', () => {
     }
   });
 
+  it('어제를 누르면 보던 연도와 무관하게 전날의 월과 일자별조회가 함께 열린다', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date(2027, 0, 1, 0, 5));
+      const rows = dailyReportService.getWorkerRows as jest.Mock;
+      rows.mockResolvedValue([{ ...fixtureRows[4], date: '2026-12-31' }]);
+      render(<DailyAdvanceWorkbookPage />);
+      await screen.findByText('일급검증');
+      fireEvent.click(screen.getByRole('button', { name: '다음 연도' }));
+      fireEvent.click(screen.getByRole('button', { name: '어제' }));
+      const day = await screen.findByRole('region', { name: '일자별조회' });
+      expect(within(day).getByRole('spinbutton', { name: '일급검증 공수' })).toHaveValue(9);
+      expect(screen.getByLabelText('일자')).toHaveValue('2026-12-31');
+      expect(screen.getByRole('button', { name: '12월' })).toHaveAttribute('aria-pressed', 'true');
+      expect(rows).toHaveBeenLastCalledWith({ startDate: '2026-12-01', endDate: '2026-12-31' });
+      rows.mockClear();
+      jest.setSystemTime(new Date(2026, 11, 20, 13));
+      fireEvent.click(screen.getByRole('button', { name: '어제' }));
+      expect(screen.getByLabelText('일자')).toHaveValue('2026-12-19');
+      expect(rows).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('월 버튼을 연속으로 눌러도 이전 달 응답이 새 청구서를 덮어쓰지 않는다', async () => {
     await openDailyTeams();
     fireEvent.click(screen.getByRole('button', { name: '청구서' }));

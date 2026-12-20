@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { localDayKey } from '../../utils/dateNormalization';
 import {
     DndContext,
     DragEndEvent,
@@ -223,12 +224,6 @@ const getTempDraftStorageKey = (date: string, mode: PlannerMode = 'dispatch') =>
         : mode === 'schedule-confirmation'
             ? SCHEDULE_CONFIRMATION_BOARD_DRAFT_STORAGE_PREFIX
             : TEMP_DRAFT_STORAGE_PREFIX}:${date}`;
-
-const getTodayInputValue = () => {
-    const now = new Date();
-    const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
-    return local.toISOString().slice(0, 10);
-};
 
 const DATE_INPUT_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -2390,8 +2385,8 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
     const boardRef = useRef<HTMLDivElement | null>(null);
     const urlDate = normalizeDateInputParam(searchParams.get('date'));
     const syncedUrlDateRef = useRef(urlDate);
-    const [date, setDateState] = useState(() => urlDate ?? getTodayInputValue());
-    const [copySourceDate, setCopySourceDate] = useState(() => shiftDate(getTodayInputValue(), -1));
+    const [date, setDateState] = useState(() => urlDate ?? localDayKey());
+    const [copySourceDate, setCopySourceDate] = useState(() => localDayKey(-1));
     const [teams, setTeams] = useState<Team[]>([]);
     const [workers, setWorkers] = useState<Worker[]>([]);
     const [sites, setSites] = useState<Site[]>([]);
@@ -2423,6 +2418,11 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
     const [loading, setLoading] = useState(true);
     const [dirty, setDirty] = useState(false);
     const [saving, setSaving] = useState(false);
+    const boardKey = JSON.stringify([currentUser?.uid, mode, date]);
+    const [loadedBoardKey, setLoadedBoardKey] = useState('');
+    const loadSequence = useRef(0);
+    const boardReady = !loading && loadedBoardKey === boardKey;
+    const saveLocked = !boardReady || saving;
     const [message, setMessage] = useState('');
     const [activePayload, setActivePayload] = useState<DragPayload | null>(null);
     const [deletedSchedule, setDeletedSchedule] = useState<ScheduleItem | null>(null);
@@ -2457,26 +2457,28 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
         };
     }, [workerAccessScope]);
 
-    const setDate = useCallback((nextValue: React.SetStateAction<string>) => {
+    const selectDate = (value: string) => {
+        const nextDate = normalizeDateInputParam(value);
+        if (!nextDate || nextDate === date) return;
         if (saving) {
             setMessage('저장 중에는 날짜를 변경할 수 없습니다. 저장이 끝난 뒤 다시 시도해주세요.');
             return;
         }
-
-        setDateState((prev) => {
-            const resolved = typeof nextValue === 'function'
-                ? (nextValue as (prevState: string) => string)(prev)
-                : nextValue;
-            return normalizeDateInputParam(resolved) ?? prev;
-        });
-    }, [saving]);
+        if (dirty && !window.confirm('저장하지 않은 변경 내용이 사라집니다. 날짜를 바꿀까요?')) return;
+        setDateState(nextDate);
+        if (!isDailyReportInput && urlDate) {
+            const next = new URLSearchParams(searchParams);
+            next.set('date', nextDate);
+            setSearchParams(next, { replace: true });
+        }
+    };
 
     useEffect(() => {
         if (!isDailyReportInput) return;
         if (urlDate === syncedUrlDateRef.current) return;
 
         syncedUrlDateRef.current = urlDate;
-        const nextDate = urlDate ?? getTodayInputValue();
+        const nextDate = urlDate ?? localDayKey();
         if (nextDate !== date && !saving) {
             setDateState(nextDate);
         }
@@ -3413,6 +3415,8 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
     }, [companies, currentUser?.uid, date, sites, teams, teamsById, workersById]);
 
     const loadData = useCallback(async () => {
+        const requestId = ++loadSequence.current;
+        const isCurrent = () => requestId === loadSequence.current;
         setLoading(true);
         setMessage('');
 
@@ -3425,6 +3429,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                 vehicleService.getVehicles(),
                 isScheduleConfirmationInput ? scheduleConfirmationBoardService.getBoardByDate(date) : Promise.resolve(null),
             ]);
+            if (!isCurrent()) return;
 
             setTeams(teamRows);
             setWorkers(workerRows);
@@ -3466,11 +3471,14 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
             const requestRows: FieldScheduleRequest[] = !isDailyReportInput && !isScheduleConfirmationInput
                 ? await fieldScheduleRequestService.listByDate(date)
                 : [];
+            if (!isCurrent()) return;
 
             if (isDailyReportInput) {
                 const reports = await dailyReportService.getReports(date);
+                if (!isCurrent()) return;
                 const dailySchedules = mapDailyReportsToSchedules(reports, date, workerMap, teamMap, siteRows, teamRows, companyRows);
                 setSchedules(dailySchedules);
+                setLoadedBoardKey(boardKey);
                 setSelectedTeamId((prev) => prev || teamRows[0]?.id || UNASSIGNED_TEAM_ID);
                 setSelectedSiteId((prev) => (prev && visibleSiteRows.some((site) => site.id === prev) ? prev : ''));
                 setDirty(false);
@@ -3480,6 +3488,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
             const savedDispatch = isScheduleConfirmationInput
                 ? null
                 : await dispatchService.getDispatchByDate(date, { throwOnError: true });
+            if (!isCurrent()) return;
             const savedAssignments = isScheduleConfirmationInput
                 ? confirmedBoard?.assignments || []
                 : savedDispatch?.assignments || [];
@@ -3641,20 +3650,27 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                 ]).filter((workerId) => !excludedIds.includes(workerId)));
             }
             setSchedules(mergeSchedulesBySite([...nextSchedules, ...requestSchedules]));
+            setLoadedBoardKey(boardKey);
             const defaultTeamId = teamRows[0]?.id || UNASSIGNED_TEAM_ID;
             setSelectedTeamId((prev) => prev || defaultTeamId);
             setSelectedSiteId((prev) => (prev && visibleSiteRows.some((site) => site.id === prev) ? prev : ''));
             setDirty(false);
         } catch (error) {
+            if (!isCurrent()) return;
             console.error('[FieldSchedulePlanner] Failed to load data', error);
             setMessage('데이터를 불러오지 못했습니다. 권한과 네트워크를 확인해주세요.');
         } finally {
-            setLoading(false);
+            if (isCurrent()) setLoading(false);
         }
-    }, [currentUser?.uid, date, isDailyReportInput, isPersonnelInputMode, isScheduleConfirmationInput]);
+    }, [boardKey, date, isDailyReportInput, isPersonnelInputMode, isScheduleConfirmationInput]);
 
     useEffect(() => {
+        // Never expose the previous day's rows or undo action under a new date.
+        setSchedules([]);
+        setDeletedSchedule(null);
+        setLoadedBoardKey('');
         loadData();
+        return () => { loadSequence.current += 1; };
     }, [loadData]);
 
     useEffect(() => {
@@ -4630,6 +4646,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
     }, []);
 
     const handleSave = async () => {
+        if (saveLocked || !dirty) return;
         setSaving(true);
         setMessage('');
 
@@ -4851,7 +4868,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
     ]);
 
     const handleTemporarySave = () => {
-        if (typeof window === 'undefined') return;
+        if (saveLocked || typeof window === 'undefined') return;
 
         const normalizedSchedules = mergeSchedulesBySite(schedules);
         const payload = {
@@ -4870,7 +4887,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
     };
 
     const handleLoadTemporaryDraft = () => {
-        if (typeof window === 'undefined') return;
+        if (saveLocked || typeof window === 'undefined') return;
 
         const raw = window.localStorage.getItem(getTempDraftStorageKey(date, mode));
         if (!raw) {
@@ -5217,7 +5234,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                                 <div className="flex w-full min-w-0 flex-none items-center rounded-lg border border-slate-200 bg-slate-50 p-1 sm:w-auto">
                                     <button
                                         type="button"
-                                        onClick={() => setDate((prev) => shiftDate(prev, -1))}
+                                        onClick={() => selectDate(shiftDate(date, -1))}
                                         disabled={loading || saving}
                                         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-600 hover:bg-white"
                                         title="이전일"
@@ -5228,14 +5245,14 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                                     <input
                                         type="date"
                                         value={date}
-                                        onChange={(event) => setDate(event.target.value)}
+                                        onChange={(event) => selectDate(event.target.value)}
                                         disabled={loading || saving}
                                         aria-label="보드입력 기준 날짜"
                                         className="h-9 min-w-0 flex-1 rounded-md border-0 bg-transparent px-2 text-sm font-bold text-slate-800 outline-none disabled:cursor-not-allowed disabled:text-slate-400 sm:flex-none"
                                     />
                                     <button
                                         type="button"
-                                        onClick={() => setDate((prev) => shiftDate(prev, 1))}
+                                        onClick={() => selectDate(shiftDate(date, 1))}
                                         disabled={loading || saving}
                                         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-600 hover:bg-white"
                                         title="다음일"
@@ -5244,14 +5261,18 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                                         <ChevronRight size={17} />
                                     </button>
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={() => setDate(getTodayInputValue())}
-                                    disabled={loading || saving}
-                                    className="schedule-today h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
-                                >
-                                    오늘
-                                </button>
+                                {[-1, 0].map(offset => (
+                                    <button
+                                        key={offset}
+                                        type="button"
+                                        onClick={() => selectDate(localDayKey(offset))}
+                                        disabled={loading || saving}
+                                        aria-pressed={date === localDayKey(offset)}
+                                        className="schedule-day-shortcut h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 aria-pressed:border-blue-600 aria-pressed:bg-blue-600 aria-pressed:text-white disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+                                    >
+                                        {offset === -1 ? '어제' : '오늘'}
+                                    </button>
+                                ))}
                                 {false && hasScheduleConfirmationTeamScope ? (
                                     <button
                                         type="button"
@@ -5351,7 +5372,8 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                                 <button
                                     type="button"
                                     onClick={handleTemporarySave}
-                                    className="flex h-10 flex-1 items-center justify-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 text-sm font-bold text-amber-700 hover:bg-amber-100 sm:flex-none"
+                                    disabled={saveLocked}
+                                    className="flex h-10 flex-1 items-center justify-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 text-sm font-bold text-amber-700 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none"
                                 >
                                     <Save size={16} />
                                     임시저장
@@ -5360,6 +5382,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                                     <button
                                         type="button"
                                         onClick={handleLoadTemporaryDraft}
+                                        disabled={saveLocked}
                                         className="flex h-10 flex-1 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 sm:flex-none"
                                     >
                                         <RefreshCw size={16} />
@@ -5369,7 +5392,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                                 <button
                                     type="button"
                                     onClick={handleSave}
-                                    disabled={saving || !dirty}
+                                    disabled={saveLocked || !dirty}
                                     className="flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-bold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300 sm:flex-none"
                                 >
                                     <Save size={16} />
@@ -5811,6 +5834,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                                     <button
                                         type="button"
                                         onClick={loadData}
+                                        disabled={loading || saving}
                                         className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-slate-600 hover:bg-slate-50"
                                     >
                                         <RefreshCw size={13} />
@@ -5854,6 +5878,11 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                                 {loading ? (
                                     <div className="flex min-h-[360px] items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white text-sm font-bold text-slate-500">
                                         {isPersonnelInputMode ? (isScheduleConfirmationInput ? '일정확정보드를 불러오는 중입니다.' : '일보 보드를 불러오는 중입니다.') : '일정을 불러오는 중입니다.'}
+                                    </div>
+                                ) : !boardReady ? (
+                                    <div role="alert" className="rounded-lg border border-red-200 bg-white p-5 text-center text-sm text-red-700">
+                                        선택한 날짜의 자료를 불러오지 못했습니다.
+                                        <button type="button" className="ml-2 font-bold underline" onClick={loadData}>다시 조회</button>
                                     </div>
                                 ) : displaySchedules.length > 0 ? (
                                     <div
