@@ -1,4 +1,5 @@
 import type { SidebarFontId } from '../constants/sidebarFonts';
+import type { SidebarTheme } from '../constants/sidebarThemes';
 import type { DevMenuLayout } from './menuSchema';
 
 export interface MenuItem {
@@ -30,6 +31,8 @@ export interface SiteData {
     headerActions?: MenuItem[];
     /** 선택한 사이트·직책의 좌측 메뉴 검색창 표시 여부 (기본: 꺼짐) */
     sidebarSearchEnabled?: boolean;
+    /** 선택된 직책 또는 사이트의 표시 방식. 미설정 시 기존 메뉴를 사용한다. */
+    sidebarTheme?: SidebarTheme;
     /** DEV 화면의 표시 방식만 저장한다. 원본 직책 메뉴와 접근 권한은 별도로 관리한다. */
     devMenuLayout?: DevMenuLayout;
     /** 이 사이트·직책의 좌측 메뉴가 상속하는 강조색 */

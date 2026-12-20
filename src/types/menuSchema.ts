@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SIDEBAR_FONT_IDS } from '../constants/sidebarFonts';
+import { SIDEBAR_THEMES } from '../constants/sidebarThemes';
 import { DEV_MENU_KEYS, maxQuickLinks, maxScreenLabel, maxTabLabel } from '../constants/devMenu';
 
 const hexColor = z.string().regex(/^#[\da-f]{6}$/i);
@@ -58,6 +59,7 @@ export const SiteDataSchema = z.object({
     menu: z.array(MenuItemSchema),
     headerActions: z.array(MenuItemSchema).optional(),
     sidebarSearchEnabled: z.boolean().optional(),
+    sidebarTheme: z.enum(SIDEBAR_THEMES).optional().catch(undefined),
     devMenuLayout: devMenuLayoutSchema.optional(),
     sidebarAccentColor: hexColor.optional(),
     sidebarBackgroundColor: hexColor.optional(),
