@@ -20,7 +20,7 @@ export interface UseIntegratedDatabaseOverviewResult {
     loadWarning: string | null;
     stats: DatabaseStats;
     snapshot: IntegratedDatabaseOverviewSnapshot | null;
-    reload: () => Promise<void>;
+    reload: () => Promise<DatabaseStats | null>;
 }
 
 export const loadIntegratedDatabaseOverviewSnapshot = async (
@@ -77,9 +77,11 @@ export const useIntegratedDatabaseOverview = (): UseIntegratedDatabaseOverviewRe
             setSnapshot(result.snapshot);
             setStats(result.snapshot.stats);
             setLoadWarning(result.warning);
+            return result.snapshot.stats;
         } catch (error) {
             console.error('Failed to load stats:', error);
             setLoadWarning(OVERVIEW_LOAD_WARNING);
+            return null;
         } finally {
             setLoading(false);
         }

@@ -1,3 +1,4 @@
+import { notice } from '../../utils/toast';
 import React, { useEffect, useRef } from 'react';
 import { Worker } from '../../services/manpowerService';
 import { Team } from '../../services/teamService';
@@ -15,13 +16,14 @@ interface WorkerModalProps {
     onClose: () => void;
     onSave: PersistWorker;
     onSaved?: () => void;
+    onComplete?: () => void;
     initialData?: Partial<Worker> | null;
     teams: Team[];
     companies: Company[];
     positions: Position[];
 }
 
-const WorkerModal: React.FC<WorkerModalProps> = ({ isOpen, onClose, onSave, onSaved, initialData, teams, companies, positions }) => {
+const WorkerModal: React.FC<WorkerModalProps> = ({ isOpen, onClose, onSave, onSaved, onComplete, initialData, teams, companies, positions }) => {
     const session = useRef(new WorkerRegistrationSaveSession(initialData));
     const identityUpload = useRef<{ file: File; path: string } | null>(null);
     useEffect(() => {
@@ -47,11 +49,18 @@ const WorkerModal: React.FC<WorkerModalProps> = ({ isOpen, onClose, onSave, onSa
             }
             if (file && identityUpload.current) finalData.fileNameSaved = identityUpload.current.path;
 
-            if (await session.current.save(finalData, photos, onSave)) close();
+            if (await session.current.save(finalData, photos, onSave)) {
+                onComplete?.();
+                close();
+            }
         } catch (error: any) {
             if (file) void recordIdentityDocumentLog({ action: initialData?.id ? 'worker_updated' : 'worker_created', status: 'failure',
                 workerId: initialData?.id, personNames: [data.name || ''], fileNames: [file.name], fileCount: 1, reason: 'processing_failed' });
             console.error("Failed to save worker:", error);
+            if (onComplete) {
+                notice.error(session.current.didSave ? '작업자 정보는 저장됐지만 통장사본 처리가 완료되지 않았습니다. 이 창에서 다시 저장해 주세요.' : '작업자를 저장하지 못했습니다. 입력 내용과 권한을 확인해 주세요.');
+                return;
+            }
             await showErrorAlert('저장 실패', `${session.current.didSave ? '작업자 정보는 저장됐지만 통장사본 처리가 완료되지 않았습니다. 이 창에서 다시 저장하면 이어서 처리합니다. ' : ''}${error.message || '저장 중 오류가 발생했습니다.'}`);
         }
     };
@@ -71,6 +80,7 @@ const WorkerModal: React.FC<WorkerModalProps> = ({ isOpen, onClose, onSave, onSa
                     teams={teams}
                     companies={companies}
                     positions={positions}
+                    useToasts={!!onComplete}
                     onSave={handleSaveWrapper}
                     onCancel={close}
                     isEditMode={isEditMode}

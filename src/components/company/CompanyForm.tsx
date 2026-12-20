@@ -1,3 +1,4 @@
+import { notice } from '../../utils/toast';
 import React, { useState, useEffect } from 'react';
 import { Company } from '../../services/companyService';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -58,7 +59,7 @@ const CompanyForm: React.FC<CompanyFormProps> = ({ initialData, onSave, onCancel
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!formData.name) {
-            alert('대표팀(회사명)은 필수입니다.');
+            notice.warning('대표팀(회사명)은 필수입니다.');
             return;
         }
         await onSave(formData);

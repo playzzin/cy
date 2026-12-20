@@ -1,3 +1,4 @@
+import { notice } from '../../utils/toast';
 import React, { useState, useEffect, useRef } from 'react';
 import { teamService } from '../../services/teamService';
 import { Worker } from '../../services/manpowerService';
@@ -28,6 +29,7 @@ interface WorkerFormProps {
     onSave: (worker: Omit<Worker, 'id'> | Partial<Worker>, file?: File | null, photos?: WorkerPhotoDrafts) => Promise<void>;
     onCancel: () => void;
     isEditMode?: boolean;
+    useToasts?: boolean;
 }
 
 type AffiliationType = '시공사' | '협력사';
@@ -99,7 +101,7 @@ const applyExternalCompanyDefaults = (prev: Partial<Worker>): Partial<Worker> =>
     salaryModel: SUPPORT_PAY_TYPE,
 });
 
-const WorkerForm: React.FC<WorkerFormProps> = ({ initialData, teams, companies, positions, onSave, onCancel, isEditMode = false }) => {
+const WorkerForm: React.FC<WorkerFormProps> = ({ initialData, teams, companies, positions, onSave, onCancel, isEditMode = false, useToasts = false }) => {
     const [formData, setFormData] = useState<Partial<Worker>>({
         name: '',
         idNumber: '',
@@ -357,13 +359,17 @@ const WorkerForm: React.FC<WorkerFormProps> = ({ initialData, teams, companies, 
             }));
             setSelectedFile(preparedFile);
             const missingFields = [!result.name && '이름', !result.idNumber && '주민번호', !result.address && '주소'].filter(Boolean);
-            await showSuccessAlert('인식 성공', missingFields.length
+            const message = missingFields.length
                 ? `읽은 정보를 입력했습니다. ${missingFields.join(', ')}은(는) 인식되지 않아 기존 값을 유지했습니다. 저장 전에 확인해 주세요.`
-                : '신분증 정보를 입력하고 사진을 첨부했습니다. 저장 전에 내용을 확인해 주세요.');
+                : '신분증 정보를 입력하고 사진을 첨부했습니다. 저장 전에 내용을 확인해 주세요.';
+            if (!useToasts) await showSuccessAlert('인식 성공', message);
+            else if (missingFields.length) notice.warning(message);
+            else notice.success(message);
         } catch (error: any) {
             if (requestId !== analysisRequest.current) return;
             void recordIdentityDocumentLog({ action: 'document_analysis', status: 'failure', fileNames: [file.name], fileCount: 1, reason: 'processing_failed', workerId: initialData?.id });
-            await showErrorAlert('인식 실패', error?.message || '신분증을 인식하지 못했습니다. 다시 시도해 주세요.');
+            if (useToasts) notice.error('신분증을 인식하지 못했습니다. 다시 시도해 주세요.');
+            else await showErrorAlert('인식 실패', error?.message || '신분증을 인식하지 못했습니다. 다시 시도해 주세요.');
         } finally {
             if (requestId === analysisRequest.current) {
                 analysisInFlight.current = false;

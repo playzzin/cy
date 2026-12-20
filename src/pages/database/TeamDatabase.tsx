@@ -1,3 +1,5 @@
+import { deleteDatabaseRows, saveInline } from './databaseFeedback';
+import { notice } from '../../utils/toast';
 import React, { useState, useEffect, useRef } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -186,13 +188,12 @@ const TeamDatabase: React.FC<TeamDatabaseProps> = ({ hideHeader = false, highlig
 
         try {
             setLoading(true);
-            await Promise.all(selectedTeamIds.map(id => teamService.deleteTeam(id)));
+            const failed = await deleteDatabaseRows('팀', selectedTeamIds, id => teamService.deleteTeam(id, 'silent'));
             await loadData();
-            setSelectedTeamIds([]);
-            alert('삭제되었습니다.');
+            setSelectedTeamIds(failed);
         } catch (error) {
             console.error("Bulk delete failed:", error);
-            alert('삭제 중 오류가 발생했습니다.');
+            notice.error('삭제 후 목록을 다시 불러오지 못했습니다. 새로고침해 주세요.');
         } finally {
             setLoading(false);
         }
@@ -203,22 +204,13 @@ const TeamDatabase: React.FC<TeamDatabaseProps> = ({ hideHeader = false, highlig
     };
 
     const handleTeamBlur = async (id: string, field: keyof Team, value: any) => {
-        try {
-            await teamService.updateTeam(id, { [field]: value });
-        } catch (error) {
-            console.error("Failed to update team", error);
-            loadData();
-        }
+        if (!await saveInline(() => teamService.updateTeam(id, { [field]: value }, 'silent'), '팀 정보를 저장했습니다.')) await loadData();
     };
 
     const handleTeamSelectChange = async (id: string, updates: Partial<Team>) => {
         setTeams(prev => prev.map(t => t.id === id ? { ...t, ...updates } : t));
-        try {
-            await teamService.updateTeam(id, updates);
-        } catch (error) {
-            console.error("Failed to update team select", error);
-            loadData();
-        }
+        const message = updates.status ? '팀 상태를 변경했습니다.' : '팀 정보를 변경했습니다.';
+        if (!await saveInline(() => teamService.updateTeam(id, updates, 'silent'), message)) await loadData();
     };
 
     const handleTeamColorSelect = async (id: string, color: string) => {
@@ -259,9 +251,11 @@ const TeamDatabase: React.FC<TeamDatabaseProps> = ({ hideHeader = false, highlig
                 siteNames: selectedNames,
                 assignedSiteId: selectedIds.length > 0 ? selectedIds[0] : '',
                 assignedSiteName: selectedNames.length > 0 ? selectedNames[0] + (selectedNames.length > 1 ? ` 외 ${selectedNames.length - 1}곳` : '') : ''
-            });
+            }, 'silent');
+            notice.info('담당 현장 변경 · 추가 ' + addedIds.length + '건 · 해제 ' + removedIds.length + '건');
         } catch (error) {
-            console.error("Failed to update team sites", error);
+            notice.error('배정을 완료하지 못했습니다. 변경된 항목을 확인해 주세요.');
+            console.error('Failed to update team sites', error);
             loadData();
         }
     };
@@ -296,9 +290,11 @@ const TeamDatabase: React.FC<TeamDatabaseProps> = ({ hideHeader = false, highlig
                 memberNames: selectedNames,
                 memberCount: selectedIds.length,
                 assignedWorkers: selectedIds
-            });
+            }, 'silent');
+            notice.info('소속 작업자 변경 · 추가 ' + addedIds.length + '건 · 해제 ' + removedIds.length + '건');
         } catch (error) {
-            console.error("Failed to update team members", error);
+            notice.error('배정을 완료하지 못했습니다. 변경된 항목을 확인해 주세요.');
+            console.error('Failed to update team members', error);
             loadData();
         }
     };
@@ -307,7 +303,6 @@ const TeamDatabase: React.FC<TeamDatabaseProps> = ({ hideHeader = false, highlig
         await loadData();
         setShowTeamModal(false);
         setEditingTeam(null);
-        alert('팀 정보가 저장되었습니다.');
     };
 
     const handleLeaderUpdate = async (teamId: string, leaderId: string) => {
@@ -322,17 +317,19 @@ const TeamDatabase: React.FC<TeamDatabaseProps> = ({ hideHeader = false, highlig
             ));
 
             // 1. Team Update
-            await teamService.updateTeam(teamId, { leaderId, leaderName });
+            await teamService.updateTeam(teamId, { leaderId, leaderName }, 'silent');
 
             // 2. Worker Role Update
             // New Leader -> 팀장
             if (leaderId) {
-                await manpowerService.updateWorker(leaderId, { role: '팀장' });
+                await manpowerService.updateWorker(leaderId, { role: '팀장' }, 'silent');
             }
             // Old Leader -> 팀원 (if exists and different from new leader)
             if (oldLeaderId && oldLeaderId !== leaderId) {
-                await manpowerService.updateWorker(oldLeaderId, { role: '팀원' });
+                await manpowerService.updateWorker(oldLeaderId, { role: '팀원' }, 'silent');
             }
+
+            notice.info(leaderId ? '팀장과 작업자 직책을 변경했습니다.' : '팀장 지정을 해제했습니다.');
 
             // 3. Update local workers state to reflect role changes immediately
             setWorkers(prev => prev.map(w => {
@@ -342,6 +339,7 @@ const TeamDatabase: React.FC<TeamDatabaseProps> = ({ hideHeader = false, highlig
             }));
 
         } catch (error) {
+            notice.error("팀장 변경을 완료하지 못했습니다. 팀장과 작업자 직책을 확인해 주세요.");
             console.error("Failed to update leader", error);
             loadData();
         }

@@ -1,3 +1,4 @@
+import { defaultToastSettings } from '../types/toastSettings';
 import { getDoc, setDoc } from 'firebase/firestore';
 import { menuServiceV11 } from './menuServiceV11';
 import { SiteDataType } from '../types/menu';
@@ -17,6 +18,7 @@ it('검색 사용/미사용 값을 저장 검증 과정에서 유지하고 재�
         custom: { name: '기존 사이트', icon: 'fa-list', menu: [] }
     };
     (setDoc as jest.Mock).mockResolvedValue(undefined);
+    config.admin.toastSettings = { ...defaultToastSettings, mobile: 'bottom-center', success: { color: '#3344ff', seconds: 7, sound: 'chime' } };
     config.pos_leader.teamFontPreset = 'pretendard';
     config.pos_dev = {
         name: 'DEV', icon: 'fa-list', menu: [{ text: '결산', path: '/summary?tab=year' }],
@@ -39,6 +41,8 @@ it('검색 사용/미사용 값을 저장 검증 과정에서 유지하고 재�
     menuServiceV11.clearCache();
     (getDoc as jest.Mock).mockResolvedValue({ exists: () => true, data: () => persisted });
     const reloaded = await menuServiceV11.getMenuConfig();
+    expect(reloaded?.admin.toastSettings).toEqual(config.admin.toastSettings);
+    expect(reloaded?.pos_leader.toastSettings).toBeUndefined();
     expect(reloaded?.admin.sidebarSearchEnabled).toBe(true);
     expect(reloaded?.pos_leader.sidebarSearchEnabled).toBe(false);
     expect(reloaded?.pos_leader.sidebarAccentColor).toBe('#2288cc');

@@ -27,6 +27,7 @@ import { SiteDataType } from '../../../../types/menu';
 import { isDevPositionSite, isTeamLeaderMenuSite } from '../../../../utils/linkedPositionMenus';
 import SidebarAppearanceToolbar from './SidebarAppearanceToolbar';
 import LinkedPositionSettings from './LinkedPositionSettings';
+import ToastSettingsDialog from './ToastSettingsDialog';
 
 interface MenuManagerHeaderProps {
     menuData: SiteDataType;
@@ -212,6 +213,9 @@ const MenuManagerHeader: React.FC<MenuManagerHeaderProps> = ({
                     </DndContext>
                 </div>
 
+                {menuData.admin && <ToastSettingsDialog value={menuData.admin.toastSettings} onApply={toastSettings =>
+                    onUpdateMenuData({ ...menuData, admin: { ...menuData.admin, toastSettings } })
+                } />}
                 <button
                     onClick={onOpenSiteManager}
                     className="ml-2 p-1.5 text-slate-500 hover:text-indigo-400 hover:bg-slate-800 rounded transition-colors"

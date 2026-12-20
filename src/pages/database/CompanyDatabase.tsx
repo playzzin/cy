@@ -1,3 +1,5 @@
+import { deleteDatabaseRows, saveInline } from './databaseFeedback';
+import { notice } from '../../utils/toast';
 import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -196,14 +198,13 @@ const CompanyDatabase: React.FC<CompanyDatabaseProps> = ({
 
         try {
             setLoading(true);
-            await Promise.all(selectedCompanyIds.map(id => companyService.deleteCompany(id)));
+            const failed = await deleteDatabaseRows('회사', selectedCompanyIds, id => companyService.deleteCompany(id, 'silent'));
             await loadData();
             await refreshCompanies();
-            setSelectedCompanyIds([]);
-            alert('삭제되었습니다.');
+            setSelectedCompanyIds(failed);
         } catch (error) {
             console.error("Bulk delete failed:", error);
-            alert('삭제 중 오류가 발생했습니다.');
+            notice.error('삭제 후 목록을 다시 불러오지 못했습니다. 새로고침해 주세요.');
         } finally {
             setLoading(false);
         }
@@ -261,12 +262,8 @@ const CompanyDatabase: React.FC<CompanyDatabaseProps> = ({
 
     const handleCompanyInlineUpdate = async (id: string, updates: Partial<Company>) => {
         setCompanies(prev => prev.map(company => company.id === id ? { ...company, ...updates } : company));
-        try {
-            await companyService.updateCompany(id, updates);
-        } catch (error) {
-            console.error('Failed to update company inline:', error);
-            await loadData();
-        }
+        const message = updates.status ? '회사 상태를 변경했습니다.' : '회사 정보를 저장했습니다.';
+        if (!await saveInline(() => companyService.updateCompany(id, updates, 'silent'), message)) await loadData();
     };
 
     const isCompanyStatusActive = (status: Company['status'] | null | undefined) => !status || status === 'active';
@@ -653,10 +650,9 @@ const CompanyDatabase: React.FC<CompanyDatabaseProps> = ({
                                         await companyService.addCompany(data as Company);
                                     }
                                     await handleCompanySave();
-                                    alert('저장되었습니다.');
                                 } catch (e) {
                                     console.error(e);
-                                    alert('저장 중 오류가 발생했습니다.');
+                                    notice.error('회사 정보를 저장하지 못했습니다.');
                                 }
                             }}
                             onCancel={() => setShowCompanyModal(false)}

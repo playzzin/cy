@@ -42,8 +42,10 @@ export default function TeamResourceStatusControl({ kind, resource, onSaved }: {
             });
             if (!mounted.current) return;
             onSaved(result);
-            toast.success(`${resource.name}: ${label} 완료`);
+            if (status === '퇴사') toast.warning('작업자를 퇴사 처리했습니다.');
+            else toast.info((kind === 'site' ? '현장' : '작업자') + ' 상태를 변경했습니다.');
         } catch (reason) {
+            if (mounted.current) toast.error('상태 변경을 완료하지 못했습니다.');
             if (mounted.current) setError(reason instanceof Error ? reason.message : '상태를 변경하지 못했습니다. 다시 시도해 주세요.');
         } finally {
             pending.current = false;

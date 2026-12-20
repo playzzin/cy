@@ -75,7 +75,6 @@ export const workerFirestoreService = {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
         } as any);
-        toast.saved('근로자', 1);
         return docRef.id;
     },
 
@@ -85,12 +84,10 @@ export const workerFirestoreService = {
             ...stripUndefinedFields(data as Record<string, unknown>),
             updatedAt: serverTimestamp(),
         });
-        toast.updated('근로자');
     },
 
     async deleteWorker(id: string): Promise<void> {
         await deleteDoc(doc(db, COLLECTION_NAME, id));
-        toast.deleted('근로자', 1);
     },
 
     // 누적 공수 증가/감소

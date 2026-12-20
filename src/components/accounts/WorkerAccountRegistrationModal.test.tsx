@@ -58,7 +58,7 @@ test('기본 계좌는 다른 예금주도 저장하며 직불용 삭제 버튼�
     expect(screen.queryByRole('button', { name: '직불용 계좌 삭제' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '기본 계좌 저장' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(manpowerService.updateWorker).toHaveBeenCalledWith('one', expect.objectContaining({ accountHolder: '다른예금주' }));
+    expect(manpowerService.updateWorker).toHaveBeenCalledWith('one', expect.objectContaining({ accountHolder: '다른예금주' }), 'silent');
 });
 
 test.each([
@@ -81,7 +81,7 @@ test.each([
     }
     fireEvent.click(screen.getByRole('button', { name: '직불용 계좌 저장' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(manpowerService.updateWorker).toHaveBeenCalledWith('one', expect.objectContaining({ directPayAccountHolder: 'SYNTHETIC HOLDER' }));
+    expect(manpowerService.updateWorker).toHaveBeenCalledWith('one', expect.objectContaining({ directPayAccountHolder: 'SYNTHETIC HOLDER' }), 'silent');
 });
 
 test('외국인도 직불 예금주가 비어 있으면 저장하지 않는다', () => {
@@ -124,7 +124,7 @@ test('동일 계좌는 정보와 사진을 초안으로 복사하고 저장할 �
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(manpowerService.updateWorker).toHaveBeenCalledWith('one', {
         directPayBankName: '검증은행', directPayAccountNumber: '001234567890', directPayAccountHolder: '검증 작업자',
-    });
+    }, 'silent');
     expect(saveWorkerBankPhoto).toHaveBeenCalledWith('one', file, expect.stringMatching(/^[a-f0-9]{32}$/), 'old-direct', 'directPay');
     expect(onSaved).toHaveBeenLastCalledWith({ directPayBankPhotoId: 'new-direct' });
 });
@@ -140,7 +140,7 @@ test('기본 사진이 없어도 정보를 복사하고 직불 사진을 별도�
     fireEvent.change(screen.getByLabelText('직불용 계좌 계좌번호'), { target: { value: '009876543210' } });
     fireEvent.click(screen.getByRole('button', { name: '직불용 계좌 저장' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(manpowerService.updateWorker).toHaveBeenCalledWith('one', expect.objectContaining({ directPayAccountNumber: '009876543210' }));
+    expect(manpowerService.updateWorker).toHaveBeenCalledWith('one', expect.objectContaining({ directPayAccountNumber: '009876543210' }), 'silent');
     expect(saveWorkerBankPhoto).toHaveBeenCalled();
 });
 
@@ -181,7 +181,7 @@ test('사진 재시도 전에 계좌 초안을 바꾸면 바꾼 정보만 다시
     fireEvent.click(screen.getByRole('button', { name: '직불용 계좌 저장' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(manpowerService.updateWorker).toHaveBeenCalledTimes(2);
-    expect(manpowerService.updateWorker).toHaveBeenLastCalledWith('one', expect.objectContaining({ directPayBankName: '수정은행' }));
+    expect(manpowerService.updateWorker).toHaveBeenLastCalledWith('one', expect.objectContaining({ directPayBankName: '수정은행' }), 'silent');
 });
 
 test('계좌번호가 잘못되면 이유를 표시하고 저장을 차단한다', async () => {
@@ -224,7 +224,7 @@ test('직불 사진 선택 시 Gemini로 자동입력하고 저장 시 직불 �
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(manpowerService.updateWorker).toHaveBeenCalledWith('one', {
         directPayBankName: '분석은행', directPayAccountNumber: '000222333444', directPayAccountHolder: '검증 작업자',
-    });
+    }, 'silent');
     expect(saveWorkerBankPhoto).toHaveBeenCalledWith('one', snapshot, expect.any(String), 'old-direct', 'directPay');
 });
 
@@ -295,7 +295,7 @@ test('이미 등록된 직불 사진도 Gemini로 읽고 사진 재업로드 없
     await waitFor(() => expect(screen.getByLabelText('직불용 계좌 계좌번호')).toHaveValue(analyzedAccount.accountNumber));
     fireEvent.click(screen.getByRole('button', { name: '직불용 계좌 저장' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(manpowerService.updateWorker).toHaveBeenCalledWith('one', expect.objectContaining({ directPayAccountNumber: analyzedAccount.accountNumber }));
+    expect(manpowerService.updateWorker).toHaveBeenCalledWith('one', expect.objectContaining({ directPayAccountNumber: analyzedAccount.accountNumber }), 'silent');
     expect(saveWorkerBankPhoto).not.toHaveBeenCalled();
 });
 
@@ -305,7 +305,7 @@ test('기본 계좌 사진의 분석 결과는 기본 계좌와 사진에만 저
     await waitFor(() => expect(screen.getByLabelText('기본 계좌 계좌번호')).toHaveValue(analyzedAccount.accountNumber));
     fireEvent.click(screen.getByRole('button', { name: '기본 계좌 저장' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(manpowerService.updateWorker).toHaveBeenCalledWith('one', analyzedAccount);
+    expect(manpowerService.updateWorker).toHaveBeenCalledWith('one', analyzedAccount, 'silent');
     const [snapshot] = (analyzeBankAccountPhoto as jest.Mock).mock.calls[0];
     expect(saveWorkerBankPhoto).toHaveBeenCalledWith('one', snapshot, expect.any(String), 'basic-photo', 'default');
     expect(onSaved).toHaveBeenLastCalledWith({ bankPhotoId: 'new-direct' });
