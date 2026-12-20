@@ -20,7 +20,7 @@
     .has-leaders .cy-org-eyebrow { display: flex; gap: 9px; align-items: center; }
     .has-leaders .cy-org-eyebrow::before { content: ""; width: 22px; height: 2px; background: currentColor; }
     .has-leaders .cy-org-header-actions { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); max-width: 248px; }
-    .has-leaders .cy-org-header-actions .cy-org-button { padding-inline: 6px; word-break: keep-all; }
+    .has-leaders .cy-org-header-actions > .cy-org-button { padding-inline: 6px; word-break: keep-all; }
     .has-leaders .cy-org-header-actions a, .has-leaders .cy-org-photo-btn { grid-column: 1 / -1; }
     .has-leaders .cy-org-photo-btn { color: #b7faec; background: #12454252; border-color: #357066; }
     .cy-org .cy-org-leader:has(.cy-leader-thumb) { align-items: center; color: #e5f3ff; font-weight: 600; font-size: 14px; }
@@ -122,7 +122,7 @@
 .cy-org-photo-list { border-block: 1px solid #355067; overflow: auto; max-height: 32dvh; }
 .cy-photo-row { display: flex; align-items: center; padding: 7px 0; gap: 5px; border-bottom: 1px solid #253d51; }
 .cy-photo-row label { flex: 1; min-width: 0; overflow-wrap: anywhere; word-break: keep-all; }
-.cy-photo-row button { flex-shrink: 0; min-width: 48px; }
+.cy-photo-row button { flex: none; min-width: 56px; min-height: 44px; }
 .cy-org-photo-list small { display: block; color: var(--org-accent); margin-top: 3px; }
 .cy-org-photo-dialog footer { flex-wrap: wrap; }
 @media screen and (min-width: 601px) {
@@ -140,7 +140,11 @@
     .has-leaders h1 { font-size: 33px; display: inline-block; }
     .has-leaders .cy-org-description { display: inline; margin-left: 10px; font-size: 14px; }
     .has-leaders .cy-org-header-actions { margin-top: 12px; display: flex; gap: 5px; max-width: none; }
-    .has-leaders .cy-org-header-actions .cy-org-button { flex: 1 0 auto; min-height: 42px; }
+    .has-leaders .cy-org-header-actions > .cy-org-button { flex: 1 0 auto; min-height: 42px; }
+    .cy-org-photo-dialog { padding: 15px; max-height: 92dvh; }
+    .cy-org-photo-dialog p { margin-block: 8px; }
+    .cy-org-photo-dialog footer button { flex: 1 0 auto; min-height: 44px; }
+    .cy-org-photo-list { max-height: 37dvh; }
     .cy-leader-stage { max-width: 280px; }
     .cy-leader-screen { margin-top: 0; }
     .cy-leader-controls button, .cy-leader-stage .cy-leader-prev, .cy-leader-stage .cy-leader-next { min-height: 44px; min-width: 44px; }
