@@ -49,6 +49,31 @@ const app = (props: Partial<React.ComponentProps<typeof Sidebar>> = {}) => (
 );
 const searchFor = (value: string) => fireEvent.change(screen.getByRole('searchbox', { name: '메뉴 검색' }), { target: { value } });
 
+it('DEV 홈과 사이드바는 통합 메뉴에 저장된 빠른 실행 아이콘을 함께 갱신한다', async () => {
+    const host = document.createElement('div');
+    const path = '/payroll/workbook-ledger';
+    const renderMenu = (icon: string) => app({
+        currentSite: 'pos_dev',
+        currentSiteData: {
+            ...site, menu: [{ text: '매입매출 관리', path }],
+            devMenuLayout: { quickPaths: [path], styles: [{ id: 'screen:' + path, icon }] },
+        },
+        devWorkspace: { tab: 'home', host },
+        navigateMenuPath: jest.fn(),
+    });
+    const view = render(renderMenu('faAddressBook'));
+    const check = async (icon: string) => {
+        const shortcut = await screen.findByRole('button', { name: '매입매출 관리' });
+        const entry = within(host).getByRole('button', { name: /^매입매출 관리/ });
+        for (const button of [shortcut, entry]) {
+            expect(within(button).getByRole('img', { hidden: true })).toHaveAttribute('data-icon', icon);
+        }
+    };
+    await check('address-book');
+    view.rerender(renderMenu('faCalculator'));
+    await check('calculator');
+});
+
 it('DEV 빠른 실행과 메뉴 편집은 기존 권한 및 좌측 검색 설정을 따른다', async () => {
     const navigateMenuPath = jest.fn();
     const siteKey = 'pos_custom';
