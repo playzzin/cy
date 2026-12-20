@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { localDayKey } from '../../utils/dateNormalization';
 import {
     DndContext,
     DragEndEvent,
@@ -223,12 +224,6 @@ const getTempDraftStorageKey = (date: string, mode: PlannerMode = 'dispatch') =>
         : mode === 'schedule-confirmation'
             ? SCHEDULE_CONFIRMATION_BOARD_DRAFT_STORAGE_PREFIX
             : TEMP_DRAFT_STORAGE_PREFIX}:${date}`;
-
-const getTodayInputValue = () => {
-    const now = new Date();
-    const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
-    return local.toISOString().slice(0, 10);
-};
 
 const DATE_INPUT_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -2390,8 +2385,8 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
     const boardRef = useRef<HTMLDivElement | null>(null);
     const urlDate = normalizeDateInputParam(searchParams.get('date'));
     const syncedUrlDateRef = useRef(urlDate);
-    const [date, setDateState] = useState(() => urlDate ?? getTodayInputValue());
-    const [copySourceDate, setCopySourceDate] = useState(() => shiftDate(getTodayInputValue(), -1));
+    const [date, setDateState] = useState(() => urlDate ?? localDayKey());
+    const [copySourceDate, setCopySourceDate] = useState(() => localDayKey(-1));
     const [teams, setTeams] = useState<Team[]>([]);
     const [workers, setWorkers] = useState<Worker[]>([]);
     const [sites, setSites] = useState<Site[]>([]);
@@ -2457,26 +2452,28 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
         };
     }, [workerAccessScope]);
 
-    const setDate = useCallback((nextValue: React.SetStateAction<string>) => {
+    const selectDate = (value: string) => {
+        const nextDate = normalizeDateInputParam(value);
+        if (!nextDate || nextDate === date) return;
         if (saving) {
             setMessage('저장 중에는 날짜를 변경할 수 없습니다. 저장이 끝난 뒤 다시 시도해주세요.');
             return;
         }
-
-        setDateState((prev) => {
-            const resolved = typeof nextValue === 'function'
-                ? (nextValue as (prevState: string) => string)(prev)
-                : nextValue;
-            return normalizeDateInputParam(resolved) ?? prev;
-        });
-    }, [saving]);
+        if (dirty && !window.confirm('저장하지 않은 변경 내용이 사라집니다. 날짜를 바꿀까요?')) return;
+        setDateState(nextDate);
+        if (!isDailyReportInput && urlDate) {
+            const next = new URLSearchParams(searchParams);
+            next.set('date', nextDate);
+            setSearchParams(next, { replace: true });
+        }
+    };
 
     useEffect(() => {
         if (!isDailyReportInput) return;
         if (urlDate === syncedUrlDateRef.current) return;
 
         syncedUrlDateRef.current = urlDate;
-        const nextDate = urlDate ?? getTodayInputValue();
+        const nextDate = urlDate ?? localDayKey();
         if (nextDate !== date && !saving) {
             setDateState(nextDate);
         }
@@ -5217,7 +5214,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                                 <div className="flex w-full min-w-0 flex-none items-center rounded-lg border border-slate-200 bg-slate-50 p-1 sm:w-auto">
                                     <button
                                         type="button"
-                                        onClick={() => setDate((prev) => shiftDate(prev, -1))}
+                                        onClick={() => selectDate(shiftDate(date, -1))}
                                         disabled={loading || saving}
                                         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-600 hover:bg-white"
                                         title="이전일"
@@ -5228,14 +5225,14 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                                     <input
                                         type="date"
                                         value={date}
-                                        onChange={(event) => setDate(event.target.value)}
+                                        onChange={(event) => selectDate(event.target.value)}
                                         disabled={loading || saving}
                                         aria-label="보드입력 기준 날짜"
                                         className="h-9 min-w-0 flex-1 rounded-md border-0 bg-transparent px-2 text-sm font-bold text-slate-800 outline-none disabled:cursor-not-allowed disabled:text-slate-400 sm:flex-none"
                                     />
                                     <button
                                         type="button"
-                                        onClick={() => setDate((prev) => shiftDate(prev, 1))}
+                                        onClick={() => selectDate(shiftDate(date, 1))}
                                         disabled={loading || saving}
                                         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-600 hover:bg-white"
                                         title="다음일"
@@ -5244,14 +5241,18 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                                         <ChevronRight size={17} />
                                     </button>
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={() => setDate(getTodayInputValue())}
-                                    disabled={loading || saving}
-                                    className="schedule-today h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
-                                >
-                                    오늘
-                                </button>
+                                {[-1, 0].map(offset => (
+                                    <button
+                                        key={offset}
+                                        type="button"
+                                        onClick={() => selectDate(localDayKey(offset))}
+                                        disabled={loading || saving}
+                                        aria-pressed={date === localDayKey(offset)}
+                                        className="schedule-day-shortcut h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 aria-pressed:border-blue-600 aria-pressed:bg-blue-600 aria-pressed:text-white disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+                                    >
+                                        {offset === -1 ? '어제' : '오늘'}
+                                    </button>
+                                ))}
                                 {false && hasScheduleConfirmationTeamScope ? (
                                     <button
                                         type="button"

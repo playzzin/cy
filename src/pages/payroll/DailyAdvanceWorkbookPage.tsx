@@ -44,6 +44,7 @@ import { storageService } from '../../services/storageService';
 import CompanyTeamSelector from '../../components/common/CompanyTeamSelector';
 import { toast } from '../../utils/swal';
 import { renderDayLookupCanvas } from './utils/dayLookupImage';
+import { localDayKey } from '../../utils/dateNormalization';
 import {
   normalizeDailyAdvanceSalaryType,
 } from './utils/dailyAdvanceSalaryType';
@@ -173,8 +174,8 @@ const DAY_LOOKUP_COLUMNS: readonly {
   cellClassName?: string;
   headerStyle?: React.CSSProperties;
 }[] = [
-  { key: 'teamName', label: '팀' },
-  { key: 'workerName', label: '이름', cellClassName: 'px-3 py-2 font-semibold' },
+  { key: 'teamName', label: '팀', cellClassName: 'whitespace-nowrap px-3 py-2' },
+  { key: 'workerName', label: '이름', cellClassName: 'whitespace-nowrap px-3 py-2 font-semibold' },
   { key: 'siteName', label: '현장' },
   { key: 'manDay', label: '공수', cellClassName: 'px-2 py-1.5 text-center' },
   { key: 'actualAmount', label: '실지급금', cellClassName: 'px-3 py-2 text-right font-black text-[#4A452A]' },
@@ -1052,10 +1053,11 @@ const getCurrentMonth = (): string => {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 };
 
-const WorkbookMonthPicker = ({ month, disabled, onChange }: {
+const WorkbookMonthPicker = ({ month, disabled, onChange, onSelectDay }: {
   month: string;
   disabled: boolean;
   onChange: (value: string) => void;
+  onSelectDay: (date: string) => void;
 }) => {
   const [year, setYear] = useState(Number(month.slice(0, 4)));
   const select = (next: string) => {
@@ -1069,7 +1071,7 @@ const WorkbookMonthPicker = ({ month, disabled, onChange }: {
         조회월 <span aria-live="polite" className="ml-1 text-blue-700">{month.slice(0, 4)}년 {Number(month.slice(-2))}월</span>
       </legend>
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <button type="button" aria-label="이전 연도" className={shortcutClass} disabled={year <= 1000} onClick={() => setYear(year - 1)}>
             <FontAwesomeIcon icon={faChevronLeft} />
           </button>
@@ -1079,6 +1081,11 @@ const WorkbookMonthPicker = ({ month, disabled, onChange }: {
           </button>
           <button type="button" className={shortcutClass} onClick={() => select(shiftYearMonth(getCurrentMonth(), -1))}>전달</button>
           <button type="button" className={shortcutClass} onClick={() => select(getCurrentMonth())}>이달</button>
+          <button type="button" className={shortcutClass} title="어제 일자별조회 열기" onClick={() => {
+            const yesterday = localDayKey(-1);
+            select(yesterday.slice(0, 7));
+            onSelectDay(yesterday);
+          }}>어제</button>
         </div>
         <div className="grid min-w-0 flex-1 basis-[456px] grid-cols-6 gap-1 md:grid-cols-12">
           {Array.from({ length: 12 }, (_, index) => {
@@ -1328,7 +1335,8 @@ function DailyAdvanceDayLookup({ selectedDate, entries, drafts, getEntryManDay, 
                 <thead>
                   <tr style={{ backgroundColor: COLORS.olive }} className="day-lookup-header-row text-white">
                     {dayLookupColumns.map(column => (
-                      <th key={column.key} scope="col" className="border border-[#d5ccb0] px-3 py-2 text-center font-bold" style={column.headerStyle}>
+                      <th key={column.key} scope="col" data-copy-single-line={column.key !== 'siteName' && column.key !== 'note'}
+                        className="whitespace-nowrap border border-[#d5ccb0] px-3 py-2 text-center font-bold" style={column.headerStyle}>
                         {column.label}
                       </th>
                     ))}
@@ -3690,6 +3698,7 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
         <div className={filterPanelClassName}>
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3 xl:grid-cols-[minmax(0,1fr)_160px_auto]">
             <WorkbookMonthPicker month={month} onChange={setMonth}
+              onSelectDay={date => { setSelectedDate(date); setActiveTab('day-lookup'); }}
               disabled={copyingTab !== null || savingProfiles || savingStatementRecruiterFees} />
 
             <label className="min-w-0 space-y-2 text-sm">

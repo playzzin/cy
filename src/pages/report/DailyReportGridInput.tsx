@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react';
+import { localDayKey } from '../../utils/dateNormalization';
 import { HotTable } from '@handsontable/react';
 import { registerAllModules } from 'handsontable/registry';
 import 'handsontable/dist/handsontable.full.min.css';
@@ -84,13 +85,6 @@ interface DailyReportMasterData {
 
 const DAILY_REPORT_TEMP_STORAGE_KEY = 'daily_report_temp_data';
 const DATE_INPUT_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-
-const getLocalDateInputValue = (date = new Date()): string => {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-};
 
 const normalizeDateInputParam = (value?: string | null): string | null => {
     const trimmed = String(value ?? '').trim();
@@ -719,7 +713,7 @@ const DailyReportGridInput: React.FC = () => {
     const [workers, setWorkers] = useState<Worker[]>([]);
     const reportInputSites = useMemo(() => getOpenSites(sites), [sites]);
 
-    const [date, setDate] = useState(() => urlDate ?? getLocalDateInputValue());
+    const [date, setDate] = useState(() => urlDate ?? localDayKey());
     const [weather, setWeather] = useState('맑음');
     const [loading, setLoading] = useState(false);
     const [fetching, setFetching] = useState(true);
@@ -734,6 +728,12 @@ const DailyReportGridInput: React.FC = () => {
     const [loadErrorMessage, setLoadErrorMessage] = useState('');
     const masterDataRef = useRef<DailyReportMasterData>({ sites: [], teams: [], companies: [], workers: [] });
     const reportLoadRequestIdRef = useRef(0);
+    const loadedGridRef = useRef<{ date: string; snapshot: string } | null>(null);
+    const loadGrid = useCallback((targetDate: string, rows: Ledger[]) => {
+        // Handsontable can mutate the row objects while editing.
+        loadedGridRef.current = { date: targetDate, snapshot: JSON.stringify(rows) };
+        setLedgers(rows);
+    }, []);
     const syncedUrlDateRef = useRef(urlDate);
     const kakaoFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -792,7 +792,7 @@ const DailyReportGridInput: React.FC = () => {
         }
 
         syncedUrlDateRef.current = urlDate;
-        const nextDate = urlDate ?? getLocalDateInputValue();
+        const nextDate = urlDate ?? localDayKey();
         if (nextDate !== date) {
             setDate(nextDate);
         }
@@ -807,9 +807,12 @@ const DailyReportGridInput: React.FC = () => {
         }, { replace: true });
     }, [date, setSearchParams]);
 
-    const handleDateInputChange = useCallback((event: React.ChangeEvent<HTMLInputElement> | React.FormEvent<HTMLInputElement>) => {
-        const nextDate = normalizeDateInputParam(event.currentTarget.value);
-        if (!nextDate) return;
+    const selectDate = useCallback((value: string) => {
+        const nextDate = normalizeDateInputParam(value);
+        if (!nextDate || nextDate === date) return;
+        const loaded = loadedGridRef.current;
+        if (loaded && loaded.snapshot !== JSON.stringify(ledgers)
+            && !window.confirm('저장하지 않은 변경 내용이 사라집니다. 날짜를 바꿀까요?')) return;
 
         setDate(nextDate);
         setSearchParams(prev => {
@@ -818,7 +821,7 @@ const DailyReportGridInput: React.FC = () => {
             next.set('date', nextDate);
             return next.toString() === prev.toString() ? prev : next;
         }, { replace: true });
-    }, [setSearchParams]);
+    }, [date, ledgers, setSearchParams]);
 
     useEffect(() => {
         masterDataRef.current = { sites, teams, companies, workers };
@@ -918,6 +921,8 @@ const DailyReportGridInput: React.FC = () => {
     const performSave = useCallback(() => {
         try {
             const current = stateRef.current;
+            // Don't write the previous day's rows into a new day's draft during a slow lookup.
+            if (loadedGridRef.current?.date !== current.date) return;
             const currentSignature = getTempStateSignature(current);
             if (ignoredTempStateSignaturesRef.current.has(currentSignature)) return;
             if (isInitialTempState(current)) return;
@@ -951,7 +956,7 @@ const DailyReportGridInput: React.FC = () => {
                 setHasTempData(false);
                 return false;
             }
-            setLedgers(tempData.ledgers);
+            loadGrid(targetDate, tempData.ledgers);
             if (Array.isArray(tempData.reviewCandidates)) setReviewCandidates(tempData.reviewCandidates);
             if (Array.isArray(tempData.scheduleSnapshot)) setScheduleSnapshot(tempData.scheduleSnapshot);
             if (Array.isArray(tempData.kakaoSnapshot)) setKakaoSnapshot(tempData.kakaoSnapshot);
@@ -964,13 +969,14 @@ const DailyReportGridInput: React.FC = () => {
             setHasTempData(false);
             return false;
         }
-    }, []);
+    }, [loadGrid]);
 
     const clearTempData = useCallback((stateToIgnore?: DailyReportTempState) => {
         localStorage.removeItem(DAILY_REPORT_TEMP_STORAGE_KEY);
         ignoredTempStateSignaturesRef.current.add(getTempStateSignature(stateRef.current));
         if (stateToIgnore) {
             ignoredTempStateSignaturesRef.current.add(getTempStateSignature(stateToIgnore));
+            loadedGridRef.current = { date: stateToIgnore.date, snapshot: JSON.stringify(stateToIgnore.ledgers) };
         }
         setHasTempData(false);
     }, []);
@@ -1085,7 +1091,7 @@ const DailyReportGridInput: React.FC = () => {
                 if (!isCurrentRequest()) return;
 
                 if (serverLedgers && serverLedgers.length > 0) {
-                    setLedgers(serverLedgers);
+                    loadGrid(date, serverLedgers);
                     setReviewCandidates([]);
                     setScheduleSnapshot([]);
                     setKakaoSnapshot([]);
@@ -1094,7 +1100,7 @@ const DailyReportGridInput: React.FC = () => {
                     const loaded = await loadTempData(date);
                     if (!isCurrentRequest()) return;
                     if (!loaded) {
-                        setLedgers([{ id: Date.now().toString(), siteId: '', rows: createEmptyRows(20), description: '' }]);
+                        loadGrid(date, [{ id: Date.now().toString(), siteId: '', rows: createEmptyRows(20), description: '' }]);
                         setReviewCandidates([]);
                         setScheduleSnapshot([]);
                         setKakaoSnapshot([]);
@@ -1114,7 +1120,7 @@ const DailyReportGridInput: React.FC = () => {
         return () => {
             cancelled = true;
         };
-    }, [date, fetchMasterData, fetchReportsForDate, loadTempData]);
+    }, [date, fetchMasterData, fetchReportsForDate, loadGrid, loadTempData]);
 
     useEffect(() => {
         const onMasterDataChanged = (event: Event) => {
@@ -2592,17 +2598,24 @@ const DailyReportGridInput: React.FC = () => {
             <div className="sticky-toolbar-wrapper">
                 <div className="p-4 bg-white border-b border-slate-200 flex flex-wrap gap-3 justify-between items-center shadow-sm sticky-toolbar z-[20]">
                     <div className="flex flex-wrap items-center gap-4">
-                        <div className="flex items-center gap-2 bg-slate-100 border border-slate-300 rounded-lg px-3 py-2">
-                            <FontAwesomeIcon icon={faCalendarAlt} className="text-slate-500" />
+                        <div className="flex min-w-0 flex-wrap items-center gap-1 rounded-lg border border-slate-300 bg-slate-100 p-1">
+                            <FontAwesomeIcon icon={faCalendarAlt} className="ml-2 hidden text-slate-500 sm:inline" />
                             <input
                                 type="date"
                                 value={date}
-                                onChange={handleDateInputChange}
-                                onInput={handleDateInputChange}
+                                onChange={event => selectDate(event.currentTarget.value)}
                                 disabled={loading || fetching}
                                 aria-label="일보작성 기준 날짜"
-                                className="bg-transparent border-none text-sm font-bold text-slate-700 focus:ring-0 p-0 outline-none disabled:cursor-not-allowed disabled:text-slate-400"
+                                className="min-w-0 flex-1 bg-transparent border-none text-sm font-bold text-slate-700 focus:ring-0 px-1 outline-none disabled:cursor-not-allowed disabled:text-slate-400 sm:flex-none"
                             />
+                            {[-1, 0].map(offset => (
+                                <button key={offset} type="button" disabled={loading || fetching}
+                                    onClick={() => selectDate(localDayKey(offset))}
+                                    aria-pressed={date === localDayKey(offset)}
+                                    className="h-9 rounded-md bg-white px-2.5 text-sm font-bold text-slate-700 hover:bg-blue-50 aria-pressed:bg-blue-600 aria-pressed:text-white disabled:cursor-not-allowed disabled:opacity-60">
+                                    {offset === -1 ? '어제' : '오늘'}
+                                </button>
+                            ))}
                         </div>
                         <div className="flex items-center gap-2 bg-slate-100 border border-slate-200 rounded-lg px-3 py-1">
                             <span className="text-[10px] font-bold text-slate-400">날씨</span>
