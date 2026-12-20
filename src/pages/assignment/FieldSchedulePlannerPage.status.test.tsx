@@ -51,6 +51,70 @@ function mountBoard() {
     return render(<MemoryRouter initialEntries={['/?date=2026-09-01']}><FieldSchedulePlannerPage mode="daily-report" /></MemoryRouter>);
 }
 
+test('어제는 선택일이 아닌 오늘을 기준으로 이동하고 저장 전 취소하면 입력을 유지한다', async () => {
+    jest.useFakeTimers();
+    const confirm = jest.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    try {
+        jest.setSystemTime(new Date(2027, 0, 1, 1));
+        mountBoard();
+        await screen.findByText('기존퇴사작업자');
+        fireEvent.change(screen.getByLabelText('작업내용'), { target: { value: '저장 전 변경' } });
+        const yesterday = screen.getByRole('button', { name: '어제' });
+        fireEvent.click(yesterday);
+        expect(confirm).toHaveBeenCalledTimes(1);
+        expect(screen.getByLabelText('보드입력 기준 날짜')).toHaveValue('2026-09-01');
+        expect(screen.getByLabelText('작업내용')).toHaveValue('저장 전 변경');
+        fireEvent.click(yesterday);
+        await waitFor(() => expect(yesterday).toBeEnabled());
+        expect(screen.getByLabelText('보드입력 기준 날짜')).toHaveValue('2026-12-31');
+        expect(dailyReportService.getReports).toHaveBeenLastCalledWith('2026-12-31');
+    } finally {
+        confirm.mockRestore();
+        jest.useRealTimers();
+    }
+});
+
+test('어제 조회가 늦거나 실패해도 이전 일보를 다른 날짜에 저장할 수 없고 재조회 후에만 저장한다', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 11, 20, 10));
+    const confirm = jest.spyOn(window, 'confirm').mockReturnValue(true);
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+        mountBoard();
+        await screen.findByText('기존퇴사작업자');
+        fireEvent.change(screen.getByLabelText('작업내용'), { target: { value: '이전 날짜의 미저장 내용' } });
+        let rejectRequest!: (reason: Error) => void;
+        const delayed = new Promise<never>((_, reject) => { rejectRequest = reject; });
+        (dailyReportService.getReports as jest.Mock).mockReturnValueOnce(delayed);
+        fireEvent.click(screen.getByRole('button', { name: '어제' }));
+        await waitFor(() => expect(dailyReportService.getReports).toHaveBeenCalledTimes(2));
+        expect(dailyReportService.getReports).toHaveBeenLastCalledWith('2026-12-19');
+        const checkLocked = () => {
+            expect(screen.queryByText('기존퇴사작업자')).not.toBeInTheDocument();
+            for (const name of ['일보 저장', '임시저장']) {
+                const button = screen.getByRole('button', { name });
+                expect(button).toBeDisabled();
+                fireEvent.click(button);
+            }
+            expect(dailyReportService.overwriteReports).not.toHaveBeenCalled();
+        };
+        checkLocked();
+        await act(async () => { rejectRequest(new Error('조회 실패')); });
+        checkLocked();
+        fireEvent.click(screen.getByRole('button', { name: '다시 조회' }));
+        await screen.findByText('기존퇴사작업자');
+        expect(screen.getByRole('button', { name: '저장됨' })).toBeDisabled();
+        fireEvent.change(screen.getByLabelText('작업내용'), { target: { value: '재조회 후 새 내용' } });
+        fireEvent.click(screen.getByRole('button', { name: '일보 저장' }));
+        await waitFor(() => expect(dailyReportService.overwriteReports).toHaveBeenCalledTimes(1));
+        expect((dailyReportService.overwriteReports as jest.Mock).mock.calls[0][0]).toBe('2026-12-19');
+    } finally {
+        confirm.mockRestore();
+        log.mockRestore();
+        jest.useRealTimers();
+    }
+});
+
 test('종료 현장의 퇴사자 일보를 수정 저장해도 신원·공수·과거 단가가 유지된다', async () => {
     mountBoard();
     expect(await screen.findByText('기존퇴사작업자')).toBeInTheDocument();

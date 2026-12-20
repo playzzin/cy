@@ -121,6 +121,26 @@ test.each(['capture', 'permission', 'unsupported'])('복사 실패(%s)는 성공
     error.mockRestore();
 });
 
+test('월별 조회 중 자정이 지나도 어제는 클릭한 시점 기준 하루만 조회한다', async () => {
+    jest.useFakeTimers();
+    try {
+        jest.setSystemTime(new Date(2024, 1, 29, 23, 58));
+        mount();
+        await screen.findByText('테스트 작업자 000');
+        fireEvent.click(screen.getByRole('button', { name: '이달' }));
+        await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('dateMode=month'));
+        jest.setSystemTime(new Date(2024, 2, 1, 0, 2));
+        fireEvent.click(screen.getByRole('button', { name: '어제' }));
+        await waitFor(() => expect(dailyReportService.getReportWorkerRowsByRange).toHaveBeenLastCalledWith(
+            expect.objectContaining({ startDate: '2024-02-29', endDate: '2024-02-29' })));
+        expect(screen.getByLabelText('조회 시작일')).toHaveValue('2024-02-29');
+        expect(screen.getByLabelText('조회 종료일')).toHaveValue('2024-02-29');
+        expect(screen.getByRole('button', { name: '어제' })).toHaveAttribute('aria-pressed', 'true');
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
 test('날짜 링크는 세션의 월간 모드보다 우선하며 잘못된 입력으로 조회하지 않는다', async () => {
     sessionStorage.setItem('output-management:daily-report-list-v2:v1', JSON.stringify({ dateQueryMode: 'month', startDate: '2026-08-01', endDate: '2026-08-31' }));
     mount(); await screen.findByText('테스트 작업자 000');

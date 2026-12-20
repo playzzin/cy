@@ -10,9 +10,9 @@ export const renderDayLookupCanvas = (
     throw new Error('일자별조회 표를 찾을 수 없습니다.');
   }
 
-  const widths = Array.from(header.cells, cell => cell.getBoundingClientRect().width);
-  const width = widths.reduce((sum, cellWidth) => sum + cellWidth, 0);
-  if (width <= 0) throw new Error('일자별조회 표의 너비를 확인할 수 없습니다.');
+  const columns = Array.from(header.cells);
+  const widths = columns.map(cell => cell.getBoundingClientRect().width);
+  if (!widths.some(w => w > 0)) throw new Error('일자별조회 표의 너비를 확인할 수 없습니다.');
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('이미지 캔버스를 만들 수 없습니다.');
@@ -40,23 +40,39 @@ export const renderDayLookupCanvas = (
     return lines;
   };
 
-  const rows = Array.from(table.rows, row => {
+  // A long note can squeeze the browser's auto-sized columns. Measure the actual
+  // export font before wrapping any row, following the user's current column order.
+  const source = Array.from(table.rows, row => {
     const isHeader = row === header;
     ctx.font = isHeader ? `bold ${font}` : font;
     let column = 0;
     const cells = Array.from(row.cells, cell => {
-      const cellWidth = widths.slice(column, column + cell.colSpan).reduce((sum, w) => sum + w, 0);
+      const start = column;
       column += cell.colSpan;
       const input = cell.querySelector('input');
-      const value = input?.value ?? cell.textContent ?? '';
+      const singleLine = cell.colSpan === 1 && (isHeader || columns[start]?.dataset.copySingleLine === 'true');
+      const text = input?.value ?? cell.textContent ?? '';
+      const value = singleLine ? text.replace(/[\r\n]+/g, ' ') : text;
+      if (singleLine) {
+        widths[start] = Math.max(widths[start], Math.ceil(ctx.measureText(value).width) + 2 * padding);
+      }
       return {
-        width: cellWidth, lines: wrap(value, cellWidth - 2 * padding),
+        start, end: column, singleLine, value,
         align: isHeader ? 'center' : input ? 'right' : getComputedStyle(cell).textAlign,
         fill: isHeader ? cell.style.backgroundColor || header.style.backgroundColor : '',
         color: getComputedStyle(input || cell).color || (isHeader ? '#ffffff' : '#1E1C11'),
       };
     });
-    return { cells, isHeader, height: Math.max(...cells.map(cell => cell.lines.length)) * lineHeight + 16 };
+    return { cells, isHeader };
+  });
+  const width = widths.reduce((sum, w) => sum + w, 0);
+  const rows = source.map(row => {
+    ctx.font = row.isHeader ? `bold ${font}` : font;
+    const cells = row.cells.map(({ start, end, singleLine, value, ...style }) => {
+      const cellWidth = widths.slice(start, end).reduce((sum, w) => sum + w, 0);
+      return { ...style, width: cellWidth, lines: singleLine ? [value] : wrap(value, cellWidth - 2 * padding) };
+    });
+    return { cells, isHeader: row.isHeader, height: Math.max(...cells.map(cell => cell.lines.length)) * lineHeight + 16 };
   });
   const summary = Array.from(root.querySelectorAll('dl'));
   if (!summary.length) throw new Error('일자별조회 요약을 찾을 수 없습니다.');

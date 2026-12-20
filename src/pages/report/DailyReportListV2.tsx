@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Swal from 'sweetalert2';
-import { formatYmd, getMonthDateRange, getMonthDateRangeFromValue, validateDailyReportDateRange } from './dailyReportListDates';
+import { getMonthDateRange, getMonthDateRangeFromValue, validateDailyReportDateRange } from './dailyReportListDates';
+import { localDayKey } from '../../utils/dateNormalization';
 import { useDailyReportDraftGuard } from './useDailyReportDraftGuard';
 import { motion, type Variants } from 'framer-motion';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -193,10 +194,15 @@ const clearDailyReportBoardDrafts = (dates: Iterable<string>) => {
 
 type DatePresetKey = DailyReportDatePresetKey;
 
-const getRelativeDateString = (dayOffset: number): string => {
-    const date = new Date();
-    date.setDate(date.getDate() + dayOffset);
-    return formatYmd(date);
+const getDatePresets = (now = new Date()) => {
+    const today = localDayKey(0, now);
+    const yesterday = localDayKey(-1, now);
+    return {
+        prevMonth: { label: '전달', ...getMonthDateRange(-1, now) },
+        thisMonth: { label: '이달', ...getMonthDateRange(0, now) },
+        yesterday: { label: '어제', start: yesterday, end: yesterday },
+        today: { label: '오늘', start: today, end: today }
+    };
 };
 
 const formatManDay = (value: number): string => {
@@ -230,7 +236,7 @@ const parseDateQueryModeParam = (value?: string | null): DailyReportDateQueryMod
 const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, initialSiteId, targetReportId }) => {
     const [searchParams, setSearchParams] = useSearchParams();
     const lastSyncedSearchRef = useRef(searchParams.toString());
-    const todayStr = formatYmd(new Date());
+    const datePresets = getDatePresets();
     const hasUrlListState = searchParams.has('date')
         || searchParams.has('startDate')
         || searchParams.has('endDate')
@@ -255,7 +261,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
     const urlSortMode = parseSortModeParam(searchParams.get('sort'));
     const urlSortOrder = parseSortOrderParam(searchParams.get('order'));
     const urlDateQueryMode = parseDateQueryModeParam(searchParams.get('dateMode')) ?? (hasUrlListState ? 'range' : null);
-    const defaultDate = urlStartDate || initialDate || todayStr;
+    const defaultDate = urlStartDate || initialDate || datePresets.today.start;
     const persistedViewState = useMemo(() => {
         const fallback: DailyReportListViewState = {
             dateQueryMode: urlDateQueryMode ?? 'range',
@@ -755,33 +761,18 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
         workerSearch
     ]);
 
-    const datePresets = useMemo<Record<DatePresetKey, { label: string; start: string; end: string }>>(() => {
-        const prevMonth = getMonthDateRange(-1);
-        const thisMonth = getMonthDateRange(0);
-        const yesterday = getRelativeDateString(-1);
-
-        return {
-            prevMonth: { label: '전달', ...prevMonth },
-            thisMonth: { label: '이달', ...thisMonth },
-            yesterday: { label: '어제', start: yesterday, end: yesterday },
-            today: { label: '오늘', start: todayStr, end: todayStr }
-        };
-    }, [todayStr]);
-
     const normalizedStartForPreset = normalizeTypedDateInput(startDateInput) ?? startDate;
     const normalizedEndForPreset = normalizeTypedDateInput(endDateInput) ?? endDate;
 
-    const activeDatePreset = useMemo<DatePresetKey | null>(() => {
-        const matchingPreset = (Object.keys(datePresets) as DatePresetKey[]).find((key) => {
-            const preset = datePresets[key];
-            return preset.start === normalizedStartForPreset && preset.end === normalizedEndForPreset;
-        });
-        return matchingPreset ?? null;
-    }, [datePresets, normalizedStartForPreset, normalizedEndForPreset]);
+    const activeDatePreset = (Object.keys(datePresets) as DatePresetKey[]).find(key => {
+        const preset = datePresets[key];
+        return preset.start === normalizedStartForPreset && preset.end === normalizedEndForPreset;
+    });
 
     const handleDatePresetClick = useCallback((key: DatePresetKey) => {
         if (!canChangeQuery()) return;
-        const preset = datePresets[key];
+        // A list may stay open overnight. Resolve shortcuts when pressed.
+        const preset = getDatePresets()[key];
         setDateQueryMode(key === 'prevMonth' || key === 'thisMonth' ? 'month' : 'range');
         setDateRangeError(null);
         if (preset.start === startDate && preset.end === endDate) {
@@ -789,7 +780,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
             return;
         }
         applyDateRange(preset.start, preset.end);
-    }, [applyDateRange, datePresets, endDate, fetchRows, startDate]);
+    }, [applyDateRange, canChangeQuery, endDate, fetchRows, startDate]);
 
     const handleDateQueryModeChange = useCallback((mode: DailyReportDateQueryMode) => {
         if (!canChangeQuery()) return;

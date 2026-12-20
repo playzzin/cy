@@ -16,9 +16,9 @@
         flex: 1 1 110px;
         white-space: nowrap;
     }
-    .schedule-confirmation-actions:has(.schedule-team-scope) > .schedule-today { flex: 0 0 64px; }
+    .schedule-confirmation-actions:has(.schedule-team-scope) > .schedule-day-shortcut { flex: 0 0 56px; }
     .schedule-confirmation-actions > .schedule-team-scope {
-        flex: 1 0 calc(100% - 72px);
+        flex: 1 0 calc(100% - 128px);
         min-width: 0;
         overflow-wrap: anywhere;
         word-break: keep-all;

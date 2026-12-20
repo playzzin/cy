@@ -1,5 +1,11 @@
 const pad2 = (value: number): string => String(value).padStart(2, '0');
 
+/** Match the local calendar used by date inputs, including month/year boundaries. */
+export const localDayKey = (offset = 0, now = new Date()): string => {
+    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+    return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+};
+
 const buildDateString = (year: number, month: number, day: number): string | null => {
     if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) return null;
     const date = new Date(year, month - 1, day);
