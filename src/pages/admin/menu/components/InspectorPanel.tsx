@@ -3,9 +3,9 @@ import React, { useState, useEffect } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
     faChevronLeft, faChevronRight, faTag, faLink, faUserShield,
-    faEye, faEyeSlash, faTimes, faCheckCircle, faPalette, faChartPie, faLayerGroup
+    faEye, faEyeSlash, faTimes, faCheckCircle, faPalette, faMinus, faLayerGroup
 } from '@fortawesome/free-solid-svg-icons';
-import { resolveIcon } from '../../../../constants/iconMap';
+import { resolveMenuIcon } from '../../../../constants/menuIconCatalog';
 import { MenuItem } from '../../../../services/menuServiceV11';
 import IconPicker from './IconPicker';
 import DividerSettings from './DividerSettings';
@@ -13,11 +13,10 @@ import SidebarColorSettings from './SidebarColorSettings';
 import type { SidebarColorSource } from '../../../../utils/sidebarColors';
 import { isMenuDivider } from '../../../../utils/menuDivider';
 import { getLinkedMenuRef } from '../../../../utils/linkedPositionMenus';
-import * as Fas from '@fortawesome/free-solid-svg-icons';
-import { IconName } from '@fortawesome/fontawesome-svg-core';
 
 interface InspectorPanelProps {
     colorSource?: SidebarColorSource;
+    projection?: { description: string; maxLength: number; controls: React.ReactNode };
     isOpen: boolean;
     toggle: () => void;
     selectedItems: MenuItem[];
@@ -27,6 +26,7 @@ interface InspectorPanelProps {
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     colorSource,
+    projection,
     isOpen,
     toggle,
     selectedItems,
@@ -71,6 +71,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         >
             {/* Toggle Button (Visible even when closed, technically handled by parent layout mostly, but specific design might need it attached) */}
             <button
+                aria-label="속성 닫기"
                 onClick={toggle}
                 className="absolute -left-3 top-1/2 -translate-y-1/2 bg-gray-800 text-gray-400 hover:text-white p-1 rounded-l-md border border-r-0 border-gray-700 shadow-lg z-30 w-3 h-16 flex items-center justify-center text-[10px]"
             >
@@ -95,13 +96,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         <div className="flex items-center gap-3 mb-1">
                             <div className="w-10 h-10 rounded-lg bg-blue-500/10 flex items-center justify-center text-blue-400 ring-1 ring-blue-500/20">
                                 <FontAwesomeIcon
-                                    icon={isMenuDivider(localState) ? Fas.faMinus : resolveIcon(localState.icon, faChartPie)}
+                                    icon={isMenuDivider(localState) ? faMinus : resolveMenuIcon(localState.icon)}
                                     size="lg"
                                 />
                             </div>
                             <div>
                                 <h2 className="font-bold text-gray-100 text-base line-clamp-1">{isMenuDivider(localState) ? '구분선 설정' : localState.text}</h2>
-                                {!isMenuDivider(localState) && <p className="text-xs text-gray-500 line-clamp-1">{getLinkedMenuRef(localState.id) ? '연결된 직책 메뉴 · 원본에 반영' : localState.id}</p>}
+                                {!isMenuDivider(localState) && <p className="text-xs text-gray-500 line-clamp-1">{projection?.description ?? (getLinkedMenuRef(localState.id) ? '연결된 직책 메뉴 · 원본에 반영' : localState.id)}</p>}
                             </div>
                         </div>
                     ) : (
@@ -207,7 +208,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                                 </div>
                             </div>}
                         </div>
-                    ) : localState && isMenuDivider(localState) ? (
+                    ) : !projection && localState && isMenuDivider(localState) ? (
                         <DividerSettings key={localState.id} item={localState} onChange={updated => { setLocalState(updated); onUpdate(updated); }} />
                     ) : localState ? (
                         <>
@@ -224,14 +225,25 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                                         <input
                                             type="text"
                                             value={localState.text}
-                                            onChange={(e) => handleChange('text', e.target.value)}
+                                            aria-label="메뉴 이름"
+                                            maxLength={projection?.maxLength}
+                                            onChange={e => projection ? setLocalState({ ...localState, text: e.target.value }) : handleChange('text', e.target.value)}
+                                            onKeyDown={e => {
+                                                if (projection && !e.nativeEvent.isComposing && e.key === 'Enter') e.currentTarget.blur();
+                                            }}
+                                            onBlur={e => {
+                                                if (!projection) return;
+                                                const name = e.target.value.trim();
+                                                setLocalState(selectedItems[0]);
+                                                if (name && name !== '-' && name !== selectedItems[0].text) onUpdate({ ...selectedItems[0], text: name });
+                                            }}
                                             className="w-full bg-gray-800 border border-gray-700 rounded-lg pl-9 pr-3 py-2.5 text-sm text-gray-200 focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 outline-none transition-all placeholder-gray-600"
                                             placeholder="메뉴명을 입력하세요"
                                         />
                                     </div>
                                 </div>
 
-                                <div className="space-y-1">
+                                {projection ? projection.controls : <div className="space-y-1">
                                     <label className="text-xs font-medium text-gray-400">이동 경로 (Path)</label>
                                     <div className="relative">
                                         <FontAwesomeIcon icon={faLink} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-600 text-xs" />
@@ -243,7 +255,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                                             placeholder="예: /dashboard"
                                         />
                                     </div>
-                                </div>
+                                </div>}
 
                                 {(localState.action || localState.id?.startsWith('header-')) && (
                                     <div className="space-y-1">
@@ -265,7 +277,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                                     <span className="text-sm text-gray-300">표시 여부 (Visibility)</span>
                                     <button
                                         onClick={() => handleChange('hide', !localState.hide)}
-                                        className={`flex items - center gap - 2 px - 3 py - 1.5 rounded - md text - xs font - medium transition - all ${!localState.hide
+                                        className={`flex shrink-0 items-center gap-1.5 px-2 py-1.5 rounded-md text-xs font-medium transition-all ${!localState.hide
                                             ? 'bg-green-500/10 text-green-400 ring-1 ring-green-500/20'
                                             : 'bg-gray-700 text-gray-400 ring-1 ring-gray-600'
                                             } `}
@@ -305,7 +317,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                                         <div className="flex items-center gap-3">
                                             <div className="w-6 h-6 rounded bg-gray-700 flex items-center justify-center text-gray-300 group-hover:bg-gray-600 group-hover:text-white transition-colors">
                                                 <FontAwesomeIcon
-                                                    icon={resolveIcon(localState.icon, faChartPie)}
+                                                    icon={resolveMenuIcon(localState.icon)}
                                                     size="sm"
                                                 />
                                             </div>
@@ -392,7 +404,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
                             <div className="w-full h-px bg-gray-800"></div>
 
-                            {/* Section: Permissions */}
+                            {!projection && (
                             <div className="space-y-3">
                                 <label className="flex items-center gap-2 text-xs font-bold text-gray-500 uppercase tracking-wider">
                                     <FontAwesomeIcon icon={faUserShield} /> 접근 권한 (Access Permissions)
@@ -422,11 +434,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                                     })}
                                 </div>
                             </div>
+                            )}
                         </>
                     ) : null}
                 </div>
 
-                {localState && (
+                {localState && !projection && (
                     <div className="mt-auto p-4 border-t border-gray-800 bg-gray-900 text-xs text-gray-600 flex justify-between">
                         <span>Menu Inspector v2.1</span>
                         <span>{localState.id?.startsWith('m_') ? 'Auto-ID' : 'Manual-ID'}</span>
