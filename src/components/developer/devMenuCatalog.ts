@@ -1,4 +1,6 @@
 import type { MenuItem } from '../../types/menu';
+import type { DevMenuLayout } from '../../types/menuSchema';
+import { defaultQuickPaths, DEV_MENU_KEYS, devMenuGroups, maxQuickLinks } from '../../constants/devMenu';
 import { getLinkedMenuRef } from '../../utils/linkedPositionMenus';
 import { isMenuDivider } from '../../utils/menuDivider';
 import type { DevMenuTab } from './devMenuNavigation';
@@ -14,6 +16,7 @@ export interface DevMenuEntry {
     path: string;
     tab: DevMenuTab;
     group: string;
+    customTitle?: string;
     sources: MenuSource[];
 }
 
@@ -114,8 +117,25 @@ export function buildDevMenuCatalog(items: MenuItem[], legacyPaths: Record<strin
     return { roles, entries: Array.from(byPath.values()) };
 }
 
+// Stored paths are references only. Always start with the current, permission-filtered catalog.
+export function arrangeDevMenu(entries: DevMenuEntry[], layout?: DevMenuLayout) {
+    const overrides = new Map(layout?.screens?.map(screen => [screen.path, screen]));
+    const screens = entries.map(entry => {
+        const override = overrides.get(entry.path);
+        if (!override) return entry;
+        const group = override.group;
+        const tab = group && DEV_MENU_KEYS.find(key => devMenuGroups[key].includes(group));
+        return { ...entry, customTitle: override.title, ...(tab && group ? { tab, group } : {}) };
+    });
+    const available = new Map(screens.map(entry => [entry.path, entry]));
+    const quick = Array.from(new Set(layout?.quickPaths ?? defaultQuickPaths))
+        .map(path => available.get(path)).filter((entry): entry is DevMenuEntry => Boolean(entry)).slice(0, maxQuickLinks);
+    return { screens, quick };
+}
+
 export function devMenuTitle(entry: DevMenuEntry, site: string) {
     if (site) return entry.sources.find(s => s.site === site)?.title || '';
+    if (entry.customTitle) return entry.customTitle;
     if (entry.path === '/support/team-expense-requests' && entry.sources.length > 1) return '경비 신청·승인';
     if (entry.path === '/manpower/team-worker-requests' && entry.sources.length > 1) return '작업자 등록·승인';
     return taskNames[entry.path] || entry.sources[0].title;
@@ -126,6 +146,7 @@ export function matchesDevMenu(entry: DevMenuEntry, site: string, query: string)
     if (!sources.length) return false;
     const term = normalize(query);
     if (!term) return true;
-    return [entry.path, entry.group, devMenuTitle(entry, site), aliases[entry.path.split(/[?#]/)[0]] || '',
+    return [entry.path, entry.group, devMenuTitle(entry, site), entry.customTitle || '', taskNames[entry.path] || '',
+        aliases[entry.path.split(/[?#]/)[0]] || '',
         ...sources.map(s => s.role + ' ' + s.trail)].some(text => normalize(text).includes(term));
 }

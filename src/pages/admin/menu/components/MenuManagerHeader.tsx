@@ -35,6 +35,7 @@ interface MenuManagerHeaderProps {
     onUpdateMenuData: (newData: SiteDataType) => void;
     onOpenSiteManager: () => void;
     onOpenRoleManager: () => void;
+    onEditDevMenu?: () => void;
 }
 
 interface SortableTabProps {
@@ -117,7 +118,8 @@ const MenuManagerHeader: React.FC<MenuManagerHeaderProps> = ({
     onSelectSite,
     onUpdateMenuData,
     onOpenSiteManager,
-    onOpenRoleManager
+    onOpenRoleManager,
+    onEditDevMenu
 }) => {
     const sensors = useSensors(
         useSensor(PointerSensor, {
@@ -261,6 +263,10 @@ const MenuManagerHeader: React.FC<MenuManagerHeaderProps> = ({
                 onChange={site => onUpdateMenuData({ ...menuData, [selectedSite]: site })} />}
             {isDevPositionSite(menuData, selectedSite) && (
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-700 bg-slate-800 px-4 py-3">
+                    {onEditDevMenu && <button type="button" onClick={onEditDevMenu}
+                        className="rounded-lg border border-teal-400 bg-teal-800 px-4 py-2 text-sm font-bold text-white hover:bg-teal-700">
+                        DEV 메뉴 편집
+                    </button>}
                     <div>
                         <div className="text-sm font-bold text-slate-100">직책별 메뉴 연결</div>
                     </div>

@@ -1,7 +1,7 @@
 import type { SiteDataType } from '../../types/menu';
 import { getPositionMenuView } from '../../utils/linkedPositionMenus';
-import { buildDevMenuCatalog, devMenuTitle, matchesDevMenu } from './devMenuCatalog';
-import { devMenuUrl, readDevMenuTab } from './devMenuNavigation';
+import { arrangeDevMenu, buildDevMenuCatalog, devMenuTitle, matchesDevMenu } from './devMenuCatalog';
+import { devMenuUrl, readDevMenuTab, resolveDevTabs } from './devMenuNavigation';
 
 const createConfig = (): SiteDataType => ({
     admin: {
@@ -58,4 +58,30 @@ it('DEV 탐색용 주소에서만 다섯 분류를 선택한다', () => {
     expect(readDevMenuTab('/dashboard', '')).toBeNull();
     expect(readDevMenuTab('/dashboard', '?devMenu=constructor')).toBeNull();
     expect(readDevMenuTab('/other', '?devMenu=logs')).toBeNull();
+});
+
+it('DEV 표시 설정은 권한별로 필터링된 링크만 재배치하고 직책별 원래 이름과 검색어를 보존한다', () => {
+    const { entries } = buildDevMenuCatalog(getPositionMenuView(createConfig(), 'pos_p0'), {});
+    const path = '/support/team-expense-requests';
+    const layout = {
+        quickPaths: ['/hidden', path, path, '/not-linked', '/admin/menu-manager'],
+        screens: [{ path, title: '청구 확인', group: '사무실 운영' }, { path: '/not-linked', title: '미연결 화면' }],
+    };
+    const { screens, quick } = arrangeDevMenu(entries, layout);
+    expect(screens.map(entry => entry.path)).toEqual(entries.map(entry => entry.path));
+    expect(quick).toEqual([screens[1]]);
+    expect(devMenuTitle(quick[0], '')).toBe('청구 확인');
+    expect(devMenuTitle(quick[0], 'pos_p1')).toBe('경비입력');
+    expect(matchesDevMenu(quick[0], '', '경비 승인')).toBe(true);
+    expect(quick[0].group).toBe('사무실 운영');
+    expect(entries[1].group).toBe('경비·자재');
+    expect(arrangeDevMenu(entries.slice(0, 1), layout).quick).toEqual([]);
+    expect(arrangeDevMenu(entries, { quickPaths: [] }).quick).toEqual([]);
+});
+
+it('상위 메뉴 순서를 변경해도 고유 주소를 유지하고 누락된 항목을 복구한다', () => {
+    const tabs = resolveDevTabs({ tabs: [{ key: 'logs', label: '점검' }, { key: 'logs', label: '중복' }] });
+    expect(tabs.map(t => t.key)).toEqual(['logs', 'home', 'work', 'access', 'tools']);
+    expect(tabs[0].label).toBe('점검');
+    expect(devMenuUrl(tabs[0].key)).toBe('/dashboard?devMenu=logs');
 });

@@ -1,13 +1,18 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowUpRight, ChevronRight, Database, Eye, House, LayoutGrid, ListTree, Search, ShieldCheck, Activity } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, ChevronRight, Database, Eye, House, LayoutGrid, ListTree, Search, Settings2, ShieldCheck, Activity } from 'lucide-react';
+import { devMenuGroups } from '../../constants/devMenu';
 import type { MenuItem } from '../../types/menu';
-import { buildDevMenuCatalog, devMenuTitle, matchesDevMenu, type DevMenuEntry } from './devMenuCatalog';
-import { devMenuTabs, devMenuUrl, type DevMenuTab, type DevWorkspace } from './devMenuNavigation';
+import type { DevMenuLayout } from '../../types/menuSchema';
+import { arrangeDevMenu, buildDevMenuCatalog, devMenuTitle, matchesDevMenu, type DevMenuEntry } from './devMenuCatalog';
+import { devMenuUrl, resolveDevTabs, type DevMenuTab, type DevWorkspace } from './devMenuNavigation';
 import './DevMenuWorkspace.css';
 
 interface Props {
     workspace: DevWorkspace;
+    siteKey: string;
+    layout?: DevMenuLayout;
+    searchEnabled: boolean;
     items: MenuItem[];
     menuPaths: Record<string, string>;
     displayText: (text: string) => string;
@@ -18,66 +23,91 @@ interface Props {
 }
 
 const icons = { home: House, work: LayoutGrid, access: ShieldCheck, tools: Database, logs: Activity };
-const tabs = Object.keys(devMenuTabs) as DevMenuTab[];
-const quickPaths = ['/payroll/team-settlement', '/support/team-expense-requests', '/admin/menu-manager',
-    '/admin/user-management', '/settlement/alerts', '/database/manpower-db'];
 const examples = ['경비 입력', '팀 정산', '서명생성기'];
-const sectionOrder: Partial<Record<DevMenuTab, string[]>> = {
-    work: ['현장·일보', '인원·서류', '급여·정산', '거래·세무', '경비·자재', '사무실 운영', '기타 업무'],
-    logs: ['이상 내역 확인', '접속과 권한', '업무별 기록', '파일과 서비스'],
-    tools: ['자료 관리', 'AI 도구', '개발 도구'],
-};
 
-function TabButtons({ tab, onNavigate, collapsed }: {
+function TabButtons({ tab, tabs, onNavigate, collapsed }: {
+    tabs: ReturnType<typeof resolveDevTabs>;
     tab: DevMenuTab | null; onNavigate: Props['onNavigate']; collapsed?: boolean;
 }) {
-    return <>{tabs.map(key => {
+    return <>{tabs.map(({ key, label }) => {
         const Icon = icons[key];
-        return <button key={key} type="button" aria-label={devMenuTabs[key]} title={devMenuTabs[key]}
+        return <button key={key} type="button" aria-label={label} title={label}
             aria-current={tab === key ? 'page' : undefined} onClick={() => onNavigate(devMenuUrl(key))}>
             <Icon size={19} aria-hidden="true" />
-            {!collapsed && <span>{devMenuTabs[key]}</span>}
+            {!collapsed && <span>{label}</span>}
         </button>;
     })}</>;
 }
 
 export default function DevMenuWorkspace(props: Props) {
     const { workspace: { tab, host }, classic, collapsed, onToggleClassic, onNavigate } = props;
+    const { items, menuPaths, displayText, layout, siteKey, searchEnabled } = props;
+    const tabs = resolveDevTabs(layout);
+    const catalog = useMemo(() => {
+        const { roles, entries } = buildDevMenuCatalog(items, menuPaths, displayText);
+        return { roles, ...arrangeDevMenu(entries, layout) };
+    }, [items, menuPaths, displayText, layout]);
+    const manager = catalog.screens.find(e => e.path === '/admin/menu-manager' || e.path === '/admin/menu');
+    const [search, setSearch] = useState('');
+    const query = searchEnabled && !collapsed ? search.trim() : '';
+    const shortcuts = query ? catalog.screens.filter(e => matchesDevMenu(e, '', query)) : catalog.quick;
+    const openShortcut = (entry: DevMenuEntry) => {
+        setSearch('');
+        onNavigate(entry.path);
+    };
     const toggleText = classic ? 'DEV 메뉴로 돌아가기' : '기존 메뉴 보기';
     const [revision, setRevision] = useState(0);
     const openTab = (path: string) => {
+        setSearch('');
         if (tab && devMenuUrl(tab) === path) setRevision(n => n + 1);
         onNavigate(path);
     };
     return <>
         <div className={`dev-rail${classic ? ' dev-rail--classic' : ''}${collapsed ? ' dev-rail--compact' : ''}`}>
             {!classic && <>
-                {!collapsed && <p>개발자 메뉴</p>}
-                <TabButtons tab={tab} onNavigate={openTab} collapsed={collapsed} />
+                {!collapsed && searchEnabled && <label className="dev-rail-search">
+                    <Search size={16} aria-hidden="true" />
+                    <input type="search" aria-label="DEV 바로가기 검색" placeholder="메뉴 바로 찾기" value={search}
+                        onChange={event => setSearch(event.target.value)}
+                        onKeyDown={event => {
+                            if (event.nativeEvent.isComposing) return;
+                            if (event.key === 'Escape') setSearch('');
+                            if (event.key === 'Enter' && query && shortcuts[0]) openShortcut(shortcuts[0]);
+                        }} />
+                </label>}
+                {!query && <TabButtons tabs={tabs} tab={tab} onNavigate={openTab} collapsed={collapsed} />}
+                {!collapsed && (query || shortcuts.length > 0) && <div className="dev-rail-shortcuts">
+                    <p>{query ? '검색 결과 ' + shortcuts.length + '개' : '빠른 실행'}</p>
+                    {shortcuts.map(entry => <button type="button" key={entry.path} title={entry.path}
+                        onClick={() => openShortcut(entry)}>
+                        <span>{devMenuTitle(entry, '')}</span><ArrowUpRight size={15} aria-hidden="true" />
+                    </button>)}
+                    {query && !shortcuts.length && <button type="button" onClick={() => setSearch('')}>검색 지우기</button>}
+                </div>}
+                {manager && <button type="button" className="dev-rail-edit" aria-label="DEV 메뉴 편집 열기" title="DEV 메뉴 편집"
+                    onClick={() => { setSearch(''); onNavigate(manager.path + '?site=' + encodeURIComponent(siteKey) + '&editDev=1'); }}>
+                    <Settings2 size={17} />{!collapsed && 'DEV 메뉴 편집'}
+                </button>}
             </>}
             <button className="dev-rail-toggle" type="button" onClick={onToggleClassic} aria-label={toggleText} title={toggleText}>
                 {classic ? <ArrowLeft size={18} /> : <ListTree size={18} />}
                 {!collapsed && toggleText}
             </button>
-            {!classic && !collapsed && <p className="dev-rail-hint">
-                <strong>직책별 메뉴 확인</strong>
-                DEV 홈에서 직책을 고르면 해당 직책에 등록된 메뉴 이름과 위치를 볼 수 있습니다.
-            </p>}
         </div>
         {/* Use the sidebar's existing access checks and menu navigation, even in the main pane. */}
-        {tab && host && createPortal(<DevDirectory key={tab + revision} {...props} tab={tab} openTab={openTab} />, host)}
+        {tab && host && createPortal(<DevDirectory key={tab + revision} workspace={props.workspace} onNavigate={onNavigate}
+            tab={tab} tabs={tabs} {...catalog} openTab={openTab} />, host)}
     </>;
 }
 
 type Group = { label: string; entries: DevMenuEntry[] };
 
-function groupEntries(entries: DevMenuEntry[], site: string, query: string, tab: DevMenuTab): Group[] {
+function groupEntries(entries: DevMenuEntry[], quick: DevMenuEntry[], site: string, query: string, tab: DevMenuTab): Group[] {
     const groups = new Map<string, DevMenuEntry[]>();
-    if (!site && !query && tab === 'home') {
-        const quick = quickPaths.flatMap(path => entries.filter(entry => entry.path === path));
-        if (quick.length) groups.set('빠른 점검', quick);
-    }
+    const showQuick = !site && !query && tab === 'home' && quick.length > 0;
+    if (showQuick) groups.set('빠른 실행', quick);
     for (const entry of entries) {
+        if (showQuick && quick.includes(entry)) continue;
         if (!site && !query && entry.tab !== tab) continue;
         if (!matchesDevMenu(entry, site, query)) continue;
         const source = entry.sources.find(s => s.site === site);
@@ -86,15 +116,17 @@ function groupEntries(entries: DevMenuEntry[], site: string, query: string, tab:
         groups.get(label)!.push(entry);
     }
     const result = Array.from(groups, ([label, rows]) => ({ label, entries: rows }));
-    const order = sectionOrder[tab];
-    if (order && !site && !query) result.sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
+    const order = devMenuGroups[tab];
+    if (!site && !query) result.sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
     return result;
 }
 
-function DevDirectory({ tab, items, menuPaths, displayText, workspace, onNavigate, openTab }: Props & {
-    tab: DevMenuTab; openTab: Props['onNavigate'];
+function DevDirectory({ tab, tabs, roles, screens: entries, quick, workspace, onNavigate, openTab }: {
+    tab: DevMenuTab; tabs: ReturnType<typeof resolveDevTabs>; openTab: Props['onNavigate'];
+    workspace: DevWorkspace; onNavigate: Props['onNavigate'];
+    roles: Map<string, string>; screens: DevMenuEntry[]; quick: DevMenuEntry[];
 }) {
-    const { roles, entries } = useMemo(() => buildDevMenuCatalog(items, menuPaths, displayText), [items, menuPaths, displayText]);
+    const labels = new Map(tabs.map(t => [t.key, t.label]));
     const [filter, setFilter] = useState('');
     const [search, setSearch] = useState('');
     const [section, setSection] = useState('');
@@ -104,14 +136,14 @@ function DevDirectory({ tab, items, menuPaths, displayText, workspace, onNavigat
     const searchBox = useRef<HTMLInputElement>(null);
     const site = roles.has(filter) ? filter : '';
     const query = search.trim();
-    const all = groupEntries(entries, site, query, tab);
+    const all = groupEntries(entries, quick, site, query, tab);
     const showFilters = !query && (site || tab === 'work' || tab === 'logs') && all.length > 1;
     const activeSection = showFilters && all.some(g => g.label === section) ? section : '';
     const groups = activeSection ? all.filter(g => g.label === activeSection) : all;
     const visible = groups.flatMap(g => g.entries);
     const selected = visible.find(e => e.path === path) ?? visible[0];
     const filtered = Boolean(query || site);
-    const title = query ? '메뉴 검색' : site ? roles.get(site) + ' 메뉴' : devMenuTabs[tab];
+    const title = query ? '메뉴 검색' : site ? roles.get(site) + ' 메뉴' : labels.get(tab);
 
     const suggestions = useMemo(() => examples.filter(text => entries.some(entry => matchesDevMenu(entry, '', text))), [entries]);
     const searchAll = (text: string) => {
@@ -128,14 +160,24 @@ function DevDirectory({ tab, items, menuPaths, displayText, workspace, onNavigat
 
     return <div className="dev-directory">
         <div className="dev-directory-tabs" role="group" aria-label="DEV 메뉴 이동">
-            <TabButtons tab={tab} onNavigate={openTab} />
+            <TabButtons tabs={tabs} tab={tab} onNavigate={openTab} />
         </div>
         <div className="dev-directory-toolbar">
             <label className="dev-directory-search">
                 <Search size={18} aria-hidden="true" />
                 <input type="search" ref={searchBox} value={search} aria-label="DEV 메뉴 검색"
                     placeholder="업무명, 기존 메뉴명, 주소 검색"
-                    onChange={event => { setSearch(event.target.value); setSection(''); }} />
+                    onChange={event => { setSearch(event.target.value); setSection(''); setPath(''); }}
+                    onKeyDown={event => {
+                        if (event.nativeEvent.isComposing || !query) return;
+                        if (event.key === 'Enter' && selected) onNavigate(selected.path);
+                        if (event.key === 'Escape') setSearch('');
+                        if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && selected) {
+                            event.preventDefault();
+                            const delta = event.key === 'ArrowDown' ? 1 : -1;
+                            setPath(visible[(visible.indexOf(selected) + delta + visible.length) % visible.length].path);
+                        }
+                    }} />
             </label>
             <label className="dev-directory-role">직책별 보기
                 <select value={site} onChange={event => { setFilter(event.target.value); setSection(''); }}>
@@ -169,7 +211,7 @@ function DevDirectory({ tab, items, menuPaths, displayText, workspace, onNavigat
                             <button type="button" aria-pressed={selected === entry} onClick={() => selectEntry(entry)}>
                                 <span>{label}
                                     <small>{source ? source.trail.split(' › ').slice(0, -1).join(' › ') || '상위 메뉴'
-                                        : [devMenuTabs[entry.tab], entry.group].join(' › ')}</small>
+                                        : [labels.get(entry.tab), entry.group].join(' › ')}</small>
                                 </span>
                                 <span className="dev-directory-count">{source?.role || (count > 1 ? count + '개 직책' : entry.sources[0].role)}</span>
                             </button>

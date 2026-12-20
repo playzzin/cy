@@ -1,12 +1,17 @@
-export const devMenuTabs = {
-    home: 'DEV 홈',
-    work: '업무 화면',
-    access: '메뉴·권한',
-    tools: '데이터·도구',
-    logs: '로그·진단',
-} as const;
+import { DEV_MENU_KEYS, devMenuTabs, type DevMenuTab } from '../../constants/devMenu';
+import type { DevMenuLayout } from '../../types/menuSchema';
 
-export type DevMenuTab = keyof typeof devMenuTabs;
+export type { DevMenuTab };
+
+export function resolveDevTabs(layout?: DevMenuLayout) {
+    const remaining = new Set(DEV_MENU_KEYS);
+    const tabs: { key: DevMenuTab; label: string }[] = [];
+    for (const { key, label } of layout?.tabs ?? []) {
+        if (remaining.delete(key)) tabs.push({ key, label: label.trim() || devMenuTabs[key] });
+    }
+    for (const key of remaining) tabs.push({ key, label: devMenuTabs[key] });
+    return tabs;
+}
 
 export const devMenuUrl = (tab: DevMenuTab) => `/dashboard?devMenu=${tab}`;
 

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SIDEBAR_FONT_IDS } from '../constants/sidebarFonts';
+import { DEV_MENU_KEYS, maxQuickLinks, maxScreenLabel, maxTabLabel } from '../constants/devMenu';
 
 const hexColor = z.string().regex(/^#[\da-f]{6}$/i);
 const sidebarFont = z.enum(SIDEBAR_FONT_IDS).optional();
@@ -27,6 +28,18 @@ export const MenuItemSchema: z.ZodType<any> = z.lazy(() =>
     })
 );
 
+const devMenuPath = z.string().regex(/^\/(?![/\\])[^\r\n\t]*$/);
+const devMenuLayoutSchema = z.object({
+    tabs: z.array(z.object({ key: z.enum(DEV_MENU_KEYS), label: z.string().trim().min(1).max(maxTabLabel) })).optional(),
+    quickPaths: z.array(devMenuPath).max(maxQuickLinks).optional(),
+    screens: z.array(z.object({
+        path: devMenuPath,
+        title: z.string().trim().min(1).max(maxScreenLabel).optional(),
+        group: z.string().min(1).optional(),
+    })).optional(),
+});
+export type DevMenuLayout = z.infer<typeof devMenuLayoutSchema>;
+
 export const SiteDataSchema = z.object({
     name: z.string(),
     icon: z.string(),
@@ -35,6 +48,7 @@ export const SiteDataSchema = z.object({
     menu: z.array(MenuItemSchema),
     headerActions: z.array(MenuItemSchema).optional(),
     sidebarSearchEnabled: z.boolean().optional(),
+    devMenuLayout: devMenuLayoutSchema.optional(),
     sidebarAccentColor: hexColor.optional(),
     sidebarBackgroundColor: hexColor.optional(),
     sidebarSelectedBackgroundColor: hexColor.optional(),

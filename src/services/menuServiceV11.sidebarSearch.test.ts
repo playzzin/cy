@@ -18,6 +18,14 @@ it('검색 사용/미사용 값을 저장 검증 과정에서 유지하고 재�
     };
     (setDoc as jest.Mock).mockResolvedValue(undefined);
     config.pos_leader.teamFontPreset = 'pretendard';
+    config.pos_dev = {
+        name: 'DEV', icon: 'fa-list', menu: [{ text: '결산', path: '/summary?tab=year' }],
+        devMenuLayout: {
+            tabs: [{ key: 'work', label: '업무 모음' }],
+            quickPaths: ['/summary?tab=year'],
+            screens: [{ path: '/summary?tab=year', title: '연말 집계', group: '급여·정산' }],
+        },
+    };
     const saved = await menuServiceV11.saveMenuConfig(config);
     const persisted = (setDoc as jest.Mock).mock.calls[0][1];
     expect(persisted.admin.sidebarSearchEnabled).toBe(true);
@@ -35,6 +43,8 @@ it('검색 사용/미사용 값을 저장 검증 과정에서 유지하고 재�
     expect(reloaded?.pos_leader.sidebarFontPreset).toBe('wanted-sans');
     expect(reloaded?.pos_leader.teamFontPreset).toBe('pretendard');
     expect(reloaded?.custom.teamFontPreset).toBeUndefined();
+    expect(reloaded?.pos_dev.devMenuLayout).toEqual(config.pos_dev.devMenuLayout);
+    expect(reloaded?.pos_leader.devMenuLayout).toBeUndefined();
     expect(reloaded?.pos_leader.menu.find(item => item.text === '보고')).toMatchObject({ activeColor: '#ffaa22', backgroundColor: '#ffeecc', selectedBackgroundColor: '#113355', fontPreset: 'maru-buri' });
     expect(reloaded?.custom.sidebarAccentColor).toBeUndefined();
     expect(reloaded?.custom.sidebarFontPreset).toBeUndefined();

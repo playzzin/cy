@@ -580,6 +580,9 @@ const Sidebar: React.FC<SidebarProps> = ({
                     <React.Suspense fallback={<span role="status">메뉴 준비 중</span>}>
                         <DevMenuWorkspace
                             workspace={devWorkspace}
+                            siteKey={currentSite}
+                            layout={safeCurrentSiteData.devMenuLayout}
+                            searchEnabled={safeCurrentSiteData.sidebarSearchEnabled === true}
                             items={filteredMenu}
                             menuPaths={menuPaths}
                             displayText={getMenuDisplayText}

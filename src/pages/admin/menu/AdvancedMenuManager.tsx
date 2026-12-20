@@ -38,13 +38,14 @@ import { sidebarColorSource } from '../../../utils/sidebarColors';
 import RoleManager from './components/RoleManager';
 import SiteManager from './components/SiteManager';
 import MenuManagerHeader from './components/MenuManagerHeader';
+import DevMenuEditor from './components/DevMenuEditor';
 import QuickAddDivider from './components/QuickAddDivider';
 import PositionMenuCopyModal from './components/PositionMenuCopyModal';
 import { addMenuItemsSafely } from './menuBulkApply';
 import { isDevAdminSessionEnabled } from '../../../utils/devAdminSession';
 import { useSiteMode } from '../../../contexts/SiteModeContext';
 import { createMenuDivider, isMenuDivider } from '../../../utils/menuDivider';
-import { getLinkedMenuRef, getPositionMenuView, isLinkedMenuContainer, linkedMenuId, LINKED_POSITION_DIVIDER_ID, setPositionMenuView } from '../../../utils/linkedPositionMenus';
+import { getLinkedMenuRef, getPositionMenuView, isDevPositionSite, isLinkedMenuContainer, linkedMenuId, LINKED_POSITION_DIVIDER_ID, setPositionMenuView } from '../../../utils/linkedPositionMenus';
 
 import { useMenuEditorPersistence } from './useMenuEditorPersistence';
 
@@ -283,7 +284,7 @@ const resolveExistingMenuSite = (data: SiteDataType, desiredSite: string, uid?: 
 
 const AdvancedMenuManagerEditor: React.FC = () => {
     const { currentUser } = useAuth();
-    const [searchParams] = useSearchParams();
+    const [searchParams, setSearchParams] = useSearchParams();
     const initialSite = getInitialMenuSite(searchParams.get('site'), currentUser?.uid);
     const { positions: previewPositions, changePosition: changePreviewPosition } = useSiteMode();
 
@@ -291,6 +292,24 @@ const AdvancedMenuManagerEditor: React.FC = () => {
     const { menuData, history, saveStatus, saveError, isReloading, updateMenuData,
         handleUndo, handleRedo, reloadLatestMenus, registrationPending, registerMenus } = useMenuEditorPersistence();
     const [selectedSite, setSelectedSite] = useState<string>(initialSite);
+    const [editDevSite, setEditDevSite] = useState('');
+    useEffect(() => {
+        const target = searchParams.get('site');
+        if (target && searchParams.get('editDev') === '1') {
+            setSelectedSite(target);
+            setEditDevSite(target);
+        } else {
+            setEditDevSite('');
+        }
+    }, [searchParams]);
+    const closeDevEditor = () => {
+        setEditDevSite('');
+        if (searchParams.has('editDev')) {
+            const next = new URLSearchParams(searchParams);
+            next.delete('editDev');
+            setSearchParams(next, { replace: true });
+        }
+    };
     const [selectedSurface, setSelectedSurface] = useState<MenuSurface>('menu');
     const [leftPanelOpen, setLeftPanelOpen] = useState(true);
     const [rightPanelOpen, setRightPanelOpen] = useState(true);
@@ -877,7 +896,16 @@ const AdvancedMenuManagerEditor: React.FC = () => {
                     onUpdateMenuData={updateMenuData}
                     onOpenSiteManager={() => setIsSiteManagerOpen(true)}
                     onOpenRoleManager={() => setIsRoleManagerOpen(true)}
+                    onEditDevMenu={() => setEditDevSite(selectedSite)}
                 />
+            )}
+            {menuData && editDevSite && isDevPositionSite(menuData, editDevSite) && (
+                <DevMenuEditor key={editDevSite} data={menuData} siteKey={editDevSite}
+                    onClose={closeDevEditor}
+                    onApply={layout => {
+                        updateMenuData({ ...menuData, [editDevSite]: { ...menuData[editDevSite], devMenuLayout: layout } });
+                        closeDevEditor();
+                    }} />
             )}
 
             {/* Role Manager Modal */}

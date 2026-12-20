@@ -49,6 +49,29 @@ const app = (props: Partial<React.ComponentProps<typeof Sidebar>> = {}) => (
 );
 const searchFor = (value: string) => fireEvent.change(screen.getByRole('searchbox', { name: '메뉴 검색' }), { target: { value } });
 
+it('DEV 빠른 실행과 메뉴 편집은 기존 권한 및 좌측 검색 설정을 따른다', async () => {
+    const navigateMenuPath = jest.fn();
+    const siteKey = 'pos_custom';
+    const props = {
+        currentSite: siteKey, navigateMenuPath, devWorkspace: { tab: null, host: null },
+        currentSiteData: { ...site, devMenuLayout: { quickPaths: ['/restricted', '/hidden', '/admin/menu-manager', '/reports/daily?tab=list-v2'] } },
+    };
+    const view = render(app(props));
+    const finder = await screen.findByRole('searchbox', { name: 'DEV 바로가기 검색' });
+    expect(screen.queryByRole('button', { name: 'DEV 메뉴 편집 열기' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/급여 숨김|급여 관리자 전용/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '일보 목록' }));
+    expect(navigateMenuPath).toHaveBeenCalledWith('/reports/daily?tab=list-v2');
+    fireEvent.change(finder, { target: { value: '급여 관리' } });
+    fireEvent.keyDown(finder, { key: 'Enter' });
+    expect(navigateMenuPath).toHaveBeenLastCalledWith('/payroll?tab=monthly');
+    view.rerender(app({ ...props, currentSiteData: { ...site, sidebarSearchEnabled: false,
+        menu: [{ text: '메뉴관리', path: '/admin/menu-manager' }] } }));
+    expect(screen.queryByRole('searchbox', { name: 'DEV 바로가기 검색' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'DEV 메뉴 편집 열기' }));
+    expect(navigateMenuPath).toHaveBeenLastCalledWith('/admin/menu-manager?site=pos_custom&editDev=1');
+});
+
 it('DEV 검색과 직책 비교에도 기존 숨김·권한·연결 변경을 반영하며 화면 진입과 미리보기를 분리한다', async () => {
     const onPreview = jest.fn();
     const navigateMenuPath = jest.fn();

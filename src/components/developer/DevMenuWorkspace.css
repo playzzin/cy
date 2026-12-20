@@ -5,7 +5,9 @@
     overflow-wrap: anywhere;
     overflow-y: auto;
     margin: 10px;
-    padding: 16px 12px;
+    padding: 12px;
+    scrollbar-width: thin;
+    scrollbar-color: #47717b transparent;
     border-radius: 16px;
     background: #112e3c;
     color: #e3f1f6;
@@ -15,8 +17,6 @@
     color: #b5cedb;
     font-size: 13px;
 }
-.dev-rail .dev-rail-hint { line-height: 1.75; margin-top: 24px; white-space: normal; word-break: keep-all; }
-.dev-rail-hint strong { display: block; margin-bottom: 6px; color: #9ce6d6; }
 .dev-rail button, .dev-directory button, .dev-directory input, .dev-directory select {
     border: 0;
     color: inherit;
@@ -27,7 +27,7 @@
 .dev-rail button, .dev-directory-tabs button {
     display: flex;
     width: 100%;
-    min-height: 48px;
+    min-height: 44px;
     align-items: center;
     gap: 12px;
     padding: 0 12px;
@@ -36,17 +36,53 @@
     font-weight: 650;
 }
 .dev-rail button + button { margin-top: 5px; }
+.dev-rail svg { flex: none; }
+.dev-rail-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px;
+    border: 1px solid #4d717d;
+    border-radius: 9px;
+    margin-bottom: 10px;
+    background: #1d404e;
+}
+.dev-rail-search input {
+    background: transparent;
+    width: 100%;
+    min-width: 0;
+    height: 40px;
+    padding: 0;
+    border: none;
+    outline: none;
+    color: white;
+    font-size: 16px;
+    color-scheme: dark;
+}
+.dev-rail-search input::placeholder { color: #c2d4dc; font-size: 14px; }
+.dev-rail-search:focus-within { border-color: #96e1ca; }
+.dev-rail-shortcuts {
+    border-block: 1px solid #426370;
+    margin: 12px 0;
+    padding: 8px 0;
+}
+.dev-rail-shortcuts p { margin: 5px 12px; color: #8de0cb; font-weight: 600; }
+.dev-rail-shortcuts button {
+    min-height: 38px;
+    justify-content: space-between;
+    text-align: left;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.4;
+}
+.dev-rail-shortcuts button + button { margin-top: 2px; }
+.dev-rail-shortcuts svg { color: #8bb6c1; }
 .dev-rail button:hover { background: #224b59; }
 .dev-rail button[aria-current], .dev-directory-tabs button[aria-current] {
     background: #d0f6eb;
     color: #085f51;
 }
-.dev-rail:not(.dev-rail--classic) .dev-rail-toggle {
-    margin-top: 26px;
-    border-top: 1px solid #426370;
-    border-radius: 0 0 9px 9px;
-    font-size: 14px;
-}
+.dev-rail:not(.dev-rail--classic) :is(.dev-rail-edit, .dev-rail-toggle) { font-size: 14px; color: #c5e0e9; }
 .dev-rail--classic {
     flex: none;
     padding: 0;
@@ -193,6 +229,8 @@
 @media (max-width: 768px) {
     .dev-directory-tabs { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); background: #112e3c; color: white; border-radius: 12px; padding: 4px; margin-bottom: 14px; }
     .dev-directory-tabs button { flex-direction: column; padding: 8px 0; gap: 5px; font-size: clamp(10px, 3.1vw, 13px); }
+    .dev-directory-tabs button span { max-width: 100%; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; }
+    .dev-rail-shortcuts button { min-height: 44px; }
     .dev-directory-toolbar { flex-direction: column; align-items: stretch; }
     .dev-directory-search { flex: auto; max-width: none; }
     .dev-directory-role { justify-content: space-between; }
