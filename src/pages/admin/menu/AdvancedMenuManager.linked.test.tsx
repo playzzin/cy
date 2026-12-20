@@ -35,47 +35,82 @@ beforeEach(() => {
     (menuServiceV11.saveMenuConfig as jest.Mock).mockImplementation(async data => { stored = data; receive(data); return data; });
     (menuServiceV11.getMenuConfig as jest.Mock).mockImplementation(async () => stored);
 });
-const openEditor = () => render(<MemoryRouter initialEntries={['/admin/menu-manager?site=pos_dev']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><AdvancedMenuManager /></MemoryRouter>);
+const openDevTree = () => render(<MemoryRouter initialEntries={['/admin/menu-manager?site=pos_dev']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><AdvancedMenuManager /></MemoryRouter>);
+const openEditor = () => {
+    const view = openDevTree();
+    fireEvent.click(screen.getByRole('button', { name: '원본 메뉴' }));
+    fireEvent.click(screen.getByRole('button', { name: /검색 설정 펼치기/ }));
+    return view;
+};
 const openLinked = () => fireEvent.click(screen.getByRole('button', { name: '팀장 연결 메뉴 펼치기' }));
 
-it('DEV 표시 설정을 한 번에 저장하고 원본을 유지하며 실행 취소한다', async () => {
+it('DEV 직책은 기존 트리와 속성에서 바로 수정하며 실행 취소와 다시 실행을 지원한다', async () => {
     const original = config();
-    openEditor();
-    fireEvent.click(await screen.findByRole('button', { name: 'DEV 메뉴 편집' }));
-    fireEvent.click(screen.getByRole('button', { name: '일보 작성 바로가기 추가' }));
-    fireEvent.click(screen.getByRole('button', { name: '메뉴 이름·순서' }));
-    const input = screen.getByLabelText('업무 화면 메뉴명');
-    fireEvent.change(input, { target: { value: 'DEV 홈' } });
-    expect(screen.getByRole('button', { name: '변경 사항 적용' })).toBeDisabled();
+    const view = openDevTree();
+    expect(screen.getByRole('button', { name: 'DEV 메뉴' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByText('업무 화면'));
+    const input = await screen.findByLabelText('메뉴 이름');
     fireEvent.change(input, { target: { value: '현장 업무' } });
-    fireEvent.click(screen.getByRole('button', { name: '업무 화면 위로' }));
-    fireEvent.click(screen.getByRole('button', { name: '화면별 설정' }));
-    fireEvent.click(screen.getByRole('button', { name: '일보 작성 화면 설정' }));
-    fireEvent.change(screen.getByLabelText('DEV 표시명'), { target: { value: '출력 일보' } });
-    fireEvent.change(screen.getByLabelText('화면 분류'), { target: { value: '현장·일보' } });
-    expect(menuServiceV11.saveMenuConfig).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '변경 사항 적용' }));
+    fireEvent.blur(input);
+    await waitFor(() => expect(stored.pos_dev.devMenuLayout?.tabs?.[1].label).toBe('현장 업무'));
+    fireEvent.click(screen.getByText('위로'));
+    await waitFor(() => expect(stored.pos_dev.devMenuLayout?.tabs?.[0].key).toBe('work'));
+    fireEvent.change(screen.getByLabelText('편집할 메뉴 검색'), { target: { value: '일보 작성' } });
+    fireEvent.click(screen.getByText('일보 작성'));
+    const title = screen.getByLabelText('메뉴 이름');
+    fireEvent.change(title, { target: { value: '출력 일보' } });
+    fireEvent.blur(title);
+    fireEvent.change(screen.getByLabelText('상위 메뉴'), { target: { value: 'group:현장·일보' } });
+    fireEvent.change(screen.getByLabelText('편집할 메뉴 검색'), { target: { value: '출력 일보' } });
+    fireEvent.click(screen.getByRole('button', { name: '출력 일보 빠른 실행 추가' }));
     await waitFor(() => expect(stored.pos_dev.devMenuLayout?.quickPaths).toEqual(['/daily']));
-    expect(stored.pos_dev.devMenuLayout?.tabs?.[0]).toEqual({ key: 'work', label: '현장 업무' });
     expect(stored.pos_dev.devMenuLayout?.screens).toEqual([{ path: '/daily', title: '출력 일보', group: '현장·일보' }]);
     expect(stored.pos_dev.menu).toEqual(original.pos_dev.menu);
     expect(stored.pos_leader).toEqual(original.pos_leader);
-    expect(menuServiceV11.saveMenuConfig).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByTitle('실행 취소 (Undo)'));
-    await waitFor(() => expect(stored.pos_dev.devMenuLayout).toBeUndefined());
+    await waitFor(() => expect(stored.pos_dev.devMenuLayout?.quickPaths).toBeUndefined());
+    fireEvent.click(screen.getByTitle('다시 실행 (Redo)'));
+    await waitFor(() => expect(stored.pos_dev.devMenuLayout?.quickPaths).toEqual(['/daily']));
+    view.unmount();
+    openDevTree();
+    expect(screen.getByText('출력 일보')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '출력 일보 빠른 실행 해제' }));
+    await waitFor(() => expect(stored.pos_dev.devMenuLayout?.quickPaths).toEqual([]));
 });
 
-it('다른 창의 DEV 설정이 변경되면 이전 초안으로 덮어쓰지 않는다', async () => {
-    openEditor();
-    fireEvent.click(await screen.findByRole('button', { name: 'DEV 메뉴 편집' }));
-    fireEvent.click(screen.getByRole('button', { name: '일보 작성 바로가기 추가' }));
+it('다른 창의 DEV 변경을 트리에 반영하고 직책 전환 후에도 원본 편집과 분리한다', async () => {
+    openDevTree();
     const incoming = config();
-    incoming.pos_dev.devMenuLayout = { quickPaths: [] };
+    incoming.pos_dev.devMenuLayout = { quickPaths: ['/daily'], screens: [{ path: '/daily', title: '다른 창의 일보' }] };
     act(() => receive(incoming));
-    expect(await screen.findByText(/다른 창에서 DEV 메뉴를 수정/)).toBeVisible();
-    expect(screen.getByRole('button', { name: '변경 사항 적용' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    expect(await screen.findByText('다른 창의 일보')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '원본 메뉴' }));
+    openLinked();
+    expect(screen.getByText('일보 작성')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '팀장' }));
+    expect(screen.queryByRole('button', { name: 'DEV 메뉴' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'DEV' }));
+    expect(screen.getByText('다른 창의 일보')).toBeVisible();
     expect(menuServiceV11.saveMenuConfig).not.toHaveBeenCalled();
+});
+
+it('새 폴더와 원본 연결은 DEV에서 직접 선택하고 실제 직책을 변경하지 않는다', async () => {
+    openDevTree();
+    fireEvent.click(screen.getByText('업무 화면'));
+    fireEvent.click(await screen.findByText('하위 폴더 추가'));
+    await waitFor(() => expect(screen.getByLabelText('메뉴 이름')).toHaveValue('새 폴더'));
+    const folder = stored.pos_dev.devMenuLayout?.groups?.find(g => g.key.startsWith('custom:'));
+    expect(folder?.tab).toBe('work');
+    fireEvent.click(screen.getByText('빈 폴더 삭제'));
+    await waitFor(() => expect(stored.pos_dev.devMenuLayout?.groups?.some(g => g.key === folder?.key)).toBe(false));
+    fireEvent.change(screen.getByLabelText('편집할 메뉴 검색'), { target: { value: '/daily' } });
+    fireEvent.click(screen.getByText('일보 작성'));
+    fireEvent.click(await screen.findByText('경로·권한 등 원본 메뉴 수정'));
+    fireEvent.click(screen.getByRole('button', { name: '팀장 · 일보 관리 › 일보 작성' }));
+    expect(await screen.findByPlaceholderText('예: /dashboard')).toHaveValue('/daily');
+    expect(screen.getByRole('checkbox', { name: '일보 작성 선택' })).toBeChecked();
+    expect(stored.pos_leader).toEqual(config().pos_leader);
 });
 
 it('관리자가 최초 등록을 확정하고 DEV 연결의 추가·이름 변경·해제를 저장한다', async () => {
@@ -290,6 +325,7 @@ it('DEV 연결 메뉴와 해당 직책 양쪽에서 수정하고 실시간 갱�
     fireEvent.change(screen.getByPlaceholderText('메뉴명을 입력하세요'), { target: { value: '직책에서 수정' } });
     await waitFor(() => expect(stored.pos_leader.menu[0].sub![0]).toMatchObject({ text: '직책에서 수정' }));
     fireEvent.click(screen.getByRole('button', { name: 'DEV' }));
+    fireEvent.click(screen.getByRole('button', { name: '원본 메뉴' }));
     openLinked();
     expect(screen.getByRole('checkbox', { name: '직책에서 수정 선택' })).toBeInTheDocument();
     const remote = JSON.parse(JSON.stringify(stored));

@@ -1,10 +1,13 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowUpRight, ChevronRight, Database, Eye, House, LayoutGrid, ListTree, Search, Settings2, ShieldCheck, Activity } from 'lucide-react';
-import { devMenuGroups } from '../../constants/devMenu';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { resolveIcon } from '../../constants/iconMap';
+import { useSidebarFonts } from '../../hooks/useSidebarFonts';
+import { sidebarColors, sidebarRowStyle, type SidebarColorSource } from '../../utils/sidebarColors';
 import type { MenuItem } from '../../types/menu';
 import type { DevMenuLayout } from '../../types/menuSchema';
-import { arrangeDevMenu, buildDevMenuCatalog, devMenuTitle, matchesDevMenu, type DevMenuEntry } from './devMenuCatalog';
+import { arrangeDevMenu, buildDevMenuCatalog, devMenuTitle, matchesDevMenu, resolveDevGroups, type DevMenuEntry } from './devMenuCatalog';
 import { devMenuUrl, resolveDevTabs, type DevMenuTab, type DevWorkspace } from './devMenuNavigation';
 import './DevMenuWorkspace.css';
 
@@ -12,6 +15,7 @@ interface Props {
     workspace: DevWorkspace;
     siteKey: string;
     layout?: DevMenuLayout;
+    colorSource?: SidebarColorSource;
     searchEnabled: boolean;
     items: MenuItem[];
     menuPaths: Record<string, string>;
@@ -25,24 +29,52 @@ interface Props {
 const icons = { home: House, work: LayoutGrid, access: ShieldCheck, tools: Database, logs: Activity };
 const examples = ['경비 입력', '팀 정산', '서명생성기'];
 
-function TabButtons({ tab, tabs, onNavigate, collapsed }: {
+function usePresentation(layout?: DevMenuLayout, source?: SidebarColorSource) {
+    const styles = useMemo(() => new Map(layout?.styles?.map(s => [s.id, s])), [layout]);
+    const fonts = useMemo(() => Array.from(styles.values(), s => ({ ...s, text: '' })), [styles]);
+    useSidebarFonts(fonts, source);
+    const groups = resolveDevGroups(layout);
+    const groupTitles = new Map(groups.map(g => [g.key, g.title]));
+    const quickLabel = layout?.quickLabel || '빠른 실행';
+    const style = (id: string, active = false) => {
+        const item = styles.get(id);
+        const base = source?.();
+        if (!item && !base?.sidebarFontPreset && !base?.sidebarBackgroundColor && !base?.sidebarSelectedBackgroundColor && !base?.sidebarAccentColor) return;
+        const colors = sidebarColors(item || {}, base);
+        return sidebarRowStyle(colors, active && !!(colors.selectedBackground || item?.activeColor || base?.sidebarAccentColor));
+    };
+    const icon = (id: string, active = false, fallback?: React.ReactNode) => {
+        const item = styles.get(id);
+        const color = active ? item?.activeColor : item?.iconColor;
+        return item?.icon ? <FontAwesomeIcon icon={resolveIcon(item.icon)} style={{ color }} /> : fallback;
+    };
+    return { styles, groups, groupTitles, quickLabel, style, icon };
+}
+type Presentation = ReturnType<typeof usePresentation>;
+
+function TabButtons({ tab, tabs, onNavigate, collapsed, view }: {
+    view: Presentation;
     tabs: ReturnType<typeof resolveDevTabs>;
     tab: DevMenuTab | null; onNavigate: Props['onNavigate']; collapsed?: boolean;
 }) {
     return <>{tabs.map(({ key, label }) => {
         const Icon = icons[key];
+        const id = 'tab:' + key;
+        const style = view.styles.get(id);
         return <button key={key} type="button" aria-label={label} title={label}
-            aria-current={tab === key ? 'page' : undefined} onClick={() => onNavigate(devMenuUrl(key))}>
-            <Icon size={19} aria-hidden="true" />
+            style={view.style(id, tab === key)} aria-current={tab === key ? 'page' : undefined} onClick={() => onNavigate(devMenuUrl(key))}>
+            {view.icon(id, tab === key, <Icon size={19} color={tab === key ? style?.activeColor : style?.iconColor} aria-hidden="true" />)}
             {!collapsed && <span>{label}</span>}
         </button>;
     })}</>;
 }
 
 export default function DevMenuWorkspace(props: Props) {
-    const { workspace: { tab, host }, classic, collapsed, onToggleClassic, onNavigate } = props;
+    const { workspace: { tab: requested, host }, classic, collapsed, onToggleClassic, onNavigate } = props;
     const { items, menuPaths, displayText, layout, siteKey, searchEnabled } = props;
-    const tabs = resolveDevTabs(layout);
+    const view = usePresentation(layout, props.colorSource);
+    const tabs = resolveDevTabs(layout).filter(t => !view.styles.get('tab:' + t.key)?.hide);
+    const tab = requested && !tabs.some(t => t.key === requested) ? tabs[0]?.key : requested;
     const catalog = useMemo(() => {
         const { roles, entries } = buildDevMenuCatalog(items, menuPaths, displayText);
         return { roles, ...arrangeDevMenu(entries, layout) };
@@ -75,11 +107,12 @@ export default function DevMenuWorkspace(props: Props) {
                             if (event.key === 'Enter' && query && shortcuts[0]) openShortcut(shortcuts[0]);
                         }} />
                 </label>}
-                {!query && <TabButtons tabs={tabs} tab={tab} onNavigate={openTab} collapsed={collapsed} />}
+                {!query && <TabButtons view={view} tabs={tabs} tab={tab} onNavigate={openTab} collapsed={collapsed} />}
                 {!collapsed && (query || shortcuts.length > 0) && <div className="dev-rail-shortcuts">
-                    <p>{query ? '검색 결과 ' + shortcuts.length + '개' : '빠른 실행'}</p>
+                    <p style={query ? undefined : view.style('quick')}>{!query && view.icon('quick')}{query ? '검색 결과 ' + shortcuts.length + '개' : view.quickLabel}</p>
                     {shortcuts.map(entry => <button type="button" key={entry.path} title={entry.path}
-                        onClick={() => openShortcut(entry)}>
+                        style={view.style('screen:' + entry.path)} onClick={() => openShortcut(entry)}>
+                        {view.icon('screen:' + entry.path)}
                         <span>{devMenuTitle(entry, '')}</span><ArrowUpRight size={15} aria-hidden="true" />
                     </button>)}
                     {query && !shortcuts.length && <button type="button" onClick={() => setSearch('')}>검색 지우기</button>}
@@ -96,32 +129,35 @@ export default function DevMenuWorkspace(props: Props) {
         </div>
         {/* Use the sidebar's existing access checks and menu navigation, even in the main pane. */}
         {tab && host && createPortal(<DevDirectory key={tab + revision} workspace={props.workspace} onNavigate={onNavigate}
-            tab={tab} tabs={tabs} {...catalog} openTab={openTab} />, host)}
+            tab={tab} tabs={tabs} view={view} {...catalog} openTab={openTab} />, host)}
     </>;
 }
 
-type Group = { label: string; entries: DevMenuEntry[] };
+type Group = { id: string; label: string; entries: DevMenuEntry[] };
 
-function groupEntries(entries: DevMenuEntry[], quick: DevMenuEntry[], site: string, query: string, tab: DevMenuTab): Group[] {
+function groupEntries(entries: DevMenuEntry[], quick: DevMenuEntry[], site: string, query: string, tab: DevMenuTab, view: Presentation): Group[] {
     const groups = new Map<string, DevMenuEntry[]>();
     const showQuick = !site && !query && tab === 'home' && quick.length > 0;
-    if (showQuick) groups.set('빠른 실행', quick);
+    if (showQuick) groups.set('quick', quick);
     for (const entry of entries) {
         if (showQuick && quick.includes(entry)) continue;
         if (!site && !query && entry.tab !== tab) continue;
         if (!matchesDevMenu(entry, site, query)) continue;
         const source = entry.sources.find(s => s.site === site);
-        const label = query ? '검색 결과' : source ? source.trail.split(' › ')[0] : entry.group;
+        const label = query ? '검색 결과' : source ? source.trail.split(' › ')[0] : 'group:' + entry.group;
         if (!groups.has(label)) groups.set(label, []);
         groups.get(label)!.push(entry);
     }
-    const result = Array.from(groups, ([label, rows]) => ({ label, entries: rows }));
-    const order = devMenuGroups[tab];
-    if (!site && !query) result.sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
+    const result = Array.from(groups, ([id, rows]) => ({
+        id, label: query || site ? id : id === 'quick' ? view.quickLabel : view.groupTitles.get(id.slice(6)) || id.slice(6), entries: rows,
+    }));
+    const order = view.groups.map(g => 'group:' + g.key);
+    if (!site && !query) result.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
     return result;
 }
 
-function DevDirectory({ tab, tabs, roles, screens: entries, quick, workspace, onNavigate, openTab }: {
+function DevDirectory({ tab, tabs, roles, screens: entries, quick, workspace, onNavigate, openTab, view }: {
+    view: Presentation;
     tab: DevMenuTab; tabs: ReturnType<typeof resolveDevTabs>; openTab: Props['onNavigate'];
     workspace: DevWorkspace; onNavigate: Props['onNavigate'];
     roles: Map<string, string>; screens: DevMenuEntry[]; quick: DevMenuEntry[];
@@ -136,10 +172,10 @@ function DevDirectory({ tab, tabs, roles, screens: entries, quick, workspace, on
     const searchBox = useRef<HTMLInputElement>(null);
     const site = roles.has(filter) ? filter : '';
     const query = search.trim();
-    const all = groupEntries(entries, quick, site, query, tab);
-    const showFilters = !query && (site || tab === 'work' || tab === 'logs') && all.length > 1;
-    const activeSection = showFilters && all.some(g => g.label === section) ? section : '';
-    const groups = activeSection ? all.filter(g => g.label === activeSection) : all;
+    const all = groupEntries(entries, quick, site, query, tab, view);
+    const showFilters = !query && (site || tab !== 'home') && all.length > 1;
+    const activeSection = showFilters && all.some(g => g.id === section) ? section : '';
+    const groups = activeSection ? all.filter(g => g.id === activeSection) : all;
     const visible = groups.flatMap(g => g.entries);
     const selected = visible.find(e => e.path === path) ?? visible[0];
     const filtered = Boolean(query || site);
@@ -160,7 +196,7 @@ function DevDirectory({ tab, tabs, roles, screens: entries, quick, workspace, on
 
     return <div className="dev-directory">
         <div className="dev-directory-tabs" role="group" aria-label="DEV 메뉴 이동">
-            <TabButtons tabs={tabs} tab={tab} onNavigate={openTab} />
+            <TabButtons view={view} tabs={tabs} tab={tab} onNavigate={openTab} />
         </div>
         <div className="dev-directory-toolbar">
             <label className="dev-directory-search">
@@ -194,24 +230,25 @@ function DevDirectory({ tab, tabs, roles, screens: entries, quick, workspace, on
             ? '선택한 직책의 메뉴 위치를 표시합니다. 화면은 현재 계정 권한으로 열립니다.'
             : '메뉴를 선택하면 직책별 위치를 비교할 수 있습니다. 화살표를 누르면 해당 화면으로 이동합니다.'}</p>
         {showFilters && <div className="dev-directory-filters" role="group" aria-label="메뉴 분류">
-            {['', ...all.map(g => g.label)].map(label => <button type="button" key={label} aria-pressed={activeSection === label}
-                onClick={() => { setSection(label); setPath(''); }}>{label || '전체'}</button>)}
+            {[{ id: '', label: '전체' }, ...all].map(({ id, label }) => <button type="button" key={id} aria-pressed={activeSection === id}
+                onClick={() => { setSection(id); setPath(''); }}>{label}</button>)}
         </div>}
         <div className="dev-directory-columns">
             <div className="dev-directory-list" ref={list}>
                 {!visible.length && <p role="status">{query ? '검색 결과가 없습니다. 검색어나 직책을 변경해 보세요.'
                     : site ? '이 직책에 표시할 메뉴가 없습니다. 다른 직책을 선택해 보세요.' : '표시할 메뉴가 없습니다.'}</p>}
-                {groups.map(group => <section key={group.label}>
-                    <h2>{group.label} <small>{group.entries.length}개</small></h2>
+                {groups.map(group => <section key={group.id}>
+                    <h2 style={filtered ? undefined : view.style(group.id)}>
+                        <span>{!filtered && view.icon(group.id)} {group.label}</span> <small>{group.entries.length}개</small></h2>
                     {group.entries.map(entry => {
                         const label = devMenuTitle(entry, site);
                         const source = entry.sources.find(s => s.site === site);
                         const count = new Set(entry.sources.map(s => s.site)).size;
                         return <div key={entry.path} className="dev-directory-row" data-selected={selected === entry}>
-                            <button type="button" aria-pressed={selected === entry} onClick={() => selectEntry(entry)}>
-                                <span>{label}
+                            <button type="button" style={view.style('screen:' + entry.path, selected === entry)} aria-pressed={selected === entry} onClick={() => selectEntry(entry)}>
+                                <span>{view.icon('screen:' + entry.path, selected === entry)} {label}
                                     <small>{source ? source.trail.split(' › ').slice(0, -1).join(' › ') || '상위 메뉴'
-                                        : [labels.get(entry.tab), entry.group].join(' › ')}</small>
+                                        : [labels.get(entry.tab), view.groupTitles.get(entry.group)].join(' › ')}</small>
                                 </span>
                                 <span className="dev-directory-count">{source?.role || (count > 1 ? count + '개 직책' : entry.sources[0].role)}</span>
                             </button>

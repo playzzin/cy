@@ -22,6 +22,10 @@ it('검색 사용/미사용 값을 저장 검증 과정에서 유지하고 재�
         name: 'DEV', icon: 'fa-list', menu: [{ text: '결산', path: '/summary?tab=year' }],
         devMenuLayout: {
             tabs: [{ key: 'work', label: '업무 모음' }],
+            groups: [{ key: '급여·정산', tab: 'work', title: '급여 확인' }],
+            order: ['/summary?tab=year'],
+            styles: [{ id: 'screen:/summary?tab=year', fontPreset: 'pretendard', backgroundColor: '#103344' }],
+            quickLabel: '즐겨찾기',
             quickPaths: ['/summary?tab=year'],
             screens: [{ path: '/summary?tab=year', title: '연말 집계', group: '급여·정산' }],
         },
