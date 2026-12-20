@@ -1048,30 +1048,33 @@ const parseMoneyInput = (value: string): number => {
   return Number.isFinite(parsed) ? parsed : 0;
 };
 
-const getCurrentMonth = (): string => {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-};
+const getCurrentMonth = (): string => localDayKey().slice(0, 7);
 
-const WorkbookMonthPicker = ({ month, disabled, onChange, onSelectDay }: {
-  month: string;
+const WorkbookMonthPicker = ({ selectedDate, disabled, onChange }: {
+  selectedDate: string;
   disabled: boolean;
-  onChange: (value: string) => void;
-  onSelectDay: (date: string) => void;
+  onChange: (date: string, unit: 'month' | 'day') => void;
 }) => {
+  const month = selectedDate.slice(0, 7);
   const [year, setYear] = useState(Number(month.slice(0, 4)));
-  const select = (next: string) => {
+  const selectMonth = (next: string) => {
     setYear(Number(next.slice(0, 4)));
-    onChange(next);
+    if (next !== month) onChange(monthToPeriod(next).endDate, 'month');
   };
-  const shortcutClass = 'h-9 min-w-9 rounded-md px-2 font-bold text-slate-600 hover:bg-blue-50 hover:text-blue-700';
+  const moveDay = (offset: -1 | 1) => {
+    const next = localDayKey(offset, new Date(`${selectedDate}T00:00:00`));
+    setYear(Number(next.slice(0, 4)));
+    onChange(next, 'day');
+  };
+  const shortcutClass = 'h-9 min-w-9 rounded-md px-1.5 font-bold text-slate-600 hover:bg-blue-50 hover:text-blue-700 sm:px-2';
+  const dayClass = 'h-9 whitespace-nowrap px-1.5 font-bold text-blue-700 hover:bg-blue-100 disabled:opacity-50 sm:px-3';
   return (
     <fieldset disabled={disabled} className="col-span-2 min-w-0 text-sm xl:col-span-1">
       <legend className="mb-2 font-bold text-[#4A452A]">
         조회월 <span aria-live="polite" className="ml-1 text-blue-700">{month.slice(0, 4)}년 {Number(month.slice(-2))}월</span>
       </legend>
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-wrap items-center gap-y-1 sm:gap-x-1">
           <button type="button" aria-label="이전 연도" className={shortcutClass} disabled={year <= 1000} onClick={() => setYear(year - 1)}>
             <FontAwesomeIcon icon={faChevronLeft} />
           </button>
@@ -1079,20 +1082,19 @@ const WorkbookMonthPicker = ({ month, disabled, onChange, onSelectDay }: {
           <button type="button" aria-label="다음 연도" className={shortcutClass} disabled={year >= 9999} onClick={() => setYear(year + 1)}>
             <FontAwesomeIcon icon={faChevronRight} />
           </button>
-          <button type="button" className={shortcutClass} onClick={() => select(shiftYearMonth(getCurrentMonth(), -1))}>전달</button>
-          <button type="button" className={shortcutClass} onClick={() => select(getCurrentMonth())}>이달</button>
-          <button type="button" className={shortcutClass} title="어제 일자별조회 열기" onClick={() => {
-            const yesterday = localDayKey(-1);
-            select(yesterday.slice(0, 7));
-            onSelectDay(yesterday);
-          }}>어제</button>
+          <button type="button" className={shortcutClass} onClick={() => selectMonth(shiftYearMonth(getCurrentMonth(), -1))}>전달</button>
+          <button type="button" className={shortcutClass} onClick={() => selectMonth(getCurrentMonth())}>이달</button>
+          <div role="group" aria-label="일자별조회 이동" className="inline-flex shrink-0 divide-x divide-blue-200 rounded-md bg-blue-50">
+            <button type="button" className={dayClass} disabled={selectedDate === '1000-01-01'} onClick={() => moveDay(-1)}>전날</button>
+            <button type="button" className={dayClass} disabled={selectedDate === '9999-12-31'} onClick={() => moveDay(1)}>다음날</button>
+          </div>
         </div>
         <div className="grid min-w-0 flex-1 basis-[456px] grid-cols-6 gap-1 md:grid-cols-12">
           {Array.from({ length: 12 }, (_, index) => {
             const value = `${year}-${String(index + 1).padStart(2, '0')}`;
             return (
               <button type="button" key={value} aria-label={`${index + 1}월`} aria-pressed={value === month}
-                onClick={() => select(value)}
+                onClick={() => selectMonth(value)}
                 className={`h-9 rounded-md font-bold ${value === month
                   ? 'bg-blue-600 text-white shadow-sm'
                   : 'bg-slate-50 text-slate-700 hover:bg-blue-50 hover:text-blue-700'}`}>
@@ -1435,9 +1437,10 @@ export type DailyAdvanceStatementContext = { month: string; teamId: string; team
 const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatementContext }> = ({ statementContext }) => {
   const statementPreview = Boolean(statementContext);
   const servicePreview = statementContext?.kind === 'service';
-  const currentMonth = statementContext?.month || getCurrentMonth();
-  const [month, setMonth] = useState(currentMonth);
-  const [selectedDate, setSelectedDate] = useState(monthToPeriod(currentMonth).endDate);
+  const [selectedDate, setSelectedDate] = useState(() =>
+    statementContext?.month ? monthToPeriod(statementContext.month).endDate : localDayKey()
+  );
+  const month = selectedDate.slice(0, 7);
   const [selectedTeamKey, setSelectedTeamKey] = useState(statementContext?.teamId || 'ALL');
   const [activeTab, setActiveTab] = useState<WorkbookTabKey>(statementPreview ? servicePreview ? 'service-team' : 'statement' : 'workers');
   const [memoEditor, setMemoEditor] = useState<{ month: string; teamKey: string; workerId: string; workerName: string } | null>(null);
@@ -1493,12 +1496,6 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
       console.warn('Failed to load statement recruiter fees:', error);
     }
   }, [statementPreview]);
-
-  useEffect(() => {
-    if (!selectedDate.startsWith(month)) {
-      setSelectedDate(monthToPeriod(month).endDate);
-    }
-  }, [month, selectedDate]);
 
   const loadGoyunjungImagePaths = useCallback(async (): Promise<string[]> => {
     if (goyunjungImagePathsRef.current.length > 0) return goyunjungImagePathsRef.current;
@@ -3697,9 +3694,14 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
 
         <div className={filterPanelClassName}>
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3 xl:grid-cols-[minmax(0,1fr)_160px_auto]">
-            <WorkbookMonthPicker month={month} onChange={setMonth}
-              onSelectDay={date => { setSelectedDate(date); setActiveTab('day-lookup'); }}
-              disabled={copyingTab !== null || savingProfiles || savingStatementRecruiterFees} />
+            <WorkbookMonthPicker
+              selectedDate={selectedDate}
+              onChange={(date, unit) => {
+                setSelectedDate(date);
+                if (unit === 'day') setActiveTab('day-lookup');
+              }}
+              disabled={copyingTab !== null || savingProfiles || savingStatementRecruiterFees}
+            />
 
             <label className="min-w-0 space-y-2 text-sm">
               <div className="font-bold text-[#4A452A]">일자</div>
@@ -3708,7 +3710,10 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
                 value={selectedDate}
                 min={monthToPeriod(month).startDate}
                 max={monthToPeriod(month).endDate}
-                onChange={(event) => setSelectedDate(event.target.value)}
+                onChange={(event) => {
+                  const date = event.target.value;
+                  if (date && event.target.validity.valid) setSelectedDate(date);
+                }}
                 disabled={copyingTab !== null}
                 className="w-full rounded-md border border-[#d7cfb5] px-3 py-2 outline-none focus:border-[#948A54]"
               />
