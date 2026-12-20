@@ -148,7 +148,41 @@ describe('대납출력부', () => {
     }
   });
 
-  it('어제를 누르면 보던 연도와 무관하게 전날의 월과 일자별조회가 함께 열린다', async () => {
+  it('전날·다음날은 처음에는 오늘, 이후에는 선택한 일자를 기준으로 하루씩 이동한다', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date(2026, 11, 20, 0, 5));
+      const rows = dailyReportService.getWorkerRows as jest.Mock;
+      rows.mockResolvedValue([{ ...fixtureRows[4], date: '2026-12-19' }]);
+      render(<DailyAdvanceWorkbookPage />);
+      await screen.findByText('일급검증');
+      const date = screen.getByLabelText('일자');
+      expect(date).toHaveValue('2026-12-20');
+      expect(screen.queryByRole('button', { name: '어제' })).not.toBeInTheDocument();
+      const previous = screen.getByRole('button', { name: '전날' });
+      const next = screen.getByRole('button', { name: '다음날' });
+      rows.mockClear();
+      fireEvent.click(previous);
+      const day = screen.getByRole('region', { name: '일자별조회' });
+      expect(date).toHaveValue('2026-12-19');
+      expect(within(day).getByRole('spinbutton', { name: '일급검증 공수' })).toHaveValue(9);
+      fireEvent.click(previous);
+      expect(date).toHaveValue('2026-12-18');
+      expect(within(day).getByText('선택한 일자에 조회 결과가 없습니다.')).toBeVisible();
+      fireEvent.click(next);
+      expect(within(day).getByText('2026-12-19')).toBeVisible();
+      fireEvent.change(date, { target: { value: '2026-12-07' } });
+      fireEvent.click(next);
+      fireEvent.click(next);
+      expect(date).toHaveValue('2026-12-09');
+      expect(within(day).getByText('2026-12-09')).toBeVisible();
+      expect(rows).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('연말과 연초를 양방향으로 넘으면 조회 연월과 해당 월의 데이터도 함께 바뀐다', async () => {
     jest.useFakeTimers();
     try {
       jest.setSystemTime(new Date(2027, 0, 1, 0, 5));
@@ -157,17 +191,46 @@ describe('대납출력부', () => {
       render(<DailyAdvanceWorkbookPage />);
       await screen.findByText('일급검증');
       fireEvent.click(screen.getByRole('button', { name: '다음 연도' }));
-      fireEvent.click(screen.getByRole('button', { name: '어제' }));
+      fireEvent.click(screen.getByRole('button', { name: '전날' }));
       const day = await screen.findByRole('region', { name: '일자별조회' });
       expect(within(day).getByRole('spinbutton', { name: '일급검증 공수' })).toHaveValue(9);
       expect(screen.getByLabelText('일자')).toHaveValue('2026-12-31');
       expect(screen.getByRole('button', { name: '12월' })).toHaveAttribute('aria-pressed', 'true');
       expect(rows).toHaveBeenLastCalledWith({ startDate: '2026-12-01', endDate: '2026-12-31' });
-      rows.mockClear();
-      jest.setSystemTime(new Date(2026, 11, 20, 13));
-      fireEvent.click(screen.getByRole('button', { name: '어제' }));
-      expect(screen.getByLabelText('일자')).toHaveValue('2026-12-19');
-      expect(rows).not.toHaveBeenCalled();
+      rows.mockResolvedValue([{ ...fixtureRows[4], date: '2027-01-01', manDay: 2 }]);
+      fireEvent.click(screen.getByRole('button', { name: '다음날' }));
+      const january = await screen.findByRole('region', { name: '일자별조회' });
+      expect(within(january).getByRole('spinbutton', { name: '일급검증 공수' })).toHaveValue(2);
+      expect(screen.getByLabelText('일자')).toHaveValue('2027-01-01');
+      expect(screen.getByRole('button', { name: '1월' })).toHaveAttribute('aria-pressed', 'true');
+      expect(rows).toHaveBeenLastCalledWith({ startDate: '2027-01-01', endDate: '2027-01-31' });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('윤년 2월 말에 다음날과 전날을 빠르게 눌러도 늦게 도착한 3월 자료를 노출하지 않는다', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date(2024, 1, 28, 23, 55));
+      const rows = dailyReportService.getWorkerRows as jest.Mock;
+      rows.mockResolvedValue([{ ...fixtureRows[4], date: '2024-02-29' }]);
+      render(<DailyAdvanceWorkbookPage />);
+      await screen.findByText('일급검증');
+      const next = screen.getByRole('button', { name: '다음날' });
+      fireEvent.click(next);
+      expect(screen.getByLabelText('일자')).toHaveValue('2024-02-29');
+      let finishMarch!: (rows: never[]) => void;
+      const march = new Promise<never[]>(resolve => { finishMarch = resolve; });
+      rows.mockReturnValueOnce(march);
+      fireEvent.click(next);
+      expect(screen.getByLabelText('일자')).toHaveValue('2024-03-01');
+      fireEvent.click(screen.getByRole('button', { name: '전날' }));
+      await screen.findByRole('region', { name: '일자별조회' });
+      await act(async () => { finishMarch([]); await march; });
+      expect(screen.getByLabelText('일자')).toHaveValue('2024-02-29');
+      expect(screen.getByRole('spinbutton', { name: '일급검증 공수' })).toHaveValue(9);
+      expect(rows).toHaveBeenLastCalledWith({ startDate: '2024-02-01', endDate: '2024-02-29' });
     } finally {
       jest.useRealTimers();
     }
