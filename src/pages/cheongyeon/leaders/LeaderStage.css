@@ -1,0 +1,159 @@
+@media screen {
+    .cy-org { padding-top: clamp(14px, 2vw, 30px); }
+    .cy-org-shell { container: org-shell / inline-size; }
+    .cy-org-header.has-leaders {
+        position: relative;
+        isolation: isolate;
+        padding: clamp(18px, 2.6vw, 39px);
+        gap: clamp(16px, 2vw, 34px);
+        grid-template-columns: minmax(195px, .88fr) minmax(260px, 1.06fr) minmax(382px, 1.7fr);
+        background: radial-gradient(ellipse at 42% -35%, #24576a 0, transparent 62%),
+                    linear-gradient(114deg, #152d3d, #0b1d2c 52%, #102735);
+    }
+    .cy-org-header.has-leaders::before {
+        content: ""; position: absolute; inset: 0; pointer-events: none; z-index: -1; border-radius: inherit;
+        background: linear-gradient(90deg, #c3f6ff0a 1px, transparent 1px), linear-gradient(#c3f6ff0a 1px, transparent 1px);
+        background-size: 38px 38px; mask-image: linear-gradient(90deg, transparent 3%, black 42%, transparent);
+    }
+    .has-leaders .cy-org-header-copy { min-width: 0; }
+    .has-leaders .cy-org-description { margin-top: 11px; overflow-wrap: anywhere; }
+    .has-leaders .cy-org-eyebrow { display: flex; gap: 9px; align-items: center; }
+    .has-leaders .cy-org-eyebrow::before { content: ""; width: 22px; height: 2px; background: currentColor; }
+    .has-leaders .cy-org-header-actions { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); max-width: 248px; }
+    .has-leaders .cy-org-header-actions .cy-org-button { padding-inline: 6px; word-break: keep-all; }
+    .has-leaders .cy-org-header-actions a, .has-leaders .cy-org-photo-btn { grid-column: 1 / -1; }
+    .has-leaders .cy-org-photo-btn { color: #b7faec; background: #12454252; border-color: #357066; }
+    .cy-org .cy-org-leader:has(.cy-leader-thumb) { align-items: center; color: #e5f3ff; font-weight: 600; font-size: 14px; }
+    .cy-org-table .cy-leader-thumb { float: left; margin-right: 9px; }
+    .cy-org-overview-branch.is-active .cy-org-overview-node {
+        border-color: color-mix(in srgb, var(--branch-color) 75%, white);
+        background: color-mix(in srgb, var(--branch-color) 14%, #152b3d);
+    }
+    .cy-org-overview-node {
+        position: relative;
+        overflow: hidden;
+        box-shadow: 0 0 calc(22px * var(--branch-glow, 0)) color-mix(in srgb, var(--branch-color) 38%, transparent);
+    }
+    .cy-org-overview-node strong { word-break: keep-all; text-wrap: balance; }
+    .cy-org-overview-playback .cy-org-overview-node::after {
+        content: ""; position: absolute; top: 0; bottom: 0; width: 55%; left: var(--branch-sweep, -60%);
+        transform: skew(-18deg); pointer-events: none;
+        background: linear-gradient(90deg, transparent, #ffffff24, transparent);
+    }
+}
+
+.cy-leader-stage {
+    --halo: color-mix(in srgb, var(--leader-color) 70%, #c8ffff);
+    min-width: 0; width: 100%; max-width: 365px; justify-self: center; text-align: center;
+}
+.cy-leader-screen {
+    position: relative; isolation: isolate; aspect-ratio: 1.37; margin: -8px auto 0;
+    display: flex; align-items: end; justify-content: center;
+    background: radial-gradient(ellipse at 50% 63%, color-mix(in srgb, var(--halo) 24%, transparent), transparent 69%);
+}
+.cy-leader-orbit {
+    position: absolute; z-index: -1; width: 72%; aspect-ratio: 1; top: 0; left: 14%; border-radius: 100%;
+    color: color-mix(in srgb, var(--halo) 44%, transparent);
+    background: repeating-conic-gradient(currentColor 0deg 1.1deg, transparent 1.1deg 6deg);
+    mask-image: radial-gradient(circle, transparent 67%, black 67% 69%, transparent 69.3%);
+}
+.cy-leader-screen::before, .cy-leader-screen::after {
+    content: ""; position: absolute; pointer-events: none; border-radius: 50%; z-index: -1;
+    width: 65%; aspect-ratio: 1; top: 5%;
+    border: 1px solid color-mix(in srgb, var(--halo) 32%, transparent);
+}
+.cy-leader-screen::after {
+    width: 72%; height: 18%; top: auto; bottom: -3%; z-index: 1;
+    border-color: color-mix(in srgb, var(--halo) 44%, transparent);
+    border-top-color: transparent; border-bottom: 2px solid var(--halo);
+    box-shadow: 0 15px 17px -12px color-mix(in srgb, var(--halo) 64%, transparent);
+}
+.cy-leader-art, .cy-leader-thumb { position: relative; display: block; overflow: hidden; }
+.cy-leader-art { width: 100%; height: 100%; mask-image: linear-gradient(black 88%, transparent 100%); }
+.cy-leader-thumb {
+    width: 40px; height: 40px; flex: 0 0 40px; border-radius: 50%;
+    background: radial-gradient(ellipse at bottom, #64819c, #132333);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--org-team-color, #9bbdea) 63%, transparent);
+}
+.cy-leader-art > *, .cy-leader-thumb > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.cy-leader-counter {
+    position: absolute; left: 0; top: 5px; display: flex; gap: 5px; align-items: center;
+    font-size: 10px; font-weight: 650; color: #cae6f1; font-variant-numeric: tabular-nums;
+}
+.cy-leader-counter i { width: 10px; height: 1px; background: #7e9aab; }
+.cy-leader-stage .cy-leader-tour {
+    position: absolute; inset: -5px 0 auto auto; font-size: 11px; font-weight: 650;
+    padding: 9px 4px; min-height: 34px; letter-spacing: -.025em;
+}
+.cy-leader-stage .cy-leader-tour[aria-pressed="true"] { color: var(--halo); }
+.cy-leader-tour::before { content: ""; display: inline-block; margin: 0 5px 1px 0; border-radius: 50%; width: 6px; height: 6px; background: var(--halo); }
+.cy-leader-stage button { background: transparent; color: #d5e6ee; border: 0; }
+.cy-leader-stage .cy-leader-prev, .cy-leader-stage .cy-leader-next {
+    position: absolute; top: 45%; display: grid; place-items: center;
+    width: 38px; height: 38px; padding: 0;
+    background: #0b1f2d99; border-radius: 50%; border: 1px solid #a5d9ff38;
+}
+.cy-leader-prev { left: 0; }
+.cy-leader-next { right: 0; }
+.cy-leader-stage .cy-leader-name {
+    display: flex; width: 100%; gap: 9px; justify-content: center;
+    align-items: center; padding: 9px 0; margin-top: 4px; min-height: 48px; font-size: 12px;
+    line-height: 1.45; overflow-wrap: anywhere; word-break: keep-all;
+}
+.cy-leader-name strong { color: white; font-size: 17px; margin-right: 3px; }
+.cy-leader-name small { flex-shrink: 0; padding: 2px 5px; border: 1px solid #54778c; border-radius: 6px; font-size: 10px; color: #bad0de; }
+.cy-leader-controls { display: inline-flex; padding: 4px; gap: 1px; background: #06132180; border-radius: 12px; border: 1px solid #789aaf47; }
+.cy-leader-controls button { display: flex; gap: 5px; align-items: center; justify-content: center; min-height: 32px; padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 650; }
+.cy-leader-stage button:hover { color: var(--halo); }
+.cy-leader-controls button[aria-pressed="true"] { color: #102234; background: var(--halo); }
+
+.cy-org-photo-dialog {
+    width: min(460px, calc(100% - 28px)); max-height: 86dvh; padding: 20px;
+    background: #112333; color: #eff6ff; border: 1px solid #38606d; border-radius: 18px;
+    margin: auto; box-shadow: 0 30px 80px #020914cc; text-align: left;
+}
+.cy-org-photo-dialog::backdrop { background: #000a18b8; }
+.cy-org-photo-dialog header, .cy-org-photo-dialog footer { display: flex; gap: 8px; justify-content: space-between; align-items: center; }
+.cy-org-photo-dialog header h2 { font-size: 17px; margin: 0; }
+.cy-org-photo-dialog header button { color: inherit; border: none; background: none; padding: 8px; }
+.cy-org-photo-dialog p { color: #bfd0de; line-height: 1.6; font-size: 13px; word-break: keep-all; }
+.cy-org-photo-dialog label { display: flex; align-items: center; gap: 7px; min-height: 44px; font-size: 13px; cursor: pointer; }
+.cy-org-photo-dialog input { width: 17px; height: 17px; accent-color: var(--org-accent); flex-shrink: 0; }
+.cy-org-photo-list { border-block: 1px solid #355067; overflow: auto; max-height: 32dvh; }
+.cy-photo-row { display: flex; align-items: center; padding: 7px 0; gap: 5px; border-bottom: 1px solid #253d51; }
+.cy-photo-row label { flex: 1; min-width: 0; overflow-wrap: anywhere; word-break: keep-all; }
+.cy-photo-row button { flex-shrink: 0; min-width: 48px; }
+.cy-org-photo-list small { display: block; color: var(--org-accent); margin-top: 3px; }
+.cy-org-photo-dialog footer { flex-wrap: wrap; }
+@media screen and (min-width: 601px) {
+    .cy-org-overview-node strong { grid-column: 1 / -1; grid-row: 1; }
+    .cy-org-overview-node > i { grid-row: 2; }
+}
+@container org-shell (max-width: 980px) {
+    .cy-org-header.has-leaders { grid-template-columns: minmax(0, 1fr) minmax(260px, 1fr); }
+    .has-leaders .cy-org-overview { grid-column: 1 / -1; max-width: none; }
+    .cy-leader-stage { max-width: 310px; }
+}
+@container org-shell (max-width: 625px) {
+    .cy-org-header.has-leaders { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 17px 14px; }
+    .has-leaders .cy-org-eyebrow { margin-bottom: 6px; }
+    .has-leaders h1 { font-size: 33px; display: inline-block; }
+    .has-leaders .cy-org-description { display: inline; margin-left: 10px; font-size: 14px; }
+    .has-leaders .cy-org-header-actions { margin-top: 12px; display: flex; gap: 5px; max-width: none; }
+    .has-leaders .cy-org-header-actions .cy-org-button { flex: 1 0 auto; min-height: 42px; }
+    .cy-leader-stage { max-width: 280px; }
+    .cy-leader-screen { margin-top: 0; }
+    .cy-leader-controls button, .cy-leader-stage .cy-leader-prev, .cy-leader-stage .cy-leader-next { min-height: 44px; min-width: 44px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .cy-leader-orbit { animation: cy-bearings 40s linear infinite; }
+    .cy-leader-stage:has(button[aria-label="캐릭터 재생"]) .cy-leader-orbit { animation-play-state: paused; }
+    .cy-leader-art, .cy-org-detail { animation: cy-arrive .44s cubic-bezier(.18,.85,.28,1) both; }
+    .cy-org .cy-org-team { transition: transform .22s ease, border-color .22s, box-shadow .22s; }
+    .cy-org .cy-org-team:hover { transform: translateY(-3px); box-shadow: 0 14px 32px #020c1a66; }
+}
+@keyframes cy-bearings { to { transform: rotate(360deg); } }
+@keyframes cy-arrive { from { opacity: 0; transform: translateY(10px) scale(.965); } }
+@media print {
+    .cy-leader-stage, .cy-leader-thumb, .cy-org-photo-dialog { display: none !important; }
+}
