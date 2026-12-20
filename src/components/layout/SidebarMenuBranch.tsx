@@ -19,11 +19,13 @@ interface Props {
     displayText: (text: string) => string;
     iconName: (text: string, path?: string, icon?: string) => string;
     panel?: boolean;
+    accordion?: boolean;
     depth?: number;
 }
 
 const SidebarMenuBranch: React.FC<Props> = props => {
     const [closedPanelItems, setClosedPanelItems] = React.useState<Record<string, boolean>>({});
+    const [openGroup, setOpenGroup] = React.useState<string | null>(null);
     const { items, parentId, expanded, onToggle, menuPaths, onNavigate, isActive, displayText, iconName, panel = false, depth = 0 } = props;
     const hasActive = (entry: MenuItem | string): boolean => typeof entry === 'string'
         ? isActive(menuPaths[entry])
@@ -36,7 +38,7 @@ const SidebarMenuBranch: React.FC<Props> = props => {
             if (item.hide) return null;
             const path = item.path || menuPaths[item.text];
             const hasChildren = Array.isArray(item.sub) && (!path || item.sub.length > 0);
-            const open = panel ? !closedPanelItems[id] : Boolean(expanded[id]);
+            const open = panel ? !closedPanelItems[id] : props.accordion ? openGroup === id : Boolean(expanded[id]);
             const active = hasActive(item);
             const colors = sidebarColors(item, props.sourceSite);
             const label = displayText(item.text);
@@ -52,6 +54,7 @@ const SidebarMenuBranch: React.FC<Props> = props => {
             if (hasChildren) return <li key={id} className="nested-submenu">
                 <button type="button" className="submenu-header-btn sidebar-interactive-row" aria-expanded={open} style={style} onClick={() => {
                     if (panel) setClosedPanelItems(previous => ({ ...previous, [id]: !previous[id] }));
+                    else if (props.accordion) setOpenGroup(open ? null : id);
                     else onToggle(id);
                 }}>
                     {content}<FontAwesomeIcon icon={faChevronRight} className={`arrow-icon ${open ? 'rotated' : ''}`} />

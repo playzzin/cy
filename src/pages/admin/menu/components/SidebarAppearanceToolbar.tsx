@@ -36,7 +36,7 @@ export default function SidebarAppearanceToolbar({ site, teamMenu, onChange }: {
             inherited={teamMenu ? site.teamFontPreset || DEFAULT_TEAM_FONT : undefined}
             onChange={font => updateFont('sidebarFontPreset', font)} />
         <div role="group" aria-label="색상 테마" className="flex flex-wrap items-center gap-1">
-            <span className="mr-1 text-xs text-slate-300">테마</span>
+            <span className="mr-1 text-xs text-slate-300">색상</span>
             {palettes.map(({ name, colors }) => {
                 const selected = colorFields.every(({ key }) => site[key]?.toLowerCase() === colors[key]);
                 return <button type="button" key={name} aria-pressed={selected} onClick={() => {

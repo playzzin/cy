@@ -47,6 +47,7 @@ interface CheongyeonNavSection {
 
 interface HeaderProps {
     toggleSidebar: () => void;
+    sidebarOpen?: boolean;
     togglePanel: (type: 'bottom' | 'admin' | 'position') => void;
     openQuickTool: (tool: QuickTool) => void;
     activeQuickTool: QuickTool;
@@ -159,6 +160,7 @@ const resolveUserPositionLabel = (
 
 const Header: React.FC<HeaderProps> = ({
     toggleSidebar,
+    sidebarOpen,
     togglePanel,
     openQuickTool,
     activeQuickTool,
@@ -622,6 +624,8 @@ const Header: React.FC<HeaderProps> = ({
                     type="button"
                     className={`app-menu-logo-button app-menu-toggle ${isSiteLayerMode ? 'cheongyeon-header-logo' : ''}`}
                     id="sidebar-toggle"
+                    aria-controls="sidebar"
+                    aria-expanded={sidebarOpen}
                     onClick={toggleSidebar}
                     aria-label="메뉴 토글"
                     title="메뉴 토글"

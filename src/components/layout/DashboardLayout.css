@@ -1582,20 +1582,20 @@ a {
 
 /* Cheongyeon mode: hide left menu on desktop only, keep tablet/mobile menu visible */
 @media (min-width: 1025px) {
-    .app.cheongyeon-mode #sidebar {
+    .app.cheongyeon-mode:not([data-sidebar-theme]) #sidebar {
         transform: translateX(-100%) !important;
         pointer-events: none;
     }
 
-    .app.cheongyeon-mode #main-header {
+    .app.cheongyeon-mode:not([data-sidebar-theme]) #main-header {
         padding-left: 15px !important;
     }
 
-    .app.cheongyeon-mode #main-content {
+    .app.cheongyeon-mode:not([data-sidebar-theme]) #main-content {
         margin-left: 0 !important;
     }
 
-    .app.cheongyeon-mode #sidebar-toggle {
+    .app.cheongyeon-mode:not([data-sidebar-theme]) #sidebar-toggle {
         display: none !important;
     }
 }
