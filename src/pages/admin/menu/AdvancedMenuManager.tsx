@@ -38,7 +38,7 @@ import { sidebarColorSource } from '../../../utils/sidebarColors';
 import RoleManager from './components/RoleManager';
 import SiteManager from './components/SiteManager';
 import MenuManagerHeader from './components/MenuManagerHeader';
-import DevMenuEditor from './components/DevMenuEditor';
+import DevMenuTree from './components/DevMenuTreeCanvas';
 import QuickAddDivider from './components/QuickAddDivider';
 import PositionMenuCopyModal from './components/PositionMenuCopyModal';
 import { addMenuItemsSafely } from './menuBulkApply';
@@ -284,7 +284,7 @@ const resolveExistingMenuSite = (data: SiteDataType, desiredSite: string, uid?: 
 
 const AdvancedMenuManagerEditor: React.FC = () => {
     const { currentUser } = useAuth();
-    const [searchParams, setSearchParams] = useSearchParams();
+    const [searchParams] = useSearchParams();
     const initialSite = getInitialMenuSite(searchParams.get('site'), currentUser?.uid);
     const { positions: previewPositions, changePosition: changePreviewPosition } = useSiteMode();
 
@@ -292,25 +292,18 @@ const AdvancedMenuManagerEditor: React.FC = () => {
     const { menuData, history, saveStatus, saveError, isReloading, updateMenuData,
         handleUndo, handleRedo, reloadLatestMenus, registrationPending, registerMenus } = useMenuEditorPersistence();
     const [selectedSite, setSelectedSite] = useState<string>(initialSite);
-    const [editDevSite, setEditDevSite] = useState('');
+    const [selectedSurface, setSelectedSurface] = useState<MenuSurface>('menu');
+    const [sourceOpen, setSourceOpen] = useState(false);
+    const devSite = isDevPositionSite(menuData, selectedSite);
+    const devView = devSite && selectedSurface === 'menu' && !sourceOpen;
     useEffect(() => {
         const target = searchParams.get('site');
         if (target && searchParams.get('editDev') === '1') {
             setSelectedSite(target);
-            setEditDevSite(target);
-        } else {
-            setEditDevSite('');
+            setSourceOpen(false);
+            setSelectedSurface('menu');
         }
     }, [searchParams]);
-    const closeDevEditor = () => {
-        setEditDevSite('');
-        if (searchParams.has('editDev')) {
-            const next = new URLSearchParams(searchParams);
-            next.delete('editDev');
-            setSearchParams(next, { replace: true });
-        }
-    };
-    const [selectedSurface, setSelectedSurface] = useState<MenuSurface>('menu');
     const [leftPanelOpen, setLeftPanelOpen] = useState(true);
     const [rightPanelOpen, setRightPanelOpen] = useState(true);
     const [quickAddType, setQuickAddType] = useState<'folder' | 'link'>('link');
@@ -491,6 +484,8 @@ const AdvancedMenuManagerEditor: React.FC = () => {
 
     const handleSelectMenuSite = useCallback((siteKey: string) => {
         setSelectedSite(siteKey);
+        setSourceOpen(false);
+        setSelectedSurface('menu');
 
         if (siteKey === 'admin') {
             changePreviewPosition('full');
@@ -669,6 +664,13 @@ const AdvancedMenuManagerEditor: React.FC = () => {
     }, [menuData, updateMenuData]);
 
     const handleResetDefaults = () => {
+        if (devView && menuData) {
+            if (!window.confirm('DEV 메뉴의 표시 설정만 기본값으로 복원할까요? 원본 메뉴와 직책 권한은 유지됩니다.')) return;
+            const site = { ...menuData[selectedSite] };
+            delete site.devMenuLayout;
+            updateMenuData({ ...menuData, [selectedSite]: site });
+            return;
+        }
         if (window.confirm('정말 초기화하시겠습니까? 기존 메뉴 설정이 모두 사라지고 기본값(한글)으로 복원됩니다.')) {
             updateMenuData(JSON.parse(JSON.stringify(DEFAULT_MENU_CONFIG)));
         }
@@ -809,7 +811,7 @@ const AdvancedMenuManagerEditor: React.FC = () => {
     );
 
     return (
-        <div className="flex flex-col h-screen overflow-hidden bg-gray-900 text-gray-100 font-sans">
+        <div className="flex flex-col h-screen overflow-hidden bg-gray-900 text-gray-100 font-sans" data-dev-editor={devSite || undefined}>
             {/* --- Top Bar --- */}
             <header className="flex items-center justify-between px-6 py-3 bg-gray-800 border-b border-gray-700 shadow-md z-10">
                 <div className="flex items-center gap-4">
@@ -848,7 +850,7 @@ const AdvancedMenuManagerEditor: React.FC = () => {
                         <button
                             onClick={handleResetDefaults}
                             className="p-2 text-red-400 hover:text-red-300 transition-colors"
-                            title="초기화 (Reset to Default)"
+                            title={devView ? 'DEV 메뉴 기본값 복원' : '초기화 (Reset to Default)'}
                         >
                             <FontAwesomeIcon icon={faRotateRight} />
                         </button>
@@ -896,17 +898,14 @@ const AdvancedMenuManagerEditor: React.FC = () => {
                     onUpdateMenuData={updateMenuData}
                     onOpenSiteManager={() => setIsSiteManagerOpen(true)}
                     onOpenRoleManager={() => setIsRoleManagerOpen(true)}
-                    onEditDevMenu={() => setEditDevSite(selectedSite)}
+                    compact={devSite}
                 />
             )}
-            {menuData && editDevSite && isDevPositionSite(menuData, editDevSite) && (
-                <DevMenuEditor key={editDevSite} data={menuData} siteKey={editDevSite}
-                    onClose={closeDevEditor}
-                    onApply={layout => {
-                        updateMenuData({ ...menuData, [editDevSite]: { ...menuData[editDevSite], devMenuLayout: layout } });
-                        closeDevEditor();
-                    }} />
-            )}
+            {devSite && <nav className="dev-editor-switch" aria-label="DEV 편집 대상">
+                <button type="button" aria-pressed={devView} onClick={() => { setSourceOpen(false); setSelectedSurface('menu'); }}>DEV 메뉴</button>
+                <button type="button" aria-pressed={sourceOpen && selectedSurface === 'menu'} onClick={() => { setSourceOpen(true); setSelectedSurface('menu'); }}>원본 메뉴</button>
+                <button type="button" aria-pressed={selectedSurface === 'headerActions'} onClick={() => setSelectedSurface('headerActions')}>상단 아이콘</button>
+            </nav>}
 
             {/* Role Manager Modal */}
             <RoleManager
@@ -944,13 +943,18 @@ const AdvancedMenuManagerEditor: React.FC = () => {
             />
 
             {/* --- Main Content (3-Col Layout) --- */}
-            < DndContext
+            {devView ? <DevMenuTree key={selectedSite} data={menuData} siteKey={selectedSite}
+                onUpdate={updateMenuData} openSource={id => {
+                    setSelectedIds(id ? [id] : []);
+                    setLeftPanelOpen(!id);
+                    setSourceOpen(true);
+                }} /> : <DndContext
                 sensors={sensors}
                 collisionDetection={closestCenter}
                 onDragStart={handleDragStart}
                 onDragEnd={handleDragEnd}
             >
-                <div className="flex flex-1 overflow-hidden">
+                <div className="flex flex-1 overflow-hidden" data-dev-source={devSite || undefined}>
                     {/* 1. Toolbox Panel (Left) */}
                     <ToolboxPanel
                         isOpen={leftPanelOpen}
@@ -996,7 +1000,7 @@ const AdvancedMenuManagerEditor: React.FC = () => {
                                             {menuData[editingSourceSite]?.name} 메뉴 편집 중 · 변경하면 해당 직책 메뉴에도 바로 반영됩니다.
                                         </p>
                                     )}
-                                    <div className="flex items-center rounded-lg border border-slate-700 bg-slate-950/50 p-1">
+                                    {!devSite && <div className="flex items-center rounded-lg border border-slate-700 bg-slate-950/50 p-1">
                                         <button
                                             type="button"
                                             onClick={() => setSelectedSurface('menu')}
@@ -1013,7 +1017,7 @@ const AdvancedMenuManagerEditor: React.FC = () => {
                                             <FontAwesomeIcon icon={faGrip} />
                                             상단 아이콘
                                         </button>
-                                    </div>
+                                    </div>}
                                     {selectedSurface === 'menu' && (
                                         <>
                                             <QuickAddDivider key={`${selectedSite}/${editingSourceSite}`} onAdd={handleAddDivider} />
@@ -1067,7 +1071,7 @@ const AdvancedMenuManagerEditor: React.FC = () => {
                         </div>
                     ) : null}
                 </DragOverlay>
-            </DndContext >
+            </DndContext>}
         </div >
     );
 };

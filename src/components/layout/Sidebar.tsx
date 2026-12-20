@@ -582,6 +582,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                             workspace={devWorkspace}
                             siteKey={currentSite}
                             layout={safeCurrentSiteData.devMenuLayout}
+                            colorSource={colorSource}
                             searchEnabled={safeCurrentSiteData.sidebarSearchEnabled === true}
                             items={filteredMenu}
                             menuPaths={menuPaths}

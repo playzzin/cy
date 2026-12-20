@@ -31,6 +31,16 @@ export const MenuItemSchema: z.ZodType<any> = z.lazy(() =>
 const devMenuPath = z.string().regex(/^\/(?![/\\])[^\r\n\t]*$/);
 const devMenuLayoutSchema = z.object({
     tabs: z.array(z.object({ key: z.enum(DEV_MENU_KEYS), label: z.string().trim().min(1).max(maxTabLabel) })).optional(),
+    groups: z.array(z.object({
+        key: z.string().min(1), tab: z.enum(DEV_MENU_KEYS), title: z.string().trim().min(1).max(maxScreenLabel),
+    })).optional(),
+    order: z.array(devMenuPath).optional(),
+    styles: z.array(z.object({
+        id: z.string().min(1), hide: z.boolean().optional(), icon: z.string().optional(),
+        iconColor: z.string().optional(), activeColor: z.string().optional(),
+        backgroundColor: hexColor.optional(), selectedBackgroundColor: hexColor.optional(), fontPreset: sidebarFont,
+    })).optional(),
+    quickLabel: z.string().trim().min(1).max(maxScreenLabel).optional(),
     quickPaths: z.array(devMenuPath).max(maxQuickLinks).optional(),
     screens: z.array(z.object({
         path: devMenuPath,

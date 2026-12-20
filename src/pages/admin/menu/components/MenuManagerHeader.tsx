@@ -35,7 +35,7 @@ interface MenuManagerHeaderProps {
     onUpdateMenuData: (newData: SiteDataType) => void;
     onOpenSiteManager: () => void;
     onOpenRoleManager: () => void;
-    onEditDevMenu?: () => void;
+    compact?: boolean;
 }
 
 interface SortableTabProps {
@@ -101,7 +101,7 @@ const SortablePill = ({ id, label, isActive, onClick, color = 'bg-slate-700' }: 
             {...attributes}
             {...listeners}
             onClick={onClick}
-            className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-2 border
+            className={`shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-2 border
                 ${isActive
                     ? 'bg-blue-600 text-white border-blue-400 shadow-md shadow-blue-900/50'
                     : 'bg-slate-800 text-slate-400 border-slate-700 hover:bg-slate-700 hover:text-slate-200'
@@ -119,8 +119,9 @@ const MenuManagerHeader: React.FC<MenuManagerHeaderProps> = ({
     onUpdateMenuData,
     onOpenSiteManager,
     onOpenRoleManager,
-    onEditDevMenu
+    compact
 }) => {
+    const [showSettings, setShowSettings] = React.useState(false);
     const sensors = useSensors(
         useSensor(PointerSensor, {
             activationConstraint: {
@@ -134,7 +135,7 @@ const MenuManagerHeader: React.FC<MenuManagerHeaderProps> = ({
 
     // Prepare Lists
     const sites = Object.keys(menuData)
-        .filter(key => !key.startsWith('pos_'))
+        .filter(key => !key.startsWith('pos_') && !['createdAt', 'updatedAt'].includes(key))
         .sort((a, b) => (menuData[a].order ?? 999) - (menuData[b].order ?? 999))
         .map(key => ({ id: key, name: menuData[key].name }));
 
@@ -258,15 +259,16 @@ const MenuManagerHeader: React.FC<MenuManagerHeaderProps> = ({
                     <FontAwesomeIcon icon={faCog} />
                 </button>
             </div>
+            {compact && <button type="button" className="dev-editor-settings" aria-expanded={showSettings}
+                onClick={() => setShowSettings(open => !open)}>
+                메뉴 서식 · 직책 연결 · 검색 설정 {showSettings ? '접기 ▴' : '펼치기 ▾'}
+            </button>}
+            {(!compact || showSettings) && <>
             {menuData[selectedSite] && <SidebarAppearanceToolbar key={selectedSite} site={menuData[selectedSite]}
                 teamMenu={isTeamLeaderMenuSite(menuData, selectedSite)}
                 onChange={site => onUpdateMenuData({ ...menuData, [selectedSite]: site })} />}
             {isDevPositionSite(menuData, selectedSite) && (
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-700 bg-slate-800 px-4 py-3">
-                    {onEditDevMenu && <button type="button" onClick={onEditDevMenu}
-                        className="rounded-lg border border-teal-400 bg-teal-800 px-4 py-2 text-sm font-bold text-white hover:bg-teal-700">
-                        DEV 메뉴 편집
-                    </button>}
                     <div>
                         <div className="text-sm font-bold text-slate-100">직책별 메뉴 연결</div>
                     </div>
@@ -309,6 +311,7 @@ const MenuManagerHeader: React.FC<MenuManagerHeaderProps> = ({
                     </button>
                 </div>
             )}
+            </>}
         </div>
     );
 };

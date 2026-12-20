@@ -6,6 +6,7 @@ import { isMenuDivider } from '../../utils/menuDivider';
 import type { DevMenuTab } from './devMenuNavigation';
 
 interface MenuSource {
+    itemId?: string;
     site: string;
     role: string;
     title: string;
@@ -109,7 +110,7 @@ export function buildDevMenuCatalog(items: MenuItem[], legacyPaths: Record<strin
             const entry = byPath.get(path)!;
             const label = trail.join(' › ');
             if (!entry.sources.some(s => s.site === site && s.trail === label)) {
-                entry.sources.push({ site, role: roles.get(site)!, title, trail: label });
+                entry.sources.push({ itemId: item.id, site, role: roles.get(site)!, title, trail: label });
             }
         }
     };
@@ -117,18 +118,37 @@ export function buildDevMenuCatalog(items: MenuItem[], legacyPaths: Record<strin
     return { roles, entries: Array.from(byPath.values()) };
 }
 
+// A group's original key survives renames and moves, including for future links.
+export function resolveDevGroups(layout?: DevMenuLayout) {
+    const defaults = DEV_MENU_KEYS.flatMap(tab => devMenuGroups[tab].map(key => ({ key, tab, title: key })));
+    const remaining = new Map(defaults.map(g => [g.key, g]));
+    const seen = new Set<string>();
+    const groups = (layout?.groups ?? []).filter(g => {
+        if (seen.has(g.key)) return false;
+        seen.add(g.key);
+        return remaining.delete(g.key) || g.key.startsWith('custom:');
+    });
+    return [...groups, ...Array.from(remaining.values())];
+}
+
 // Stored paths are references only. Always start with the current, permission-filtered catalog.
-export function arrangeDevMenu(entries: DevMenuEntry[], layout?: DevMenuLayout) {
+export function arrangeDevMenu(entries: DevMenuEntry[], layout?: DevMenuLayout, editing = false) {
+    const groups = new Map(resolveDevGroups(layout).map(g => [g.key, g]));
+    const hidden = new Set(editing ? [] : layout?.styles?.filter(s => s.hide).map(s => s.id));
     const overrides = new Map(layout?.screens?.map(screen => [screen.path, screen]));
     const screens = entries.map(entry => {
         const override = overrides.get(entry.path);
-        if (!override) return entry;
-        const group = override.group;
-        const tab = group && DEV_MENU_KEYS.find(key => devMenuGroups[key].includes(group));
-        return { ...entry, customTitle: override.title, ...(tab && group ? { tab, group } : {}) };
-    });
+        const group = groups.get(override?.group ?? '') ?? groups.get(entry.group);
+        if (!group && !override) return entry;
+        return { ...entry, ...(override?.title ? { customTitle: override.title } : {}),
+            ...(group ? { tab: group.tab, group: group.key } : {}) };
+    }).filter(e => !hidden.has('tab:' + e.tab) && !hidden.has('group:' + e.group) && !hidden.has('screen:' + e.path));
+    if (layout?.order?.length) {
+        const order = new Map(layout.order.map((path, index) => [path, index]));
+        screens.sort((a, b) => (order.get(a.path) ?? Infinity) - (order.get(b.path) ?? Infinity));
+    }
     const available = new Map(screens.map(entry => [entry.path, entry]));
-    const quick = Array.from(new Set(layout?.quickPaths ?? defaultQuickPaths))
+    const quick = hidden.has('quick') ? [] : Array.from(new Set(layout?.quickPaths ?? defaultQuickPaths))
         .map(path => available.get(path)).filter((entry): entry is DevMenuEntry => Boolean(entry)).slice(0, maxQuickLinks);
     return { screens, quick };
 }
