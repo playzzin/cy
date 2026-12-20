@@ -49,6 +49,38 @@ const app = (props: Partial<React.ComponentProps<typeof Sidebar>> = {}) => (
 );
 const searchFor = (value: string) => fireEvent.change(screen.getByRole('searchbox', { name: '메뉴 검색' }), { target: { value } });
 
+it('2단 메뉴는 권한 필터를 적용한 그룹만 보여주고 검색 후 같은 그룹에 돌아온다', () => {
+    const navigateMenuPath = jest.fn();
+    const data: SiteData = { ...site, sidebarTheme: 'two-column', menu: [
+        ...menu, { id: 'settings', text: '기타', sub: [{ text: '기타 화면', path: '/other' }] },
+    ] };
+    const view = render(app({ currentSiteData: data, navigateMenuPath }));
+    const panel = screen.getByRole('region', { name: '현장 관리 하위 메뉴' });
+    expect(within(panel).queryByText('급여 숨김')).toBeNull();
+    expect(within(panel).queryByText('급여 관리자 전용')).toBeNull();
+    fireEvent.click(within(panel).getByRole('link', { name: '급여 관리' }));
+    expect(navigateMenuPath).toHaveBeenCalledWith('/payroll?tab=monthly');
+    fireEvent.click(screen.getByRole('button', { name: '기타' }));
+    expect(defaults.toggleSubmenu).toHaveBeenCalledWith('settings');
+    view.rerender(app({ currentSiteData: data, activeMenuItems: { settings: true } }));
+    expect(screen.getByRole('link', { name: '기타 화면' })).toBeInTheDocument();
+    searchFor('급여');
+    expect(screen.queryByText('기타 화면')).toBeNull();
+    expect(screen.queryByText('급여 숨김')).toBeNull();
+    searchFor('');
+    expect(screen.getByRole('region', { name: '기타 하위 메뉴' })).toBeInTheDocument();
+});
+
+it('모바일 아이콘 레일은 선택한 그룹을 옆으로 열고 확장 레일은 이름을 펼친다', () => {
+    const props = { isMobile: true, mobileOpen: true, activeMenuItems: { reports: true } };
+    const view = render(app({ ...props, currentSiteData: { ...site, sidebarTheme: 'icon-rail' } }));
+    expect(screen.getByRole('region', { name: '현장 관리 하위 메뉴' })).toBeInTheDocument();
+    view.rerender(app({ ...props, currentSiteData: { ...site, sidebarTheme: 'expanding-rail' } }));
+    fireEvent.click(screen.getByRole('button', { name: '현장 관리' }));
+    expect(screen.getByRole('button', { name: '보고서' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '메뉴 이름 펼치기' })).toBeNull();
+});
+
 it('DEV 홈과 사이드바는 통합 메뉴에 저장된 빠른 실행 아이콘을 함께 갱신한다', async () => {
     const host = document.createElement('div');
     const path = '/payroll/workbook-ledger';

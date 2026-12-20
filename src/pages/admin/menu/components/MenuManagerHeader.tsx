@@ -26,6 +26,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { SiteDataType } from '../../../../types/menu';
 import { isDevPositionSite, isTeamLeaderMenuSite } from '../../../../utils/linkedPositionMenus';
 import SidebarAppearanceToolbar from './SidebarAppearanceToolbar';
+import SidebarThemePicker from './SidebarThemePicker';
 import LinkedPositionSettings from './LinkedPositionSettings';
 
 interface MenuManagerHeaderProps {
@@ -258,6 +259,9 @@ const MenuManagerHeader: React.FC<MenuManagerHeaderProps> = ({
                 >
                     <FontAwesomeIcon icon={faCog} />
                 </button>
+                {menuData[selectedSite] && <SidebarThemePicker key={selectedSite}
+                    siteKey={selectedSite} data={menuData}
+                    onChange={site => onUpdateMenuData({ ...menuData, [selectedSite]: site })} />}
             </div>
             {compact && <button type="button" className="dev-editor-settings" aria-expanded={showSettings}
                 onClick={() => setShowSettings(open => !open)}>
