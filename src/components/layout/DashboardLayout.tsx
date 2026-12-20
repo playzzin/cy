@@ -38,6 +38,7 @@ import { getPositionMenuView, isDevPositionSite, isTeamLeaderMenuSite } from '..
 import { getSidebarSide } from '../../utils/sidebarSide';
 import { getDevPreviewSession, isDevPreviewFrame } from '../../utils/devPreviewRuntime';
 import DevUserPreview from '../developer/DevUserPreview';
+import { readDevMenuTab } from '../developer/devMenuNavigation';
 import DevPreviewRouteGuard from '../developer/DevPreviewRouteGuard';
 import { useRestrictedTeamWorkflow } from '../../routes/TeamWorkflowGate';
 import { filterTeamWorkflowMenu } from '../../utils/teamWorkflowPolicy';
@@ -88,6 +89,7 @@ const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) =>
     const [canPreviewUsers, setCanPreviewUsers] = useState(false);
     const [ownPositionId, setOwnPositionId] = useState<string>();
     const [userPreview, setUserPreview] = useState<{ positionId: string; path: string } | null>(null);
+    const [devMenuHost, setDevMenuHost] = useState<HTMLDivElement | null>(null);
 
     const autoAppliedPositionForUserRef = useRef('');
 
@@ -509,6 +511,8 @@ const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) =>
         ? (siteData[effectiveSite] || siteData[fallbackSite] || null)
         : null;
     const restrictedTeam = useRestrictedTeamWorkflow();
+    const devMenuEnabled = !isSiteLayerMode && !restrictedTeam && !isDevPreviewFrame && isDevPositionSite(siteData, effectiveSite);
+    const devMenuTab = devMenuEnabled ? readDevMenuTab(location.pathname, location.search) : null;
     const teamMenuSite = [positionSite, effectiveSite].find(key => key && isTeamLeaderMenuSite(siteData, key));
     const isTeamPresentation = !isSiteLayerMode && !userPreview && (restrictedTeam || Boolean(teamMenuSite));
     const ownSite = ownPositionId && getPositionSiteKey(ownPositionId);
@@ -850,6 +854,11 @@ const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) =>
                         siteData={siteData}
                         side={sidebarSide}
                         currentSite={effectiveSite}
+                        devWorkspace={devMenuEnabled ? {
+                            tab: devMenuTab,
+                            host: devMenuHost,
+                            onPreview: canPreviewUsers ? openUserPreview : undefined,
+                        } : undefined}
                         currentSiteData={currentSiteData}
                         closeAll={closeAll}
                         activeMenuItems={activeMenuItems}
@@ -895,7 +904,7 @@ const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) =>
                     <RuntimeErrorBoundary
                         resetKeys={[location.pathname]}
                     >
-                        {routedContent}
+                        {devMenuTab ? <div ref={setDevMenuHost} /> : routedContent}
                     </RuntimeErrorBoundary>
                 </main>
             </div>

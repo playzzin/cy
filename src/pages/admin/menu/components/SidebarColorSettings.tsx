@@ -1,7 +1,6 @@
 import React from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faChartPie } from '@fortawesome/free-solid-svg-icons';
-import { resolveIcon } from '../../../../constants/iconMap';
+import { resolveMenuIcon } from '../../../../constants/menuIconCatalog';
 import type { MenuItem } from '../../../../types/menu';
 import { isMenuDivider } from '../../../../utils/menuDivider';
 import { DEFAULT_SIDEBAR_ACCENT, DEFAULT_SIDEBAR_BACKGROUND, sidebarColors, sidebarRowStyle, SidebarColorSource } from '../../../../utils/sidebarColors';
@@ -96,7 +95,7 @@ export default function SidebarColorSettings({ items, source, onChange }: Props)
             {['일반', '롤오버', ...(item.sub?.length ? [] : ['현재 페이지'])].map((label, index) => <div key={label}
                 className={`flex items-center gap-2 rounded py-2 pl-3 pr-2 text-sm text-slate-100 ${index === 1 ? 'sidebar-rollover-preview' : ''}`}
                 style={sidebarRowStyle(colors, index === 2)}>
-                <FontAwesomeIcon icon={resolveIcon(item.icon, faChartPie)} style={{ color: index ? colors.active : colors.icon }} />
+                <FontAwesomeIcon icon={resolveMenuIcon(item.icon)} style={{ color: index ? colors.active : colors.icon }} />
                 <span className="min-w-0 flex-1 truncate">{item.text}</span><small>{label}</small>
             </div>)}
         </div>}

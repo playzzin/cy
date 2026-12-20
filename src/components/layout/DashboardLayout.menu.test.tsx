@@ -20,7 +20,7 @@ jest.mock('../../constants/messages', () => ({ MessageManager: { setContext: jes
 jest.mock('../../utils/devAdminSession', () => ({ isDevAdminSessionEnabled: () => false }));
 jest.mock('./Header', () => ({ toggleSidebar, canPreviewUsers, changePosition }: any) => <header><button onClick={toggleSidebar}>메뉴 토글</button>{canPreviewUsers && <><button onClick={() => changePosition('leader')}>상단 팀장 시점</button><button onClick={() => changePosition('ceo')}>상단 CEO 선택</button><button onClick={() => changePosition('full')}>상단 전체 메뉴 선택</button></>}</header>);
 jest.mock('../developer/DevUserPreview', () => ({ positionId, onExit, onPosition }: any) => <section aria-label="사용자 시점 확인"><span>{positionId}</span><button onClick={() => onPosition('worker')}>작업자 시점</button><button onClick={onExit}>내 화면으로 복귀</button></section>);
-jest.mock('./Sidebar', () => ({ side, closeAll }: any) => <nav data-testid="sidebar" data-side={side}><button onClick={closeAll}>메뉴 닫기</button></nav>);
+jest.mock('./Sidebar', () => ({ side, closeAll, devWorkspace }: any) => <nav data-testid="sidebar" data-side={side} data-dev={Boolean(devWorkspace)}><button onClick={closeAll}>메뉴 닫기</button></nav>);
 jest.mock('./LayoutBottomPanel', () => () => null);
 jest.mock('./AdminPanel', () => () => null);
 jest.mock('../../services/menuServiceV11', () => ({
@@ -117,9 +117,11 @@ it('로그인 계정이 바뀌면 이전 계정의 수동 dev 선택을 초기�
     localStorage.setItem(getMenuModeStorageKey('cy_position_manual', 'admin-account'), 'true');
     const view = render(app());
     await waitFor(() => expect(screen.getByTestId('menu-mode').textContent).toBe('pos_dev'));
+    expect(screen.getByTestId('sidebar')).toHaveAttribute('data-dev', 'true');
     (useAuth as jest.Mock).mockReturnValue({ currentUser: { uid: 'leader-account' } });
     view.rerender(app());
     await waitFor(() => expect(screen.getByTestId('menu-mode').textContent).toBe('pos_leader'));
+    expect(screen.getByTestId('sidebar')).toHaveAttribute('data-dev', 'false');
 });
 
 it.each(['DEV', 'CEO'])('%s 상단 직책모드에서 사용자 화면만 표시하고 복귀하면 기존 메뉴를 복원한다', async position => {
@@ -133,7 +135,7 @@ it.each(['DEV', 'CEO'])('%s 상단 직책모드에서 사용자 화면만 표시
     expect(document.documentElement).not.toHaveAttribute('data-team-typography');
     fireEvent.click(screen.getByRole('button', { name: '내 화면으로 복귀' }));
     await waitFor(() => expect(screen.getByTestId('menu-mode')).toHaveTextContent('pos_' + position.toLowerCase()));
-    expect(screen.getByTestId('sidebar')).toBeInTheDocument();
+    expect(screen.getByTestId('sidebar')).toHaveAttribute('data-dev', String(position === 'DEV'));
 });
 
 it('CEO가 자신의 직책을 선택하면 미리보기를 열지 않는다', async () => {

@@ -4,21 +4,28 @@ import { SortableContext, verticalListSortingStrategy, useSortable } from '@dnd-
 import { CSS } from '@dnd-kit/utilities';
 import { MenuItem } from '../../../../services/menuServiceV11';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faFolder, faLink, faGripVertical, faEye, faEyeSlash, faArrowRight, faArrowLeft, faChartPie, faTrash } from '@fortawesome/free-solid-svg-icons';
-import { resolveIcon } from '../../../../constants/iconMap';
+import { faFolder, faLink, faGripVertical, faEye, faEyeSlash, faArrowRight, faArrowLeft, faTrash } from '@fortawesome/free-solid-svg-icons';
+import { resolveMenuIcon } from '../../../../constants/menuIconCatalog';
 import { getDividerAppearance, isMenuDivider } from '../../../../utils/menuDivider';
 import { getLinkedMenuRef, isLinkedMenuContainer } from '../../../../utils/linkedPositionMenus';
 import { sidebarRowStyle, sidebarColors, SidebarColorSource } from '../../../../utils/sidebarColors';
 import { useSidebarFonts } from '../../../../hooks/useSidebarFonts';
 
-// --- Recursive Sortable Item ---
+interface TreeOptions {
+    expanded: (item: MenuItem) => boolean;
+    toggle: (item: MenuItem) => void;
+    action: (item: MenuItem) => React.ReactNode;
+    canDrag: (item: MenuItem) => boolean;
+    canHide: (item: MenuItem) => boolean;
+}
 interface SortableItemProps {
     colorSource?: SidebarColorSource;
     item: MenuItem;
     depth: number;
     onSelect: (id: string, multiSelect?: boolean) => void;
     selectedIds: string[];
-    onDelete: (id: string) => void;
+    options?: TreeOptions;
+    onDelete?: (id: string) => void;
     onIndent?: (id: string) => void;
     onOutdent?: (id: string) => void;
     onToggleVisibility?: (id: string) => void;
@@ -28,10 +35,15 @@ interface SortableItemProps {
     isFirst: boolean;
 }
 
-const SortableMenuNode: React.FC<SortableItemProps> = ({ item, colorSource, depth, onSelect, selectedIds, onDelete, onIndent, onOutdent, onToggleVisibility, isSourceRoot, isMultiSelectMode, index, isFirst }) => {
+const SortableMenuNode: React.FC<SortableItemProps> = ({ item, colorSource, depth, onSelect, selectedIds, options, onDelete, onIndent, onOutdent, onToggleVisibility, isSourceRoot, isMultiSelectMode, index, isFirst }) => {
     const isLinkedContainer = isLinkedMenuContainer(item.id);
+    const draggable = !isLinkedContainer && (!options || options.canDrag(item));
+    const expanded = !options || options.expanded(item);
     const isLinkedGroup = isLinkedContainer && Boolean(getLinkedMenuRef(item.id));
-    const [groupOpen, setGroupOpen] = React.useState(false);
+    const [groupOpen, setGroupOpen] = React.useState(() => {
+        const linked = getLinkedMenuRef(item.id);
+        return isLinkedGroup && selectedIds.some(id => getLinkedMenuRef(id)?.siteKey === linked?.siteKey);
+    });
     const {
         attributes,
         listeners,
@@ -39,31 +51,27 @@ const SortableMenuNode: React.FC<SortableItemProps> = ({ item, colorSource, dept
         transform,
         transition,
         isDragging,
-    } = useSortable({ id: item.id || item.text, data: { ...item, depth }, disabled: { draggable: isLinkedContainer } });
+    } = useSortable({ id: item.id || item.text, data: { ...item, depth }, disabled: { draggable: !draggable } });
 
     const [isHovered, setIsHovered] = React.useState(false);
 
     const style = {
         transform: CSS.Transform.toString(transform),
         transition,
-        marginLeft: `${depth * 20}px`,
+        marginLeft: options ? 0 : `${depth * 20}px`,
         zIndex: isDragging ? 999 : 'auto',
         opacity: isDragging ? 0.5 : 1,
     };
 
-    // Icon Resolution
-    // Use resolveIcon for safe lookup
-    // Default to faFolder (if folder) or faLink (if leaf) if resolve fails/returns default
-    const resolved = resolveIcon(item.icon);
-    const IconComponent = resolved !== faChartPie ? resolved : (item.sub ? faFolder : faLink);
+    const IconComponent = resolveMenuIcon(item.icon, item.sub ? faFolder : faLink);
 
     const isSelected = selectedIds.includes(item.id || '');
     const isDivider = isMenuDivider(item);
     const divider = getDividerAppearance(item);
     const rowRef = React.useRef<HTMLDivElement | null>(null);
     React.useEffect(() => {
-        if (isDivider && isSelected) rowRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
-    }, [isDivider, isSelected]);
+        if ((isDivider || !options) && isSelected) rowRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    }, [isDivider, isSelected, options]);
 
     const colors = sidebarColors(item, colorSource?.(item.id));
     const activeColor = colors.active;
@@ -95,6 +103,7 @@ const SortableMenuNode: React.FC<SortableItemProps> = ({ item, colorSource, dept
                     borderWidth: '1px',
                     ...(isDivider ? { paddingTop: divider.gap, paddingBottom: divider.gap } : {}),
                 }}
+                data-tree-id={options && item.id}
                 data-menu-kind={isDivider ? 'divider' : 'menu'}
                 className={`group relative flex items-center gap-3 p-2 rounded-md mb-1 transition-all duration-200 ${colorSource && !isDivider ? 'sidebar-interactive-row' : ''}
                     ${isSelected ? 'font-bold' : 'text-gray-300'}
@@ -108,7 +117,7 @@ const SortableMenuNode: React.FC<SortableItemProps> = ({ item, colorSource, dept
                 onMouseLeave={() => setIsHovered(false)}
             >
                 {/* Drag Handle */}
-                {!isLinkedContainer && <div {...attributes} {...listeners} aria-label={isDivider ? '구분선 순서 이동' : `${item.text} 순서 이동`} className="cursor-grab opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 text-gray-500 hover:text-white transition-opacity p-1 min-w-[20px]">
+                {draggable && <div {...attributes} {...listeners} aria-label={isDivider ? '구분선 순서 이동' : `${item.text} 순서 이동`} className="cursor-grab opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 text-gray-500 hover:text-white transition-opacity p-1 min-w-[20px]">
                     <FontAwesomeIcon icon={faGripVertical} />
                 </div>}
 
@@ -122,6 +131,9 @@ const SortableMenuNode: React.FC<SortableItemProps> = ({ item, colorSource, dept
                         className="w-4 h-4 rounded border-gray-600 text-blue-500 focus:ring-blue-500 bg-gray-700 cursor-pointer"
                     />
                 </div>}
+                {options && Boolean(item.sub?.length) && <button type="button" aria-expanded={expanded}
+                    aria-label={item.text + (expanded ? ' 접기' : ' 펼치기')} className="tree-expand"
+                    onClick={e => { e.stopPropagation(); options.toggle(item); }}>{expanded ? '▾' : '▸'}</button>}
                 {isLinkedGroup && <button type="button" aria-expanded={groupOpen} aria-label={`${item.text} 연결 메뉴 ${groupOpen ? '접기' : '펼치기'}`} className="rounded px-2 py-1 text-blue-300">{groupOpen ? '▾' : '▸'}</button>}
 
                 {isDivider ? (
@@ -155,7 +167,7 @@ const SortableMenuNode: React.FC<SortableItemProps> = ({ item, colorSource, dept
                 )}
 
                 {/* Indent/Outdent Actions (Hover) */}
-                {!isLinkedContainer && <div className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 flex items-center gap-1 mr-2 transition-opacity">
+                {!isLinkedContainer && (onIndent || onOutdent) && <div className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 flex items-center gap-1 mr-2 transition-opacity">
                     {onOutdent && depth > 0 && !isSourceRoot && (
                         <button
                             title="상위로 이동 (Outdent)"
@@ -184,6 +196,7 @@ const SortableMenuNode: React.FC<SortableItemProps> = ({ item, colorSource, dept
 
                 {/* Quick Actions (Hover) */}
                 {!isLinkedContainer && <div className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 flex items-center gap-2 mr-2 bg-gray-900/90 rounded-lg px-2 py-1 backdrop-blur-sm shadow-md transition-all z-10">
+                    {options?.action(item)}
                     {/* Preview Button */}
                     {!isDivider && item.path && (
                         <button
@@ -198,7 +211,7 @@ const SortableMenuNode: React.FC<SortableItemProps> = ({ item, colorSource, dept
                         </button>
                     )}
 
-                    {!isDivider && onToggleVisibility && <button
+                    {!isDivider && onToggleVisibility && (!options || options.canHide(item)) && <button
                         type="button" title={item.hide ? '숨겨짐 (클릭하여 표시)' : '표시됨 (클릭하여 숨기기)'}
                         aria-label={item.text + (item.hide ? ' 표시하기' : ' 숨기기')}
                         className="p-1.5 rounded hover:bg-gray-700 text-gray-300"
@@ -206,6 +219,7 @@ const SortableMenuNode: React.FC<SortableItemProps> = ({ item, colorSource, dept
                         <FontAwesomeIcon icon={item.hide ? faEyeSlash : faEye} size="xs" />
                     </button>}
 
+                    {onDelete && <>
                     <div className="w-px h-3 bg-gray-700 mx-1"></div>
 
                     {/* Delete Button */}
@@ -219,11 +233,12 @@ const SortableMenuNode: React.FC<SortableItemProps> = ({ item, colorSource, dept
                     >
                         <FontAwesomeIcon icon={faTrash} size="xs" />
                     </button>
+                    </>}
                 </div>}
             </div>
 
             {/* Recursive Children Rendering */}
-            {!isDivider && (!isLinkedGroup || groupOpen) && item.sub && item.sub.length > 0 && (
+            {!isDivider && expanded && (!isLinkedGroup || groupOpen) && item.sub && item.sub.length > 0 && (
                 <div className="ml-4 border-l-2 border-gray-800 pl-2 mt-1">
                     <SortableContext items={item.sub.map(c => typeof c === 'string' ? c : (c.id || c.text))} strategy={verticalListSortingStrategy}>
                         {item.sub.map((child, idx) => {
@@ -237,6 +252,7 @@ const SortableMenuNode: React.FC<SortableItemProps> = ({ item, colorSource, dept
                                     depth={depth + 1}
                                     onSelect={onSelect}
                                     selectedIds={selectedIds}
+                                    options={options}
                                     onDelete={onDelete}
                                     onIndent={onIndent}
                                     onOutdent={onOutdent}
@@ -262,10 +278,11 @@ interface SortableTreeCanvasProps {
     emptyMessage?: string;
     emptyHint?: React.ReactNode;
     items: MenuItem[]; // Enforce strict type
-    onItemsChange: (items: MenuItem[]) => void;
+    onItemsChange?: (items: MenuItem[]) => void;
     selectedIds: string[];
     onSelect: (id: string, multiSelect?: boolean) => void;
-    onDelete: (id: string) => void;
+    options?: TreeOptions;
+    onDelete?: (id: string) => void;
     onIndent?: (id: string) => void;
     onOutdent?: (id: string) => void;
     onToggleVisibility?: (id: string) => void;
@@ -273,7 +290,7 @@ interface SortableTreeCanvasProps {
     headerActions?: React.ReactNode;
 }
 
-const SortableTreeCanvas: React.FC<SortableTreeCanvasProps> = ({ siteId, colorSource, title, emptyMessage, emptyHint, items, onItemsChange, selectedIds, onSelect, onDelete, onIndent, onOutdent, onToggleVisibility, isMultiSelectMode, headerActions }) => {
+const SortableTreeCanvas: React.FC<SortableTreeCanvasProps> = ({ siteId, colorSource, title, emptyMessage, emptyHint, items, onItemsChange, selectedIds, onSelect, options, onDelete, onIndent, onOutdent, onToggleVisibility, isMultiSelectMode, headerActions }) => {
     // Flatten items to get list of IDs for SortableContext (only top level here, children handled recursively)
     const topLevelIds = items.map(i => i.id || i.text);
     useSidebarFonts(items, colorSource);
@@ -311,6 +328,7 @@ const SortableTreeCanvas: React.FC<SortableTreeCanvasProps> = ({ siteId, colorSo
                                 depth={0}
                                 onSelect={onSelect}
                                 selectedIds={selectedIds}
+                                options={options}
                                 onDelete={onDelete}
                                 onIndent={onIndent}
                                 onOutdent={onOutdent}
