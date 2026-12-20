@@ -726,9 +726,11 @@ const DailyReportGridInput: React.FC = () => {
     const [scheduleSnapshot, setScheduleSnapshot] = useState<Ledger[]>([]);
     const [kakaoSnapshot, setKakaoSnapshot] = useState<Ledger[]>([]);
     const [loadErrorMessage, setLoadErrorMessage] = useState('');
+    const [reloadCount, setReloadCount] = useState(0);
     const masterDataRef = useRef<DailyReportMasterData>({ sites: [], teams: [], companies: [], workers: [] });
     const reportLoadRequestIdRef = useRef(0);
     const loadedGridRef = useRef<{ date: string; snapshot: string } | null>(null);
+    const gridReady = !fetching && !loadErrorMessage && loadedGridRef.current?.date === date;
     const loadGrid = useCallback((targetDate: string, rows: Ledger[]) => {
         // Handsontable can mutate the row objects while editing.
         loadedGridRef.current = { date: targetDate, snapshot: JSON.stringify(rows) };
@@ -811,7 +813,7 @@ const DailyReportGridInput: React.FC = () => {
         const nextDate = normalizeDateInputParam(value);
         if (!nextDate || nextDate === date) return;
         const loaded = loadedGridRef.current;
-        if (loaded && loaded.snapshot !== JSON.stringify(ledgers)
+        if (loaded?.date === date && loaded.snapshot !== JSON.stringify(ledgers)
             && !window.confirm('저장하지 않은 변경 내용이 사라집니다. 날짜를 바꿀까요?')) return;
 
         setDate(nextDate);
@@ -1120,7 +1122,7 @@ const DailyReportGridInput: React.FC = () => {
         return () => {
             cancelled = true;
         };
-    }, [date, fetchMasterData, fetchReportsForDate, loadGrid, loadTempData]);
+    }, [date, fetchMasterData, fetchReportsForDate, loadGrid, loadTempData, reloadCount]);
 
     useEffect(() => {
         const onMasterDataChanged = (event: Event) => {
@@ -2083,7 +2085,7 @@ const DailyReportGridInput: React.FC = () => {
     }, []);
 
     const handleSaveAll = async () => {
-        if (loading) return;
+        if (loading || !gridReady) return;
         if (validationSummary.missingSites > 0) { Swal.fire('Warning', '현장이 선택되지 않은 장부가 있습니다.', 'warning'); return; }
         setLoading(true);
         try {
@@ -2592,6 +2594,7 @@ const DailyReportGridInput: React.FC = () => {
             {loadErrorMessage && (
                 <div className="border-b border-red-200 bg-red-50 px-6 py-3 text-sm font-bold text-red-700">
                     {loadErrorMessage}
+                    <button type="button" className="ml-2 underline" onClick={() => setReloadCount(value => value + 1)}>다시 조회</button>
                 </div>
             )}
 
@@ -2638,25 +2641,25 @@ const DailyReportGridInput: React.FC = () => {
                             )}
                         </div>
                     </div>
-                    <div className="flex flex-wrap gap-2">
+                    <fieldset disabled={loading || !gridReady} className="flex min-w-0 flex-wrap gap-2 disabled:opacity-60">
                         <button onClick={handleScheduleAnalyzeClick} disabled={loading || fetching} className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed flex items-center gap-2 shadow-sm transition-colors font-bold"><FontAwesomeIcon icon={faCalendarAlt} /> 일정 분석</button>
                         <button onClick={handleKakaoAnalyzeClick} className="px-4 py-2 bg-yellow-400 text-slate-900 rounded-lg hover:bg-yellow-500 flex items-center gap-2 shadow-sm transition-colors font-bold"><FontAwesomeIcon icon={faComment} /> 카톡 분석</button>
                         <button onClick={addLedger} className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 flex items-center gap-2 shadow-sm transition-colors"><FontAwesomeIcon icon={faPlus} /> 장부 추가</button>
                         <button onClick={removeLastLedger} className="px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 flex items-center gap-2 shadow-sm transition-colors"><FontAwesomeIcon icon={faMinus} /> 장부 삭제</button>
                         <button onClick={handleReset} className="px-4 py-2 bg-slate-600 text-white rounded-lg hover:bg-slate-700 flex items-center gap-2 shadow-sm transition-colors" title="초기화"><FontAwesomeIcon icon={faEraser} /> 초기화</button>
-                        <button onClick={handleSaveAll} disabled={loading} className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 flex items-center gap-2 shadow-sm transition-colors"><FontAwesomeIcon icon={faSave} className={loading ? "animate-spin" : ""} />{loading ? '저장 중...' : '전체 저장'}</button>
-                    </div>
+                        <button onClick={handleSaveAll} disabled={loading || !gridReady} className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-400 flex items-center gap-2 shadow-sm transition-colors"><FontAwesomeIcon icon={faSave} className={loading ? "animate-spin" : ""} />{loading ? '저장 중...' : '전체 저장'}</button>
+                    </fieldset>
                 </div>
             </div>
 
-            {hasTempData && (
+            {gridReady && hasTempData && (
                 <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-4 mx-6 flex items-center justify-between mt-4">
                     <div className="flex items-center gap-2"><FontAwesomeIcon icon={faFloppyDisk} className="text-blue-600" /><span className="text-blue-800 font-medium text-sm">임시 저장된 데이터를 불러왔습니다.</span></div>
                     <button onClick={handleDeleteTempData} className="text-xs text-red-500 hover:text-red-700 underline">임시데이터 삭제</button>
                 </div>
             )}
 
-            {reviewCandidates.length > 0 && (
+            {gridReady && reviewCandidates.length > 0 && (
                 <div className="mx-6 mt-4 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
                     <div className="flex flex-col gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
                         <div>
@@ -2752,7 +2755,8 @@ const DailyReportGridInput: React.FC = () => {
 
             <div className="flex-1 overflow-y-auto p-6">
                 <div className="flex flex-wrap gap-4 items-start content-start">
-                    {ledgers.map((ledger, index) => (
+                    {fetching && <p role="status" className="w-full py-10 text-center text-slate-500">일보를 불러오는 중입니다.</p>}
+                    {gridReady && ledgers.map((ledger, index) => (
                         <DailyReportTable
                             key={ledger.id}
                             ledger={ledger}
@@ -2768,7 +2772,7 @@ const DailyReportGridInput: React.FC = () => {
                             onAddRow={addRowToLedger}
                         />
                     ))}
-                    {ledgers.length === 0 && (
+                    {gridReady && ledgers.length === 0 && (
                         <div className="w-full text-center py-20 text-slate-400 border-2 border-dashed border-slate-300 rounded-xl">
                             <p className="text-xl mb-4">작성된 장부가 없습니다.</p>
                             <button onClick={addLedger} className="px-4 py-2 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 text-slate-600">+ 새 장부 추가하기</button>
