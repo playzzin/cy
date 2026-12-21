@@ -8,6 +8,7 @@ import OrganizationOverview from './OrganizationOverview';
 import { organizationTeamColor } from './OrganizationOverviewDiagram';
 import './CheongyeonOrgChartPage.css';
 
+import { useFlowView } from './flow/useFlowView';
 const number = (value: number) => value.toLocaleString('ko-KR');
 const Avatar: React.FC<{ worker: Worker }> = ({ worker }) => {
     const [failed, setFailed] = useState(false);
@@ -55,6 +56,7 @@ const CheongyeonOrgChartPage: React.FC = () => {
     const memberCount = teams.reduce((sum, team) => sum + team.members.length, 0) + (company?.unassigned.length || 0);
     const siteCount = new Set(teams.flatMap(team => team.sites.filter(site => site.site).map(site => site.key))).size;
     const attentionCount = teams.filter(team => team.issues.length).length;
+    const flow = useFlowView({ company, loading, refresh, siteError, error });
 
     useEffect(() => {
         document.body.classList.add('cy-organization-theme');
@@ -128,6 +130,7 @@ const CheongyeonOrgChartPage: React.FC = () => {
     if (!data && loading) return <div className="cy-org cy-org-loading" role="status"><FontAwesomeIcon icon={faSitemap} /><h1>조직도를 불러오고 있습니다</h1><p>회사·팀·구성원·현장 정보를 연결하는 중입니다.</p></div>;
     if (!data && error) return <div className="cy-org cy-org-loading"><FontAwesomeIcon icon={faCircleExclamation} /><h1>조직도를 불러오지 못했습니다</h1><p role="alert">{error}</p><button className="cy-org-button is-primary" onClick={refresh}>다시 불러오기</button></div>;
 
+    if (flow.view) return flow.view;
     return <div className="cy-org">
         <div className="cy-org-shell">
             <header className={'cy-org-header' + (teams.length ? ' has-overview' : '')}>
@@ -137,6 +140,7 @@ const CheongyeonOrgChartPage: React.FC = () => {
                     <p className="cy-org-description">회사별 팀과 구성원, 담당 현장을 한눈에 확인하세요.</p>
                     <div className="cy-org-header-actions">
                         <a className="cy-org-button is-primary" href="#org-chart-title">팀 찾아보기 <FontAwesomeIcon icon={faArrowRight} /></a>
+                        {company && flow.link()}
                         <button className="cy-org-button" onClick={refresh} disabled={loading}><FontAwesomeIcon icon={faRotateRight} spin={loading} />{loading ? '갱신 중' : '새로고침'}</button>
                         <button className="cy-org-button" onClick={print} disabled={!company}><FontAwesomeIcon icon={faPrint} /> 인쇄</button>
                     </div>
@@ -207,6 +211,7 @@ const CheongyeonOrgChartPage: React.FC = () => {
                         <div className="cy-org-detail-meta"><span className={'cy-org-status status-' + text(selected.source.status)}>{teamStatus(selected.source.status)}</span><span><FontAwesomeIcon icon={faUserTie} /> {selected.leaderLabel}</span></div>
                         {selected.parentId && <p className="cy-org-parent-label">상위 팀 · {teams.find(team => team.id === selected.parentId)?.name}</p>}
                         {selected.issues.length > 0 && <ul className="cy-org-detail-issues">{selected.issues.map(issue => <li key={issue}><FontAwesomeIcon icon={faCircleExclamation} /> {issue}</li>)}</ul>}
+                        <div style={{ margin: '0 20px 10px' }}>{flow.link(selected.id, detailTab === 'sites')}</div>
                         <div className="cy-org-detail-tabs" role="group" aria-label="팀 상세 정보">
                             <button aria-pressed={detailTab === 'people'} onClick={() => setDetailTab('people')}>구성원 <b>{selected.members.length}</b></button>
                             <button aria-pressed={detailTab === 'sites'} onClick={() => setDetailTab('sites')}>담당 현장 <b>{siteError ? '—' : selected.sites.length}</b></button>
