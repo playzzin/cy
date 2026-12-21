@@ -6,8 +6,8 @@ import { TeamSettlementDisclosure } from '../../components/payroll/TeamSettlemen
 import './TeamSettlementPage.css';
 import { useTeamSettlementAccess } from '../../hooks/useTeamSettlementAccess';
 import { useUnsavedRequestGuard } from '../../hooks/useUnsavedRequestGuard';
-import CompanyTeamSelector, { readCompanyTeamOrder } from '../../components/common/CompanyTeamSelector';
-import { applySupportTeamOrder } from '../../utils/supportTeamOrder';
+import CompanyTeamSelector from '../../components/common/CompanyTeamSelector';
+import { loadSettlementTeams } from './loadSettlementTeams';
 import { calculateTeamSettlementOfficeExpense, LEGACY_TEAM_SETTLEMENT_OFFICE_RATES } from '../../utils/teamSettlementOfficeExpense';
 import { TeamSettlementOfficeExpenseDetail } from '../../components/payroll/TeamSettlementOfficeExpenseDetail';
 import { TeamSettlementInvoiceDetail } from '../../components/payroll/TeamSettlementInvoiceDetail';
@@ -22,12 +22,13 @@ import { buildTeamSettlementAccommodationDetail, type AccommodationAddressRefere
 import { accommodationService } from '../../services/accommodationService';
 import { getTeamSettlementAccommodationBillings } from '../../services/teamSettlementAccommodationService';
 import { cardBillingService } from '../../services/cardBillingService';
-import { companyService } from '../../services/companyService';
+import { useLocation, useSearchParams } from 'react-router-dom';
+import { TableProperties } from 'lucide-react';
 import { dailyReportService, type DailyReportWorkerRow } from '../../services/dailyReportService';
 import { laborExchangeService, type LaborExchangeItem, type TeamExchangeSummary } from '../../services/laborExchangeService';
 import { teamExpenseLedgerService } from '../../services/teamExpenseLedgerService';
 import { teamExpenseCategoryService } from '../../services/teamExpenseCategoryService';
-import { teamService, type Team } from '../../services/teamService';
+import type { Team } from '../../services/teamService';
 import { teamSettlementService, type TeamSettlementSupportDetailRow } from '../../services/teamSettlementService';
 import { TeamSettlementConflictError } from '../../types/teamSettlement';
 import { vehicleBillingService } from '../../services/vehicleBillingService';
@@ -208,9 +209,9 @@ const isEditable = (doc: TeamSettlementDocument | null): boolean => {
 };
 
 const getKindBadgeClassName = (kind: TeamSettlementWorkKind): string => {
-  if (kind === '도급') return 'bg-indigo-50 text-indigo-700 border-indigo-200';
-  if (kind === '직영') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-  return 'bg-amber-50 text-amber-800 border-amber-200';
+  if (kind === '도급') return 'bg-indigo-50 border-indigo-200';
+  if (kind === '직영') return 'bg-emerald-50 border-emerald-200';
+  return 'bg-amber-50 border-amber-200';
 };
 
 const EmptySettlementTableRow: React.FC<{ colSpan: number; message?: string }> = ({
@@ -657,14 +658,18 @@ const buildMonthRange = (yearMonth: string): { startDate: string; endDate: strin
   return { startDate: toIsoDate(start), endDate: toIsoDate(end) };
 };
 
-export const TeamSettlementPage: React.FC = () => {
+export const TeamSettlementPage: React.FC<{
+  initialMonth?: string;
+  initialTeamId?: string;
+  onOpenOfficeFees?: (month: string, teamId: string) => void;
+}> = ({ initialMonth, initialTeamId, onOpenOfficeFees }) => {
   const isTeamMobile = useTeamMobile();
   const { canWrite, loading: accessLoading } = useTeamSettlementAccess();
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamListState, setTeamListState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [teamListRetry, setTeamListRetry] = useState(0);
   const [selectedTeamId, setSelectedTeamId] = useState<string>('');
-  const [yearMonth, setYearMonth] = useState<string>(buildDefaultYearMonth());
+  const [yearMonth, setYearMonth] = useState<string>(initialMonth ?? buildDefaultYearMonth());
   const scopeKey = `${selectedTeamId}:${yearMonth}`;
   const settlementScope = useRef(scopeKey);
   settlementScope.current = scopeKey;
@@ -771,35 +776,9 @@ export const TeamSettlementPage: React.FC = () => {
     let cancelled = false;
     const loadTeams = async () => {
       try {
-        const [teamList, constructionCompanies, serverTeamOrder] = await Promise.all([
-          teamService.getTeams(),
-          companyService.getCompaniesByType('시공사'),
-          teamSettlementService.getTeamDisplayOrder().catch(() => [] as string[])
-        ]);
-
+        const rows = await loadSettlementTeams();
         if (cancelled) return;
-
-        const constructionCompanyIdSet = new Set(
-          constructionCompanies
-            .map((c) => c.id)
-            .filter((id): id is string => Boolean(id))
-        );
-        const constructionCompanyNameSet = new Set(constructionCompanies.map((c) => c.name));
-
-        const constructionCompanyTeams = teamList.filter((team) => {
-          if (team.companyId) return constructionCompanyIdSet.has(team.companyId);
-          if (team.companyName) return constructionCompanyNameSet.has(team.companyName);
-          return false;
-        });
-
-        const siteConstructionTeams = constructionCompanyTeams.filter((team) => {
-          const raw = String(team.type ?? '').trim();
-          return raw === '시공팀' || raw === '시공사팀';
-        });
-
-        const rows = siteConstructionTeams.length > 0 ? siteConstructionTeams : constructionCompanyTeams;
-        const preferredOrder = serverTeamOrder.length > 0 ? serverTeamOrder : readCompanyTeamOrder();
-        setTeams(applySupportTeamOrder(rows, preferredOrder));
+        setTeams(rows);
         setTeamListState('ready');
       } catch (error) {
         if (cancelled) return;
@@ -862,10 +841,11 @@ export const TeamSettlementPage: React.FC = () => {
     if (teams.length > 0) {
       const currentExists = teams.some((t) => String(t.id ?? '') === String(selectedTeamId));
       if (!currentExists) {
-        setSelectedTeamId(String(teams[0].id ?? ''));
+        const initial = teams.find(team => team.id && team.id === initialTeamId);
+        setSelectedTeamId(String(initial?.id ?? teams[0].id ?? ''));
       }
     }
-  }, [teams, selectedTeamId]);
+  }, [teams, selectedTeamId, initialTeamId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -3078,6 +3058,15 @@ export const TeamSettlementPage: React.FC = () => {
     });
   };
 
+  const officeFeesButton = (label: string) => canWrite && onOpenOfficeFees && (
+    <button type="button" className="team-settlement-page__office-fees" disabled={saveState === 'saving'}
+      onClick={async () => {
+        if (await confirmBeforeDiscard('사무실비 통합조회')) onOpenOfficeFees(yearMonth, selectedTeamId);
+      }}>
+      <TableProperties size={15} aria-hidden />{label}
+    </button>
+  );
+
   const renderAdjustmentGroup = (group: DeductionGroup) => (
     <div key={group.key} role={group.key === 'manual' ? 'region' : undefined} aria-label={group.key === 'manual' ? '기타공제' : undefined}
       id={group.key === 'payroll' ? 'settlement-invoice-deduction' : group.key === 'manual' ? 'settlement-other-deductions' : undefined} className="team-settlement-page__adjustment-group border-t border-slate-200 pt-4 first:border-t-0 first:pt-0">
@@ -3089,6 +3078,7 @@ export const TeamSettlementPage: React.FC = () => {
           )}
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2 text-right">
+          {group.key === 'office_expense' && officeFeesButton('전체 팀 보기')}
           {canWrite && group.key === 'manual' && <button type="button" aria-label="기타공제 수기 추가" className={addButtonClassName}
             onClick={handleAddManualDeduction} disabled={!canEdit}>+ 수기 추가</button>}
           {group.key === 'payroll' && (<>
@@ -3630,10 +3620,13 @@ export const TeamSettlementPage: React.FC = () => {
         />
       </div>
 
-      {doc && <nav aria-label="정산 항목 바로가기" className="team-settlement-page__section-links">
-        <a href="#settlement-transactions">매출·매입</a>
-        <a href="#settlement-deductions">공제·추가</a>
-        <a href="#settlement-memo">정산 메모</a>
+      {(doc || (canWrite && onOpenOfficeFees)) && <nav aria-label="정산 항목 바로가기" className="team-settlement-page__section-links">
+        {doc && <>
+          <a href="#settlement-transactions">매출·매입</a>
+          <a href="#settlement-deductions">공제·추가</a>
+          <a href="#settlement-memo">정산 메모</a>
+        </>}
+        {officeFeesButton('사무실비 통합조회')}
       </nav>}
 
       {confirmationState === 'unavailable' && teams.length === 0 && <p role="status" className="mt-3 rounded-xl border border-slate-200 bg-white p-4 text-sm leading-6 text-slate-600">
@@ -4398,4 +4391,25 @@ export const TeamSettlementPage: React.FC = () => {
   );
 };
 
-export default TeamSettlementPage;
+const TeamOfficeFeesPage = React.lazy(() => import('./TeamOfficeFeesPage'));
+
+export default function TeamSettlementRoute() {
+  const [params, setParams] = useSearchParams();
+  const { key } = useLocation();
+  // The team selector lives in the statement, so remember its last selection for browser Back.
+  const previous = useRef<{ key: string; month: string; teamId: string } | null>(null);
+  const month = params.get('month') ?? '';
+  const yearMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : buildDefaultYearMonth();
+  const teamId = params.get('teamId') ?? '';
+  if (params.get('view') === 'office-fees') {
+    return <TeamOfficeFeesPage yearMonth={yearMonth}
+      onMonthChange={value => setParams({ view: 'office-fees', month: value, teamId }, { replace: true })}
+      onReturn={id => setParams({ month: yearMonth, teamId: id ?? teamId }, { replace: true })} />;
+  }
+  const restored = previous.current?.key === key ? previous.current : null;
+  return <TeamSettlementPage initialMonth={restored?.month ?? yearMonth} initialTeamId={restored?.teamId ?? teamId}
+    onOpenOfficeFees={(value, id) => {
+      previous.current = { key, month: value, teamId: id };
+      setParams({ view: 'office-fees', month: value, teamId: id });
+    }} />;
+}

@@ -1,4 +1,4 @@
-import type { TeamSettlementSalesItem } from '../types/teamSettlement';
+import type { TeamSettlementDocument, TeamSettlementSalesItem } from '../types/teamSettlement';
 
 export const TEAM_SETTLEMENT_OFFICE_RATES = { contract: 10000, direct: 5000 };
 export const LEGACY_TEAM_SETTLEMENT_OFFICE_RATES = { contract: 10000, direct: 10000 };
@@ -30,3 +30,41 @@ export const calculateTeamSettlementOfficeExpense = (
     memo: `도급 ${contractManDay}공수×${rates.contract.toLocaleString('ko-KR')}원 + 직영 ${directManDay}공수×${rates.direct.toLocaleString('ko-KR')}원`
   };
 };
+
+export type TeamOfficeFeeRow = { teamId: string; teamName: string } & (
+  | { status: 'error' }
+  | {
+      status: 'confirmed' | 'draft';
+      directManDay: number;
+      contractManDay: number;
+      directAmount: number;
+      contractAmount: number;
+      directRate: number;
+      contractRate: number;
+      adjustment: number;
+      total: number;
+    }
+);
+
+// Confirmed amounts, including historical rate differences, must reconcile with the saved deduction.
+export function summarizeTeamOfficeFee(
+  teamId: string, teamName: string, saved: TeamSettlementDocument | null, currentSales: TeamSettlementSalesItem[]
+): TeamOfficeFeeRow {
+  const items = saved?.deductions.filter(item => item.origin === 'office_expense') ?? [];
+  const confirmed = Boolean(saved?.confirmedAt);
+  const auto = items.find(item => item.source === 'auto');
+  const rates = confirmed ? auto?.officeExpenseRates ?? LEGACY_TEAM_SETTLEMENT_OFFICE_RATES : TEAM_SETTLEMENT_OFFICE_RATES;
+  const sales = confirmed ? (auto && saved ? saved.sales : []) : currentSales;
+  const detail = calculateTeamSettlementOfficeExpense(sales, rates);
+  const directAmount = detail.sites.reduce((sum, row) => sum + (row.kind === '직영' ? row.amount : 0), 0);
+  const total = confirmed
+    ? items.reduce((sum, item) => sum + item.amount, 0)
+    : detail.totalAmount + items.reduce((sum, item) => sum + (item.source === 'manual' ? item.amount : 0), 0);
+  return {
+    teamId, teamName, status: confirmed ? 'confirmed' : 'draft',
+    directManDay: detail.directManDay, contractManDay: detail.contractManDay,
+    directAmount, contractAmount: detail.totalAmount - directAmount,
+    directRate: rates.direct, contractRate: rates.contract,
+    adjustment: total - detail.totalAmount, total
+  };
+}
