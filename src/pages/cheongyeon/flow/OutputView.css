@@ -1,0 +1,538 @@
+.af-candidates {
+    display: block;
+    color: #bdd1e4;
+    font-size: 11px;
+    line-height: 1.5;
+    padding-top: 3px;
+}
+.af-page[data-direction='output'] .af-atlas svg circle {
+    transition:
+        fill 0.35s ease,
+        r 0.4s ease,
+        opacity 0.32s ease;
+}
+.af-page[data-direction='output'] .af-meter i {
+    transition: width 0.35s ease;
+}
+.af-source {
+    display: inline-block;
+    border: 1px solid #42637c;
+    border-radius: 5px;
+    margin-left: 5px;
+    padding: 0 4px;
+    font-size: 11px;
+    color: #a4d2ff;
+}
+.af-source.estimate {
+    color: #ffd595;
+    border-color: #795d39;
+}
+.af-foot .af-sources {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px 10px;
+    justify-content: space-between;
+    margin-top: 5px;
+    color: #b9dcff;
+}
+.af-page .af-estimate {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 30px;
+    cursor: pointer;
+    color: #ffdb94;
+    white-space: nowrap;
+}
+.af-estimate input[type='checkbox'] {
+    width: 15px;
+    height: 15px;
+    accent-color: #ffcc72;
+    margin: 0;
+}
+.cy-org.af-page[data-direction='output'] {
+    --signal: #ffbd7d;
+    --signal-light: #ffe7ba;
+    --tint: 255, 177, 106;
+}
+.af-period,
+.af-days,
+.af-month,
+.af-month label,
+.af-metric,
+.af-day-actions,
+.af-day-pick,
+.af-page :is(.af-period, .af-days) button {
+    display: flex;
+    align-items: center;
+}
+.af-period,
+.af-days {
+    padding: 9px 19px;
+    gap: 13px;
+    border-bottom: 1px solid var(--edge);
+    background: #0d2032;
+}
+.af-period {
+    flex-wrap: wrap;
+}
+.af-month,
+.af-metric,
+.af-day-actions {
+    gap: 3px;
+}
+.af-page :is(.af-period, .af-days) button {
+    border: 1px solid transparent;
+    min-height: 34px;
+    justify-content: center;
+    gap: 5px;
+    color: #bdd1e3;
+    background: transparent;
+    border-radius: 8px;
+    padding: 3px 10px;
+    font-size: 13px;
+    font-weight: 640;
+    white-space: nowrap;
+}
+.af-page :is(.af-period, .af-days) button[aria-pressed='true'] {
+    background: #42372f;
+    color: #ffd6ad;
+    border-color: #a67a52;
+}
+.af-page :is(.af-period, .af-days) button:disabled {
+    opacity: 0.46;
+    cursor: default;
+}
+.af-page :is(.af-period, .af-days) button:hover:not(:disabled) {
+    background: #253c50;
+    color: white;
+}
+.af-month,
+.af-metric {
+    border-radius: 10px;
+    border: 1px solid #314961;
+    background: #09192b;
+    padding: 2px;
+}
+.af-page .af-month button,
+.af-page .af-day-pick button {
+    width: 34px;
+    padding: 0;
+}
+.af-month label {
+    gap: 8px;
+    color: var(--signal);
+}
+.af-month input[type='month'] {
+    width: 140px;
+    padding: 0;
+    font-family: inherit;
+    font-weight: 690;
+    color: #eff7ff;
+    color-scheme: dark;
+    background: none;
+    font-size: 14px;
+    cursor: pointer;
+    border: none;
+}
+.af-month input:focus-visible {
+    outline: 1px solid var(--signal);
+}
+.af-page .af-metric button {
+    min-width: 74px;
+}
+.af-metric {
+    margin-left: auto;
+}
+.af-days {
+    background: #0c1c2c;
+    justify-content: space-between;
+    gap: 18px;
+}
+.af-bars {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    gap: 2px;
+}
+.af-page .af-bars button {
+    height: 57px;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    padding: 0;
+    justify-content: flex-end;
+    gap: 2px;
+    border: 0;
+    border-radius: 4px;
+    color: #9db6ce;
+    font-size: 10px;
+}
+.af-bars span {
+    line-height: 15px;
+    font-variant-numeric: tabular-nums;
+}
+.af-bars i {
+    flex-shrink: 0;
+    display: block;
+    width: 70%;
+    max-width: 18px;
+    background: linear-gradient(#6ddcd6, #367b97);
+    border-radius: 3px 3px 1px 1px;
+    transition: height 0.35s ease;
+}
+.af-bars button.is-today span {
+    color: var(--signal);
+    text-decoration: underline;
+}
+.af-page .af-bars button[aria-pressed='true'] i,
+.af-bars button:hover i {
+    background: linear-gradient(#ffe8b1, #fa8c49);
+}
+.af-day-pick strong {
+    min-width: 70px;
+    text-align: center;
+    font-size: 13px;
+}
+.af-page .af-day-actions .af-time {
+    color: var(--signal);
+}
+.af-page[data-direction='output'] .af-body {
+    height: clamp(475px, calc(100dvh - 438px), 790px);
+}
+.af-page[data-direction='output'].af-expanded .af-body {
+    height: calc(100dvh - 357px);
+}
+.af-page[data-direction='output'] .af-toolbar {
+    padding-block: 10px;
+}
+.af-page[data-direction='output'] .af-figure strong {
+    font-size: clamp(34px, 3.8cqw, 59px);
+}
+.af-page[data-direction='output'] .af-row {
+    grid-template-columns: 22px minmax(0, 1fr) minmax(72px, auto);
+}
+.af-page[data-direction='output'] .af-row strong {
+    text-align: right;
+}
+.af-page[data-direction='output'] .af-row .af-meter i {
+    background: linear-gradient(90deg, #6fc9cf, #ffc981);
+}
+.af-page[data-direction='output'] .af-legend span {
+    gap: 8px;
+}
+.af-output-sites li {
+    font-size: 13px;
+    margin-bottom: 5px;
+    line-height: 1.5;
+}
+.af-output-sites li span {
+    display: block;
+    font-size: 12px;
+    color: #b8cfe4;
+}
+.af-spectrum {
+    display: inline-block;
+    height: 6px;
+    width: 92px;
+    background: linear-gradient(90deg, #60dceb, #79edc8, #ffe390, #ffad60, #ff7068);
+    border-radius: 3px;
+}
+.af-no-data {
+    z-index: 2;
+    position: absolute;
+    left: 70%;
+    top: 48%;
+    text-align: center;
+    transform: translate(-50%, -50%);
+    padding: 12px 15px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    background: #091724ee;
+    color: #f3e4d8;
+    border: 1px solid #455668;
+    border-radius: 12px;
+    font-size: 13px;
+    white-space: nowrap;
+}
+.af-no-data svg {
+    width: 17px;
+    color: var(--signal);
+}
+.af-page[data-direction='output'] .af-state {
+    min-height: 300px;
+}
+@container af (max-width: 1020px) {
+    .af-page[data-direction='output'] .af-figure span {
+        margin-left: 0;
+    }
+    .af-page[data-direction='output'] .af-lead .af-figures {
+        gap: 8px;
+    }
+    .af-days {
+        gap: 8px;
+        padding-inline: 10px;
+    }
+    .af-page .af-switch a {
+        padding-inline: 13px;
+    }
+}
+@container af (max-width: 904px) {
+    .af-page[data-direction='output'] .af-body,
+    .af-page[data-direction='output'].af-expanded .af-body {
+        height: auto;
+        grid-template-rows: 480px auto;
+    }
+    .af-switch a svg:first-child {
+        display: none;
+    }
+    .af-page .af-switch a {
+        padding-inline: 10px;
+    }
+    .af-days {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 3px 0;
+    }
+    .af-bars {
+        grid-row: 2;
+        grid-column: 1/-1;
+    }
+    .af-day-pick {
+        justify-content: flex-end;
+    }
+    .af-page .af-bars button {
+        height: 40px;
+    }
+}
+@container af (max-width:650px) {
+    .af-page .af-switch {
+        max-width: none;
+        flex: 1;
+    }
+    .af-page .af-switch a {
+        padding-inline: 4px;
+        font-size: 13px;
+        gap: 3px;
+    }
+    .af-page .af-switch a svg:last-child {
+        width: 12px;
+    }
+    .af-page[data-direction='output'] .af-body {
+        grid-template-rows: clamp(312px, calc(100dvh - 360px), 590px) auto;
+    }
+    .af-page[data-direction='output'] .af-toolbar {
+        padding-block: 5px;
+    }
+    .af-page[data-direction='output'] .af-figure {
+        margin-block: 4px;
+    }
+    .af-page[data-direction='output'] .af-figure strong {
+        font-size: 31px;
+    }
+    .af-page[data-direction='output'] .af-kicker {
+        font-size: 13px;
+    }
+    .af-period,
+    .af-days {
+        padding: 5px 9px;
+    }
+    .af-period {
+        gap: 5px;
+        justify-content: space-between;
+    }
+    .af-metric,
+    .af-month {
+        gap: 0;
+        border: 0;
+    }
+    .af-month label > svg {
+        display: none;
+    }
+    .af-month input[type='month'] {
+        font-size: 12px;
+        width: 114px;
+    }
+    .af-page .af-month button,
+    .af-page .af-day-pick button {
+        width: 26px;
+    }
+    .af-page .af-period button,
+    .af-page .af-day-actions button {
+        font-size: 12px;
+        min-width: 0;
+        min-height: 31px;
+        padding: 2px 6px;
+    }
+    .af-bars {
+        gap: 1px;
+        padding-inline: 4px;
+    }
+    .af-heading h1 {
+        scroll-margin-top: 72px;
+    }
+    .af-page[data-direction='output'] .af-figure {
+        padding-top: 3px;
+    }
+    .af-page[data-direction='output'] .af-lead {
+        padding-top: 8px;
+    }
+    .af-page[data-direction='output'] .af-area-toggle {
+        margin-top: 5px;
+    }
+    .af-page[data-direction='output'] .af-area-toggle button {
+        padding: 4px 8px;
+        min-height: 26px;
+    }
+    .af-page[data-direction='output'] .af-head {
+        margin-bottom: 6px;
+    }
+    .af-page[data-direction='output'] .af-row {
+        grid-template-columns: 22px minmax(0, 1fr) minmax(78px, auto);
+    }
+    .af-page .af-day-pick button {
+        width: 32px;
+    }
+    .af-page .af-bars button {
+        height: 36px;
+    }
+    .af-page .af-bars button {
+        font-size: 9px;
+        border-radius: 1px;
+    }
+    .af-bars button:nth-child(even):not([aria-pressed='true']) span {
+        visibility: hidden;
+    }
+    .af-page .af-bars button[aria-pressed='true'] {
+        outline: 1px solid #ffb968;
+    }
+    .af-bars i {
+        width: 86%;
+    }
+    .af-day-actions {
+        gap: 0;
+    }
+    .af-no-data {
+        left: 50%;
+        top: 58%;
+    }
+}
+@container af (max-width:445px) {
+    .af-metric {
+        order: 3;
+        width: 100%;
+        margin: 0;
+    }
+    .af-page .af-metric button {
+        flex: 1;
+    }
+    .af-month {
+        flex: 1;
+        justify-content: space-between;
+    }
+    .af-month input[type='month'] {
+        font-size: 13px;
+        width: 128px;
+    }
+    .af-page .af-month button {
+        width: 39px;
+    }
+    .af-period {
+        gap: 4px;
+    }
+    .af-page .af-period .af-today {
+        padding-inline: 18px;
+    }
+    .af-page .af-replay {
+        display: none;
+    }
+    .af-page .af-switch a {
+        padding: 0 4px;
+        font-size: 12px;
+    }
+    .af-toolbar {
+        gap: 5px;
+        padding-inline: 6px;
+    }
+}
+@container af (max-width:354px) {
+    .af-page[data-direction='output'] .af-heading {
+        gap: 5px;
+    }
+    .af-page[data-direction='output'] .af-heading h1 {
+        font-size: 16px;
+    }
+    .af-page[data-direction='output'] .af-back {
+        padding-inline: 5px;
+    }
+    .af-page[data-direction='output'] .af-head {
+        flex-wrap: nowrap;
+        gap: 4px;
+    }
+    .af-page[data-direction='output'] .af-filters {
+        width: 42%;
+    }
+    .af-page[data-direction='output'] .af-filter select {
+        padding: 0 15px 0 4px;
+        font-size: 12px;
+    }
+    .af-page[data-direction='output'] .af-filter svg:last-child {
+        right: 2px;
+    }
+    .af-page[data-direction='output'] .af-toolbar {
+        padding-block: 2px;
+    }
+    .af-page[data-direction='output'] .af-area-toggle {
+        margin-right: 7px;
+    }
+    .af-page[data-direction='output'] .af-figure strong {
+        font-size: 28px;
+    }
+    .af-page[data-direction='output'] .af-legend {
+        font-size: 11px;
+    }
+    .af-page[data-direction='output'] .af-scene {
+        grid-template-rows: auto minmax(0, 1fr) 26px;
+    }
+    .af-page[data-direction='output'] .af-body {
+        grid-template-rows: clamp(307px, calc(100dvh - 338px), 540px) auto;
+    }
+    .af-page .af-bars button {
+        height: 33px;
+    }
+    .af-page .af-period,
+    .af-page .af-days {
+        padding-block: 3px;
+    }
+    .af-days {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .af-page .af-switch a {
+        font-size: 11.5px;
+        padding-inline: 2px;
+        gap: 2px;
+    }
+    .af-page .af-switch a svg:last-child {
+        width: 11px;
+    }
+    .af-toolbar {
+        gap: 3px;
+        padding-inline: 4px;
+    }
+    .af-page .af-day-pick button {
+        width: 22px;
+    }
+    .af-day-pick strong {
+        min-width: 53px;
+        font-size: 11px;
+    }
+    .af-page .af-day-actions button {
+        font-size: 11px;
+        padding: 3px 4px;
+    }
+    .af-page .af-period .af-today {
+        padding-inline: 10px;
+    }
+}
