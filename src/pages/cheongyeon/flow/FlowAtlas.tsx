@@ -9,6 +9,8 @@ type Props = {
     metro: boolean;
     playing: boolean;
     selected: string;
+    metricUnit?: string;
+    scaleMax?: number;
     onSelect: (area: string) => void;
 };
 
@@ -89,6 +91,42 @@ const Geography = memo(function Geography({ id, transform, metro }: { id: string
     );
 });
 
+const OUTPUT_COLORS = ['#60dceb', '#79edc8', '#ffe390', '#ffad60', '#ff7068'];
+function outputTone(value: number, max: number) {
+    const ratio = value / max;
+    return OUTPUT_COLORS[ratio >= 0.8 ? 4 : ratio >= 0.55 ? 3 : ratio >= 0.32 ? 2 : ratio >= 0.14 ? 1 : 0];
+}
+function OutputPoint({ node, max, selected, index }: { node: MapNode; max: number; selected: string; index: number }) {
+    const { radius: r, area, x, y, count } = node;
+    const color = outputTone(count, max);
+    const active = selected === area;
+    const ping = active || (!selected && index < 5);
+    return (
+        <g transform={'translate(' + x + ' ' + y + ')'} opacity={selected && !active ? 0.35 : 1}>
+            {ping && (
+                <circle r={r + 4} stroke={color} strokeWidth={1.2} fill="none">
+                    <animate
+                        attributeName="r"
+                        values={[r + 1, r + 17].join(';')}
+                        begin={-index * 0.43 + 's'}
+                        dur="2.6s"
+                        repeatCount="indefinite"
+                    />
+                    <animate
+                        attributeName="opacity"
+                        values=".92;0"
+                        begin={-index * 0.43 + 's'}
+                        dur="2.6s"
+                        repeatCount="indefinite"
+                    />
+                </circle>
+            )}
+            <circle r={r + 1} fill="#051827" stroke={active ? 'white' : color} strokeWidth={active ? 2 : 1} />
+            <circle r={Math.max(1.6, r - 0.7)} fill={color} />
+            <circle r={r * 0.4} fill="#fff" opacity={0.87} />
+        </g>
+    );
+}
 function Route({
     node,
     index,
@@ -170,7 +208,8 @@ function Route({
     );
 }
 
-export default function FlowAtlas({ rows, inbound, metro, playing, selected, onSelect }: Props) {
+export default function FlowAtlas({ rows, inbound, metro, playing, selected, onSelect, metricUnit, scaleMax }: Props) {
+    const distribution = !!metricUnit;
     const frame = useRef<HTMLDivElement>(null);
     const svg = useRef<SVGSVGElement>(null);
     const intro = useRef(playing);
@@ -178,8 +217,18 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, onS
     const { width, height } = useFrameSize(frame);
     const ready = width > 100 && height > 100;
     const { hub, hubLabel, nodes, transform, inset, max } = useMemo(
-        () => arrangeMap(rows, Math.max(width, 150), Math.max(height, 180), metro, inbound, selected),
-        [width, height, metro, inbound, rows, selected],
+        () =>
+            arrangeMap(
+                rows,
+                Math.max(width, 150),
+                Math.max(height, 180),
+                metro,
+                inbound,
+                selected,
+                distribution,
+                scaleMax,
+            ),
+        [width, height, metro, inbound, rows, selected, distribution, scaleMax],
     );
     useLayoutEffect(() => {
         const root = svg.current;
@@ -190,9 +239,9 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, onS
             root.pauseAnimations?.();
         }
     }, [playing, ready]);
-    const unit = inbound ? '명' : '곳';
+    const unit = metricUnit || (inbound ? '명' : '곳');
     const pin = (area: string, count: number, x: number, y: number, caption?: Caption) => {
-        const name = (area === HUB ? '안산 내' : areaLabel(area)) + ' ' + count + unit;
+        const name = (area === HUB && !distribution ? '안산 내' : areaLabel(area)) + ' ' + count + unit;
         return (
             <button
                 key={area + (caption ? 'name' : 'pin')}
@@ -211,7 +260,7 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, onS
             />
         );
     };
-    const local = rows.find((row) => row.area === HUB);
+    const local = !distribution && rows.find((row) => row.area === HUB);
     return (
         <div ref={frame} className={'af-atlas' + (metro ? ' metro' : ' national')}>
             {ready && (
@@ -232,6 +281,14 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, onS
                                 <stop stopColor="#255470" />
                                 <stop offset="1" stopColor="#1c425f" />
                             </linearGradient>
+                            {distribution &&
+                                OUTPUT_COLORS.map((tone) => (
+                                    <radialGradient key={tone} id={id + 'heat-' + tone.slice(1)}>
+                                        <stop stopColor={tone} stopOpacity=".86" />
+                                        <stop offset=".42" stopColor={tone} stopOpacity=".34" />
+                                        <stop offset="1" stopColor={tone} stopOpacity="0" />
+                                    </radialGradient>
+                                ))}
                             <linearGradient id={id + 'trail'}>
                                 <stop stopColor="var(--signal)" stopOpacity="0" />
                                 <stop offset="1" stopColor="#f6ffff" />
@@ -280,17 +337,33 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, onS
                                 </g>
                             </>
                         )}
-                        {nodes.map((node, index) => (
-                            <Route
-                                key={node.area}
-                                node={node}
-                                index={index}
-                                max={max}
-                                selected={selected}
-                                id={id}
-                                intro={playing && intro.current}
-                            />
-                        ))}
+                        {distribution &&
+                            nodes.map(({ area, x, y, radius, count }) => {
+                                const tone = outputTone(count, max);
+                                return (
+                                    <circle
+                                        key={area}
+                                        cx={x}
+                                        cy={y}
+                                        r={radius * 4.5}
+                                        color={tone}
+                                        fill={'url(#' + id + 'heat-' + tone.slice(1) + ')'}
+                                        opacity={selected && selected !== area ? 0.06 : 0.78}
+                                    />
+                                );
+                            })}
+                        {!distribution &&
+                            nodes.map((node, index) => (
+                                <Route
+                                    key={node.area}
+                                    node={node}
+                                    index={index}
+                                    max={max}
+                                    selected={selected}
+                                    id={id}
+                                    intro={playing && intro.current}
+                                />
+                            ))}
                         {nodes.map(
                             (node) =>
                                 node.label && (
@@ -299,45 +372,59 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, onS
                                     </g>
                                 ),
                         )}
-                        {nodes.map(({ x, y, radius, area }) => (
-                            <g
-                                key={area}
-                                transform={'translate(' + x + ' ' + y + ')'}
-                                opacity={selected && area !== selected ? 0.34 : 1}
-                            >
-                                <circle r={radius + 4} fill="var(--signal)" opacity=".17" />
-                                <circle r={radius} fill="#0a2339" stroke="var(--signal)" strokeWidth={1.5} />
-                                <circle r={radius * 0.53} fill="#fff" />
-                                {selected === area && (
-                                    <circle r={radius + 5} stroke="#fff" fill="none" strokeWidth={1.6} />
-                                )}
-                            </g>
-                        ))}
-                        <MarkerLabel point={hub} box={hubLabel} active={selected === HUB} hub />
-                        <g transform={'translate(' + hub.x + ' ' + hub.y + ')'}>
-                            <circle r="29" fill={'url(#' + id + 'gold)'} />
-                            {[0, 1.45].map((start) => (
-                                <circle key={start} r="11" fill="none" stroke="#ffcc6c" strokeWidth="1.3">
-                                    <animate
-                                        attributeName="r"
-                                        values="9;30"
-                                        begin={-start + 's'}
-                                        dur="2.9s"
-                                        repeatCount="indefinite"
-                                    />
-                                    <animate
-                                        attributeName="opacity"
-                                        values=".85;0"
-                                        begin={-start + 's'}
-                                        dur="2.9s"
-                                        repeatCount="indefinite"
-                                    />
-                                </circle>
-                            ))}
-                            <circle r="9" fill="#382e21" stroke="#ffc563" strokeWidth="2" />
-                            <circle r="5.3" fill="#ffca69" />
-                            <circle r="2.2" fill="#fffdf4" />
-                        </g>
+                        {distribution
+                            ? nodes.map((node, index) => (
+                                  <OutputPoint
+                                      key={node.area}
+                                      node={node}
+                                      max={max}
+                                      selected={selected}
+                                      index={index}
+                                  />
+                              ))
+                            : nodes.map(({ x, y, radius, area }) => (
+                                  <g
+                                      key={area}
+                                      transform={'translate(' + x + ' ' + y + ')'}
+                                      opacity={selected && area !== selected ? 0.34 : 1}
+                                  >
+                                      <circle r={radius + 4} fill="var(--signal)" opacity=".17" />
+                                      <circle r={radius} fill="#0a2339" stroke="var(--signal)" strokeWidth={1.5} />
+                                      <circle r={radius * 0.53} fill="#fff" />
+                                      {selected === area && (
+                                          <circle r={radius + 5} stroke="#fff" fill="none" strokeWidth={1.6} />
+                                      )}
+                                  </g>
+                              ))}
+                        {!distribution && (
+                            <>
+                                <MarkerLabel point={hub} box={hubLabel} active={selected === HUB} hub />
+                                <g transform={'translate(' + hub.x + ' ' + hub.y + ')'}>
+                                    <circle r="29" fill={'url(#' + id + 'gold)'} />
+                                    {[0, 1.45].map((start) => (
+                                        <circle key={start} r="11" fill="none" stroke="#ffcc6c" strokeWidth="1.3">
+                                            <animate
+                                                attributeName="r"
+                                                values="9;30"
+                                                begin={-start + 's'}
+                                                dur="2.9s"
+                                                repeatCount="indefinite"
+                                            />
+                                            <animate
+                                                attributeName="opacity"
+                                                values=".85;0"
+                                                begin={-start + 's'}
+                                                dur="2.9s"
+                                                repeatCount="indefinite"
+                                            />
+                                        </circle>
+                                    ))}
+                                    <circle r="9" fill="#382e21" stroke="#ffc563" strokeWidth="2" />
+                                    <circle r="5.3" fill="#ffca69" />
+                                    <circle r="2.2" fill="#fffdf4" />
+                                </g>
+                            </>
+                        )}
                     </svg>
                     {nodes.map((n) => pin(n.area, n.count, n.x, n.y))}
                     {nodes.map((n) => n.label && pin(n.area, n.count, n.x, n.y, n.label))}

@@ -92,7 +92,7 @@ describe('organization flows', () => {
         expect(collectFlows(company, '', 'sites', 'all').needsStreets).toBe(true);
         expect(collectFlows(company, '', 'sites', 'all', lookup).needsStreets).toBe(false);
     });
-    it('avoids double-counting, never guesses from site names and separates unknown links', () => {
+    it('avoids double-counting, rejects contradictory location clues and separates unknown links', () => {
         const before = JSON.stringify(company);
         const all = collectFlows(company, '', 'sites', 'all', lookup);
         expect(all).toMatchObject({ total: 4, mapped: 2, local: 1, missing: 1, unclear: 1, unlinked: 1 });

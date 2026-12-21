@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { Route } from 'lucide-react';
 import type { OrganizationCompany } from '../organizationModel';
+import type { DirectorySite } from './outputModel';
 
 const FlowView = lazy(() => import('./FlowView'));
 
@@ -10,6 +11,7 @@ export function useFlowView({
     ...info
 }: {
     company?: OrganizationCompany;
+    directory?: readonly DirectorySite[];
     loading: boolean;
     refresh: () => void;
     error: string;
@@ -18,7 +20,8 @@ export function useFlowView({
     const [hash, setHash] = useState(window.location.hash);
     const [initialTeam, setTeam] = useState('');
     const wasOpen = useRef(false);
-    const mode = hash === '#flow-map' ? 'workers' : hash === '#flow-sites' ? 'sites' : null;
+    const mode =
+        hash === '#flow-map' ? 'workers' : hash === '#flow-sites' ? 'sites' : hash === '#flow-output' ? 'output' : null;
     useEffect(() => {
         const change = () => setHash(window.location.hash);
         window.addEventListener('hashchange', change);

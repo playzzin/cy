@@ -4,6 +4,7 @@ import {
     ArrowLeft,
     ArrowRight,
     ArrowUpRight,
+    BarChart3,
     Building2,
     ChevronDown,
     CircleHelp,
@@ -20,7 +21,11 @@ import {
 import type { OrganizationCompany } from '../organizationModel';
 import { FlowMode, HUB, SiteFilter, StreetLookup, areaLabel, collectFlows, createLookup, inCapital } from './flowModel';
 import FlowAtlas from './FlowAtlas';
+import OutputView from './OutputView';
+import type { DirectorySite } from './outputModel';
+import { matchLabel } from './siteArea';
 import './FlowView.css';
+import './OutputView.css';
 
 type Props = {
     company: OrganizationCompany;
@@ -30,11 +35,25 @@ type Props = {
     loading: boolean;
     refresh: () => void;
     mode: FlowMode;
+    directory?: readonly DirectorySite[];
     onClose: () => void;
 };
 const fmt = (v: number) => v.toLocaleString('ko-KR');
 
-export default function FlowView({ company, initialTeam, siteError, error, loading, refresh, mode, onClose }: Props) {
+export default function FlowView({
+    company,
+    directory,
+    initialTeam,
+    siteError,
+    error,
+    loading,
+    refresh,
+    mode,
+    onClose,
+}: Props) {
+    const [includeEstimates, setEstimates] = useState(true);
+    const [revision, reload] = useState(0);
+    const output = mode === 'output';
     const [teamId, setTeam] = useState(initialTeam);
     const [status, setStatus] = useState<SiteFilter>('all');
     const [selection, select] = useState('');
@@ -50,11 +69,12 @@ export default function FlowView({ company, initialTeam, siteError, error, loadi
     const team = company.teams.find((t) => t.id === teamId);
     const inbound = mode === 'workers';
     const summary = useMemo(
-        () => collectFlows(company, team?.id || '', mode, status, roadLookup),
-        [company, team, mode, status, roadLookup],
+        () => collectFlows(company, team?.id || '', mode, status, roadLookup, includeEstimates),
+        [company, team, mode, status, roadLookup, includeEstimates],
     );
+    const needsIndex = output ? !roadLookup : summary.needsStreets;
     useEffect(() => {
-        if (!summary.needsStreets || roadError) return;
+        if (!needsIndex || roadError) return;
         let cancelled = false;
         import('./streets.json')
             .then((result) => {
@@ -66,13 +86,13 @@ export default function FlowView({ company, initialTeam, siteError, error, loadi
         return () => {
             cancelled = true;
         };
-    }, [summary.needsStreets, roadError]);
+    }, [needsIndex, roadError]);
     const { total, mapped, local, rows, missing, unclear, unlinked } = summary;
     const outside = mapped - local;
     const selected = rows.find((row) => row.area === selection);
     const unit = inbound ? '명' : '곳';
     const key = mode + '-' + teamId + '-' + status + '-' + replay;
-    const chosen = selected?.area || '';
+    const chosen = output ? selection : selected?.area || '';
     const showError = siteError && !inbound;
     const max = rows[0]?.count || 1;
     const capitalCount = rows.filter((r) => inCapital(r.area)).reduce((sum, r) => sum + r.count, 0);
@@ -96,7 +116,13 @@ export default function FlowView({ company, initialTeam, siteError, error, loadi
     }, []);
     useEffect(() => {
         const esc = (event: KeyboardEvent) => {
-            if (event.key !== 'Escape' || event.defaultPrevented || event.target instanceof HTMLSelectElement) return;
+            if (
+                event.key !== 'Escape' ||
+                event.defaultPrevented ||
+                event.target instanceof HTMLSelectElement ||
+                event.target instanceof HTMLInputElement
+            )
+                return;
             if (large) expand(false);
             else if (chosen) select('');
             else onClose();
@@ -108,7 +134,7 @@ export default function FlowView({ company, initialTeam, siteError, error, loadi
         select('');
         zoom(false);
         inspector.current?.scrollTo?.(0, 0);
-    }, [teamId, mode, status]);
+    }, [teamId, mode, status, includeEstimates]);
 
     const toggle = (area: string) => {
         select(area === chosen ? '' : area);
@@ -146,7 +172,7 @@ export default function FlowView({ company, initialTeam, siteError, error, loadi
                             </select>
                             <ChevronDown />
                         </label>
-                        {!inbound && (
+                        {mode === 'sites' && (
                             <label className="af-filter">
                                 <Building2 />
                                 <select
@@ -165,7 +191,10 @@ export default function FlowView({ company, initialTeam, siteError, error, loadi
                         <button
                             type="button"
                             className="af-tool"
-                            onClick={refresh}
+                            onClick={() => {
+                                reload((i) => i + 1);
+                                refresh();
+                            }}
                             disabled={loading}
                             title="조직 정보 새로고침"
                             aria-label="조직 정보 새로고침"
@@ -179,7 +208,7 @@ export default function FlowView({ company, initialTeam, siteError, error, loadi
                         {error}
                     </p>
                 )}
-                {summary.needsStreets && roadError && (
+                {needsIndex && roadError && (
                     <p role="alert" className="af-warning">
                         도로명 자료를 불러오지 못해 일부 주소가 제외됐습니다.{' '}
                         <button className="af-back" onClick={() => setRoadError(false)}>
@@ -189,14 +218,18 @@ export default function FlowView({ company, initialTeam, siteError, error, loadi
                 )}
                 <div className="af-board">
                     <div className="af-toolbar">
-                        <nav className="af-switch" aria-label="흐름 방향">
+                        <nav className="af-switch" aria-label="지도 종류">
                             <a href="#flow-map" aria-current={inbound ? 'page' : undefined}>
                                 <ArrowDownLeft />
                                 작업자 <ArrowRight /> 안산
                             </a>
-                            <a href="#flow-sites" aria-current={!inbound ? 'page' : undefined}>
+                            <a href="#flow-sites" aria-current={mode === 'sites' ? 'page' : undefined}>
                                 <ArrowUpRight />
                                 안산 <ArrowRight /> 현장
+                            </a>
+                            <a href="#flow-output" aria-current={output ? 'page' : undefined}>
+                                <BarChart3 />
+                                출력분포도
                             </a>
                         </nav>
                         <div className="af-tools">
@@ -240,6 +273,24 @@ export default function FlowView({ company, initialTeam, siteError, error, loadi
                                 다시 조회
                             </button>
                         </div>
+                    ) : output ? (
+                        <OutputView
+                            company={company}
+                            teamId={team?.id || ''}
+                            directory={directory}
+                            street={roadLookup}
+                            loadingSources={loading || (needsIndex && !roadError)}
+                            revision={revision}
+                            includeEstimates={includeEstimates}
+                            setEstimates={setEstimates}
+                            selection={selection}
+                            select={select}
+                            metro={metro}
+                            zoom={zoom}
+                            playing={!paused && !background}
+                            onPlay={() => setPaused(false)}
+                            replay={replay}
+                        />
                     ) : (
                         <div className="af-body">
                             <section
@@ -258,8 +309,12 @@ export default function FlowView({ company, initialTeam, siteError, error, loadi
                                             <strong>{fmt(mapped)}</strong>
                                             <b>{unit}</b>
                                             <span>
-                                                {summary.needsStreets && !roadError ? '도로명 대조 중' : '지역 확인'} ·
-                                                전체 {fmt(total)}
+                                                {summary.needsStreets && !roadError
+                                                    ? '도로명 대조 중'
+                                                    : inbound
+                                                      ? '지역 확인'
+                                                      : '지도 표시'}{' '}
+                                                · 전체 {fmt(total)}
                                                 {unit}
                                             </span>
                                         </div>
@@ -360,12 +415,19 @@ export default function FlowView({ company, initialTeam, siteError, error, loadi
                                         </div>
                                         <p>
                                             {fmt(selected.count)}
-                                            {unit} · 주소 확인분의 {((100 * selected.count) / mapped).toFixed(1)}%
+                                            {unit} · 표시된 전체의 {((100 * selected.count) / mapped).toFixed(1)}%
                                         </p>
                                         {!inbound && (
                                             <ul>
-                                                {selected.sites.map((name, index) => (
-                                                    <li key={index}>{name}</li>
+                                                {selected.sites.map(({ name, source }, index) => (
+                                                    <li key={index}>
+                                                        <span>{name}</span>
+                                                        {source !== 'address' && (
+                                                            <small className={'af-source ' + source}>
+                                                                {matchLabel[source]}
+                                                            </small>
+                                                        )}
+                                                    </li>
                                                 ))}
                                             </ul>
                                         )}
@@ -419,6 +481,21 @@ export default function FlowView({ company, initialTeam, siteError, error, loadi
                                             {unit}
                                         </b>
                                     </div>
+                                    {!inbound && (summary.paired > 0 || summary.estimates > 0) && (
+                                        <div className="af-sources">
+                                            <span>현장명 대조 {summary.paired}곳</span>
+                                            {summary.estimates > 0 && (
+                                                <label className="af-estimate">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={includeEstimates}
+                                                        onChange={(e) => setEstimates(e.target.checked)}
+                                                    />
+                                                    추정 {summary.estimates}곳 포함
+                                                </label>
+                                            )}
+                                        </div>
+                                    )}
                                     {!inbound && unlinked > 0 && <p>연결 미확인 현장 {unlinked}건은 집계에서 제외</p>}
                                     {!inbound && summary.pendingSites.length > 0 && (
                                         <details key={key}>
@@ -426,7 +503,16 @@ export default function FlowView({ company, initialTeam, siteError, error, loadi
                                             <ul>
                                                 {summary.pendingSites.map((s, i) => (
                                                     <li key={i}>
-                                                        {s.name}
+                                                        <div>
+                                                            {s.name}
+                                                            {s.candidates && (
+                                                                <small className="af-candidates">
+                                                                    후보 · {s.candidates.slice(0, 5).join(' / ')}
+                                                                    {s.candidates.length > 5 &&
+                                                                        ' 외 ' + (s.candidates.length - 5) + '곳'}
+                                                                </small>
+                                                            )}
+                                                        </div>
                                                         <span>{s.reason}</span>
                                                     </li>
                                                 ))}
@@ -441,19 +527,39 @@ export default function FlowView({ company, initialTeam, siteError, error, loadi
                 <details className="af-info">
                     <summary>
                         <CircleHelp />
-                        등록 주소를 기준으로 그린 흐름입니다. 실제 이동 기록과 다를 수 있습니다.
+                        {output
+                            ? '출력일보 집계 기준과 미표시 현장 안내'
+                            : '등록 주소를 기준으로 그린 흐름입니다. 실제 이동 기록과 다를 수 있습니다.'}
                         <ChevronDown />
                     </summary>
+                    {output ? (
+                        <>
+                            <p>
+                                선택 회사의 일보 작성팀과 조회 월을 기준으로 합니다. 결근과 0 이하 공수는 제외하고 지원
+                                인력의 공수는 포함합니다. 실인원은 작업자 ID로 중복을 제거합니다. 개인 ID가 없는 지원
+                                기록은 공수에만 반영합니다. 동일인이 여러 지역에서 일하면 지역별 실인원의 합과 전체
+                                실인원이 다를 수 있습니다.
+                            </p>
+                            <p>
+                                일보에 저장된 당시 주소를 우선합니다. 빈 주소는 통합DB의 동일 현장 ID에서 보완하며 ID가
+                                없을 때만 이름이 유일한 현장을 사용합니다. 위치를 확인할 수 없는 현장도 총계와 일별
+                                막대에는 포함합니다. 점의 크기와 색은 선택한 기간의 지역 최댓값을 기준으로 하며 일별
+                                재생은 출력이 있는 날만 순서대로 보여 줍니다.
+                            </p>
+                        </>
+                    ) : (
+                        <p>
+                            {inbound
+                                ? '조직도에 표시되는 재직 구성원의 등록 주소를 지역 단위로 집계합니다. 전체 팀에는 회사 소속의 팀 미배정 인원도 포함합니다. 개별 성명과 상세 주소는 지도에 표시하지 않습니다.'
+                                : '조직도에서 팀과 연결된 현장의 등록 주소를 사용합니다. 전체 팀에서 같은 현장 ID는 한 번만 세며, 실제 이동 인원은 집계하지 않습니다. 지역을 선택하면 연결 현장을 볼 수 있습니다.'}
+                        </p>
+                    )}
                     <p>
-                        {inbound
-                            ? '조직도에 표시되는 재직 구성원의 등록 주소를 지역 단위로 집계합니다. 전체 팀에는 회사 소속의 팀 미배정 인원도 포함합니다. 개별 성명과 상세 주소는 지도에 표시하지 않습니다.'
-                            : '조직도에서 팀과 연결된 현장의 등록 주소를 사용합니다. 전체 팀에서 같은 현장 ID는 한 번만 세며, 실제 이동 인원은 집계하지 않습니다. 지역을 선택하면 연결 현장을 볼 수 있습니다.'}
-                    </p>
-                    <p>
-                        안산은 집결·출발 기준점입니다. 안산 내 인원과 현장은 금색 지점에 포함하고 별도의 이동선을 그리지
-                        않습니다. 시·군·구가 생략된 주소는 읍·면·동이나 도로명이 한 지역으로 좁혀지는 경우에만
-                        집계합니다. 광역시와 제주도는 더 세부적인 구분이 어려우면 해당 광역 단위에 표시합니다. 주소는 이
-                        브라우저에서 분류합니다.
+                        {!output && '안산 내 인원과 현장은 금색 기준점에 합산하고 경로는 생략합니다. '}
+                        {!inbound &&
+                            '현장명 대조는 주소 후보와 현장명의 지명이 한 지역으로 좁혀진 경우입니다. 시설명이나 축약 도로명과 현장명을 참고한 지역 추정은 체크를 해제해 제외할 수 있습니다. '}
+                        시·군·구가 생략된 주소는 읍·면·동과 도로명을 대조합니다. 광역시와 제주도는 더 세부적인 구분이
+                        어려우면 해당 광역 단위에 표시합니다. 주소는 이 브라우저에서 분류합니다.
                     </p>
                     <p>
                         지역 대조 ·{' '}

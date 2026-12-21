@@ -56,7 +56,7 @@ const CheongyeonOrgChartPage: React.FC = () => {
     const memberCount = teams.reduce((sum, team) => sum + team.members.length, 0) + (company?.unassigned.length || 0);
     const siteCount = new Set(teams.flatMap(team => team.sites.filter(site => site.site).map(site => site.key))).size;
     const attentionCount = teams.filter(team => team.issues.length).length;
-    const flow = useFlowView({ company, loading, refresh, siteError, error });
+    const flow = useFlowView({ company, directory: data?.sites, loading, refresh, siteError, error });
 
     useEffect(() => {
         document.body.classList.add('cy-organization-theme');

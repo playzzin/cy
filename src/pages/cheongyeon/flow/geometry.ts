@@ -84,8 +84,10 @@ export function arrangeMap(
     metro: boolean,
     inbound: boolean,
     selected: string,
+    distribution = false,
+    scaleMax = 0,
 ) {
-    const displayed = rows.filter((row) => row.area !== HUB && (!metro || inCapital(row.area)));
+    const displayed = rows.filter((row) => (distribution || row.area !== HUB) && (!metro || inCapital(row.area)));
     const focusPoints = displayed.map((row) => coordinates[row.area]);
     const xs = focusPoints.map(([x]) => x),
         ys = focusPoints.map(([, y]) => y);
@@ -97,19 +99,21 @@ export function arrangeMap(
     const tx = (width - scale * (right + left)) / 2;
     const ty = (height - scale * (bottom + top)) / 2;
     const transform = 'translate(' + tx + ' ' + ty + ') scale(' + scale + ')';
-    const inset = { x: width - 62, y: height * 0.176 };
+    const inset = { x: width - 54, y: Math.max(70, height * 0.176) };
     function position(id: string) {
         if (id === '경북 울릉군') return { x: inset.x - 23, y: inset.y - 6 };
         const [x, y] = coordinates[id];
         return { x: tx + scale * x, y: ty + scale * y };
     }
     const hub = position(HUB);
-    const max = Math.max(1, ...displayed.map((row) => row.count));
+    const max = Math.max(distribution ? Math.max(scaleMax, 0.001) : 1, ...displayed.map((row) => row.count));
     const nodes: MapNode[] = displayed.map((row) => {
         const point = position(row.area);
         const path = inbound ? routePath(point, hub, true) : routePath(hub, point, false);
         const size = Math.sqrt(row.count / max);
-        const radius = Math.min((metro ? 2.6 : 2.2) + size * 3.6, Math.max(1.6, path.length / 6));
+        const radius = distribution
+            ? (metro ? 3.5 : 2.5) + size * (metro ? 10 : 7)
+            : Math.min((metro ? 2.6 : 2.2) + size * 3.6, Math.max(1.6, path.length / 6));
         const name = shortLabel(row.area);
         return { ...row, ...point, ...path, radius, name };
     });
@@ -119,8 +123,8 @@ export function arrangeMap(
               { x: inset.x - 42, y: inset.y - 21, width: 86, height: 42 },
               { x: width - 47, y: 0, width: 47, height: 62 },
           ];
-    const hubLabel = labelFor(hub, '안산', width, height, avoid, true, 13, true)!;
-    avoid.push({ x: hub.x - 15, y: hub.y - 15, width: 30, height: 30 });
+    const hubLabel = labelFor(hub, '안산', width, height, distribution ? [] : avoid, true, 13, true)!;
+    if (!distribution) avoid.push({ x: hub.x - 15, y: hub.y - 15, width: 30, height: 30 });
     const priority = [...nodes].sort(
         (a, b) => Number(b.area === selected) - Number(a.area === selected) || b.count - a.count || b.length - a.length,
     );
@@ -134,7 +138,7 @@ export function arrangeMap(
     }));
     for (const node of priority) {
         const chosen = node.area === selected;
-        if (!chosen && (node.length < (metro ? 14 : 26) || labeled >= limit)) continue;
+        if (!chosen && ((!distribution && node.length < (metro ? 14 : 26)) || labeled >= limit)) continue;
         const label = labelFor(node, node.name, width, height, [...avoid, ...dots], chosen, node.radius);
         if (label) {
             node.label = label;
