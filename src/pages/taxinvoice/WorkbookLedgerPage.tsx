@@ -1,4 +1,5 @@
 import { buildLedgerPrintDocument } from './printing/ledgerPrintDocument';
+import { notice } from '../../utils/toast';
 import { buildSummaryPrintDocument } from './printing/summaryPrintDocument';
 import { buildQuarterVatPrintDocument } from './printing/quarterVatPrintDocument';
 import React, { Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
@@ -109,6 +110,8 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
     const [kbMemoSuffix, setKbMemoSuffix] = useState('');
     const [dbActionLoading, setDbActionLoading] = useState(false);
     const [adjustmentChoices, setAdjustmentChoices] = useState<ReturnType<typeof buildSalesAdjustmentChoices> | null>(null);
+    const [linkedResult, setLinkedResult] = useState<SalesAdjustmentMatch | null>(null);
+    const linkedDetails = useRef<HTMLDetailsElement>(null);
     const [capturingView, setCapturingView] = useState<'ledger' | 'summary' | 'vat' | null>(null);
     const [printingLedger, setPrintingLedger] = useState(false);
     const [printingSummary, setPrintingSummary] = useState(false);
@@ -336,6 +339,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
         setReceiptHistoryTargetId(null);
         setShowKbPreview(false);
         setAdjustmentChoices(null);
+        setLinkedResult(null);
     }, []);
 
     const cancelSummaryLoad = useCallback(() => {
@@ -998,12 +1002,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
 
         setTaxInvoiceImportFiles(null);
         setActiveTab('input');
-        Swal.fire({
-            icon: 'success',
-            title: '입력폼 반영 완료',
-            text: `${candidates.length}건을 빈 행에 채웠습니다. 원본과 한 번 더 대조한 뒤 DB 등록을 눌러주세요.`,
-            confirmButtonText: '확인',
-        });
+        notice.info(`${candidates.length}건을 입력폼에 채웠습니다. 원본 확인 후 DB에 등록하세요.`);
     }, [commitActiveInputGridEditor, markInputDirty, syncTopInputRefs]);
 
     const focusInputIssue = useCallback((issue?: InputRowValidationIssue) => {
@@ -1027,12 +1026,13 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
         inputSaveInFlightRef.current = true;
         setSaving(true);
         setInputSaveError('');
+        const job = notice.begin('장부 DB 등록 중', 300);
         try {
             await ledgerService.addEntries(preparedEntries);
             clearInputGrid();
             setLastInputSavedAt(new Date().toISOString());
             await refreshPageData();
-            Swal.fire('저장 완료', `${preparedEntries.length}건을 전용 장부 DB에 등록했습니다.`, 'success');
+            job.finish('success', `장부 DB에 ${preparedEntries.length}건을 등록했습니다.`);
         } catch (error) {
             const message = error instanceof Error ? error.message : 'DB 등록에 실패했습니다. 입력 내용은 유지됩니다.';
             if (error instanceof WorkbookLedgerBatchError) {
@@ -1041,7 +1041,9 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
             }
             setInputSaveError(message);
             setInputDirty(true);
-            Swal.fire('저장 확인 필요', message, 'error');
+            job.finish('error', error instanceof WorkbookLedgerBatchError
+                ? `장부 등록이 중단됐습니다. 남은 ${error.pendingEntries.length}건을 확인해 주세요.`
+                : '장부 등록 결과를 확인해 주세요. 입력 내용은 유지됩니다.');
         } finally {
             inputSaveInFlightRef.current = false;
             setSaving(false);
@@ -1263,12 +1265,8 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
 
             await refreshPageData();
             setActiveTab('database');
-            Swal.fire(
-                '업로드 완료',
-                `${newEntries.length.toLocaleString()}건을 DB에 추가했습니다.` +
-                `${duplicateEntries.length > 0 ? ` 중복 의심 ${duplicateEntries.length.toLocaleString()}건은 제외했습니다.` : ''}`,
-                'success'
-            );
+            notice.success(`장부 DB 등록 ${newEntries.length.toLocaleString()}건` +
+                (duplicateEntries.length ? ` · 중복 의심 ${duplicateEntries.length.toLocaleString()}건 제외` : ''));
         } catch (error) {
             console.error(error);
             Swal.fire('오류', error instanceof Error ? error.message : 'DB 업로드에 실패했습니다.', 'error');
@@ -1454,10 +1452,10 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                 })
             ]);
 
-            Swal.fire('복사 완료', `${label} 화면이 클립보드에 복사되었습니다.`, 'success');
+            notice.success(`${label} 화면을 복사했습니다.`);
         } catch (error) {
             console.error(error);
-            Swal.fire('오류', `${label} 화면 복사에 실패했습니다.`, 'error');
+            notice.error(`${label} 화면을 복사하지 못했습니다.`);
         } finally {
             setCapturingView((current) => (current === target ? null : current));
         }
@@ -1606,7 +1604,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                 updatedBy: currentUser?.uid ?? ''
             });
             await refreshPageData();
-            Swal.fire('수정 완료', 'DB 행을 수정했습니다.', 'success');
+            notice.info('장부 DB 행을 수정했습니다.');
         } catch (error) {
             console.error(error);
             Swal.fire('오류', error instanceof Error ? error.message : 'DB 행 수정에 실패했습니다.', 'error');
@@ -1722,7 +1720,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
             });
             await refreshPageData();
             setEditingDbDraft(null);
-            Swal.fire('수정 완료', 'DB 행을 수정했습니다.', 'success');
+            notice.info('장부 DB 행을 수정했습니다.');
         } catch (error) {
             console.error(error);
             Swal.fire('오류', 'DB 행 수정에 실패했습니다.', 'error');
@@ -1771,9 +1769,18 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
             setAdjustmentChoices(null);
             const refreshed = await refreshPageData({ forceEntries: true });
             if (refreshed) {
-                Swal.fire('연결 완료', `마이너스 계산서 ${formatNumber(-match.adjustment.totalAmount)}원을 연결했습니다. 남은 미수금은 ${formatNumber(match.remaining)}원입니다.`, 'success');
+                setLinkedResult(match);
+                const request = entryLoadRequestIdRef.current;
+                notice.success('마이너스 계산서를 연결했습니다.', {
+                    action: { label: '내역 보기', run: () => {
+                        const panel = linkedDetails.current;
+                        if (!panel || request !== entryLoadRequestIdRef.current) return;
+                        panel.open = true;
+                        panel.querySelector('summary')?.focus();
+                    } }
+                });
             } else {
-                Swal.fire('연결 완료', '연결은 저장됐습니다. 새로고침으로 최신 잔액을 확인해 주세요.', 'info');
+                notice.warning('계산서 연결을 저장했습니다. 최신 잔액은 새로고침으로 확인해 주세요.');
             }
         } catch (error) {
             setAdjustmentChoices(null);
@@ -1897,7 +1904,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                 updatedBy: currentUser?.uid ?? ''
             });
             await refreshPageData({ forceEntries: true });
-            Swal.fire('매핑 완료', `${labels.history}을 원본 행에 연결했습니다.`, 'success');
+            notice.success(`${labels.history}을 원본 행에 연결했습니다.`);
         } catch (error) {
             console.error(error);
             Swal.fire('오류', `${labels.action} 매핑 저장에 실패했습니다.`, 'error');
@@ -1938,7 +1945,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
             await ledgerService.softDeleteEntry(entry.id, currentUser?.uid ?? '');
             await refreshPageData();
             setEditingDbDraft((prev) => (prev?.id === entry.id ? null : prev));
-            Swal.fire('삭제 완료', 'DB 행을 삭제했습니다.', 'success');
+            notice.warning('장부 DB 행을 삭제했습니다.');
         } catch (error) {
             console.error(error);
             Swal.fire('오류', error instanceof Error ? error.message : 'DB 행 삭제에 실패했습니다.', 'error');
@@ -1988,7 +1995,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
             setEditingDbDraft(null);
             setExpandedDbEntryIds([]);
             setDbPage(1);
-            Swal.fire('초기화 완료', `${deletedCount.toLocaleString()}건의 DB 데이터를 초기화했습니다.`, 'success');
+            notice.warning(`장부 DB ${deletedCount.toLocaleString()}건을 초기화했습니다.`);
         } catch (error) {
             console.error(error);
             Swal.fire('오류', 'DB 초기화에 실패했습니다.', 'error');
@@ -2079,13 +2086,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
             setSelectedDbEntryIds((prev) => prev.filter((id) => !deletableEntryIds.includes(id)));
             setEditingDbDraft((prev) => (prev && deletableEntryIds.includes(prev.id) ? null : prev));
             setExpandedDbEntryIds((prev) => prev.filter((id) => !deletableEntryIds.includes(id)));
-            Swal.fire(
-                blockedCount > 0 ? '부분 삭제 완료' : '삭제 완료',
-                blockedCount > 0
-                    ? `${deletedCount.toLocaleString()}건을 삭제했고 ${blockedCount.toLocaleString()}건은 제외했습니다.`
-                    : `${deletedCount.toLocaleString()}건을 삭제했습니다.`,
-                'success'
-            );
+            notice.warning(`장부 삭제 ${deletedCount.toLocaleString()}건` + (blockedCount ? ` · 제외 ${blockedCount.toLocaleString()}건` : ''));
         } catch (error) {
             console.error(error);
             Swal.fire('오류', error instanceof Error ? error.message : '선택 행 일괄삭제에 실패했습니다.', 'error');
@@ -2289,13 +2290,8 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
 
             await refreshPageData();
             const overpaidAmount = Math.max(amount - latestSettlement.outstandingAmount, 0);
-            Swal.fire(
-                '저장 완료',
-                overpaidAmount > 0
-                    ? `${formatNumber(amount)}원 ${labels.action}을 등록했습니다. 초과 ${formatNumber(overpaidAmount)}원은 ${labels.advance}으로 표시됩니다.`
-                    : `${formatNumber(amount)}원 ${labels.action}을 등록했습니다.`,
-                'success'
-            );
+            notice.success(`${labels.action} 내역 ${formatNumber(amount)}원 등록 완료` +
+                (overpaidAmount > 0 ? ` · 초과 ${formatNumber(overpaidAmount)}원은 ${labels.advance}으로 표시됩니다.` : ''));
         } catch (error) {
             if (error instanceof WorkbookSettlementConflict) {
                 await refreshPageData({ forceEntries: true });
@@ -2530,7 +2526,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
             }], row.transactionType === '매출' ? entries.find((entry) => entry.id === row.id) : undefined);
 
             await refreshPageData({ forceEntries: true });
-            Swal.fire('처리 완료', `${formatNumber(amount)}원 ${labels.advance}을 ${labels.outstanding}에 사용 처리했습니다.`, 'success');
+            notice.info(`${formatNumber(amount)}원 ${labels.advance}을 ${labels.outstanding}에 사용 처리했습니다.`);
         } catch (error) {
             if (error instanceof WorkbookSettlementConflict) {
                 await refreshPageData({ forceEntries: true });
@@ -2639,7 +2635,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
 
             await refreshPageData();
             setEditingReceiptDraft(null);
-            Swal.fire('수정 완료', '입금내역을 수정했습니다.', 'success');
+            notice.info('입금내역을 수정했습니다.');
         } catch (error) {
             console.error(error);
             Swal.fire('오류', '입금내역 수정에 실패했습니다.', 'error');
@@ -2667,7 +2663,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
             await ledgerService.softDeleteEntry(entry.id, currentUser?.uid ?? '');
             await refreshPageData();
             setEditingReceiptDraft((prev) => (prev?.id === entry.id ? null : prev));
-            Swal.fire('삭제 완료', '입금내역을 삭제했습니다.', 'success');
+            notice.warning('입금내역을 삭제했습니다.');
         } catch (error) {
             console.error(error);
             Swal.fire('오류', '입금내역 삭제에 실패했습니다.', 'error');
@@ -2765,7 +2761,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
 
             await refreshPageData();
             setEditingReceiptDraft(null);
-            Swal.fire('수정 완료', `${labels.history}을 수정했습니다.`, 'success');
+            notice.info(`${labels.history}을 수정했습니다.`);
         } catch (error) {
             console.error(error);
             Swal.fire('오류', `${labels.history} 수정에 실패했습니다.`, 'error');
@@ -2794,7 +2790,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
             await ledgerService.softDeleteEntry(entry.id, currentUser?.uid ?? '');
             await refreshPageData();
             setEditingReceiptDraft((prev) => (prev?.id === entry.id ? null : prev));
-            Swal.fire('삭제 완료', `${labels.history}을 삭제했습니다.`, 'success');
+            notice.warning(`${labels.history}을 삭제했습니다.`);
         } catch (error) {
             console.error(error);
             Swal.fire('오류', `${labels.history} 삭제에 실패했습니다.`, 'error');
@@ -2962,14 +2958,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
             }));
             setQuarterVatPaymentAmountDraft('');
             setQuarterVatPaymentNoteDraft('');
-            Swal.fire({
-                icon: 'success',
-                title: `${payment.year}년 ${getQuarterVatLabel(payment.quarter)} 납부 내역을 등록했습니다.`,
-                toast: true,
-                position: 'top-end',
-                showConfirmButton: false,
-                timer: 1600
-            });
+            notice.success(`${payment.year}년 ${getQuarterVatLabel(payment.quarter)} 납부 내역을 등록했습니다.`);
         } catch (error) {
             console.error(error);
             Swal.fire('오류', '납부 내역을 저장하지 못했습니다.', 'error');
@@ -3010,6 +2999,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
             if (quarterVatPaymentContextRef.current === savedContext) {
                 setQuarterVatPayments((previous) => previous.filter((item) =>
                     !(item.id === payment.id && item.year === payment.year && item.quarter === payment.quarter)));
+                    notice.warning('부가세 납부 내역을 삭제했습니다.');
             }
         } catch (error) {
             console.error(error);
@@ -4445,7 +4435,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
             await refreshPageData({ forceEntries: true });
             const paidRowIds = new Set(targetRows.map((row) => row.id));
             setSelectedSummaryRowIds((prev) => prev.filter((id) => !paidRowIds.has(id)));
-            Swal.fire('일괄지급 완료', `${targetRows.length.toLocaleString()}건 / ${formatNumber(targetTotal)}원 지급내역을 등록했습니다.`, 'success');
+            notice.success(`지급내역 ${targetRows.length.toLocaleString()}건 · ${formatNumber(targetTotal)}원을 장부에 등록했습니다.`);
         } catch (error) {
             console.error(error);
             Swal.fire('오류', '선택 미지급금 일괄지급에 실패했습니다.', 'error');
@@ -6526,6 +6516,18 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
 
                 </div>
 
+                {linkedResult && (activeTab === 'summary' || activeTab === 'database') && (
+                    <details ref={linkedDetails} className="my-2 shrink-0 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-950">
+                        <summary className="cursor-pointer font-semibold">
+                            최근 계산서 연결 · 연결 당시 미수금 {formatNumber(linkedResult.remaining)}원
+                        </summary>
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <span>{linkedResult.invoice.date} {linkedResult.invoice.partnerName}</span>
+                            <span>{linkedResult.adjustment.date} 차감 {formatNumber(-linkedResult.adjustment.totalAmount)}원</span>
+                            <button type="button" className="ml-auto underline" onClick={() => setLinkedResult(null)}>안내 닫기</button>
+                        </div>
+                    </details>
+                )}
                 {activeTab === 'input' && renderInputTab()}
                 {activeTab === 'database' && renderDatabaseTab()}
                 {activeTab === 'ledger' && renderLedgerTab()}

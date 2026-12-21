@@ -1,4 +1,5 @@
 import './MaterialWorkspace.css';
+import { notice } from '../../utils/toast';
 /* Force Re-build: 2025-12-26 11:45 - Fixed Split Layout */
 import React, { useState, useEffect } from 'react';
 import { createOutboundCertificateImageFile, createOutboundPhotosPdfFile, downloadOutboundFile as downloadGeneratedFile, MAX_OUTBOUND_CERTIFICATE_PHOTOS } from './materialOutboundCertificateExport';
@@ -360,6 +361,7 @@ const MaterialOutboundPage: React.FC = () => {
         if (savingRef.current) return;
         savingRef.current = true;
         setSaving(true);
+        const job = notice.begin(photoAttachments.length ? '자재 사진 업로드 중' : '출고 등록 중', photoAttachments.length ? 0 : 350);
         let uploadedPhotos: MaterialPhotoUpload[] = [];
         try {
             setPhotoUploadProgress(photoAttachments.length > 0 ? 0 : null);
@@ -368,7 +370,10 @@ const MaterialOutboundPage: React.FC = () => {
                 transactionType: 'outbound',
                 transactionDate,
                 siteId,
-                onProgress: setPhotoUploadProgress,
+                onProgress: percent => {
+                    setPhotoUploadProgress(percent);
+                    job.update('자재 사진 업로드 중', percent);
+                },
             });
             const photoBatchId = uploadedPhotos.length > 0 ? createMaterialPhotoBatchId('outbound') : undefined;
             const photoBatch = photoBatchId
@@ -390,17 +395,20 @@ const MaterialOutboundPage: React.FC = () => {
                 ...(photoBatch ? { photoBatchId: photoBatch.id, photoCount: photoBatch.photoCount } : {}),
             }));
 
+            job.update('출고 내역 저장 중');
             await materialService.addOutboundTransactionsBatch(payload, photoBatch);
-            alert(`${transactions.length}건의 출고가 등록되었습니다.`);
+            job.finish('success', `출고 ${transactions.length}건${uploadedPhotos.length ? ' · 사진 ' + uploadedPhotos.length + '장' : ''} 등록 완료`, {
+                action: { label: '입출고 내역', run: () => navigate('/materials/transactions') }
+            });
             // 저장 성공 후 임시저장 데이터 삭제
             clearTempData();
             handleReset();
         } catch (error) {
             console.error('Failed to save outbound transactions:', error);
+            job.finish('error', '출고 등록에 실패했습니다. 입력한 내역과 사진을 확인해 주세요.');
             if (uploadedPhotos.length > 0) {
                 await deleteUploadedMaterialPhotos(uploadedPhotos);
             }
-            alert('출고 등록에 실패했습니다.');
         } finally {
             savingRef.current = false;
             setSaving(false);

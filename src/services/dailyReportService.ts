@@ -1,4 +1,5 @@
 import { getTeamScopedRows } from './teamScopedReadService';
+import { toast } from '../utils/swal';
 import { dailyReportFirestoreService } from './dailyReportFirestoreService';
 import {
     DailyReportZod as DailyReport,
@@ -420,20 +421,22 @@ const updateReportAtomically = async (
 };
 
 export const dailyReportService = {
-    addReport: async (report: DailyReportInput): Promise<string> => {
+    addReport: async (report: DailyReportInput, feedback: 'auto' | 'silent' = 'auto'): Promise<string> => {
         const enriched = await enrichReportWithSiteSnapshot(report as any);
         const normalized = normalizeReport(enriched as any);
         const docId = await dailyReportFirestoreService.addReport(normalized as any);
         await dailyReportService._updateStats(normalized, 1);
         await notifyDailyReportSystemMessage('dailyReport.created', { ...normalized, id: docId } as DailyReport, null);
+        if (feedback === 'auto') toast.saved('일보');
         return docId;
     },
 
-    updateReport: async (id: string, updates: Partial<DailyReport>): Promise<void> => {
+    updateReport: async (id: string, updates: Partial<DailyReport>, feedback: 'auto' | 'silent' = 'auto'): Promise<void> => {
         await updateReportAtomically(id, () => updates);
+        if (feedback === 'auto') toast.updated('일보');
     },
 
-    addReportsBatch: async (reports: DailyReportInput[]): Promise<void> => {
+    addReportsBatch: async (reports: DailyReportInput[], feedback: 'auto' | 'silent' = 'auto'): Promise<void> => {
         const enriched = await enrichReportsWithSiteSnapshots(reports as any[]);
         const normalized = enriched.map(report => normalizeReport(report as any));
         const docIds = await dailyReportFirestoreService.saveReportsBatch(normalized as any[]);
@@ -442,6 +445,7 @@ export const dailyReportService = {
             await dailyReportService._updateStats(report, 1);
             await notifyDailyReportSystemMessage('dailyReport.created', reportWithId, null, 'dailyReportBatch');
         }
+        if (feedback === 'auto') toast.saved('일보', reports.length);
     },
 
     overwriteReports: async (date: string, reports: DailyReportInput[], teamIdsToCheck: string[]): Promise<void> => {
@@ -459,7 +463,7 @@ export const dailyReportService = {
             await notifyDailyReportSystemMessage('dailyReport.deleted', oldReport, oldReport, 'dailyReportOverwrite');
         }
 
-        await dailyReportService.addReportsBatch(reports);
+        await dailyReportService.addReportsBatch(reports, 'silent');
     },
 
     deleteReport: async (id: string): Promise<void> => {
@@ -470,6 +474,7 @@ export const dailyReportService = {
             await dailyReportService._updateStats(oldData, -1);
             await notifyDailyReportSystemMessage('dailyReport.deleted', oldData, oldData);
         }
+        toast.deleted('일보');
     },
 
     deleteReports: async (ids: string[]): Promise<void> => {
@@ -1040,7 +1045,8 @@ export const dailyReportService = {
         workerId: string,
         updates: Partial<DailyReportWorker>,
         workerIndex?: number,
-        reportUpdates: Partial<DailyReport> = {}
+        reportUpdates: Partial<DailyReport> = {},
+        feedback: 'auto' | 'silent' = 'auto'
     ): Promise<void> => {
         await updateReportAtomically(reportId, report => {
 
@@ -1078,6 +1084,7 @@ export const dailyReportService = {
                 totalAmount,
             };
         });
+        if (feedback === 'auto') toast.updated('일보');
     },
 
     removeWorkerFromReport: async (reportId: string, workerId: string, workerIndex?: number): Promise<void> => {

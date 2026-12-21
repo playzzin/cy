@@ -8,8 +8,8 @@
     max-height: 42vh;
     max-height: 42dvh;
     overflow-y: auto;
-    padding: 12px 4px 16px;
-    gap: 8px;
+    padding: 14px 4px 20px;
+    gap: 10px;
     pointer-events: none;
     scrollbar-width: thin;
     --cy-slide: -8px;
@@ -27,40 +27,116 @@
     .cy-toasts[data-mobile$="right"] { align-items: flex-end; }
 }
 .cy-toast {
-    flex-shrink: 0;
+    --cy-ink: #19253a;
+    --cy-muted: #63738b;
+    --cy-card: #fff;
+    --cy-line: #d6dfec;
+    --cy-tint: color-mix(in srgb, var(--cy-accent) 10%, var(--cy-card));
+    --cy-symbol: color-mix(in srgb, var(--cy-accent) 74%, var(--cy-ink));
+    box-sizing: border-box;
+    isolation: isolate;
+    flex: none;
     position: relative;
     pointer-events: auto;
     display: flex;
     align-items: center;
+    gap: 11px;
     width: fit-content;
-    max-width: min(420px, 100%);
-    padding: 8px 5px 8px 11px;
-    gap: 9px;
-    background: #fff;
-    color: #162238;
-    border: 1px solid #dfe6ef;
-    border-left: 4px solid var(--cy-accent);
-    border-radius: 14px;
-    box-shadow: 0 4px 14px #10274424, 0 1px 2px #10274412;
+    max-width: min(436px, 100%);
+    padding: 10px 8px 10px 12px;
+    border-radius: 17px;
+    background: var(--cy-card);
+    background-image: radial-gradient(ellipse 114px 95px at 0 0, var(--cy-tint), transparent);
+    border: 1px solid var(--cy-line);
+    border-color: color-mix(in srgb, var(--cy-accent) 12%, var(--cy-line));
+    box-shadow: 0 8px 20px -9px #10284642, 0 2px 5px -2px #10284616, inset 0 1px #ffffff38;
+    color: var(--cy-ink);
     font: 600 14px/1.5 Pretendard, sans-serif;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.016em;
     overflow: hidden;
-    animation: cy-toast-enter 180ms ease-out;
+    animation: cy-toast-enter 220ms cubic-bezier(.2,.86,.34,1.12);
 }
-.cy-toast__message { min-width: 0; overflow-wrap: anywhere; white-space: pre-line; word-break: keep-all; }
-.cy-toast__count { font-size: 12px; color: #475569; margin-left: 6px; }
-.cy-toast__icon { color: var(--cy-accent); display: flex; }
+.dark .cy-toast, [data-theme="dark"] .cy-toast {
+    --cy-ink: #f1f5fc;
+    --cy-muted: #b7c3d9;
+    --cy-card: #182337;
+    --cy-line: #40526d;
+}
+.cy-toast__icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    background: var(--cy-tint);
+    border-radius: 12px;
+    color: var(--cy-symbol);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cy-accent) 10%, transparent);
+    animation: cy-toast-symbol 240ms ease-out;
+}
 .cy-toast[data-kind="progress"] .cy-toast__icon svg { animation: cy-toast-spin 1s linear infinite; }
-.cy-toast button { flex-shrink: 0; border: 0; min-height: 36px; border-radius: 9px; cursor: pointer; }
-.cy-toast__close { width: 36px; display: grid; place-items: center; color: #475569; background: transparent; }
-.cy-toast__action, .cy-toast button:hover { color: #162238; background: #eef2f7; }
-.cy-toast__action { padding: 0 9px; font-size: 13px; font-weight: 700; }
-.cy-toast button:focus-visible { outline: 2px solid #2563eb; }
-.cy-toast__timer, .cy-toast__meter { position: absolute; bottom: 0; left: 0; height: 3px; width: 100%; background: var(--cy-accent); }
-.cy-toast__timer { transform-origin: left; animation: cy-toast-countdown linear forwards; }
-@keyframes cy-toast-enter { from { opacity: 0; transform: translateY(var(--cy-slide)); } }
+.cy-toast__message { min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; white-space: pre-line; word-break: keep-all; text-wrap: pretty; }
+.cy-toast__count, .cy-toast__percent {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 750;
+    line-height: 20px;
+    background: var(--cy-tint);
+    color: var(--cy-ink);
+    border-radius: 7px;
+    padding: 0 6px;
+    white-space: nowrap;
+}
+.cy-toast__count { margin-left: 7px; }
+.cy-toast__percent { min-width: 44px; text-align: center; }
+.cy-toast button {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 36px;
+    border-radius: 10px;
+    border: none;
+    cursor: pointer;
+    transition: background-color 140ms, color 140ms;
+}
+.cy-toast__action {
+    padding: 0 10px;
+    background: var(--cy-ink);
+    color: var(--cy-card);
+    font: 650 13px/1.4 Pretendard, sans-serif;
+}
+.cy-toast__close { width: 36px; color: var(--cy-muted); background: transparent; }
+.cy-toast__close:hover { color: var(--cy-ink); background: var(--cy-tint); }
+.cy-toast__action:hover { background: color-mix(in srgb, var(--cy-ink) 80%, var(--cy-accent)); }
+.cy-toast button:focus-visible { outline: 2px solid var(--cy-symbol); outline-offset: 2px; }
+.cy-toast__timer, .cy-toast__track, .cy-toast__meter {
+    position: absolute;
+    inset: auto 0 0;
+    height: 3px;
+    background: var(--cy-accent);
+    transform-origin: left;
+    border-radius: 8px;
+}
+.cy-toast__timer { opacity: .72; animation: cy-toast-countdown linear forwards; }
+.cy-toast__track { background: var(--cy-tint); }
+.cy-toast__meter { transition: transform 180ms ease-out; }
+@media (max-width: 480px) {
+    .cy-toast { gap: 8px; padding: 8px 6px 8px 10px; }
+    .cy-toast button { min-height: 40px; }
+    .cy-toast__close { width: 40px; }
+    .cy-toast[data-action] { display: grid; grid-template-columns: 36px minmax(0, 1fr) 40px; }
+    .cy-toast[data-action] .cy-toast__close { grid-area: 1 / 3; }
+    .cy-toast__action { grid-area: 2 / 2 / 3 / 4; justify-self: start; }
+}
+@keyframes cy-toast-enter { from { opacity: 0; transform: translateY(var(--cy-slide)) scale(.985); } }
+@keyframes cy-toast-symbol { from { transform: scale(.82); opacity: .4; } }
 @keyframes cy-toast-spin { to { transform: rotate(360deg); } }
 @keyframes cy-toast-countdown { to { transform: scaleX(0); } }
 @media (prefers-reduced-motion: reduce) {
-    .cy-toast, .cy-toast[data-kind="progress"] .cy-toast__icon svg, .cy-toast__timer { animation: none; }
+    .cy-toast, .cy-toast .cy-toast__icon, .cy-toast[data-kind="progress"] .cy-toast__icon svg, .cy-toast__timer { animation: none; }
+    .cy-toast__meter, .cy-toast button { transition: none; }
 }
 @media print { .cy-toasts { display: none !important; } }

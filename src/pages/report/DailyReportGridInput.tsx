@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react';
+import { notice } from '../../utils/toast';
 import { localDayKey } from '../../utils/dateNormalization';
 import { HotTable } from '@handsontable/react';
 import { registerAllModules } from 'handsontable/registry';
@@ -2088,6 +2089,7 @@ const DailyReportGridInput: React.FC = () => {
         if (loading || !gridReady) return;
         if (validationSummary.missingSites > 0) { Swal.fire('Warning', '현장이 선택되지 않은 장부가 있습니다.', 'warning'); return; }
         setLoading(true);
+        const job = notice.begin('일보 저장 준비 중', 350);
         try {
             const allReports: Omit<DailyReport, 'id'>[] = [];
             const involvedTeamIds = new Set<string>();
@@ -2165,6 +2167,7 @@ const DailyReportGridInput: React.FC = () => {
                 }
             }
             if (allReports.length > 0) {
+                job.update(`${date} 일보 ${allReports.length}건 저장 중`);
                 await dailyReportService.overwriteReports(date, allReports, Array.from(involvedTeamIds));
                 clearTempData({
                     ...stateRef.current,
@@ -2175,11 +2178,15 @@ const DailyReportGridInput: React.FC = () => {
                 setReviewCandidates([]);
                 setScheduleSnapshot([]);
                 setKakaoSnapshot([]);
-                alert(`${allReports.length}건의 일보가 저장되었습니다.`);
+                job.finish(skippedGroupCount ? 'warning' : 'success', `일보 ${allReports.length}건 저장 완료` +
+                    (skippedGroupCount ? ` · 팀 미지정 ${skippedGroupCount}건 제외` : ''));
             } else {
-                alert('저장할 데이터가 없습니다.');
+                job.finish('info', skippedGroupCount ? '팀이 지정되지 않아 저장하지 못했습니다.' : '저장할 데이터가 없습니다.');
             }
-        } catch (error) { console.error(error); alert('저장 중 오류가 발생했습니다.'); } finally { setLoading(false); }
+        } catch (error) {
+            console.error(error);
+            job.finish('error', `일보 저장이 중단됐습니다. 다시 저장하기 전에 ${date} 대상 팀의 목록을 확인해 주세요.`);
+        } finally { setLoading(false); }
     };
 
     const showAnalysisResult = useCallback((ledgerCount: number, totalUnknowns: number) => {

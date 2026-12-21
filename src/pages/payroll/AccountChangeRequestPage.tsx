@@ -1,4 +1,5 @@
 import SecureSignature from '../../components/SecureSignature';
+import { notice } from '../../utils/toast';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import html2canvas from 'html2canvas';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -201,7 +202,7 @@ const AccountChangeRequestPage: React.FC = () => {
                 return;
             }
             await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-            alert('급여계좌 변경 신청서가 이미지로 복사되었습니다.');
+            notice.success('급여계좌 변경 신청서 이미지를 복사했습니다.');
         } catch (error) {
             console.error('급여계좌 변경 신청서 이미지 복사 실패:', error);
             alert('이미지 복사 중 오류가 발생했습니다.');

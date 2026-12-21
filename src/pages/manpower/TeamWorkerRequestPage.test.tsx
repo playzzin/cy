@@ -1,3 +1,5 @@
+import ToastViewport from '../../components/common/ToastViewport';
+import { toastStore } from '../../utils/toast';
 import { TeamMobileProvider } from '../../components/team-mobile/TeamMobileUI';
 import { clearRequestDrafts } from '../../utils/requestDraftStore';
 import React from 'react';
@@ -33,6 +35,7 @@ test.each([
   } finally { window.matchMedia = media; }
 });
 beforeEach(() => {
+  toastStore.reset();
   clearRequestDrafts();
   jest.clearAllMocks(); URL.createObjectURL = jest.fn(() => 'blob:test-document'); URL.revokeObjectURL = jest.fn();
   Object.defineProperty(globalThis, 'crypto', { configurable: true, value: { randomUUID: () => `test-${Math.random()}` } });
@@ -81,6 +84,7 @@ test('다른 화면에서 돌아오면 입력·서류를 복원하고 지우기�
   confirm.mockRestore();
 });
 test('현재 소속팀과 회사로 신청하며 분석 결과를 수정하고 미리보기 확인 전에는 업로드하지 않는다', async () => {
+  render(<ToastViewport />);
   render(<TeamWorkerRequestPage />); await fill();
   expect(screen.getByText('A팀')).toHaveStyle({ borderColor: '#ef4444' });
   expect(screen.getByText('연락처를 직접 입력해 주세요.')).toBeInTheDocument();
@@ -90,7 +94,7 @@ test('현재 소속팀과 회사로 신청하며 분석 결과를 수정하고 �
   expect(within(screen.getByRole('dialog')).getByText('수정한 테스트 주소')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '확인 후 승인 요청' }));
   await waitFor(() => expect(service.submit).toHaveBeenCalledWith(expect.any(String), 'team-a', expect.objectContaining({ contact: '01000000000', address: '수정한 테스트 주소' }), expect.any(String), undefined));
-  expect(await screen.findByText(/승인을 요청했습니다/)).toBeInTheDocument();
+  expect(await screen.findByText('작업자 등록 요청을 접수했습니다. 사무실 승인 대기 중입니다.')).toBeInTheDocument();
 });
 test('통장을 드래그하여 분석하고 계좌번호 앞자리 0을 보존한다', async () => {
   service.list.mockResolvedValueOnce({ ...data, maxUploadBatchBytes: 1000 });

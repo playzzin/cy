@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { notice } from '../../utils/toast';
 import { useNavigate } from 'react-router-dom';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -1101,15 +1102,7 @@ const AccommodationManager: React.FC<AccommodationManagerProps> = ({
             try {
                 const text = result.value;
                 await accommodationService.updateAccommodation(item.id, { memo: text || '' });
-                Swal.fire({
-                    toast: true,
-                    position: 'top-end',
-                    icon: 'success',
-                    title: '메모가 저장되었습니다.',
-                    showConfirmButton: false,
-                    timer: 2000,
-                    timerProgressBar: true
-                });
+                notice.success('숙소 메모를 저장했습니다.');
                 loadData();
             } catch (error) {
                 console.error("Failed to save memo", error);
@@ -1129,15 +1122,7 @@ const AccommodationManager: React.FC<AccommodationManagerProps> = ({
             if (confirmDelete.isConfirmed) {
                 try {
                     await accommodationService.updateAccommodation(item.id, { memo: '' });
-                    Swal.fire({
-                        toast: true,
-                        position: 'top-end',
-                        icon: 'success',
-                        title: '메모가 삭제되었습니다.',
-                        showConfirmButton: false,
-                        timer: 2000,
-                        timerProgressBar: true
-                    });
+                    notice.warning('숙소 메모를 삭제했습니다.');
                     loadData();
                 } catch (error) {
                     console.error("Failed to delete memo", error);
@@ -1297,15 +1282,7 @@ const AccommodationManager: React.FC<AccommodationManagerProps> = ({
                 }
             });
             loadData();
-            Swal.fire({
-                toast: true,
-                position: 'top-end',
-                icon: 'success',
-                title: '처리취소되었습니다.',
-                showConfirmButton: false,
-                timer: 1800,
-                timerProgressBar: true
-            });
+            notice.info('숙소 처리를 취소했습니다.');
         } catch (error) {
             console.error('Failed to restore accommodation status', error);
             Swal.fire('오류', '숙소 처리취소 중 오류가 발생했습니다.', 'error');

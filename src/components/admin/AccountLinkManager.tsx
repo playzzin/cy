@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { notice } from '../../utils/toast';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
     faArrowRight,
@@ -145,7 +146,6 @@ const AccountLinkManager: React.FC<AccountLinkManagerProps> = ({
     const [refreshing, setRefreshing] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [successMessage, setSuccessMessage] = useState('');
     const [pendingScope, setPendingScope] = useState(initialPendingScope);
     const [userSearch, setUserSearch] = useState('');
     const [connectionFilter, setConnectionFilter] = useState<'all' | 'linked' | 'unlinked' | 'pending'>('all');
@@ -468,7 +468,6 @@ const AccountLinkManager: React.FC<AccountLinkManagerProps> = ({
         setSelectedWorkerId(''); setSelectedOfficeStaffId(''); setSelectedCompanyId('');
         setActiveTab(accountTargetType(effectiveUsers.find(user => user.uid === activeSelectedUserId)));
         setTargetSearch('');
-        setSuccessMessage('');
         setConfirmation(null);
         // Only account changes reset the working tab, not data refreshes.
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -486,10 +485,10 @@ const AccountLinkManager: React.FC<AccountLinkManagerProps> = ({
 
     const confirmConnection = async () => {
         if (!confirmation || mutationRef.current || previewData) return;
-        mutationRef.current = true; setBusy(true); setError(null); setSuccessMessage('');
+        mutationRef.current = true; setBusy(true); setError(null);
         try {
             await confirmation.action();
-            setSuccessMessage(confirmation.success);
+            notice.success(confirmation.success);
             setConfirmation(null);
             setSelectedWorkerId(''); setSelectedOfficeStaffId(''); setSelectedCompanyId('');
             try { await reloadAfterChange(); }
@@ -642,21 +641,21 @@ const AccountLinkManager: React.FC<AccountLinkManagerProps> = ({
         if (previewData || busy || !selectedUser || !worker?.id) return;
         setConfirmation({ title: '작업자 연결 확인',
             description: getUserLabel(selectedUser) + ' (' + (selectedUser.email || '이메일 없음') + ') → ' + worker.name + ' · ' + (worker.teamName || '팀 미배정') + ' · 직책 ' + (worker.role || '일반') + '. 연결하면 계정 사용이 승인됩니다.',
-            action: () => userService.linkUserToWorker(selectedUser.uid, worker.id!, actorEmail), success: worker.name + ' 작업자를 연결했습니다.' });
+            action: () => userService.linkUserToWorker(selectedUser.uid, worker.id!, actorEmail), success: '작업자를 연결했습니다.' });
     };
     const handleOfficeStaffLink = async () => {
         const staff = officeStaffById.get(selectedOfficeStaffId);
         if (previewData || busy || !selectedUser || !staff?.id) return;
         setConfirmation({ title: '사무실 직원 연결 확인',
             description: getUserLabel(selectedUser) + ' (' + (selectedUser.email || '이메일 없음') + ') → ' + staff.name + ' · ' + (staff.department || '부서 미지정') + ' · 직책 ' + (staff.role || '사무실직원') + '. 연결하면 계정 사용이 승인됩니다.',
-            action: () => userService.linkUserToOfficeStaff(selectedUser.uid, staff.id!, actorEmail, 'staff', 'active'), success: staff.name + ' 사무실 직원을 연결했습니다.' });
+            action: () => userService.linkUserToOfficeStaff(selectedUser.uid, staff.id!, actorEmail, 'staff', 'active'), success: '사무실 직원을 연결했습니다.' });
     };
     const handleCompanyLink = async () => {
         const company = companyById.get(selectedCompanyId);
         if (previewData || busy || !selectedUser || !company?.id) return;
         setConfirmation({ title: '회사 연결 확인',
             description: getUserLabel(selectedUser) + ' (' + (selectedUser.email || '이메일 없음') + ') → ' + company.name + ' · ' + company.type + ' · ' + getAccountRelationRoleLabel(companyRelationRole, 'company') + '. 연결하면 계정 사용이 승인되고 회사 직책이 적용됩니다.',
-            action: () => userService.linkUserToCompany(selectedUser.uid, company, actorEmail, companyRelationRole, 'active'), success: company.name + ' 회사를 연결했습니다.' });
+            action: () => userService.linkUserToCompany(selectedUser.uid, company, actorEmail, companyRelationRole, 'active'), success: '회사를 연결했습니다.' });
     };
     const handleUnlink = (type: 'worker' | 'office' | 'company', id: string, name: string) => {
         if (previewData || busy || !selectedUser) return;
@@ -664,7 +663,7 @@ const AccountLinkManager: React.FC<AccountLinkManagerProps> = ({
         setConfirmation({ title: '계정 연결 해제',
             description: getUserLabel(selectedUser) + ' (' + (selectedUser.email || '이메일 없음') + ') → ' + name + ' 연결을 해제합니다. 인원·회사 원본은 유지됩니다. 마지막 연결이면 직책과 접근 승인도 해제됩니다.',
             action: () => accountLinkService.unlinkConnection({ uid: selectedUser.uid, entityType: type, entityId: id, entityIds: [id, row?.legacyId].filter(Boolean) as string[] }),
-            success: name + ' 연결을 해제했습니다.' });
+            success: '계정 연결을 해제했습니다.' });
     };
     const handleCleanupOrphanedAccess = async () => {
         if (previewData || busy || !selectedUser || hasSelectedUserConnections || !selectedUser.position) return;
@@ -675,7 +674,6 @@ const AccountLinkManager: React.FC<AccountLinkManagerProps> = ({
 
     const handleApproveLink = async (link: AccountLink) => {
         if (previewData || busy || processingReviewRef.current || !metadataLoaded) return;
-        setSuccessMessage('');
         const user = userByUid.get(link.uid);
         if (!link.id) {
             setError('승인할 연결 요청 번호가 없습니다.');
@@ -689,7 +687,6 @@ const AccountLinkManager: React.FC<AccountLinkManagerProps> = ({
 
     const handleRejectLink = async (link: AccountLink) => {
         if (previewData || busy || processingReviewRef.current || !metadataLoaded) return;
-        setSuccessMessage('');
         if (!link.id) {
             setError('반려할 연결 요청 번호가 없습니다.');
             return;
@@ -722,12 +719,8 @@ const AccountLinkManager: React.FC<AccountLinkManagerProps> = ({
             )));
             setPendingReview(null);
             setRejectionReason('');
-            const requester = userByUid.get(link.uid)?.displayName || link.userDisplayName || link.userEmail || '요청 사용자';
-            const chosenId = requestTargets[link.id];
-            const chosenName = chosenId ? (link.entityType === 'worker' ? workerById.get(chosenId)?.name : link.entityType === 'office' ? officeStaffById.get(chosenId)?.name : companyById.get(chosenId)?.name) || link.entityName : link.entityName;
-            setSuccessMessage(pendingReview.mode === 'approve'
-                ? requester + '님의 ' + chosenName + ' 연결을 승인했습니다.'
-                : requester + '님의 ' + link.entityName + ' 연결 요청을 반려했습니다.');
+            if (pendingReview.mode === 'approve') notice.success('계정 연결 요청을 승인했습니다.');
+            else notice.info('계정 연결 요청을 반려했습니다.');
 
             try {
                 await reloadAfterChange();
@@ -1246,7 +1239,6 @@ const AccountLinkManager: React.FC<AccountLinkManagerProps> = ({
                 <button type="button" disabled={Boolean(processingLinkId)} onClick={() => { setActiveTab('pending'); setPendingScope('all'); setTargetSearch(''); }}>전체 승인 요청 <b>{metadataLoaded ? summary.pending : '확인 필요'}</b></button>
                 <button type="button" onClick={handleRefresh} disabled={refreshing || loading || busy || Boolean(processingLinkId)} aria-label="계정 연결 정보 새로고침"><FontAwesomeIcon icon={refreshing ? faSpinner : faArrowsRotate} spin={refreshing} /></button>
             </div>}
-            {successMessage && <div role="status" className="um-approval-notice um-approval-success border-b border-emerald-100 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800"><FontAwesomeIcon icon={faCheckCircle} className="mr-2" />{successMessage}</div>}
             {previewData && <div className="px-3 py-2 text-xs text-sky-800 bg-sky-50">샘플 연결 정보입니다. 연결·승인 변경은 실제 로그인 후 사용할 수 있습니다.</div>}
             {error && (
                 <div role="alert" className="border-b border-rose-100 bg-rose-50 px-5 py-3 text-sm font-bold text-rose-700">

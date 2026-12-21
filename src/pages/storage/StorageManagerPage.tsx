@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { notice } from '../../utils/toast';
 import { storageService, StorageItem } from '../../services/storageService';
 import { getStorageErrorMessage } from './storageErrorMessage';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -186,6 +187,7 @@ const StorageManagerPage: React.FC = () => {
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [isProcessing, setIsProcessing] = useState(false); // Background Ops
+    const [uploadFailures, setUploadFailures] = useState<{ name: string; reason: string }[]>([]);
     const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
     const [searchText, setSearchText] = useState('');
     const [sortConfig, setSortConfig] = useState<{ key: 'name' | 'size' | 'date', direction: 'asc' | 'desc' }>({ key: 'name', direction: 'asc' });
@@ -243,19 +245,27 @@ const StorageManagerPage: React.FC = () => {
     const handleUploadFiles = async (files: FileList | File[]) => {
         if (!files || files.length === 0 || isProcessing || loading || loadError) return;
         setIsProcessing(true);
-        const total = files.length;
-        // Optimistic: We can't easily show file before upload without a fake item. 
-        // For upload, we'll use a traditional progress toast.
-
+        const batch = Array.from(files);
+        const failures: { name: string; reason: string }[] = [];
+        const job = notice.begin('파일 업로드 중');
+        setUploadFailures([]);
         try {
-            for (let i = 0; i < total; i++) {
-                await storageService.uploadFile(currentPath, files[i]);
+            for (const [index, file] of batch.entries()) {
+                job.update(`파일 업로드 중 · ${index + 1} / ${batch.length}개`, index * 100 / batch.length);
+                try {
+                    await storageService.uploadFile(currentPath, file);
+                } catch (error) {
+                    failures.push({ name: file.name, reason: getStorageErrorMessage(error) });
+                }
             }
-            const Toast = Swal.mixin({ toast: true, position: 'top-end', showConfirmButton: false, timer: 3000 });
-            Toast.fire({ icon: 'success', title: 'Upload Complete' });
-            loadItems(currentPath);
-        } catch (error) {
-            Swal.fire('업로드 실패', getStorageErrorMessage(error), 'error');
+            setUploadFailures(failures);
+            const saved = batch.length - failures.length;
+            if (failures.length) {
+                job.finish('error', `파일 업로드 ${saved}개 · 실패 ${failures.length}개. 실패 목록을 확인해 주세요.`);
+            } else {
+                job.finish('success', `파일 ${saved}개를 업로드했습니다.`);
+            }
+            if (saved) await loadItems(currentPath);
         } finally {
             setIsProcessing(false);
             if (fileInputRef.current) fileInputRef.current.value = '';
@@ -275,14 +285,12 @@ const StorageManagerPage: React.FC = () => {
         const targetType = over.data.current?.type;
 
         let targetPath = '';
-        let moveDescription = '';
         let isParentMove = false;
 
         // Determine Target
         if (targetType === 'breadcrumb') {
             targetPath = over.data.current?.path || '';
             if (targetPath === currentPath) return; // Same path
-            moveDescription = `to ${over.data.current?.name || 'Home'} `;
             isParentMove = true;
         } else if (targetType === 'folder') {
             const overItem = over.data.current?.item as StorageItem;
@@ -290,11 +298,9 @@ const StorageManagerPage: React.FC = () => {
 
             if (overItem.name === '..') {
                 targetPath = currentPath.substring(0, currentPath.lastIndexOf('/'));
-                moveDescription = 'to Parent Folder';
                 isParentMove = true;
             } else {
                 targetPath = overItem.fullPath;
-                moveDescription = `to ${overItem.name} `;
             }
         } else {
             return; // Not a valid drop target
@@ -308,9 +314,7 @@ const StorageManagerPage: React.FC = () => {
         // 2. Remove item from UI immediately
         setItems(prev => prev.filter(i => i.fullPath !== activeItem.fullPath));
 
-        // 3. Show non-blocking feedback
-        const Toast = Swal.mixin({ toast: true, position: 'bottom-end', showConfirmButton: false, timer: 2000 });
-        Toast.fire({ icon: 'info', title: `Moving ${activeItem.name}...` });
+        const job = notice.begin('항목 이동 중', 250);
 
         // 4. Perform background operation
         try {
@@ -320,24 +324,13 @@ const StorageManagerPage: React.FC = () => {
 
             await storageService.moveFile(activeItem.fullPath, newPath);
 
-            // Success: No action needed, item is already gone.
-            // If we moved within view (unlikely for file-to-folder), we might need to refresh trigger.
-            // But usually file enters folder -> disappears.
-
-            Toast.fire({ icon: 'success', title: 'Moved successfully' });
+            job.finish('info', '선택한 항목을 이동했습니다.');
 
         } catch (error) {
             // 5. Rollback on Error
             console.error("Move failed", error);
-            setItems(previousItems); // Restore
-            Swal.fire({
-                icon: 'error',
-                title: 'Move Failed',
-                text: getStorageErrorMessage(error),
-                toast: true,
-                position: 'bottom-end',
-                timer: 3000
-            });
+            if (currentPathRef.current === currentPath) setItems(previousItems);
+            job.finish('error', '이동 실패 · ' + getStorageErrorMessage(error));
         }
     };
 
@@ -353,6 +346,7 @@ const StorageManagerPage: React.FC = () => {
             // Optimistic Folder Creation? No, fast enough usually.
             try {
                 await storageService.createFolder(currentPath, folderName);
+                notice.success('폴더를 만들었습니다.');
                 loadItems(currentPath);
             } catch (error) {
                 Swal.fire('폴더 생성 실패', getStorageErrorMessage(error), 'error');
@@ -401,6 +395,7 @@ const StorageManagerPage: React.FC = () => {
             setItems(curr => curr.filter(i => i.fullPath !== item.fullPath)); // Optimistic
             try {
                 await storageService.deleteFile(item.fullPath);
+                notice.warning('선택한 항목을 삭제했습니다.');
             } catch (e) {
                 setItems(prev); // Rollback
                 Swal.fire('삭제 실패', getStorageErrorMessage(e), 'error');
@@ -439,14 +434,7 @@ const StorageManagerPage: React.FC = () => {
 
             try {
                 await storageService.rename(item.fullPath, newName, item.isFolder);
-                Swal.fire({
-                    icon: 'success',
-                    title: '변경 완료',
-                    toast: true,
-                    position: 'top-end',
-                    showConfirmButton: false,
-                    timer: 2000
-                });
+                notice.info('이름을 변경했습니다.');
                 loadItems(currentPath); // Refresh to be sure
             } catch (error) {
                 setItems(prev); // Rollback
@@ -533,6 +521,15 @@ const StorageManagerPage: React.FC = () => {
 
                 {/* Main Content */}
                 <div className="flex-1 flex flex-col z-10 w-full max-w-7xl mx-auto">
+                    {uploadFailures.length > 0 && <section className="mb-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-950" aria-label="최근 업로드 실패">
+                        <div className="flex items-center justify-between">
+                            <strong>최근 업로드 실패 {uploadFailures.length}개</strong>
+                            <button type="button" onClick={() => setUploadFailures([])}>목록 닫기</button>
+                        </div>
+                        <ul className="mt-2 max-h-40 overflow-auto">
+                            {uploadFailures.map(({ name, reason }, index) => <li key={index} className="break-all py-1"><b>{name}</b> · {reason}</li>)}
+                        </ul>
+                    </section>}
 
                     {/* Header */}
                     <div className="flex justify-between items-center mb-6">

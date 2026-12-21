@@ -133,7 +133,7 @@ export const officeStaffService = {
         return docRef.id;
     },
 
-    async updateOfficeStaff(id: string, updates: Partial<OfficeStaff>): Promise<void> {
+    async updateOfficeStaff(id: string, updates: Partial<OfficeStaff>, feedback: 'auto' | 'silent' = 'auto'): Promise<void> {
         if (isDevAdminSessionEnabled()) {
             updateDevOfficeStaff(id, updates);
             return;
@@ -159,7 +159,7 @@ export const officeStaffService = {
                 position: String(updates.role ?? '').trim(),
             });
         }
-        toast.updated('사무실 직원');
+        if (feedback === 'auto') toast.updated('사무실 직원');
     },
 
     async deleteOfficeStaff(id: string): Promise<void> {

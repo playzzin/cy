@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { notice } from '../../utils/toast';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
     faBuildingColumns,
@@ -297,10 +298,10 @@ export const VehicleForm: React.FC<VehicleFormProps> = ({ initialData, onClose, 
             setSaving(true);
             if (initialData?.id) {
                 await vehicleService.updateVehicle(initialData.id, payload);
-                await Swal.fire('수정 완료', '차량 정보가 수정되었습니다.', 'success');
+                notice.info('차량 정보를 수정했습니다.');
             } else {
                 await vehicleService.createVehicle(payload);
-                await Swal.fire('등록 완료', '새 차량이 등록되었습니다.', 'success');
+                notice.success('차량을 등록했습니다.');
             }
             onSuccess();
         } catch (error) {

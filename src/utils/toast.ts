@@ -43,6 +43,7 @@ const listeners = new Set<() => void>();
 let settings = defaultToastSettings;
 let entries: ToastEntry[] = [];
 let sequence = 0;
+let session = 0;
 function publish(next: ToastEntry[]) {
     entries = next;
     listeners.forEach(listener => listener());
@@ -62,7 +63,11 @@ export const toastStore = {
     close(id: number) {
         publish(entries.filter(entry => entry.id !== id));
     },
+    closeGroup(group: string) {
+        if (entries.some(entry => entry.group === group)) publish(entries.filter(entry => entry.group !== group));
+    },
     reset() {
+        session++;
         settings = defaultToastSettings;
         publish([]);
     }
@@ -88,19 +93,21 @@ function notify(kind: ToastKind, message: string, options: ToastOptions = {}, id
 export type ResultKind = Exclude<ToastKind, 'progress'>;
 function begin(text: string, delay = 0) {
     const id = ++sequence;
+    const startedIn = session;
     let finished = false;
-    const show = (message: string, progress?: number) => {
-        if (!finished) notify('progress', message, { progress }, id);
+    let latest: { message: string; progress?: number } = { message: text };
+    const show = () => {
+        if (!finished && startedIn === session) notify('progress', latest.message, { progress: latest.progress }, id);
     };
-    const timer = delay ? setTimeout(() => show(text), delay) : undefined;
-    if (!delay) show(text);
+    const timer = delay ? setTimeout(show, delay) : undefined;
+    if (!delay) show();
     return {
         update(message: string, progress?: number) {
-            clearTimeout(timer);
-            if (entries.some(entry => entry.id === id)) show(message, progress);
+            latest = { message, progress };
+            if (entries.some(entry => entry.id === id)) show();
         },
         finish(kind: ResultKind, message: string, options?: ToastOptions) {
-            if (finished) return;
+            if (finished || startedIn !== session) return;
             finished = true;
             clearTimeout(timer);
             // Fast inline edits never showed a progress card and can share a counter.

@@ -1,5 +1,6 @@
 import { TeamPageActions, TeamMobileDisclosure, useTeamMobile } from '../../components/team-mobile/TeamMobileUI';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { notice } from '../../utils/toast';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -356,21 +357,6 @@ const EngineOilCyclePage: React.FC = () => {
     const [globalCycleKm, setGlobalCycleKm] = useState(String(DEFAULT_CYCLE_KM));
     const [changedIds, setChangedIds] = useState<Set<string>>(() => new Set());
     const [saving, setSaving] = useState(false);
-    const [toastMessage, setToastMessage] = useState('');
-    const [toastVisible, setToastVisible] = useState(false);
-    const toastTimerRef = useRef<number | null>(null);
-
-    const showToast = (message: string) => {
-        setToastMessage(message);
-        setToastVisible(true);
-        if (toastTimerRef.current) {
-            window.clearTimeout(toastTimerRef.current);
-        }
-        toastTimerRef.current = window.setTimeout(() => {
-            setToastVisible(false);
-        }, 1800);
-    };
-
     const loadVehicleRecords = async (isCancelled: () => boolean) => {
         setLoading(true);
         setLoadError(null);
@@ -444,7 +430,7 @@ const EngineOilCyclePage: React.FC = () => {
             setLoadError(loadWarning);
             setChangedIds(new Set());
             if (migratedLocalData) {
-                showToast('기존 오일 기록을 공용 DB로 이전했습니다.');
+                notice.success('기존 오일 기록을 공용 DB로 이전했습니다.');
             }
         } catch (error) {
             if (isCancelled()) return;
@@ -478,7 +464,7 @@ const EngineOilCyclePage: React.FC = () => {
             return true;
         } catch (error) {
             console.error('[EngineOilCyclePage] Failed to save shared oil metrics:', error);
-            showToast(restricted ? '저장하지 못했습니다. 현재 소속·차량 배정을 확인하고 새로고침해 주세요.' : '공용 DB 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+            notice.error(restricted ? '저장하지 못했습니다. 현재 소속·차량 배정을 확인하고 새로고침해 주세요.' : '공용 DB 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.');
             return false;
         } finally {
             setSaving(false);
@@ -552,7 +538,7 @@ const EngineOilCyclePage: React.FC = () => {
 
         const metric = parseDraft(draft);
         if (metric.lastOilKm > metric.currentKm) {
-            showToast('최근교체거리는 현재거리보다 클 수 없습니다.');
+            notice.warning('최근교체거리는 현재거리보다 클 수 없습니다.');
             return;
         }
 
@@ -569,7 +555,7 @@ const EngineOilCyclePage: React.FC = () => {
             next.delete(id);
             return next;
         });
-        showToast('저장되었습니다.');
+        notice.success('엔진오일 기록을 저장했습니다.');
     };
 
     const saveChangedRecords = async () => {
@@ -578,7 +564,7 @@ const EngineOilCyclePage: React.FC = () => {
         ));
 
         if (ids.length === 0) {
-            showToast('저장할 변경사항이 없습니다.');
+            notice.info('저장할 변경사항이 없습니다.');
             return;
         }
 
@@ -594,7 +580,7 @@ const EngineOilCyclePage: React.FC = () => {
             .find((record): record is EngineOilRecord => Boolean(record));
 
         if (invalidRecord) {
-            showToast(`${invalidRecord.plate} 최근교체거리는 현재거리보다 클 수 없습니다.`);
+            notice.warning('최근교체거리가 현재거리보다 큰 항목이 있습니다. 표시된 입력칸을 확인해 주세요.');
             return;
         }
 
@@ -615,13 +601,13 @@ const EngineOilCyclePage: React.FC = () => {
             ids.forEach((id) => next.delete(id));
             return next;
         });
-        showToast(`${ids.length.toLocaleString('ko-KR')}건 저장되었습니다.`);
+        notice.success(`${ids.length.toLocaleString('ko-KR')}건 저장되었습니다.`);
     };
 
     const applyGlobalCycle = async () => {
-        const cycleKm = Math.max(1, toNumber(globalCycleKm));
-        if (!cycleKm) {
-            showToast('전체교체주기를 입력하세요.');
+        const cycleKm = toNumber(globalCycleKm);
+        if (cycleKm < 1) {
+            notice.warning('전체교체주기를 입력하세요.');
             return;
         }
 
@@ -634,7 +620,7 @@ const EngineOilCyclePage: React.FC = () => {
 
         const saved = await commitRecords(records, drafts);
         if (!saved) return;
-        showToast(`전체교체주기를 ${cycleKm.toLocaleString('ko-KR')}km로 적용했습니다.`);
+        notice.success(`전체교체주기를 ${cycleKm.toLocaleString('ko-KR')}km로 적용했습니다.`);
     };
 
     const resetOilData = async () => {
@@ -647,7 +633,7 @@ const EngineOilCyclePage: React.FC = () => {
         const saved = await commitRecords(records, toDraftMap(records));
         if (!saved) return;
         setChangedIds(new Set());
-        showToast('엔진오일 기록을 초기화했습니다.');
+        notice.warning('엔진오일 기록을 초기화했습니다.');
     };
 
     const handleInlineKeyDown = (event: React.KeyboardEvent<HTMLInputElement>, id: string) => {
@@ -883,6 +869,8 @@ const EngineOilCyclePage: React.FC = () => {
                                     </tr>
                                 ) : visibleRecords.map((record) => {
                                     const draft = oilState.drafts[record.id] ?? toDraft(record);
+                                    const metric = parseDraft(draft);
+                                    const invalidDistance = metric.lastOilKm > metric.currentKm;
                                     const status = getOilStatus(record);
                                     const changed = changedIds.has(record.id);
                                     const classes = statusClasses[status.type];
@@ -950,12 +938,15 @@ const EngineOilCyclePage: React.FC = () => {
                                                 <input
                                                     aria-label={`${record.plate} 최근교체거리`}
                                                     value={formatDraftKm(draft.lastOilKm)}
+                                                    aria-invalid={invalidDistance}
+                                                    aria-describedby={invalidDistance ? 'oil-error-' + record.id : undefined}
                                                     type="text"
                                                     inputMode="numeric"
                                                     onChange={(event) => handleDistanceChange(event, record.id, 'lastOilKm')}
                                                     onKeyDown={(event) => handleInlineKeyDown(event, record.id)}
-                                                    className={inputClassName(changed)}
-                                                />
+                                                    className={inputClassName(changed) + (invalidDistance ? ' ring-2 ring-red-500' : '')}
+                                                    />
+                                                    {invalidDistance && <span id={'oil-error-' + record.id} className="block whitespace-normal text-xs font-semibold text-red-700">현재거리 이하로 입력하세요.</span>}
                                             </td>
                                             <td role="cell" className="engine-oil-field px-3 py-2 text-right text-slate-800">
                                                 <span className="engine-oil-field-label">다음교체</span>
@@ -1002,14 +993,6 @@ const EngineOilCyclePage: React.FC = () => {
                         </span>
                     </div>
                 </main>
-            </div>
-
-            <div
-                className={`fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full border border-slate-200 bg-slate-950 px-5 py-3 text-sm font-bold text-white shadow-2xl shadow-slate-300 transition-all ${
-                    toastVisible ? 'translate-y-0 opacity-100' : 'translate-y-5 opacity-0'
-                }`}
-            >
-                {toastMessage}
             </div>
         </div>
     );

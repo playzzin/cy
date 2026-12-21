@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, CheckCircle2, CircleAlert, Info, LoaderCircle, X } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, CheckCircle2, CircleAlert, Info, LoaderCircle, X } from 'lucide-react';
 import { ToastSettings, toastLabels } from '../../types/toastSettings';
 import { notice, ToastEntry, toastStore } from '../../utils/toast';
 import './ToastViewport.css';
@@ -12,6 +12,8 @@ function ToastCard({ item, settings, close }: {
 }) {
     const { kind, id, action, revision, progress } = item;
     const Icon = icons[kind];
+    const percent = progress === undefined || !Number.isFinite(progress)
+        ? undefined : Math.round(Math.min(100, Math.max(0, progress)));
     const { color, seconds } = settings[kind];
     const duration = kind === 'progress' ? 0 : seconds * 1000;
     const [hovered, setHovered] = useState(false);
@@ -36,25 +38,30 @@ function ToastCard({ item, settings, close }: {
         };
     }, [duration, revision, paused, close, id]);
 
-    return <div className="cy-toast" data-kind={kind} style={{ '--cy-accent': color } as React.CSSProperties}
+    return <div className="cy-toast" data-kind={kind} data-action={action ? true : undefined} style={{ '--cy-accent': color } as React.CSSProperties}
         onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
         onFocus={() => setFocused(true)} onBlur={event => {
             if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
         }}>
-        <span className="cy-toast__icon"><Icon size={20} aria-hidden /></span>
+        <span key={kind} className="cy-toast__icon"><Icon size={21} strokeWidth={2.3} aria-hidden /></span>
         <div className="cy-toast__message" role={kind === 'error' ? 'alert' : 'status'} aria-atomic="true">
-            <span className="sr-only">{toastLabels[kind]} </span>{item.text}
+            <span className="sr-only">{toastLabels[kind]} </span>
+            <span>{item.text.replace(/(\d) \/ (?=\d)/g, '$1\u00a0/\u00a0')}</span>
             {item.count > 1 && <span className="cy-toast__count">×{item.count}</span>}
         </div>
+        {percent !== undefined && <span className="cy-toast__percent" role="progressbar" aria-label="작업 진행률"
+            aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>{percent}%</span>}
         {action && <button type="button" className="cy-toast__action" onClick={async () => {
             close(id);
             try { await action.run(); } catch { notice.error('요청을 완료하지 못했습니다. 목록을 다시 확인해 주세요.'); }
-        }}>{action.label}</button>}
+        }}>{action.label}<ArrowUpRight size={14} strokeWidth={2.3} aria-hidden /></button>}
         <button type="button" className="cy-toast__close" aria-label="알림 닫기" onClick={() => close(id)}><X size={17} /></button>
         {duration > 0 && <span key={revision + '-' + duration} className="cy-toast__timer" style={{
             animationDuration: duration + 'ms', animationPlayState: paused ? 'paused' : 'running'
         }} />}
-        {progress !== undefined && <span className="cy-toast__meter" style={{ width: Math.min(100, Math.max(0, progress)) + '%' }} />}
+        {percent !== undefined && <span className="cy-toast__track" aria-hidden>
+            <span className="cy-toast__meter" style={{ transform: 'scaleX(' + percent / 100 + ')' }} />
+        </span>}
     </div>;
 }
 
@@ -69,5 +76,23 @@ export function ToastStack({ entries, settings, close }: {
 
 export default function ToastViewport() {
     const entries = useSyncExternalStore(toastStore.subscribe, toastStore.get);
-    return createPortal(<ToastStack entries={entries} settings={toastStore.preferences()} close={toastStore.close} />, document.body);
+    const visible = entries.length > 0;
+    const [host, setHost] = useState<HTMLElement>(document.body);
+    useEffect(() => {
+        if (!visible) return;
+        // Native modal dialogs (e.g. the expanded advance ledger) make the body inert.
+        const updateHost = () => {
+            const dialogs = document.querySelectorAll<HTMLDialogElement>('dialog[open]');
+            setHost(dialogs[dialogs.length - 1] ?? document.body);
+        };
+        updateHost();
+        const observer = new MutationObserver(changes => {
+            if (changes.some(change => change.type === 'attributes' || [...change.addedNodes, ...change.removedNodes]
+                .some(node => node.nodeName === 'DIALOG'))) updateHost();
+        });
+        observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ['open'] });
+        return () => observer.disconnect();
+    }, [visible]);
+    if (!visible) return null;
+    return createPortal(<ToastStack entries={entries} settings={toastStore.preferences()} close={toastStore.close} />, host);
 }

@@ -1,3 +1,5 @@
+import ToastViewport from '../../components/common/ToastViewport';
+import { toastStore } from '../../utils/toast';
 import { TeamMobileProvider } from '../../components/team-mobile/TeamMobileUI';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -24,6 +26,7 @@ const month = () => {
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 };
 beforeEach(() => {
+    toastStore.reset();
     jest.clearAllMocks();
     Object.defineProperty(globalThis, 'crypto', { configurable: true, value: { randomUUID: () => 'delegation-request-id' } });
     (getTeamScopedRows as jest.Mock).mockResolvedValue(null);
@@ -42,6 +45,7 @@ beforeEach(() => {
 });
 
 it('모바일은 작업자를 선택하면 가능액과 회차별 신청 금액을 표시한다', async () => {
+    render(<ToastViewport />);
     const original = window.matchMedia;
     Object.defineProperty(window, 'matchMedia', { configurable: true, writable: true, value: () => ({ matches: true, addEventListener: jest.fn(), removeEventListener: jest.fn() }) });
     (getTeamScopedRows as jest.Mock).mockResolvedValue([{ ...worker, role: '표시하지 않을 직책', teamName: '색상 팀', color: '#ff3300' }]);
@@ -65,12 +69,13 @@ it('모바일은 작업자를 선택하면 가능액과 회차별 신청 금액�
         fireEvent.click(screen.getByRole('button', { name: '1회차' }));
         expect(screen.getByRole('textbox', { name: '테스트 팀장 1회차 신청 금액' })).toHaveValue('10,000');
         fireEvent.click(screen.getByRole('button', { name: '테스트 팀장 가불 신청' }));
-        await screen.findByText('가불 신청을 등록했습니다.');
+        await screen.findByText('가불 신청을 접수했습니다. 신청 내역에서 처리 상태를 확인하세요.');
         expect(advanceRequestService.createRequest).toHaveBeenCalledWith(expect.objectContaining({ category: 'first', requestedAmount: 10000, workerId: 'worker-a' }), expect.any(String));
     } finally { view.unmount(); window.matchMedia = original; }
 });
 
 it('팀장이 서버에서 허용한 소속 팀원을 선택해 가불을 대신 신청한다', async () => {
+    render(<ToastViewport />);
     const member = { ...worker, id: 'member-a', legacyId: '', uid: '', name: '팀원 테스트' };
     (getTeamScopedRows as jest.Mock).mockResolvedValue([worker, member]);
     (dailyReportService.getWorkerRows as jest.Mock).mockResolvedValue([{ workerId: 'member-a', date: `${month()}-01`, amount: 300000 }]);
@@ -84,10 +89,11 @@ it('팀장이 서버에서 허용한 소속 팀원을 선택해 가불을 대신
     await waitFor(() => expect(advanceRequestService.createRequest).toHaveBeenCalledWith(
         expect.objectContaining({ workerId: 'member-a', requesterUid: 'leader', requestedAmount: 10000, category: 'second' }), expect.any(String)));
     await waitFor(() => expect(screen.getByRole('button', { name: '새로고침' })).toBeEnabled());
-    expect(screen.getByText('가불 신청을 등록했습니다.')).toBeInTheDocument();
+    expect(screen.getByText('가불 신청을 접수했습니다. 신청 내역에서 처리 상태를 확인하세요.')).toBeInTheDocument();
 });
 
 it.each([false, true])('금액 편집과 전각 숫자 입력을 유지하고 정규화된 금액으로 신청한다 (모바일: %s)', async mobile => {
+    render(<ToastViewport />);
     const original = window.matchMedia;
     Object.defineProperty(window, 'matchMedia', { configurable: true, writable: true,
         value: () => ({ matches: mobile, addEventListener: jest.fn(), removeEventListener: jest.fn() }) });
@@ -118,7 +124,7 @@ it.each([false, true])('금액 편집과 전각 숫자 입력을 유지하고 �
         expect(input).toHaveValue('123,000');
         expect(submit).toBeEnabled();
         userEvent.click(submit);
-        await screen.findByText('가불 신청을 등록했습니다.');
+        await screen.findByText('가불 신청을 접수했습니다. 신청 내역에서 처리 상태를 확인하세요.');
         expect(advanceRequestService.createRequest).toHaveBeenCalledWith(
             expect.objectContaining({ workerId: worker.id, requestedAmount: 123000, category: 'first' }), expect.any(String));
     } finally { view.unmount(); window.matchMedia = original; }
@@ -277,6 +283,7 @@ it('신청 내역은 회차별로 조회하되 신청 입력 분류와 한도 �
 });
 
 it('본인의 처리 전 미분류 신청을 1회차로 수정하고 내역을 다시 불러온다', async () => {
+    render(<ToastViewport />);
     const row = { id: 'legacy', workerId: 'worker-a', requesterUid: 'leader', yearMonth: month(), requestedAmount: 20000, status: 'requested' };
     (advanceRequestService.listForWorkerIds as jest.Mock).mockResolvedValue([row]);
     (advanceRequestService.setCategory as jest.Mock).mockImplementation(async () => {
@@ -303,6 +310,7 @@ it('다른 신청자 또는 이미 처리된 신청에는 분류 수정 입력�
 });
 
 it('저장 실패 후 동일 신청은 재시도 ID를 유지하고 분류가 바뀌면 새 ID를 사용한다', async () => {
+    render(<ToastViewport />);
     const log = jest.spyOn(console, 'error').mockImplementation(() => {});
     let sequence = 0;
     Object.defineProperty(globalThis, 'crypto', { configurable: true, value: { randomUUID: () => `request-${++sequence}` } });
@@ -322,7 +330,7 @@ it('저장 실패 후 동일 신청은 재시도 ID를 유지하고 분류가 �
         await waitFor(() => expect(advanceRequestService.createRequest).toHaveBeenCalledTimes(3));
         expect((advanceRequestService.createRequest as jest.Mock).mock.calls.map(call => call[1])).toEqual(['request-1', 'request-1', 'request-2']);
         expect(advanceRequestService.createRequest).toHaveBeenLastCalledWith(expect.objectContaining({ category: 'second' }), 'request-2');
-        await screen.findByText('가불 신청을 등록했습니다.');
+        await screen.findByText('가불 신청을 접수했습니다. 신청 내역에서 처리 상태를 확인하세요.');
     } finally { log.mockRestore(); }
 });
 

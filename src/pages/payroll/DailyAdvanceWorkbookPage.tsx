@@ -2468,7 +2468,7 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
         });
         return nextDrafts;
       });
-      window.alert('청구서 인력소개비를 저장했습니다.');
+      toast.success('청구서 인력소개비를 저장했습니다.');
     } catch (error) {
       console.error('Failed to save statement recruiter fees:', error);
       const errorCode =
@@ -2523,7 +2523,7 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
       );
 
       await loadData();
-      window.alert('대납출력부 인원DB 수정사항을 저장했습니다.');
+      toast.success('대납출력부 인원DB 수정사항을 저장했습니다.');
     } catch (error) {
       console.error('Failed to save daily advance workbook profiles:', error);
       window.alert('인원DB 수정 저장 중 오류가 발생했습니다.');

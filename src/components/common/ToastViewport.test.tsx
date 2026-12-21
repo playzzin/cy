@@ -95,3 +95,29 @@ it('설정이 없거나 유효하지 않아도 기본값을 쓰고 설정된 위
     act(() => { jest.advanceTimersByTime(1); });
     expect(screen.queryByRole('status')).toBeNull();
 });
+
+it('지연 중 진행률도 반영하고 세션이 바뀌면 이전 요청은 새 화면에 표시하지 않는다', () => {
+    render(<ToastViewport />);
+    const job = notice.begin('시작', 350);
+    act(() => { job.update('파일 업로드 중 · 2 / 3건', 66.67); jest.advanceTimersByTime(349); });
+    expect(screen.queryByRole('status')).toBeNull();
+    act(() => { jest.advanceTimersByTime(1); });
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '67');
+    expect(screen.getByRole('status')).toHaveTextContent('파일 업로드 중 · 2 / 3건');
+    expect(screen.getByRole('status').textContent).toContain('2\u00a0/\u00a03건');
+    act(() => { toastStore.reset(); job.finish('success', '다른 계정'); });
+    expect(screen.queryByRole('region')).toBeNull();
+});
+
+it('빠른 작업은 진행 알림을 생략하고 최종 상태만 표시한다', () => {
+    render(<ToastViewport />);
+    act(() => {
+        const job = notice.begin('등록 준비 중', 300);
+        job.update('처리 중', 10);
+        job.finish('success', '등록 완료');
+        jest.advanceTimersByTime(301);
+    });
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(screen.getByRole('status')).toHaveTextContent('등록 완료');
+    expect(screen.queryByRole('progressbar')).toBeNull();
+});
