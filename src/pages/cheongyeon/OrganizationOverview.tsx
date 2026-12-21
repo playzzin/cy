@@ -8,8 +8,8 @@ import './OrganizationOverview.css';
 
 const OrganizationOverviewPlayer = lazy(() => import('./OrganizationOverviewPlayer'));
 
-export default function OrganizationOverview({ company }: { company: OrganizationCompany }) {
-    const overview = useMemo(() => makeOrganizationOverview(company), [company]);
+export default function OrganizationOverview({ company, focus }: { company: OrganizationCompany; focus?: string }) {
+    const overview = useMemo(() => makeOrganizationOverview(company, focus), [company, focus]);
     const [playing, setPlaying] = useState(false);
     const [size, setSize] = useState<{ width: number; height: number } | null>(null);
     const stageRef = useRef<HTMLDivElement>(null);

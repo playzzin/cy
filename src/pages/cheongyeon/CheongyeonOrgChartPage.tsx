@@ -7,13 +7,16 @@ import { buildOrganization, defaultCompany, matchesOrganizationQuery, Organizati
 import OrganizationOverview from './OrganizationOverview';
 import { organizationTeamColor } from './OrganizationOverviewDiagram';
 import './CheongyeonOrgChartPage.css';
+import LeaderPortrait from './leaders/LeaderPortrait';
+import { LeaderStage, PhotoControls } from './leaders/LeaderStage';
+import { useLeaderGallery } from './leaders/useLeaderGallery';
 
 import { useFlowView } from './flow/useFlowView';
 const number = (value: number) => value.toLocaleString('ko-KR');
 const Avatar: React.FC<{ worker: Worker }> = ({ worker }) => {
     const [failed, setFailed] = useState(false);
     useEffect(() => setFailed(false), [worker.profileImageUrl]);
-    return worker.profileImageUrl && !failed
+    return worker.profileImageUrl && !/id_cards/i.test(worker.profileImageUrl) && !failed
         ? <img className="cy-org-avatar" src={worker.profileImageUrl} alt="" loading="lazy" onError={() => setFailed(true)} />
         : <span className="cy-org-avatar" aria-hidden="true">{worker.name.slice(0, 1)}</span>;
 };
@@ -39,6 +42,12 @@ const CheongyeonOrgChartPage: React.FC = () => {
     const openerRef = useRef<HTMLButtonElement | null>(null);
     const company = groups.find(group => group.id === companyId) || groups.find(group => group.id === defaultCompany(groups));
     const teams = company?.teams || [];
+    const gallery = useLeaderGallery(company);
+    const [spotlight, setSpotlight] = useState('');
+    const portrait = (team: OrganizationTeam) => {
+        const entry = gallery.byTeam.get(team.id);
+        return entry && <LeaderPortrait color={entry.color} style={entry.style} />;
+    };
     const filtered = useMemo(() => visibleOrganizationTeams(company?.teams || [], query, status, attention), [company, query, status, attention]);
     const selected = teams.find(team => team.id === selectedId && filtered.visibleIds.has(team.id));
     const filtering = Boolean(query.trim() || status !== 'all' || attention);
@@ -73,9 +82,10 @@ const CheongyeonOrgChartPage: React.FC = () => {
     }, [selectedId]);
 
     const resetFilters = () => { setQuery(''); setStatus('all'); setAttention(false); };
-    const changeCompany = (id: string) => { setCompanyId(id); setSelectedId(null); setCollapsed(new Set()); resetFilters(); };
+    const changeCompany = (id: string) => { setCompanyId(id); setSpotlight(''); setSelectedId(null); setCollapsed(new Set()); resetFilters(); };
     const selectTeam = (team: OrganizationTeam, button: HTMLButtonElement) => {
         openerRef.current = button;
+        if (team.leader) setSpotlight(team.id);
         setSelectedId(team.id);
         setDetailTab('people');
         setWorkerId(null);
@@ -104,7 +114,7 @@ const CheongyeonOrgChartPage: React.FC = () => {
                 {team.issues.length > 0 && <span className="cy-org-alert-dot" title={team.issues.join(' · ')}><FontAwesomeIcon icon={faCircleExclamation} /><span className="cy-org-sr">정보 확인 필요</span></span>}
             </span>
             <strong className="cy-org-team-name">{team.name}</strong>
-            <span className="cy-org-leader"><FontAwesomeIcon icon={faUserTie} />{team.leaderLabel}</span>
+            <span className="cy-org-leader">{portrait(team) ?? <FontAwesomeIcon icon={faUserTie} />}{team.leaderLabel}</span>
             <span className="cy-org-team-sites"><FontAwesomeIcon icon={faLocationDot} /><span>
                 {siteError ? '현장 정보 확인 불가' : team.sites.length ? team.sites.slice(0, 2).map(site => site.name).join(' · ') : '담당 현장 미등록'}</span>
                 {!siteError && team.sites.length > 2 && <small>외 {team.sites.length - 2}곳</small>}</span>
@@ -133,19 +143,23 @@ const CheongyeonOrgChartPage: React.FC = () => {
     if (flow.view) return flow.view;
     return <div className="cy-org">
         <div className="cy-org-shell">
-            <header className={'cy-org-header' + (teams.length ? ' has-overview' : '')}>
+            <header className={'cy-org-header' + (teams.length ? ' has-overview' : '') + (gallery.entries.length ? ' has-leaders' : '')}>
                 <div className="cy-org-header-copy">
                     <p className="cy-org-eyebrow">CHEONGYEON ENG</p>
                     <h1>조직도</h1>
-                    <p className="cy-org-description">회사별 팀과 구성원, 담당 현장을 한눈에 확인하세요.</p>
+                    <p className="cy-org-description">{company?.name || '청연이엔지'}</p>
                     <div className="cy-org-header-actions">
                         <a className="cy-org-button is-primary" href="#org-chart-title">팀 찾아보기 <FontAwesomeIcon icon={faArrowRight} /></a>
                         {company && flow.link()}
                         <button className="cy-org-button" onClick={refresh} disabled={loading}><FontAwesomeIcon icon={faRotateRight} spin={loading} />{loading ? '갱신 중' : '새로고침'}</button>
                         <button className="cy-org-button" onClick={print} disabled={!company}><FontAwesomeIcon icon={faPrint} /> 인쇄</button>
+                        <PhotoControls key={company?.id} gallery={gallery} />
                     </div>
                 </div>
-                {company && teams.length > 0 && <OrganizationOverview key={company.id} company={company} />}
+                <LeaderStage key={'leaders-' + company?.id} entries={gallery.entries} focus={spotlight} onFocus={setSpotlight}
+                    open={(team, button) => { resetFilters(); selectTeam(team, button); }} />
+                {company && teams.length > 0 && <OrganizationOverview key={company.id} company={company}
+                    focus={gallery.byTeam.has(spotlight) ? spotlight : gallery.entries[0]?.team.id} />}
             </header>
             {error && <div role="alert" className="cy-org-notice is-error">{error}</div>}
             {siteError && <div role="alert" className="cy-org-notice">{siteError}<button onClick={refresh} disabled={loading}>다시 조회</button></div>}
@@ -201,14 +215,14 @@ const CheongyeonOrgChartPage: React.FC = () => {
                                 <ul className="cy-org-forest" aria-label="회사별 팀 관계">{(related.get(null) || []).map(branch)}</ul>
                             </> : <div className="cy-org-table-scroll"><table className="cy-org-table"><caption className="cy-org-sr">검색 조건에 맞는 팀 목록</caption><thead><tr><th scope="col">팀 / 팀장</th><th scope="col">상위 팀</th><th scope="col">상태</th><th scope="col">구성원</th><th scope="col">담당 현장</th><th scope="col"><span className="cy-org-sr">정보 상태</span></th></tr></thead>
                                 <tbody>{filtered.matched.map(team => <tr key={team.id} className={selected?.id === team.id ? 'is-selected' : ''}>
-                                    <th scope="row"><button onClick={event => selectTeam(team, event.currentTarget)} aria-label={team.name + ' 팀 상세 보기'}>{team.name}<small>{team.leaderLabel}</small></button></th>
+                                    <th scope="row"><button onClick={event => selectTeam(team, event.currentTarget)} aria-label={team.name + ' 팀 상세 보기'}>{portrait(team)}{team.name}<small>{team.leaderLabel}</small></button></th>
                                     <td>{teams.find(parent => parent.id === team.parentId)?.name || '회사 직속'}</td><td><span className={'cy-org-status status-' + text(team.source.status)}>{teamStatus(team.source.status)}</span></td>
                                     <td>{team.members.length}명</td><td>{siteError ? '확인 불가' : team.sites.length + '곳'}</td><td>{team.issues.length > 0 && <span className="cy-org-table-issue">확인 필요</span>}</td>
                                 </tr>)}</tbody></table></div>}
                     </div>
                     {selected && <aside ref={detailRef} className="cy-org-detail" aria-labelledby="org-detail-title" onKeyDown={event => { if (event.key === 'Escape') closeDetails(); }}>
                         <header><h3 ref={detailHeading} tabIndex={-1} id="org-detail-title">{selected.name}</h3><button onClick={closeDetails} aria-label="팀 상세 닫기"><FontAwesomeIcon icon={faXmark} /></button></header>
-                        <div className="cy-org-detail-meta"><span className={'cy-org-status status-' + text(selected.source.status)}>{teamStatus(selected.source.status)}</span><span><FontAwesomeIcon icon={faUserTie} /> {selected.leaderLabel}</span></div>
+                        <div className="cy-org-detail-meta">{portrait(selected)}<span className={'cy-org-status status-' + text(selected.source.status)}>{teamStatus(selected.source.status)}</span><span>{selected.leaderLabel}</span></div>
                         {selected.parentId && <p className="cy-org-parent-label">상위 팀 · {teams.find(team => team.id === selected.parentId)?.name}</p>}
                         {selected.issues.length > 0 && <ul className="cy-org-detail-issues">{selected.issues.map(issue => <li key={issue}><FontAwesomeIcon icon={faCircleExclamation} /> {issue}</li>)}</ul>}
                         <div style={{ margin: '0 20px 10px' }}>{flow.link(selected.id, detailTab === 'sites')}</div>
@@ -222,7 +236,7 @@ const CheongyeonOrgChartPage: React.FC = () => {
                             <p className="cy-org-count-note">{members.length}명 표시 · 구성원을 선택해 배정 정보를 확인하세요.</p>
                             <div className="cy-org-member-list">{members.slice(0, memberLimit).map(worker => <button key={worker.id} className={workerId === worker.id ? 'is-selected' : ''}
                                 onClick={() => setWorkerId(worker.id!)} aria-pressed={workerId === worker.id}>
-                                <Avatar worker={worker} /><span><strong>{worker.name}{selected.leader?.id === worker.id && <i>팀장</i>}</strong><small>{workerRole(worker)}</small></span><em>{text(worker.status) || '상태 미등록'}</em>
+                                {selected.leader?.id === worker.id ? portrait(selected) : <Avatar worker={worker} />}<span><strong>{worker.name}{selected.leader?.id === worker.id && <i>팀장</i>}</strong><small>{workerRole(worker)}</small></span><em>{text(worker.status) || '상태 미등록'}</em>
                             </button>)}</div>
                             {!members.length && <p className="cy-org-detail-empty">{memberQuery ? '검색된 구성원이 없습니다.' : '등록된 재직 구성원이 없습니다.'}</p>}
                             {members.length > memberLimit && <button className="cy-org-more" onClick={() => setMemberLimit(limit => limit + 30)}>구성원 더 보기 ({members.length - memberLimit}명)</button>}
