@@ -1126,3 +1126,19 @@ it.each([
   expect(within(transactions).getByText('−', { exact: true })).toBeVisible();
   expect(teamSettlementService.saveTeamSettlement).not.toHaveBeenCalled();
 });
+
+it('편집자는 사무실비 항목에서 선택한 팀과 월로 통합조회를 열 수 있다', async () => {
+  const open = jest.fn();
+  render(<TeamSettlementPage onOpenOfficeFees={open} />);
+  const group = await screen.findByRole('group', { name: '사무실비 합계' });
+  expect(screen.getByRole('button', { name: '사무실비 통합조회' })).toBeEnabled();
+  fireEvent.click(within(group).getByRole('button', { name: '전체 팀 보기' }));
+  await waitFor(() => expect(open).toHaveBeenCalledWith('2026-08', 'own'));
+});
+
+it('팀 조회 계정에는 통합조회 버튼을 노출하지 않는다', async () => {
+  jest.mocked(useTeamSettlementAccess).mockReturnValue({ loading: false, canWrite: false });
+  render(<TeamSettlementPage onOpenOfficeFees={jest.fn()} />);
+  await screen.findByRole('group', { name: '사무실비 합계' });
+  expect(screen.queryByRole('button', { name: /전체 팀 보기|사무실비 통합조회/ })).not.toBeInTheDocument();
+});

@@ -1,0 +1,71 @@
+.office-fees {
+  container: fees / inline-size;
+  color: #202c40;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  padding: 0 0 36px;
+}
+.office-fees header, .office-fees__month, .office-fees__filter, .office-fees__filter label, .office-fees button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.office-fees header, .office-fees__filter { flex-wrap: wrap; justify-content: space-between; }
+.office-fees h1 { font-size: 23px; font-weight: 800; letter-spacing: -.04em; }
+.office-fees button { min-height: 40px; justify-content: center; font-weight: 650; }
+.office-fees button:hover { color: #164eb1; text-decoration: underline; }
+.office-fees__back { color: #345a92; margin-bottom: 6px; }
+.office-fees__month { gap: 4px; flex-wrap: wrap; }
+.office-fees__month button, .office-fees__month-input, .office-fees__filter select, .office-fees__filter label {
+  border-radius: 8px; background: #fff; border: 1px solid #cdd6e4; padding: 7px 10px; min-height: 40px;
+}
+.office-fees__month-input { width: 132px; text-align: center; font-size: 15px; font-weight: 700; cursor: pointer; }
+.office-fees__note { margin: 10px 0 18px; font-size: 13px; line-height: 1.6; color: #48586c; word-break: keep-all; }
+.office-fees__filter { justify-content: flex-start; margin-bottom: 14px; }
+.office-fees__filter label { max-width: 300px; flex: 1; min-width: 100px; }
+.office-fees__filter input[type="search"] { min-width: 0; width: 100%; }
+.office-fees__filter .office-fees__zero { min-width: auto; flex: none; font-size: 13px; border: 0; background: transparent; cursor: pointer; }
+.office-fees__zero input { accent-color: #203b61; width: 16px; height: 16px; }
+.office-fees__warning { margin-block: 10px; color: #943b10; background: #fff5e7; padding: 12px; border-radius: 8px; }
+.office-fees__totals {
+  border: 1px solid #d3dce9; border-radius: 12px; background: white;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 16px; overflow: hidden;
+}
+.office-fees__totals div { padding: 15px 20px; }
+.office-fees__totals div:first-child { color: white; background: #203b61; }
+.office-fees__totals div + div { border-left: 1px solid #dce4ef; }
+.office-fees dt { font-size: 13px; font-weight: 600; }
+.office-fees dd { margin-top: 3px; font-size: clamp(16px, 2.3cqi, 23px); font-weight: 800; letter-spacing: -.03em; overflow-wrap: anywhere; }
+.office-fees table { width: 100%; border-collapse: collapse; background: white; }
+.office-fees th, .office-fees td { padding: 10px 12px; border-bottom: 1px solid #dde4ed; text-align: right; }
+.office-fees th:first-child, .office-fees th:nth-child(2), .office-fees td:nth-child(2) { text-align: left; }
+.office-fees thead, .office-fees tfoot { background: #eaf0f8; border-top: 1px solid #ccd8e8; font-weight: 700; }
+.office-fees tbody tr:hover { background: #f5f9ff; }
+.office-fees tbody th button { text-align: left; justify-content: flex-start; color: #184d90; overflow-wrap: anywhere; }
+.office-fees tbody th svg { flex: none; }
+.office-fees small { display: block; font-size: 12px; margin-top: 2px; }
+.office-fees__status { display: inline-block; white-space: nowrap; border-radius: 6px; padding: 3px 8px; font-size: 12px; font-weight: 700; color: #45576e; background: #eaf0f7; }
+.office-fees__status[data-state="confirmed"] { color: #09614d; background: #e2f6f0; }
+.office-fees__status[data-state="error"] { color: #923710; background: #fff0da; }
+@container fees (max-width: 800px) {
+  .office-fees header { align-items: start; flex-direction: column; }
+  .office-fees__month { width: 100%; gap: 3px; }
+  .office-fees__filter { column-gap: 4px; row-gap: 0; }
+  .office-fees__filter .office-fees__zero { padding-inline: 4px; }
+  .office-fees__month button { padding: 6px; gap: 4px; }
+  .office-fees__month-input { width: 113px; padding-inline: 4px; }
+  .office-fees__month button:last-child { margin-left: auto; }
+  .office-fees__totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .office-fees__totals div { padding: 12px; }
+  .office-fees__totals div:first-child { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  .office-fees table, .office-fees tbody, .office-fees tfoot { display: block; background: none; }
+  .office-fees thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .office-fees tr { display: grid; grid-template-columns: 1fr auto; padding: 8px 14px; border: 1px solid #d3dce9; border-radius: 10px; background: white; margin: 10px 0; align-items: center; }
+  .office-fees tfoot tr { background: #eaf0f8; }
+  .office-fees th, .office-fees td { border: none; padding: 4px 0; }
+  .office-fees td[data-label], .office-fees tfoot th, .office-fees__invalid { grid-column: 1 / -1; }
+  .office-fees td[data-label] { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; }
+  .office-fees td[data-label]::before { content: attr(data-label); text-align: left; }
+  .office-fees td[data-label]:last-child { border-top: 1px solid #dce4ef; margin-top: 4px; padding-top: 8px; font-weight: 700; }
+  .office-fees small { grid-column: 1 / -1; }
+}

@@ -47,11 +47,10 @@ const renderPage = async () => {
 };
 
 const searchMonthlyTeam = async () => {
-    fireEvent.click(screen.getByRole('button', { name: '검증팀 선택' }));
     fireEvent.change(screen.getByLabelText('급여방식'), { target: { value: '월급제' } });
     fireEvent.change(screen.getByLabelText('조회 시작일'), { target: { value: '2026-09-01' } });
     fireEvent.change(screen.getByLabelText('조회 종료일'), { target: { value: '2026-09-30' } });
-    fireEvent.click(screen.getByRole('button', { name: '조회' }));
+    fireEvent.click(screen.getByRole('button', { name: '검증팀 선택' }));
     await waitFor(() => expect(screen.getByRole('button', { name: '조회화면 Excel' })).toBeEnabled());
 };
 
@@ -84,15 +83,16 @@ test('팀·월급제 조회 결과와 정렬·전체 합계를 그대로 내려�
     expect(downloadedSheet().C3.v).toBe('000000-3000000');
 });
 
-test('조회 후 조건만 바꿔도 다운로드는 현재 표와 실제 조회 기간을 사용한다', async () => {
+test('팀 전환 후 미적용한 날짜와 급여방식은 다운로드에 섞이지 않는다', async () => {
     await renderPage();
     await searchMonthlyTeam();
     fireEvent.click(screen.getByRole('button', { name: '다른팀 선택' }));
+    await within(screen.getByRole('table')).findByText('타팀작업자');
     fireEvent.change(screen.getByLabelText('급여방식'), { target: { value: '일급제' } });
     fireEvent.change(screen.getByLabelText('조회 시작일'), { target: { value: '2026-08-01' } });
     fireEvent.click(screen.getByRole('button', { name: '조회화면 Excel' }));
     expect(XLSX.writeFile).toHaveBeenLastCalledWith(expect.anything(), '인원전체내역_조회화면_2026-09-01_2026-09-30.xlsx');
-    expect(downloadedSheet().B3.v).toBe('가상작업자');
+    expect(downloadedSheet().B3.v).toBe('타팀작업자');
     expect(downloadedSheet().E3.v).toBe('월급제');
     expect(dailyReportService.getReportWorkerRowsByRange).toHaveBeenCalledTimes(1);
 });
@@ -108,4 +108,50 @@ test('재조회 중이거나 조회 결과가 없으면 다운로드할 수 없�
     expect(screen.getByText('조회된 데이터가 없습니다.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '조회화면 Excel' })).toBeDisabled();
     expect(XLSX.writeFile).not.toHaveBeenCalled();
+});
+
+test('팀 선택과 전체 팀은 조회 버튼 없이 한 번 받은 자료를 전환하고 직접 조회하면 갱신한다', async () => {
+    await renderPage();
+    await searchMonthlyTeam();
+    const table = within(screen.getByRole('table'));
+    fireEvent.click(screen.getByRole('button', { name: '다른팀 선택' }));
+    expect(await table.findByText('타팀작업자')).toBeVisible();
+    expect(table.queryByText('가상작업자')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '전체 팀' }));
+    expect(await table.findByText('가상작업자')).toBeVisible();
+    expect(table.getByText('타팀작업자')).toBeVisible();
+    expect(table.queryByText('일급작업자')).not.toBeInTheDocument();
+    expect(dailyReportService.getReportWorkerRowsByRange).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: '조회' }));
+    await table.findByText('타팀작업자');
+    expect(dailyReportService.getReportWorkerRowsByRange).toHaveBeenCalledTimes(2);
+});
+
+test('빠른 팀 전환과 날짜 변경에서 늦게 도착한 이전 조회를 무시한다', async () => {
+    await renderPage();
+    let resolveOld!: (value: never[]) => void;
+    const read = dailyReportService.getReportWorkerRowsByRange as jest.Mock;
+    read.mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve; }));
+    fireEvent.change(screen.getByLabelText('조회 시작일'), { target: { value: '2026-01-01' } });
+    fireEvent.change(screen.getByLabelText('조회 종료일'), { target: { value: '2026-01-31' } });
+    fireEvent.click(screen.getByRole('button', { name: '검증팀 선택' }));
+    fireEvent.click(screen.getByRole('button', { name: '다른팀 선택' }));
+    expect(read).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByLabelText('조회 시작일'), { target: { value: '2026-01-02' } });
+    fireEvent.click(screen.getByRole('button', { name: '다른팀 선택' }));
+    const table = within(screen.getByRole('table'));
+    expect(await table.findByText('타팀작업자')).toBeVisible();
+    await act(async () => { resolveOld([]); });
+    expect(table.getByText('타팀작업자')).toBeVisible();
+    expect(table.queryByText('가상작업자')).not.toBeInTheDocument();
+    expect(read).toHaveBeenLastCalledWith({ startDate: '2026-01-02', endDate: '2026-01-31' });
+});
+
+test('잘못된 기간은 팀 선택으로도 조회할 수 없다', async () => {
+    await renderPage();
+    fireEvent.change(screen.getByLabelText('조회 시작일'), { target: { value: '2030-02-01' } });
+    fireEvent.change(screen.getByLabelText('조회 종료일'), { target: { value: '2030-01-01' } });
+    fireEvent.click(screen.getByRole('button', { name: '검증팀 선택' }));
+    expect(screen.getByText('시작일은 종료일보다 늦을 수 없습니다.')).toBeVisible();
+    expect(dailyReportService.getReportWorkerRowsByRange).not.toHaveBeenCalled();
 });
