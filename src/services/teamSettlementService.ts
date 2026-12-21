@@ -5,7 +5,7 @@ import {
   type CreateSystemConfigVariables,
   type UpdateSystemConfigVariables
 } from '../services/firestoreCrudCompat';
-import { doc as docRef, runTransaction } from 'firebase/firestore';
+import { collection, doc as docRef, documentId, getDocs, query, runTransaction, where } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { getTeamScopedRows } from './teamScopedReadService';
 import { getTeamSettlementAccommodationBillings } from './teamSettlementAccommodationService';
@@ -46,7 +46,7 @@ import { buildTeamSettlementExpenseEntries } from '../utils/teamSettlementExpens
 import { applyServiceRecruiterFees, buildDailyAdvanceServiceRows } from '../utils/dailyAdvanceServiceStatement';
 import { buildTeamSettlementInvoiceDeduction } from '../utils/teamSettlementInvoice';
 import { createDailyAdvanceRowResolver, buildDailyAdvanceStatementRows, buildStatementRecruiterFeeValueMap, buildStatementRecruiterFeeDateMap } from '../utils/dailyAdvanceStatement';
-import { calculateTeamSettlementOfficeExpense, TEAM_SETTLEMENT_OFFICE_RATES } from '../utils/teamSettlementOfficeExpense';
+import { calculateTeamSettlementOfficeExpense, TEAM_SETTLEMENT_OFFICE_RATES, summarizeTeamOfficeFee, type TeamOfficeFeeRow } from '../utils/teamSettlementOfficeExpense';
 
 export type {
   SupportMonthlyRateOverridePatch,
@@ -414,7 +414,118 @@ const notifyTeamSettlementSystemMessage = async (
   }
 };
 
+function createSettlementSiteResolver(sites: Site[]) {
+  const siteByAnyId = new Map<string, Site>();
+  const siteByName = new Map<string, Site>();
+  const setSiteIdLookup = (key: string, siteRow: Site) => {
+    const trimmed = String(key ?? '').trim();
+    if (!trimmed) return;
+    siteByAnyId.set(trimmed, siteRow);
+    const normalized = normalizeSupportIdentity(trimmed);
+    if (normalized) siteByAnyId.set(normalized, siteRow);
+  };
+  sites.forEach((s) => {
+    const id = s?.id ? String(s.id) : '';
+    const legacyId = s?.legacyId ? String(s.legacyId) : '';
+    const name = s?.name ? String(s.name) : '';
+    setSiteIdLookup(id, s);
+    setSiteIdLookup(legacyId, s);
+    if (name) siteByName.set(name, s);
+  });
+
+  const resolveSite = (siteId?: string, siteName?: string): Site | null => {
+    const idKey = siteId ? String(siteId).trim() : '';
+    const nameKey = siteName ? String(siteName).trim() : '';
+    if (idKey) {
+      const byId = siteByAnyId.get(idKey) ?? siteByAnyId.get(normalizeSupportIdentity(idKey));
+      if (byId) return byId;
+    }
+    if (nameKey && siteByName.has(nameKey)) return siteByName.get(nameKey) ?? null;
+    return null;
+  };
+  return resolveSite;
+}
+
+// Both screens group by the historical responsible team and round only after summing a site's rows.
+function createManagedSalesReader(
+  yearMonth: string,
+  rows: ReturnType<typeof toDailyReportWorkerRows>,
+  resolveSite: ReturnType<typeof createSettlementSiteResolver>
+) {
+  const byOwner = new Map<string, typeof rows>();
+  rows.forEach(row => {
+    const site = resolveSite(row.siteId, row.siteName || '현장 미지정');
+    const owner = resolveHistoricalResponsibleTeam(row, site);
+    const key = owner.teamId || owner.teamName;
+    if (!key || String(row.siteType ?? '').trim() === '지원') return;
+    const bucket = byOwner.get(key) ?? [];
+    bucket.push(row);
+    byOwner.set(key, bucket);
+  });
+
+  return (matchesTeam: (key: string) => boolean): TeamSettlementSalesItem[] => {
+    const sales = new Map<string, TeamSettlementSalesItem>();
+    byOwner.forEach((ownedRows, owner) => {
+      if (!matchesTeam(owner)) return;
+      ownedRows.forEach(row => {
+        const kind = String(row.siteType ?? '').trim() === '도급' ? '도급' : '직영';
+        const siteId = row.siteId ? String(row.siteId) : undefined;
+        const siteName = row.siteName ? String(row.siteName) : '현장 미지정';
+        const key = `${kind}__${siteId || siteName}__`;
+        const sale = sales.get(key) ?? {
+          id: `daily_report_sales:${yearMonth}:${key}`, source: 'auto', origin: 'daily_report',
+          siteId, siteName, kind, amount: 0, manDay: 0
+        };
+        sale.manDay += toFiniteNumberOrZero(row.manDay);
+        sales.set(key, sale);
+      });
+    });
+    return Array.from(sales.values(), sale => ({ ...sale, manDay: Math.round(sale.manDay * 10) / 10 }));
+  };
+}
+
 export const teamSettlementService = {
+  // Read only the selected month's team documents. No snapshot creation, billing reads or per-team report fetches.
+  async getOfficeFees(yearMonth: string, teams: Team[]): Promise<TeamOfficeFeeRow[]> {
+    const roster = teams.flatMap(team => team.id ? [{ team, teamId: team.id, teamName: team.name }] : []);
+    const ids = roster.map(({ teamId }) => buildSystemConfigId({ yearMonth, teamId }));
+    const saved = new Map<string, TeamSettlementDocument | null>();
+    const batches: string[][] = [];
+    for (let start = 0; start < ids.length; start += 30) batches.push(ids.slice(start, start + 30));
+    await Promise.all(batches.map(async keys => {
+      const docs = await getDocs(query(collection(db, 'system_configs'), where(documentId(), 'in', keys)));
+      docs.forEach(snapshot => {
+        try {
+          const doc = parseSavedSettlement(snapshot.data().data);
+          if (doc.yearMonth !== yearMonth || buildSystemConfigId(doc) !== snapshot.id) throw new Error('정산 대상 불일치');
+          saved.set(snapshot.id, doc);
+        } catch {
+          // A broken or mismatched saved statement is not a draft with zero office fees.
+          saved.set(snapshot.id, null);
+        }
+      });
+    }));
+
+    const needsDrafts = ids.some(id => saved.get(id) !== null && !saved.get(id)?.confirmedAt);
+    let salesFor: ReturnType<typeof createManagedSalesReader> | undefined;
+    if (needsDrafts) {
+      const period = getMonthRange(yearMonth);
+      const [reports, sites] = await Promise.all([
+        dailyReportService.getReportsByRange(period.startDate, period.endDate), siteService.getSites()
+      ]);
+      salesFor = createManagedSalesReader(yearMonth, toDailyReportWorkerRows(reports), createSettlementSiteResolver(sites));
+    }
+    return Promise.all(roster.map(async ({ team, teamId, teamName }, index): Promise<TeamOfficeFeeRow> => {
+      const doc = saved.get(ids[index]);
+      if (doc === null) return { teamId, teamName, status: 'error' };
+      if (doc?.confirmedAt) return summarizeTeamOfficeFee(teamId, teamName, doc, []);
+      const { variants } = await buildTeamIdVariants(teamId, team);
+      if (!salesFor) return { teamId, teamName, status: 'error' };
+      const sales = salesFor(owner => variants.has(owner.trim()) || variants.has(normalizeSupportIdentity(owner)));
+      return summarizeTeamOfficeFee(teamId, teamName, doc ?? null, sales);
+    }));
+  },
+
   async getSupportRateOverrides(yearMonth: string): Promise<SupportMonthlyRateOverrides> {
     const normalizedYearMonth = String(yearMonth ?? '').trim();
     if (!/^\d{4}-\d{2}$/.test(normalizedYearMonth)) {
@@ -1053,34 +1164,7 @@ export const teamSettlementService = {
       return '';
     };
 
-    const siteByAnyId = new Map<string, Site>();
-    const siteByName = new Map<string, Site>();
-    const setSiteIdLookup = (key: string, siteRow: Site) => {
-      const trimmed = String(key ?? '').trim();
-      if (!trimmed) return;
-      siteByAnyId.set(trimmed, siteRow);
-      const normalized = normalizeSupportIdentity(trimmed);
-      if (normalized) siteByAnyId.set(normalized, siteRow);
-    };
-    sites.forEach((s) => {
-      const id = s?.id ? String(s.id) : '';
-      const legacyId = s?.legacyId ? String(s.legacyId) : '';
-      const name = s?.name ? String(s.name) : '';
-      setSiteIdLookup(id, s);
-      setSiteIdLookup(legacyId, s);
-      if (name) siteByName.set(name, s);
-    });
-
-    const resolveSite = (siteId?: string, siteName?: string): Site | null => {
-      const idKey = siteId ? String(siteId).trim() : '';
-      const nameKey = siteName ? String(siteName).trim() : '';
-      if (idKey) {
-        const byId = siteByAnyId.get(idKey) ?? siteByAnyId.get(normalizeSupportIdentity(idKey));
-        if (byId) return byId;
-      }
-      if (nameKey && siteByName.has(nameKey)) return siteByName.get(nameKey) ?? null;
-      return null;
-    };
+    const resolveSite = createSettlementSiteResolver(sites);
 
     const supportRateBySiteId = new Map<string, number>();
     const supportRateBySiteName = new Map<string, number>();
@@ -1166,37 +1250,6 @@ export const teamSettlementService = {
       }
     >();
     const supportDetailSnapshots: TeamSettlementSupportDetailSnapshot[] = [];
-
-    const getWorkerRowResponsibleTeamId = (row: (typeof workerRows)[number]): string => {
-      const rawSiteId = row.siteId ? String(row.siteId) : '';
-      const rawSiteName = row.siteName ? String(row.siteName) : '현장 미지정';
-      const site = resolveSite(rawSiteId, rawSiteName);
-      const historicalResponsibleTeam = resolveHistoricalResponsibleTeam(row, site);
-      return historicalResponsibleTeam.teamId || historicalResponsibleTeam.teamName;
-    };
-
-    const getWorkerRowManagedKind = (row: (typeof workerRows)[number]): '도급' | '직영' | '지원' => {
-      const rowSiteType = String(row.siteType ?? '').trim();
-      return rowSiteType === '도급' || rowSiteType === '직영' || rowSiteType === '지원'
-        ? rowSiteType
-        : '직영';
-    };
-
-    const isSelectedTeamDirectWorkRow = (row: (typeof workerRows)[number]): boolean => {
-      if (!matchesTeam(getWorkerRowResponsibleTeamId(row))) return false;
-      const managedKind = getWorkerRowManagedKind(row);
-      return managedKind === '도급' || managedKind === '직영';
-    };
-
-    const managedSalesGrouped = new Map<
-      string,
-      {
-        siteId?: string;
-        siteName: string;
-        kind: '도급' | '직영';
-        manDay: number;
-      }
-    >();
 
     type ClassifiedSupportEntry = Omit<SupportRateLookupContext, 'direction'> & {
       direction: SupportSettlementOrigin;
@@ -1394,51 +1447,7 @@ export const teamSettlementService = {
       });
     });
 
-    workerRows.forEach((row) => {
-      const rawSiteId = row.siteId ? String(row.siteId) : '';
-      const rawSiteName = row.siteName ? String(row.siteName) : '현장 미지정';
-
-      const rowManDay = toFiniteNumberOrZero(row.manDay);
-
-      const responsibleTeamId = getWorkerRowResponsibleTeamId(row);
-
-      const isManagedSiteStrict = matchesTeam(responsibleTeamId);
-      if (!isManagedSiteStrict) return;
-
-      const managedKind = getWorkerRowManagedKind(row);
-
-      if (managedKind !== '도급' && managedKind !== '직영') return;
-
-      const siteKey = rawSiteId || rawSiteName;
-      const key = `${managedKind}__${siteKey}__`;
-
-      const current = managedSalesGrouped.get(key) ?? {
-        siteId: rawSiteId || undefined,
-        siteName: rawSiteName,
-        kind: managedKind,
-        manDay: 0
-      };
-
-      managedSalesGrouped.set(key, {
-        ...current,
-        manDay: current.manDay + rowManDay
-      });
-    });
-
-    const dailyReportSales: TeamSettlementSalesItem[] = Array.from(managedSalesGrouped.entries()).map(([key, value]) => {
-      return {
-        id: `daily_report_sales:${params.yearMonth}:${key}`,
-        source: 'auto',
-        origin: 'daily_report',
-        kind: value.kind,
-        siteId: value.siteId,
-        siteName: value.siteName,
-        counterTeamId: undefined,
-        counterTeamName: undefined,
-        manDay: roundManDay(value.manDay),
-        amount: 0
-      };
-    });
+    const dailyReportSales = createManagedSalesReader(params.yearMonth, workerRows, resolveSite)(matchesTeam);
 
     const supportFeeSales: TeamSettlementSalesItem[] = Array.from(supportSalesGrouped.entries())
       .filter(([, value]) => Number.isFinite(value.amountFee) && value.amountFee > 0)

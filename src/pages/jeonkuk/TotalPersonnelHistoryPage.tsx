@@ -130,6 +130,11 @@ const getCalendarMonthRange = (yearMonth: string): { startDate: string; endDate:
 };
 
 
+const readHistoryRange = (startDate: string, endDate: string) => Promise.all([
+    manpowerService.getWorkers(),
+    dailyReportService.getReportWorkerRowsByRange({ startDate, endDate })
+]);
+
 const TotalPersonnelHistoryPage: React.FC = () => {
     return (
         <div className="flex flex-col overflow-hidden" style={{ height: 'calc(100vh - var(--header-height))' }}>
@@ -195,6 +200,10 @@ const TotalPersonnelHistoryInner: React.FC = () => {
     const [loading, setLoading] = useState(false);
     const [errorMessage, setErrorMessage] = useState('');
     const [hasSearched, setHasSearched] = useState(false);
+    const requestId = useRef(0);
+    const queryPanel = useRef<HTMLDivElement>(null);
+    const teamBar = useRef<HTMLDivElement>(null);
+    const lastRange = useRef<{ start: string; end: string; rows: ReturnType<typeof readHistoryRange> } | null>(null);
     const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>(initialSortOrder);
     const [isFixed, setIsFixed] = useState<boolean>(true);
 
@@ -309,6 +318,12 @@ const TotalPersonnelHistoryInner: React.FC = () => {
             return;
         }
 
+        requestId.current++;
+        lastRange.current = null;
+        setLoading(false);
+        setHistoryData([]);
+        setResultDateRange(null);
+        setHasSearched(false);
         setSelectedTeamId('');
         setSelectedWorkerId('');
         setWorkerSearchTerm('');
@@ -348,12 +363,12 @@ const TotalPersonnelHistoryInner: React.FC = () => {
                 const teamId = String(team.id ?? '').trim();
                 const legacyId = String(team.legacyId ?? '').trim();
                 if (!teamId || (!allowedTeamIds.has(teamId) && !allowedTeamIds.has(legacyId))) return false;
-                if (workedTeamIds === null) return true;
+                if (workedTeamIds === null || teamId === selectedTeamId) return true;
                 return workedTeamIds.has(teamId) || (legacyId ? workedTeamIds.has(legacyId) : false);
             })
             .slice()
             .sort((a, b) => String(a.name ?? '').localeCompare(String(b.name ?? ''), 'ko'));
-    }, [allowedTeamIds, teams, workedTeamIds]);
+    }, [allowedTeamIds, selectedTeamId, teams, workedTeamIds]);
 
     const workerOptions = useMemo(() => {
         const filtered = allWorkers
@@ -526,7 +541,10 @@ const TotalPersonnelHistoryInner: React.FC = () => {
         }
     };
 
-    const fetchData = async (dateOverride?: { startDate: string; endDate: string }) => {
+    const fetchData = async (dateOverride?: { startDate: string; endDate: string }, teamSelection?: string) => {
+        const request = ++requestId.current;
+        const queryTeam = teamSelection ?? selectedTeamId;
+        const resetWorker = Boolean(selectedWorkerId && queryTeam !== selectedTeamId);
         const effectiveStartDate = dateOverride?.startDate ?? startDate;
         const effectiveEndDate = dateOverride?.endDate ?? endDate;
         const dateRangeError = validateDateRange(effectiveStartDate, effectiveEndDate);
@@ -537,13 +555,21 @@ const TotalPersonnelHistoryInner: React.FC = () => {
         }
 
         setLoading(true);
+        setHistoryData([]);
+        setResultDateRange(null);
         setErrorMessage('');
         setHasSearched(true);
         try {
-            const [workers, reportRows] = await Promise.all([
-                manpowerService.getWorkers(),
-                dailyReportService.getReportWorkerRowsByRange({ startDate: effectiveStartDate, endDate: effectiveEndDate })
-            ]);
+            // A range already contains all teams. Reuse even an in-flight request on a team click.
+            // Explicit 조회 and month navigation always read the latest source.
+            if (teamSelection === undefined || lastRange.current?.start !== effectiveStartDate || lastRange.current.end !== effectiveEndDate) {
+                lastRange.current = {
+                    start: effectiveStartDate, end: effectiveEndDate,
+                    rows: readHistoryRange(effectiveStartDate, effectiveEndDate)
+                };
+            }
+            const [workers, reportRows] = await lastRange.current.rows;
+            if (request !== requestId.current) return;
             setAllWorkers(workers);
             setWorkedTeamIds(buildWorkedTeamIds(reportRows, teams, workers));
             const workerById = new Map<string, Worker>();
@@ -566,9 +592,9 @@ const TotalPersonnelHistoryInner: React.FC = () => {
                 return String(workerById.get(raw)?.id ?? raw).trim();
             };
 
-            const selectedNormalizedTeamId = normalizeTeamId(selectedTeamId);
+            const selectedNormalizedTeamId = normalizeTeamId(queryTeam);
             const selectedWorkerIds = new Set<string>();
-            if (selectedWorkerId) {
+            if (selectedWorkerId && !resetWorker) {
                 const normalizedSelectedWorkerId = normalizeWorkerId(selectedWorkerId);
                 if (normalizedSelectedWorkerId) selectedWorkerIds.add(normalizedSelectedWorkerId);
 
@@ -580,7 +606,7 @@ const TotalPersonnelHistoryInner: React.FC = () => {
                 if (normalizedLegacyId) selectedWorkerIds.add(normalizedLegacyId);
             }
 
-            const search = workerSearchTerm.trim();
+            const search = resetWorker ? '' : workerSearchTerm.trim();
 
             const statsByWorkerTeam = new Map<string, {
                 workerId: string;
@@ -755,12 +781,35 @@ const TotalPersonnelHistoryInner: React.FC = () => {
             setHistoryData(result);
             setResultDateRange({ startDate: effectiveStartDate, endDate: effectiveEndDate });
         } catch (error) {
+            if (request !== requestId.current) return;
+            lastRange.current = null;
             console.error('Error fetching history data:', error);
             setHistoryData([]);
             setWorkedTeamIds(null);
             setErrorMessage('데이터 조회 중 오류가 발생했습니다. 잠시 후 다시 조회해주세요.');
         } finally {
+            if (request === requestId.current) setLoading(false);
+        }
+    };
+
+    const selectTeam = (id: string) => {
+        if (initialLoading) return;
+        const range = commitDateDrafts();
+        if (!range) {
+            requestId.current++;
             setLoading(false);
+            return;
+        }
+        if (id !== selectedTeamId && selectedWorkerId) {
+            setSelectedWorkerId('');
+            setWorkerSearchTerm('');
+        }
+        setSelectedTeamId(id);
+        void fetchData(range, id);
+        // Keep team switches and the first result together on short screens.
+        const panel = queryPanel.current;
+        if (panel && teamBar.current && panel.scrollHeight > panel.clientHeight) {
+            panel.scrollTop = Math.max(0, teamBar.current.offsetTop - 6);
         }
     };
 
@@ -900,12 +949,12 @@ const TotalPersonnelHistoryInner: React.FC = () => {
                         <FontAwesomeIcon icon={faFileInvoiceDollar} className="text-blue-600" />
                         인원 전체내역 조회
                     </h1>
-                    <p className="text-sm text-slate-500 mt-1">
+                    <p className="hidden sm:block text-sm text-slate-500 mt-1">
                         기간별 또는 월별로 전체 인원의 공수 및 급여 내역을 조회하고 엑셀로 다운로드합니다.
                     </p>
                 </div>
                 {/* Header Buttons Row */}
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 max-sm:[&_button]:px-2 max-sm:[&_button]:gap-1 max-sm:[&_button]:text-xs">
                     <button
                         type="button"
                         onClick={handleDownloadScreenExcel}
@@ -918,7 +967,8 @@ const TotalPersonnelHistoryInner: React.FC = () => {
                     </button>
                     <button
                         onClick={handleDownloadTaxExcel}
-                        className="flex items-center gap-2 px-3 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-all shadow-sm font-medium text-sm"
+                        disabled={loading || initialLoading || sortedHistoryData.length === 0}
+                        className="flex items-center gap-2 px-3 py-2 disabled:bg-slate-300 disabled:cursor-not-allowed bg-green-600 text-white rounded-lg hover:bg-green-700 transition-all shadow-sm font-medium text-sm"
                     >
                         <FontAwesomeIcon icon={faDownload} />
                         세무용 Excel
@@ -934,7 +984,7 @@ const TotalPersonnelHistoryInner: React.FC = () => {
             </div>
 
             {/* Main Content */}
-            <div className="flex-1 flex flex-col p-3 overflow-hidden gap-2">
+            <div ref={queryPanel} className="relative flex-1 min-h-0 flex flex-col p-3 overflow-y-auto gap-2">
                 {/* Filter Bar */}
                 <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-sm flex flex-col gap-2 flex-shrink-0">
                     <div className="flex flex-wrap items-stretch sm:items-end gap-3">
@@ -1222,13 +1272,15 @@ const TotalPersonnelHistoryInner: React.FC = () => {
                     </div>
                 </div>
 
-                <CompanyTeamSelector
-                    compact
-                    internalTeams={teamOptions.map((team) => ({ id: String(team.id), name: team.name, color: team.color }))}
-                    selectedTeamId={selectedTeamId}
-                    onChange={setSelectedTeamId}
-                    ariaLabel="인원 전체내역 팀 선택"
-                />
+                <div ref={teamBar} className="shrink-0">
+                    <CompanyTeamSelector
+                        compact
+                        internalTeams={teamOptions.map((team) => ({ id: String(team.id), name: team.name, color: team.color }))}
+                        selectedTeamId={selectedTeamId}
+                        onChange={selectTeam}
+                        ariaLabel="인원 전체내역 팀 선택"
+                    />
+                </div>
 
                 {errorMessage && (
                     <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 text-sm flex items-center justify-between gap-3">
@@ -1244,7 +1296,7 @@ const TotalPersonnelHistoryInner: React.FC = () => {
                 )}
 
                 {/* Table Area */}
-                <div className="flex-1 min-h-0 bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden flex flex-col">
+                <div className="flex-1 min-h-[320px] bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden flex flex-col">
                     <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-white">
                         <h3 className="font-bold text-slate-800 flex items-center gap-2">
                             <span className="w-1.5 h-5 bg-blue-600 rounded-sm"></span>
@@ -1253,13 +1305,13 @@ const TotalPersonnelHistoryInner: React.FC = () => {
                         </h3>
                     </div>
 
-                    <div className="flex-1 min-h-0 overflow-auto overscroll-contain">
-                        <table className="w-full min-w-[980px] text-sm text-left border-separate border-spacing-0">
+                    <div className="flex-1 min-h-0 overflow-auto overscroll-x-contain">
+                        <table className="w-full min-w-[980px] max-sm:whitespace-nowrap text-sm text-left border-separate border-spacing-0">
                             <thead className="bg-slate-50 text-slate-500 font-semibold sticky top-0 z-40">
                                 <tr className="text-xs uppercase tracking-wider">
                                     <th rowSpan={2} className={`px-4 py-2 text-center w-12 border-b border-r border-slate-200 ${isFixed ? 'sticky left-0 z-50 bg-slate-50 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)]' : ''}`}>No</th>
                                     <th rowSpan={2} className={`px-4 py-2 border-b border-r border-slate-200 ${isFixed ? 'sticky left-[48px] z-50 bg-slate-50 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)]' : ''}`} style={{ width: isFixed ? '100px' : 'auto', minWidth: isFixed ? '100px' : 'auto' }}>이름</th>
-                                    <th rowSpan={2} className={`px-4 py-2 border-b border-r border-slate-200 ${isFixed ? 'sticky left-[148px] z-50 bg-slate-50 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)]' : ''}`} style={{ width: isFixed ? '140px' : 'auto', minWidth: isFixed ? '140px' : 'auto' }}>팀명</th>
+                                    <th rowSpan={2} className={`px-4 py-2 border-b border-r border-slate-200 ${isFixed ? 'sm:sticky sm:left-[148px] z-50 bg-slate-50 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)]' : ''}`} style={{ width: isFixed ? '140px' : 'auto', minWidth: isFixed ? '140px' : 'auto' }}>팀명</th>
                                     <th rowSpan={2} className="px-4 py-2 border-b border-r border-slate-200">주민번호</th>
                                     <th rowSpan={2} className="px-4 py-2 border-b border-r border-slate-200">급여방식</th>
                                     <th colSpan={3} className="px-4 py-1 text-center border-b border-r border-slate-200 bg-slate-100/50">공수 (Man-Days)</th>
@@ -1290,7 +1342,7 @@ const TotalPersonnelHistoryInner: React.FC = () => {
                                         <td colSpan={TABLE_COLUMN_COUNT} className="px-4 py-12 text-center text-slate-500 bg-slate-50/50">
                                             <FontAwesomeIcon icon={faSearch} className="text-2xl text-slate-300 mb-2" />
                                             <p className="font-medium">{hasSearched ? '조회된 데이터가 없습니다.' : '조회 대기 중입니다.'}</p>
-                                            <p className="text-xs text-slate-400">{hasSearched ? '검색 조건을 변경하여 다시 조회해보세요.' : '기간과 조건을 확인한 뒤 조회를 눌러주세요.'}</p>
+                                            <p className="text-xs text-slate-400">{hasSearched ? '검색 조건을 변경하여 다시 조회해보세요.' : '팀 또는 전체 팀을 선택하면 바로 표시됩니다. 최신 자료는 조회를 눌러 불러오세요.'}</p>
                                         </td>
                                     </tr>
                                 ) : (
@@ -1298,7 +1350,7 @@ const TotalPersonnelHistoryInner: React.FC = () => {
                                         <tr key={`${item.workerId}-${item.teamId}`} className="hover:bg-blue-50/50 transition-colors">
                                             <td className={`px-4 py-3 text-center text-slate-400 text-xs border-b border-slate-100 ${isFixed ? 'sticky left-0 z-10 bg-white shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)]' : ''}`}>{index + 1}</td>
                                             <td className={`px-4 py-3 font-bold text-slate-800 border-b border-slate-100 ${isFixed ? 'sticky left-[48px] z-10 bg-white shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)]' : ''}`}>{item.name}</td>
-                                            <td className={`px-4 py-3 text-slate-600 border-b border-slate-100 ${isFixed ? 'sticky left-[148px] z-10 bg-white shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)]' : ''}`}>{item.teamName || '-'}</td>
+                                            <td className={`px-4 py-3 text-slate-600 border-b border-slate-100 ${isFixed ? 'sm:sticky sm:left-[148px] z-10 bg-white shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)]' : ''}`}>{item.teamName || '-'}</td>
                                             <td className="px-4 py-3 text-slate-500 font-sans tabular-nums text-xs border-b border-slate-100">{formatResidentNumberForDisplay(item.idNumber) || '-'}</td>
                                             <td className="px-4 py-3 border-b border-slate-100">
                                                 <span className={`px-2 py-0.5 rounded text-xs font-medium ${item.salaryModel === '일급제' ? 'bg-blue-50 text-blue-600' :

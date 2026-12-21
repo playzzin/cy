@@ -495,3 +495,42 @@
   box-shadow: none;
 }
 @media print { .team-settlement-page__mobile-month { display: none; } }
+
+.team-settlement-page__office-fees {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 10px;
+  min-height: 36px;
+  border: 1px solid var(--settlement-accent-border);
+  border-radius: 6px;
+  background: var(--settlement-accent-soft);
+  color: var(--settlement-accent-dark);
+  font-size: 13px;
+  font-weight: 700;
+}
+.team-settlement-page__office-fees:hover:enabled { text-decoration: underline; }
+@container settlement (max-width: 700px) {
+  .team-settlement-page__office-fees { min-height: 44px; }
+  .team-settlement-page__section-links .team-settlement-page__office-fees { flex: 1 0 100%; }
+}
+
+/* Keep ledger values equally legible in the editable statement and read-only team view. */
+.team-settlement-page .team-settlement-page__ledger-grid .team-settlement-page__subtotal span,
+.team-settlement-page .team-settlement-page__ledger-grid .team-settlement-page__transaction-totals > div > span:last-child,
+.team-settlement-page .team-settlement-page__ledger-grid table :is(th, td),
+.team-settlement-page .team-settlement-page__ledger-grid :is(.text-slate-400, .text-slate-500, .text-slate-600, .text-slate-700, .text-slate-800, .text-slate-900):not(button),
+.team-settlement-page .team-settlement-page__ledger-grid .team-settlement-page__readonly-value,
+.team-settlement-page .team-settlement-page__ledger-grid table td[data-label]::before {
+  color: var(--settlement-ink);
+}
+.team-settlement-page .team-settlement-page__ledger-grid :is(input, textarea, select),
+.team-settlement-page .team-settlement-page__ledger-grid table td[data-label] input:disabled {
+  color: var(--settlement-ink);
+  -webkit-text-fill-color: var(--settlement-ink);
+  opacity: 1;
+}
+.team-settlement-page .team-settlement-page__ledger-grid td[data-label="항목"] .team-settlement-page__readonly-value {
+  word-break: keep-all;
+}
