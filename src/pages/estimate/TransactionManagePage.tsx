@@ -14,7 +14,7 @@ import RentalCatalogSettings from '../../components/estimate/RentalCatalogSettin
 import { isDevAdminSessionEnabled } from '../../utils/devAdminSession';
 
 import { 
-    getEmptyDraft, PRINT_STYLES, LOGO_FALLBACK,
+    getEmptyDraft, ESTIMATE_PRINT_STYLES, LOGO_FALLBACK,
     EstimateDraft, DocumentType, formatCurrency
 } from '../../utils/estimateUtils';
 import { 
@@ -378,8 +378,8 @@ const TransactionManagePage: React.FC = () => {
     };
 
     return (
-        <div className="flex h-[calc(100dvh-var(--header-height,60px)-24px)] flex-col overflow-hidden bg-slate-50 font-sans text-slate-900 xl:h-screen" style={{ '--estimate-font-size-offset': '2pt', '--estimate-table-padding-offset': '1px', '--estimate-table-row-offset': '4px' } as React.CSSProperties}>
-            <style>{PRINT_STYLES}</style>
+        <div className="estimate-editor flex h-[calc(100dvh-var(--header-height,60px)-24px)] flex-col overflow-hidden bg-slate-50 font-sans text-slate-900 xl:h-screen" style={{ '--estimate-font-size-offset': '2pt', '--estimate-table-padding-offset': '1px', '--estimate-table-row-offset': '4px' } as React.CSSProperties}>
+            <style>{ESTIMATE_PRINT_STYLES}</style>
             
             <header className="flex flex-wrap gap-2 flex-none items-center justify-between border-b bg-white p-2 shadow-sm z-30 xl:gap-3 xl:px-6 xl:py-4 print:hidden">
                 <div className={`${showDocument ? 'hidden' : 'flex'} items-center gap-3 md:flex`}>
@@ -423,7 +423,7 @@ const TransactionManagePage: React.FC = () => {
                 <SupplierInfoPanel draft={draft} updateDraft={updateDraft} disabled={loading || saving} />
             </div>
 
-            <div className="flex min-h-0 flex-1 overflow-hidden">
+            <div className="estimate-workspace flex min-h-0 flex-1 overflow-hidden">
                 <aside className={`${showDocument ? 'hidden' : 'flex'} w-full flex-none bg-white border-r flex-col xl:flex xl:w-[340px] print:hidden shadow-[4px_0_10px_rgba(0,0,0,0.02)]`}>
                     <div className="p-5 border-b bg-slate-50/50 space-y-4">
                         <div className="relative group">
@@ -623,7 +623,7 @@ const TransactionManagePage: React.FC = () => {
                                 )}
                             </section>
                         )}
-                        <div className="mx-auto w-full max-w-[96rem] bg-white p-2 shadow-2xl shadow-slate-200/50 border border-slate-200 rounded-xl xl:p-8 xl:rounded-[2rem] print:border-none print:shadow-none print:p-0 print:max-w-none print:rounded-none">
+                        <div className="estimate-sheet mx-auto w-full max-w-[96rem] bg-white p-2 shadow-2xl shadow-slate-200/50 border border-slate-200 rounded-xl xl:p-8 xl:rounded-[2rem] print:border-none print:shadow-none print:p-0 print:max-w-none print:rounded-none">
                             <TitleComponent text={isRentalTransaction ? '임 대 거 래 명 세 표' : '거 래 명 세 표'} logoUrl={logoUrl} />
                             <InfoTableComponent draft={draft} isEdit={true} updateDraft={updateDraft} />
                             <AmountBarComponent subtotal={subtotal} totalAmt={total} taxAmt={tax} isTransaction={true} draft={draft} />

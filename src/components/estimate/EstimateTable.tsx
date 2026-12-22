@@ -1,4 +1,5 @@
 import React from 'react';
+import { DocumentInput } from './DocumentInput';
 import './EstimateDocument.css';
 import { 
     EXCEL_FONT,
@@ -29,7 +30,7 @@ export const EstimateTable = React.memo(({ draft, itemsWithCalc, subtotal, isEdi
 
     return (
         <div className="estimate-form-frame estimate-items w-full">
-            <table style={{ width: '100%', minWidth: isEdit ? '1400px' : '1340px', tableLayout: 'fixed', whiteSpace: 'nowrap' }}>
+            <table className={isEdit ? 'estimate-edit-table' : undefined} style={{ width: '100%', minWidth: isEdit ? '1400px' : '1340px', tableLayout: 'fixed', whiteSpace: 'nowrap' }}>
                 <colgroup>
                     <col style={{ width: '130px' }} />
                     <col style={{ width: '250px' }} />
@@ -122,7 +123,7 @@ export const EstimateTable = React.memo(({ draft, itemsWithCalc, subtotal, isEdi
                                                         <td rowSpan={displayItems.length + 1} style={{ ...cellStyle(), fontWeight: 900, backgroundColor: '#fcfcfc', color: '#64748b', fontSize: 'calc(9.5pt + var(--estimate-font-size-offset, 0pt))', verticalAlign: 'middle' }}>
                                                             {isEdit && !item.isFiller ? (
                                                                 <>
-                                                                    <input
+                                                                    <DocumentInput
                                                                         value={cat}
                                                                         list="categories-list"
                                                                         onChange={e => {
@@ -146,7 +147,7 @@ export const EstimateTable = React.memo(({ draft, itemsWithCalc, subtotal, isEdi
                                                     <td style={{ ...cellStyle(), textAlign: 'left', paddingLeft: '6px' }}>
                                                         {item.isFiller ? '' : (isEdit ? (
                                                             <>
-                                                                <input value={item.section} list="sections-list" onChange={e => updateItem(item.id, 'section', e.target.value)} style={{ ...inputStyle, textAlign: 'left' }} />
+                                                                <DocumentInput value={item.section} list="sections-list" onChange={e => updateItem(item.id, 'section', e.target.value)} style={{ ...inputStyle, textAlign: 'left' }} />
                                                                 <datalist id="sections-list">{COMMON_SECTIONS.map(s => <option key={s} value={s} />)}</datalist>
                                                             </>
                                                         ) : item.section)}
@@ -154,14 +155,14 @@ export const EstimateTable = React.memo(({ draft, itemsWithCalc, subtotal, isEdi
                                                     <td style={cellStyle()}>
                                                         {item.isFiller ? '' : (isEdit ? (
                                                             <>
-                                                                <input value={item.unit} list="units-list" onChange={e => updateItem(item.id, 'unit', e.target.value)} style={inputStyle} />
+                                                                <DocumentInput value={item.unit} list="units-list" onChange={e => updateItem(item.id, 'unit', e.target.value)} style={inputStyle} />
                                                                 <datalist id="units-list">{COMMON_UNITS.map(u => <option key={u} value={u} />)}</datalist>
                                                             </>
                                                         ) : item.unit)}
                                                     </td>
                                                     <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px' }}>
                                                         {item.isFiller ? '' : (isEdit ? (
-                                                            <input
+                                                            <DocumentInput
                                                                 type="text"
                                                                 inputMode="decimal"
                                                                 value={formatEditableDecimal(item.quantity)}
@@ -174,7 +175,7 @@ export const EstimateTable = React.memo(({ draft, itemsWithCalc, subtotal, isEdi
                                                     {/* 인건비 */}
                                                     <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px' }}>
                                                         {item.isFiller ? '' : (isEdit ? (
-                                                            <input 
+                                                            <DocumentInput
                                                                 type="text"
                                                                 inputMode="numeric"
                                                                 value={formatEditableCurrency(isRental ? item.laborUnitPrice : item.finalUnitPrice)}
@@ -192,7 +193,7 @@ export const EstimateTable = React.memo(({ draft, itemsWithCalc, subtotal, isEdi
                                                             {/* 임대료 방식 전용 컬럼 */}
                                                             <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px' }}>
                                                                 {item.isFiller ? '' : (isEdit ? (
-                                                                    <input
+                                                                    <DocumentInput
                                                                         type="text"
                                                                         inputMode="numeric"
                                                                         value={formatEditableCurrency(item.rentalUnitPrice)}
@@ -218,7 +219,7 @@ export const EstimateTable = React.memo(({ draft, itemsWithCalc, subtotal, isEdi
                                                     )}
 
                                                     <td style={cellStyle()}>
-                                                        {item.isFiller ? '' : (isEdit ? <input value={item.note || ''} onChange={e => updateItem(item.id, 'note', e.target.value)} style={inputStyle} /> : (item.note || ''))}
+                                                        {item.isFiller ? '' : (isEdit ? <DocumentInput value={item.note || ''} onChange={e => updateItem(item.id, 'note', e.target.value)} style={inputStyle} /> : (item.note || ''))}
                                                     </td>
                                                     {isEdit && (
                                                         <td style={{ ...cellStyle(), padding: '0', backgroundColor: '#fff' }}>
