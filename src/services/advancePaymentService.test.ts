@@ -19,6 +19,28 @@ const modifiedAt = new Date('2026-09-30T01:00:00.000Z');
 
 beforeEach(() => jest.clearAllMocks());
 
+it('여러 달의 가불을 같은 원본에서 한 번에 가져오고 다른 달과 중복 요청을 제외한다', async () => {
+    listAdvances.mockResolvedValue({ data: { advancePayments: ['2026-08', '2026-09', '2026-10'].map(yearMonth => ({
+        id: yearMonth, workerId, teamId, yearMonth,
+    })) } });
+    const records = await advancePaymentService.getAdvancePaymentsByMonths(['2026-09', '2026-10', '2026-09']);
+    expect(records.map(record => record.yearMonth)).toEqual(['2026-09', '2026-10']);
+    expect(listAdvances).toHaveBeenCalledTimes(1);
+});
+
+it('천 건을 넘겨도 전체 원본을 재조회하지 않고 구형 문서 ID에서 연월을 복원한다', async () => {
+    const rows = [
+        ...Array.from({ length: 1000 }, (_, index) => ({ id: 'fixture-' + index, workerId, teamId, yearMonth: '2026-08' })),
+        { id: [teamId, workerId, '2026-09', 'monthly'].join('_') },
+    ];
+    listAdvances.mockImplementation(async ({ limit = 1000, offset = 0 } = {}) => ({
+        data: { advancePayments: rows.slice(offset, offset + limit) },
+    }));
+    const selected = await advancePaymentService.getAdvancePaymentsByYearMonth(2026, 9);
+    expect(selected).toMatchObject([{ workerId, teamId, yearMonth: '2026-09', salaryModel: '월급제' }]);
+    expect(listAdvances).toHaveBeenCalledTimes(1);
+});
+
 it('새로 조회한 입금계좌 선택을 유지하고 기존 미선택 내역도 읽는다', async () => {
     listAdvances.mockResolvedValue({ data: { advancePayments: ['cheongyeon', 'dawon', 'personal', undefined, 'unknown'].map((depositAccount, index) => ({
         id: `account-${index}`, workerId, teamId, yearMonth: '2026-10', depositAccount,

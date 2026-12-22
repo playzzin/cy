@@ -1,5 +1,6 @@
-import { getTeamScopedRows } from './teamScopedReadService';
+import { getTeamScopedRows, usesTeamScopedReads } from './teamScopedReadService';
 import { toast } from '../utils/swal';
+import { httpsCallable } from 'firebase/functions';
 import { dailyReportFirestoreService } from './dailyReportFirestoreService';
 import {
     DailyReportZod as DailyReport,
@@ -7,15 +8,11 @@ import {
     DailyReportWorkerZod as DailyReportWorker,
     DailyReportWorkerInputZod as DailyReportWorkerInput,
 } from '../types/zod/dailyReportSchema';
-import { db } from '../config/firebase';
+import { db, functions } from '../config/firebase';
+import { applyDailyReportEdits, type DailyReportEdits } from './dailyReportEdits';
 import {
     collection,
     getDocs,
-    query,
-    where,
-    writeBatch,
-    doc,
-    getDoc,
 } from 'firebase/firestore';
 import { normalizeLooseDateString, normalizeLooseDateText } from '../utils/dateNormalization';
 import { resolveReportPayType, resolveWorkerPayType, syncPayTypeFields } from '../utils/payType';
@@ -29,12 +26,28 @@ import {
 
 export type { DailyReport, DailyReportWorker };
 
+export interface DailyReportEditSession {
+    date: string;
+    version: string;
+    reports: DailyReport[];
+}
+
+type DailyReportEditRequest = { action: 'open'; date: string } | {
+    action: 'replace';
+    date: string;
+    version: string;
+    reports: DailyReport[];
+    deleteIds: string[];
+};
+
 type SiteSnapshotResolver = (report: DailyReportSiteSnapshotFallback & {
     siteId?: unknown;
     siteName?: unknown;
 }) => Promise<DailyReportSiteSnapshot>;
 
 export interface DailyReportWorkerRow {
+    /** Present only for an editable list; not part of exports or scoped projections. */
+    originalReport?: DailyReport;
     isSiteSupport?: boolean;
     reportId: string;
     isEmptyReport?: boolean;
@@ -86,12 +99,6 @@ export interface DailyReportWorkerBulkDeleteTarget {
     reportId: string;
     workerId: string;
     workerIndex?: number;
-}
-
-interface DailyReportUpdateDraft {
-    id: string;
-    oldData: DailyReport;
-    newData: DailyReport;
 }
 
 const toSnapshotText = (value: unknown): string | undefined => {
@@ -261,26 +268,6 @@ const normalizeReport = (report: Partial<DailyReport> & { date: string; teamId: 
     totalAmount: report.totalAmount ?? 0,
 }) as DailyReport;
 
-const normalizeReportForStats = async (
-    report: Partial<DailyReport> & { date: string; teamId: string; siteId: string },
-    resolveSiteSnapshot: SiteSnapshotResolver = createSiteSnapshotResolver()
-): Promise<DailyReport> => {
-    const normalized = normalizeReport(report);
-    const enriched = await enrichReportWithSiteSnapshot(normalized as any, resolveSiteSnapshot);
-    return normalizeReport(enriched as any);
-};
-
-const didDailyReportSiteIdentityChange = (
-    existingReport: Partial<DailyReport>,
-    updates: Partial<DailyReport>
-): boolean => {
-    const changedField = (key: 'siteId' | 'siteName'): boolean => {
-        if (updates[key] === undefined) return false;
-        return String(updates[key] ?? '').trim() !== String(existingReport[key] ?? '').trim();
-    };
-    return changedField('siteId') || changedField('siteName');
-};
-
 const filterReportsByParams = (reports: DailyReport[], params: {
     startDate?: string;
     endDate?: string;
@@ -303,31 +290,6 @@ const filterReportsByParams = (reports: DailyReport[], params: {
         if (dateCompare !== 0) return dateCompare;
         return String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''));
     });
-};
-
-// undefined를 null로 치환 (타입 보존)
-const cleanWorker = (worker: any): DailyReportWorker => {
-    const cleaned: any = { ...worker };
-    Object.keys(cleaned).forEach((k) => {
-        if (cleaned[k] === undefined) cleaned[k] = null;
-    });
-    return cleaned as DailyReportWorker;
-};
-
-const normalizeReportUpdates = (updates: Partial<DailyReport>): Partial<DailyReport> => {
-    let normalizedUpdates: Partial<DailyReport> = {
-        ...updates,
-        ...(updates.date !== undefined ? { date: normalizeLooseDateText(updates.date) } : {})
-    };
-
-    if (Array.isArray(normalizedUpdates.workers)) {
-        normalizedUpdates = {
-            ...normalizedUpdates,
-            workers: normalizedUpdates.workers.map(cleanWorker)
-        };
-    }
-
-    return normalizedUpdates;
 };
 
 const notifyDailyReportSystemMessage = async (
@@ -363,61 +325,20 @@ const notifyDailyReportSystemMessage = async (
     }
 };
 
-const buildReportUpdateDraft = async (
-    id: string,
-    existingReport: Partial<DailyReport> & { date: string; teamId: string; siteId: string },
-    updates: Partial<DailyReport>,
-    resolveSiteSnapshot: SiteSnapshotResolver = createSiteSnapshotResolver()
-): Promise<DailyReportUpdateDraft> => {
-    // 기존 출력일보에 저장된 당시 팀·현장 스냅샷을 현재 마스터로 덮어쓰지 않는다.
-    const oldData = normalizeReport({ id, ...existingReport });
-    const normalizedUpdates = normalizeReportUpdates(updates);
-    const merged = normalizeReport({ ...oldData, ...normalizedUpdates } as any);
-    const newData = didDailyReportSiteIdentityChange(oldData, normalizedUpdates)
-        ? await normalizeReportForStats(merged as any, resolveSiteSnapshot)
-        : merged;
-
-    return { id, oldData, newData };
+const applyReportEdits = (input: DailyReportEdits) => {
+    const resolve = createSiteSnapshotResolver();
+    return applyDailyReportEdits(input, report => enrichReportWithSiteSnapshot(report, resolve));
 };
 
-const runReportUpdateSideEffects = async (
-    draft: DailyReportUpdateDraft,
-    source = 'dailyReportService'
-): Promise<void> => {
-    await dailyReportService._updateStatsDelta(draft.oldData, draft.newData);
-    await notifyDailyReportSystemMessage('dailyReport.updated', { ...draft.newData, id: draft.id } as DailyReport, draft.oldData, source);
-};
-
-const updateReportFromExistingData = async (
-    id: string,
-    existingReport: Partial<DailyReport> & { date: string; teamId: string; siteId: string },
-    updates: Partial<DailyReport>,
-): Promise<void> => {
-    const draft = await buildReportUpdateDraft(id, existingReport, updates);
-    await dailyReportFirestoreService.updateReport(id, draft.newData as any);
-    await runReportUpdateSideEffects(draft);
-};
-
-// The callback can run again on contention; notifications/statistics run only after commit.
-const updateReportAtomically = async (
-    id: string,
-    createUpdates: (latest: DailyReport) => Partial<DailyReport>,
-    source = 'dailyReportService',
-    deleteWhenEmpty = false,
-): Promise<DailyReportUpdateDraft> => {
-    const resolveSiteSnapshot = createSiteSnapshotResolver();
-    const draft = await dailyReportFirestoreService.transactReport(id, async latest => {
-        const before = normalizeReport({ ...latest, id });
-        const result = await buildReportUpdateDraft(id, before, createUpdates(before), resolveSiteSnapshot);
-        return { data: deleteWhenEmpty && result.newData.workers.length === 0 ? null : result.newData, result };
-    });
-    if (deleteWhenEmpty && draft.newData.workers.length === 0) {
-        await dailyReportService._updateStats(draft.oldData, -1);
-        await notifyDailyReportSystemMessage('dailyReport.deleted', draft.oldData, draft.oldData, source);
-    } else {
-        await runReportUpdateSideEffects(draft, source);
+const requestEditor = async (request: DailyReportEditRequest): Promise<DailyReportEditSession> => {
+    const call = httpsCallable<DailyReportEditRequest, DailyReportEditSession>(functions, 'dailyReportEditor');
+    const { data } = await call(request);
+    if (data?.date !== request.date || !data.version || !Array.isArray(data.reports)
+        || data.reports.some(row => !row?.id || row.date !== request.date)
+        || new Set(data.reports.map(row => row.id)).size !== data.reports.length) {
+        throw new Error('서버에서 일보 원본을 확인할 수 없습니다. 다시 조회해 주세요.');
     }
-    return draft;
+    return { ...data, reports: data.reports.map(normalizeReport) };
 };
 
 export const dailyReportService = {
@@ -431,9 +352,11 @@ export const dailyReportService = {
         return docId;
     },
 
-    updateReport: async (id: string, updates: Partial<DailyReport>, feedback: 'auto' | 'silent' = 'auto'): Promise<void> => {
-        await updateReportAtomically(id, () => updates);
-        if (feedback === 'auto') toast.updated('일보');
+    applyReportEdits,
+
+    updateReport: async (id: string, updates: Partial<DailyReport>, original?: DailyReport): Promise<void> => {
+        await applyReportEdits({ reportUpdates: [{ reportId: id, updates }], originalReports: original ? [original] : [] });
+        toast.updated('일보');
     },
 
     addReportsBatch: async (reports: DailyReportInput[], feedback: 'auto' | 'silent' = 'auto'): Promise<void> => {
@@ -445,61 +368,59 @@ export const dailyReportService = {
             await dailyReportService._updateStats(report, 1);
             await notifyDailyReportSystemMessage('dailyReport.created', reportWithId, null, 'dailyReportBatch');
         }
-        if (feedback === 'auto') toast.saved('일보', reports.length);
+        if (feedback === 'auto' && reports.length) toast.saved('일보', reports.length);
     },
 
-    overwriteReports: async (date: string, reports: DailyReportInput[], teamIdsToCheck: string[]): Promise<void> => {
-        const teamIdSet = new Set(teamIdsToCheck);
-        const existingSnap = await getDocs(query(
-            collection(db, 'daily_reports'),
-            where('date', '==', date)
-        ));
-
-        const toDelete = existingSnap.docs.filter(snapshot => teamIdSet.has(String(snapshot.data().teamId ?? '')));
-        for (const snapshot of toDelete) {
-            await dailyReportFirestoreService.deleteReport(snapshot.id);
-            const oldReport = normalizeReport({ id: snapshot.id, ...(snapshot.data() as any) });
-            await dailyReportService._updateStats(oldReport, -1);
-            await notifyDailyReportSystemMessage('dailyReport.deleted', oldReport, oldReport, 'dailyReportOverwrite');
+    openEditor: async (date: string): Promise<DailyReportEditSession> => {
+        if (!await usesTeamScopedReads()) {
+            try {
+                return await requestEditor({ action: 'open', date });
+            } catch (error) {
+                if ((error as { code?: string }).code !== 'functions/permission-denied') throw error;
+            }
         }
-
-        await dailyReportService.addReportsBatch(reports, 'silent');
+        // Readers retain their existing query scope, without a version usable for editing.
+        return { date, version: '', reports: await dailyReportService.getReports(date) };
     },
 
-    deleteReport: async (id: string): Promise<void> => {
-        const snap = await getDoc(doc(db, 'daily_reports', id));
-        const oldData = snap.exists() ? normalizeReport({ id, ...(snap.data() as any) }) : null;
-        await dailyReportFirestoreService.deleteReport(id);
-        if (oldData) {
-            await dailyReportService._updateStats(oldData, -1);
-            await notifyDailyReportSystemMessage('dailyReport.deleted', oldData, oldData);
+    replaceReports: async (
+        session: DailyReportEditSession, reports: DailyReportInput[], deleteIds: string[]
+    ): Promise<DailyReportEditSession> => {
+        const { date, version } = session;
+        const original = new Set(session.reports.map(row => row.id));
+        const targets = new Set(deleteIds);
+        if (!version || targets.size !== deleteIds.length || deleteIds.some(id => !id || !original.has(id))
+            || session.reports.some(row => row.date !== date) || reports.some(row => row.date !== date)) {
+            throw new Error('편집할 원본 일보를 확인할 수 없습니다. 다시 조회해 주세요.');
         }
+        if (!reports.length && !deleteIds.length) return session;
+        if (reports.length + deleteIds.length > 450) {
+            throw new Error('한 번에 교체할 수 있는 일보는 삭제와 생성을 합해 450건까지입니다. 저장하지 않았습니다.');
+        }
+        const enriched = await enrichReportsWithSiteSnapshots(reports);
+        try {
+            return await requestEditor({
+                action: 'replace', date, version, deleteIds,
+                reports: enriched.map(report => normalizeReport(report as DailyReport)),
+            });
+        } catch (error) {
+            const code = (error as { code?: string }).code;
+            if (code === 'functions/aborted' || code === 'functions/already-exists') {
+                throw new Error('다른 화면에서 일보가 변경됐습니다. 다시 조회해 주세요.');
+            }
+            if (code === 'functions/invalid-argument' || code === 'functions/permission-denied'
+                || code === 'functions/failed-precondition' || code === 'functions/resource-exhausted') throw error;
+            throw new Error('일보 저장 결과를 확인할 수 없습니다. 다시 조회해 주세요.');
+        }
+    },
+
+    deleteReport: async (id: string, original?: DailyReport): Promise<void> => {
+        await applyReportEdits({ deleteIds: [id], originalReports: original ? [original] : [] });
         toast.deleted('일보');
     },
 
-    deleteReports: async (ids: string[]): Promise<void> => {
-        const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
-        const oldReports: DailyReport[] = [];
-        for (const id of uniqueIds) {
-            const snap = await getDoc(doc(db, 'daily_reports', id));
-            if (snap.exists()) {
-                oldReports.push(normalizeReport({ id, ...(snap.data() as any) }));
-            }
-        }
-
-        const chunkSize = 450;
-        for (let index = 0; index < uniqueIds.length; index += chunkSize) {
-            const batch = writeBatch(db);
-            uniqueIds.slice(index, index + chunkSize).forEach((id) => {
-                batch.delete(doc(db, 'daily_reports', id));
-            });
-            await batch.commit();
-        }
-
-        for (const report of oldReports) {
-            await dailyReportService._updateStats(report, -1);
-            await notifyDailyReportSystemMessage('dailyReport.deleted', report, report, 'dailyReportBulkDelete');
-        }
+    deleteReports: async (ids: string[], originals?: DailyReport[]): Promise<void> => {
+        await applyReportEdits({ deleteIds: ids, originalReports: originals, source: 'dailyReportBulkDelete' });
     },
 
     getReport: async (id: string): Promise<DailyReport | null> => {
@@ -602,7 +523,7 @@ export const dailyReportService = {
         const scoped = await getTeamScopedRows<DailyReport>('daily_reports');
         if (scoped !== null) return scoped;
         const snapshots = await getDocs(collection(db, 'daily_reports'));
-        return snapshots.docs.map(snapshot => normalizeReport({ id: snapshot.id, ...(snapshot.data() as any) }));
+        return snapshots.docs.map(snapshot => normalizeReport({ ...(snapshot.data() as any), id: snapshot.id }));
     },
 
     _updateStats: async (report: DailyReport, multiplier: number) => {
@@ -655,75 +576,8 @@ export const dailyReportService = {
         }
     },
 
-    _updateStatsDelta: async (oldReport: DailyReport, newReport: DailyReport) => {
-        try {
-            const { manpowerService } = await import('./manpowerService');
-            const { teamService } = await import('./teamService');
-            const { siteService } = await import('./siteService');
-            const { companyService } = await import('./companyService');
-
-            const promises: Promise<any>[] = [];
-            const addDelta = (deltas: Map<string, number>, id: unknown, amount: number, skipUnknownId = false) => {
-                const normalizedId = String(id ?? '').trim();
-                if (!normalizedId) return;
-                if (skipUnknownId && normalizedId.startsWith('unknown')) return;
-                if (!Number.isFinite(amount) || Math.abs(amount) < 0.000001) return;
-                deltas.set(normalizedId, (deltas.get(normalizedId) ?? 0) + amount);
-            };
-            const positiveManDay = (value: unknown): number => {
-                const amount = Number(value ?? 0);
-                return Number.isFinite(amount) && amount > 0 ? amount : 0;
-            };
-            const addEntityDelta = (
-                oldId: unknown,
-                oldAmount: number,
-                newId: unknown,
-                newAmount: number,
-                incrementer: (id: string, amount: number) => Promise<void>
-            ) => {
-                const deltas = new Map<string, number>();
-                addDelta(deltas, oldId, -oldAmount);
-                addDelta(deltas, newId, newAmount);
-                deltas.forEach((amount, id) => {
-                    if (Math.abs(amount) >= 0.000001) {
-                        promises.push(incrementer(id, amount));
-                    }
-                });
-            };
-
-            const workerDeltas = new Map<string, number>();
-            oldReport.workers.forEach(worker => {
-                addDelta(workerDeltas, worker.workerId, -positiveManDay(worker.manDay), true);
-            });
-            newReport.workers.forEach(worker => {
-                addDelta(workerDeltas, worker.workerId, positiveManDay(worker.manDay), true);
-            });
-            workerDeltas.forEach((amount, workerId) => {
-                if (Math.abs(amount) >= 0.000001) {
-                    promises.push(manpowerService.incrementManDay(workerId, amount));
-                }
-            });
-
-            const oldTotalManDay = positiveManDay(oldReport.totalManDay);
-            const newTotalManDay = positiveManDay(newReport.totalManDay);
-            addEntityDelta(oldReport.teamId, oldTotalManDay, newReport.teamId, newTotalManDay, teamService.incrementManDay);
-            addEntityDelta(oldReport.siteId, oldTotalManDay, newReport.siteId, newTotalManDay, siteService.incrementManDay);
-            addEntityDelta(toSnapshotText(oldReport.companyId), oldTotalManDay, toSnapshotText(newReport.companyId), newTotalManDay, companyService.incrementManDay);
-            addEntityDelta(toSnapshotText(oldReport.constructorCompanyId), oldTotalManDay, toSnapshotText(newReport.constructorCompanyId), newTotalManDay, companyService.incrementConstructorManDay);
-            addEntityDelta(toSnapshotText(oldReport.partnerId), oldTotalManDay, toSnapshotText(newReport.partnerId), newTotalManDay, companyService.incrementPartnerManDay);
-
-            const results = await Promise.allSettled(promises);
-            results.forEach((result) => {
-                if (result.status === 'rejected') {
-                    console.warn('[dailyReportService] cumulative man-day delta update failed:', result.reason);
-                }
-            });
-        } catch (error) {
-            console.warn('[dailyReportService] _updateStatsDelta failed (ignored):', error);
-        }
-    },
-
     getWorkerRows: async (params: {
+        includeOriginal?: boolean;
         includeSiteSupport?: boolean;
         withSiteDirectory?: boolean;
         startDate?: string;
@@ -737,10 +591,15 @@ export const dailyReportService = {
             ? await getTeamScopedRows<DailyReport>('site_work_reports', { startDate: params.startDate, endDate: params.endDate }, { withSiteDirectory: params.withSiteDirectory })
             : null;
         const reports = siteReports ?? await dailyReportService.getReports(params);
-        return toDailyReportWorkerRows(reports);
+        const rows = toDailyReportWorkerRows(reports);
+        if (params.includeOriginal && !siteReports) {
+            const byId = new Map(reports.map(report => [report.id, report]));
+            rows.forEach(row => { row.originalReport = byId.get(row.reportId); });
+        }
+        return rows;
     },
 
-    getReportWorkerRowsByRange: async (params: { startDate: string; endDate: string; teamId?: string; teamIds?: string[]; siteId?: string }) => {
+    getReportWorkerRowsByRange: async (params: { includeOriginal?: boolean; startDate: string; endDate: string; teamId?: string; teamIds?: string[]; siteId?: string }) => {
         return dailyReportService.getWorkerRows(params);
     },
 
@@ -845,20 +704,10 @@ export const dailyReportService = {
 
                 if (!changed) continue;
 
-                const totalManDay = nextWorkers.reduce((sum, worker) => sum + (worker.manDay || 0), 0);
-                const totalAmount = nextWorkers.reduce((sum, worker) => sum + ((worker.manDay || 0) * (worker.unitPrice || 0)), 0);
-                const nextReport = {
-                    ...report,
-                    workers: nextWorkers,
-                    totalManDay,
-                    totalAmount,
-                } as DailyReport;
-                await dailyReportFirestoreService.updateReport(report.id, {
-                    workers: nextWorkers,
-                    totalManDay,
-                    totalAmount,
-                } as any);
-                await notifyDailyReportSystemMessage('dailyReport.updated', nextReport, report, 'salaryModelSync');
+                await applyReportEdits({
+                    reportUpdates: [{ reportId: report.id, updates: { workers: nextWorkers } }],
+                    originalReports: [report], source: 'salaryModelSync',
+                });
                 updated += 1;
             }
         } catch (error) {
@@ -916,218 +765,58 @@ export const dailyReportService = {
             workers: updatedWorkers,
             totalManDay,
             totalAmount,
-        });
+        }, report);
     },
 
-    bulkUpdateWorkersInReports: async (
-        targets: DailyReportWorkerBulkUpdateTarget[]
-    ): Promise<{ updatedReportCount: number; updatedWorkerCount: number }> => {
-        const grouped = new Map<string, DailyReportWorkerBulkUpdateTarget[]>();
-        targets.forEach((target) => {
-            if (!target.reportId) return;
-            const current = grouped.get(target.reportId) ?? [];
-            current.push(target);
-            grouped.set(target.reportId, current);
-        });
-
-        let updatedReportCount = 0;
-        let updatedWorkerCount = 0;
-
-        for (const [reportId, reportTargets] of grouped.entries()) {
-            await updateReportAtomically(reportId, report => {
-
-                const updatedWorkers = [...report.workers];
-                const touchedIndexes = new Set<number>();
-
-                for (const target of reportTargets) {
-                    const index = typeof target.workerIndex === 'number'
-                        ? target.workerIndex
-                        : updatedWorkers.findIndex(worker => worker.workerId === target.workerId);
-                    if (index === -1) throw new Error('Worker not found in report');
-                    if (updatedWorkers[index]?.workerId !== target.workerId) {
-                        throw new Error('Worker row no longer matches report');
-                    }
-                    if (touchedIndexes.has(index)) {
-                        throw new Error('Duplicate worker update target');
-                    }
-
-                    const nextWorker = syncPayTypeFields(
-                        { ...updatedWorkers[index], ...target.updates } as DailyReportWorker,
-                        { returnUndefinedOnEmpty: true, priority: 'salaryModel' }
-                    );
-                    const nextManDay = Number(nextWorker.manDay ?? 0);
-                    const nextUnitPrice = Number(nextWorker.unitPrice ?? 0);
-                    if (!Number.isFinite(nextManDay) || nextManDay < 0) {
-                        throw new Error('Invalid manDay');
-                    }
-                    if (!Number.isFinite(nextUnitPrice) || nextUnitPrice < 0) {
-                        throw new Error('Invalid unitPrice');
-                    }
-
-                    updatedWorkers[index] = {
-                        ...nextWorker,
-                        manDay: nextManDay,
-                        unitPrice: nextUnitPrice,
-                    };
-                    touchedIndexes.add(index);
-
-                }
-
-                const totalManDay = updatedWorkers.reduce((sum, worker) => sum + (worker.manDay || 0), 0);
-                const totalAmount = updatedWorkers.reduce((sum, worker) => sum + ((worker.manDay || 0) * (worker.unitPrice || 0)), 0);
-
-                return { workers: updatedWorkers, totalManDay, totalAmount };
-            }, 'dailyReportBulkUpdate');
-            updatedWorkerCount += reportTargets.length;
-            updatedReportCount += 1;
-        }
-        return { updatedReportCount, updatedWorkerCount };
+    bulkUpdateWorkersInReports: async (targets: DailyReportWorkerBulkUpdateTarget[]) => {
+        const result = await applyReportEdits({ workerUpdates: targets, source: 'dailyReportBulkUpdate' });
+        return { updatedReportCount: result.updatedReportCount, updatedWorkerCount: result.updatedWorkerCount };
     },
 
-    deleteWorkersFromReports: async (
-        targets: DailyReportWorkerBulkDeleteTarget[]
-    ): Promise<{ deletedReportCount: number; updatedReportCount: number; deletedWorkerCount: number }> => {
-        const grouped = new Map<string, DailyReportWorkerBulkDeleteTarget[]>();
-        targets.forEach((target) => {
-            if (!target.reportId) return;
-            const current = grouped.get(target.reportId) ?? [];
-            current.push(target);
-            grouped.set(target.reportId, current);
+    deleteWorkersFromReports: async (targets: DailyReportWorkerBulkDeleteTarget[]) => {
+        const { deletedReportCount, updatedReportCount, deletedWorkerCount } = await applyReportEdits({
+            workerDeletes: targets, source: 'dailyReportBulkDelete',
         });
-
-        let deletedWorkerCount = 0;
-        let deletedReportCount = 0;
-        let updatedReportCount = 0;
-
-        for (const [reportId, reportTargets] of grouped.entries()) {
-            const draft = await updateReportAtomically(reportId, report => {
-
-                const deleteIndexes = new Set<number>();
-
-                for (const target of reportTargets) {
-                    const index = typeof target.workerIndex === 'number'
-                        ? target.workerIndex
-                        : report.workers.findIndex((worker, workerIndex) => (
-                            !deleteIndexes.has(workerIndex) && worker.workerId === target.workerId
-                        ));
-
-                    if (index < 0 || index >= report.workers.length) {
-                        throw new Error('Worker not found in report');
-                    }
-                    if (report.workers[index]?.workerId !== target.workerId) {
-                        throw new Error('Worker row no longer matches report');
-                    }
-                    if (deleteIndexes.has(index)) {
-                        throw new Error('Duplicate worker delete target');
-                    }
-
-                    deleteIndexes.add(index);
-                }
-
-                const updatedWorkers = report.workers
-                    .filter((_, index) => !deleteIndexes.has(index))
-                    .map(cleanWorker);
-
-                const totalManDay = updatedWorkers.reduce((sum, worker) => sum + ((worker.manDay || 0) as number), 0);
-                const totalAmount = updatedWorkers.reduce((sum, worker) => sum + (((worker.manDay || 0) as number) * ((worker.unitPrice || 0) as number)), 0);
-
-                return { workers: updatedWorkers, totalManDay, totalAmount };
-            }, 'dailyReportBulkDelete', true);
-            deletedWorkerCount += reportTargets.length;
-            if (draft.newData.workers.length === 0) deletedReportCount += 1;
-            else updatedReportCount += 1;
-        }
         return { deletedReportCount, updatedReportCount, deletedWorkerCount };
     },
 
     updateWorkerInReport: async (
-        reportId: string,
-        workerId: string,
-        updates: Partial<DailyReportWorker>,
-        workerIndex?: number,
-        reportUpdates: Partial<DailyReport> = {},
-        feedback: 'auto' | 'silent' = 'auto'
+        reportId: string, workerId: string, updates: Partial<DailyReportWorker>, workerIndex?: number,
+        reportUpdates: Partial<DailyReport> = {}, original?: DailyReport,
     ): Promise<void> => {
-        await updateReportAtomically(reportId, report => {
-
-            const updatedWorkers = [...report.workers];
-            const index = typeof workerIndex === 'number'
-                ? workerIndex
-                : updatedWorkers.findIndex(worker => worker.workerId === workerId);
-            if (index === -1) throw new Error('Worker not found in report');
-            if (updatedWorkers[index]?.workerId !== workerId) {
-                throw new Error('Worker row no longer matches report');
-            }
-
-            const nextWorker = syncPayTypeFields({ ...updatedWorkers[index], ...updates } as DailyReportWorker, { returnUndefinedOnEmpty: true, priority: 'salaryModel' });
-            const nextManDay = Number(nextWorker.manDay ?? 0);
-            const nextUnitPrice = Number(nextWorker.unitPrice ?? 0);
-            if (!Number.isFinite(nextManDay) || nextManDay < 0) {
-                throw new Error('Invalid manDay');
-            }
-            if (!Number.isFinite(nextUnitPrice) || nextUnitPrice < 0) {
-                throw new Error('Invalid unitPrice');
-            }
-
-            updatedWorkers[index] = {
-                ...nextWorker,
-                manDay: nextManDay,
-                unitPrice: nextUnitPrice,
-            };
-            const totalManDay = updatedWorkers.reduce((sum, worker) => sum + (worker.manDay || 0), 0);
-            const totalAmount = updatedWorkers.reduce((sum, worker) => sum + ((worker.manDay || 0) * (worker.unitPrice || 0)), 0);
-
-            return {
-                ...reportUpdates,
-                workers: updatedWorkers,
-                totalManDay,
-                totalAmount,
-            };
+        await applyReportEdits({
+            reportUpdates: [{ reportId, updates: reportUpdates }],
+            workerUpdates: [{ reportId, workerId, updates, workerIndex }],
+            originalReports: original ? [original] : [],
         });
-        if (feedback === 'auto') toast.updated('일보');
+        toast.updated('일보');
     },
 
-    removeWorkerFromReport: async (reportId: string, workerId: string, workerIndex?: number): Promise<void> => {
-        const report = await dailyReportService.getReport(reportId);
-        if (!report) throw new Error('Report not found');
+    removeWorkerFromReport: async (
+        reportId: string, workerId: string, workerIndex?: number, original?: DailyReport,
+    ): Promise<void> => {
+        await applyReportEdits({
+            workerDeletes: [{ reportId, workerId, workerIndex }],
+            originalReports: original ? [original] : [],
+        });
+    },
 
-                // undefined 필드를 null로 치환하되 타입 보존
-        const cleanWorker = (worker: any): DailyReportWorker => {
-            const cleaned: any = { ...worker };
-            Object.keys(cleaned).forEach((k) => {
-                if (cleaned[k] === undefined) cleaned[k] = null;
-            });
-            return cleaned as DailyReportWorker;
-        };
-
-        let removed = false;
-        const updatedWorkers = report.workers
-            .filter((worker, index) => {
-                const isTarget = typeof workerIndex === 'number'
-                    ? index === workerIndex && worker.workerId === workerId
-                    : !removed && worker.workerId === workerId;
-                if (isTarget) {
-                    removed = true;
-                    return false;
-                }
-                return true;
-            })
-            .map(cleanWorker);
-        if (!removed) {
-            throw new Error('Worker not found in report');
+    moveWorkerBetweenReports: async (
+        source: DailyReport, target: DailyReport, workerId: string, workerIndex?: number,
+    ): Promise<void> => {
+        const index = workerIndex ?? source.workers.findIndex(worker => worker.workerId === workerId);
+        const worker = source.workers[index];
+        if (!source.id || !target.id || source.id === target.id || source.date !== target.date
+            || !workerId || workerId.startsWith('unknown_support_') || worker?.role === '팀' || worker?.workerId !== workerId) {
+            throw new Error('이동할 작업자와 날짜, 원본 일보를 확인해 주세요.');
         }
-        if (updatedWorkers.length === 0) {
-            await dailyReportService.deleteReport(reportId);
-            return;
+        if (target.workers.some(row => row.workerId === workerId)) {
+            throw new Error('대상 일보에 이미 같은 작업자가 있습니다. 두 일보의 공수를 확인해 주세요.');
         }
-
-        const totalManDay = updatedWorkers.reduce((sum, worker) => sum + ((worker.manDay || 0) as number), 0);
-        const totalAmount = updatedWorkers.reduce((sum, worker) => sum + (((worker.manDay || 0) as number) * ((worker.unitPrice || 0) as number)), 0);
-
-        await updateReportFromExistingData(reportId, report, {
-            workers: updatedWorkers,
-            totalManDay,
-            totalAmount,
+        await applyReportEdits({
+            workerDeletes: [{ reportId: source.id, workerId, workerIndex: index }],
+            reportUpdates: [{ reportId: target.id, updates: { workers: [...target.workers, worker] } }],
+            originalReports: [source, target], source: 'dailyReportWorkerMove',
         });
     },
 
@@ -1198,7 +887,7 @@ export const dailyReportService = {
             workers: mergedWorkers,
             totalManDay: mergedWorkers.reduce((sum, worker) => sum + (worker.manDay || 0), 0),
             totalAmount: mergedWorkers.reduce((sum, worker) => sum + ((worker.manDay || 0) * (worker.unitPrice || 0)), 0),
-        });
+        }, report);
     },
 };
 

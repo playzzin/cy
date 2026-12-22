@@ -98,6 +98,29 @@ describe('가불관리 → 통합급여 입력 변환', () => {
     expect(pickAdvanceRecordForPayrollRow([previous, cleared], '2026-07')).toBe(cleared);
   });
 
+  it('서로 다른 팀 ID는 이름이 같아도 연결하지 않고 ID가 없는 구형 기록만 이름으로 찾는다', () => {
+    const advance = advanceRecord({ teamId: 'other-team', teamName: '같은 이름' });
+    const preferred = { preferredTeamId: 'team', preferredTeamName: '같은 이름', preferredSalaryModel: '월급제' };
+    expect(pickAdvanceRecordForPayrollRow([advance], '2026-07', preferred)).toBeUndefined();
+    const legacy = { ...advance, teamId: '' };
+    expect(pickAdvanceRecordForPayrollRow([legacy], '2026-07', preferred)).toBe(legacy);
+  });
+
+  it('다른 급여 유형의 팀 ID 기록이 같은 팀명으로 저장된 월급제 가불을 가리지 않는다', () => {
+    const monthly = advanceRecord({ teamId: '', salaryModel: '월급제' });
+    const daily = advanceRecord({ salaryModel: '일급제' });
+    expect(pickAdvanceRecordForPayrollRow([daily, monthly], '2026-07', {
+      preferredTeamId: daily.teamId, preferredTeamName: daily.teamName, preferredSalaryModel: '월급제',
+    })).toBe(monthly);
+  });
+
+  it('관리비의 여러 항목이 0원으로 상계될 때 이미 반영한 maintenance를 다시 차감하지 않는다', () => {
+    const manual = buildManualInputFromAdvanceRecord(advanceRecord({
+      items: { maintenance: 17000, management: -17000 },
+    }), { maintenance: '관리비', management: '관리비' });
+    expect(manual?.labor.management).toBe(0);
+  });
+
   it('사용자 정의 ID로 저장된 기타와 노무 당월 가불을 모두 가져온다', () => {
     const result = buildManualInputFromAdvanceRecord(
       advanceRecord({
@@ -129,6 +152,13 @@ describe('가불관리 → 통합급여 입력 변환', () => {
 
     expect(result?.labor.fine).toBe(32000);
     expect(result?.labor.other).toBe(-32000);
+  });
+
+  it('표준 항목의 음수 정정은 기타 합계에 반영하고 구형 중첩 항목을 중복 합산하지 않는다', () => {
+    const manual = buildManualInputFromAdvanceRecord(advanceRecord({
+      privateRoom: -10000, gloves: -2000, deposit: -30000, items: { other: 2000, deposit: 9000 },
+    }));
+    expect(manual?.labor.other).toBe(-40000);
   });
 
   it('팀 이동 전후 가불을 각각 당시 팀의 급여 행에 연결한다', () => {

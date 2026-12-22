@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { TeamMobileProvider } from '../../components/team-mobile/TeamMobileUI';
 import { TeamSettlementPage } from './TeamSettlementPage';
 import { teamSettlementService } from '../../services/teamSettlementService';
+import { TeamSettlementReviewCancelledError } from '../../utils/teamSettlementDraft';
 import type { TeamSettlementDeductionItem, TeamSettlementDocument } from '../../types/teamSettlement';
 import { teamService } from '../../services/teamService';
 import { companyService } from '../../services/companyService';
@@ -28,7 +29,7 @@ jest.mock('html2canvas', () => jest.fn());
 jest.mock('../../services/teamSettlementService', () => ({ teamSettlementService: {
   getTeamSettlement: jest.fn(), getTeamDisplayOrder: jest.fn().mockResolvedValue([]),
   getSupportRateOverrides: jest.fn().mockResolvedValue({}), getSupportSettlementDetailRows: jest.fn().mockResolvedValue([]),
-  saveTeamSettlement: jest.fn(), recalculateAndSaveTeamSettlement: jest.fn()
+  saveTeamSettlement: jest.fn(), recalculateAndSaveTeamSettlement: jest.fn(), saveAndConfirmTeamSettlement: jest.fn()
 } }));
 jest.mock('../../services/laborExchangeService', () => ({ laborExchangeService: { getMonthSnapshotInfo: jest.fn().mockResolvedValue(null), getExchangeReport: jest.fn().mockResolvedValue([]) } }));
 jest.mock('../../services/supportRateService', () => ({ supportRateService: { getAllSiteRates: jest.fn().mockResolvedValue([]) } }));
@@ -338,6 +339,38 @@ it('정산 메모 입력과 저장에는 일보 상세를 재조회하지 않고
 
   fireEvent.click(screen.getByRole('button', { name: '새로고침' }));
   await waitFor(() => expect(dailyReportService.getReportWorkerRowsByRange).toHaveBeenCalledTimes(2));
+});
+
+it('메모를 저장한 뒤 재집계할 때 방금 저장한 문서의 버전을 사용한다', async () => {
+  jest.mocked(teamSettlementService.getTeamSettlement).mockResolvedValue({ ...document(), confirmedAt: null, revision: 3 });
+  jest.mocked(teamSettlementService.saveTeamSettlement).mockImplementation(async next => ({ ...next, revision: 4 }));
+  require('sweetalert2').fire.mockResolvedValueOnce({ isConfirmed: true });
+  render(<TeamSettlementPage />);
+  fireEvent.change(await screen.findByLabelText('정산 메모'), { target: { value: '저장 후 재집계' } });
+  fireEvent.click(screen.getByRole('button', { name: '재집계' }));
+  await waitFor(() => expect(teamSettlementService.recalculateAndSaveTeamSettlement).toHaveBeenCalledTimes(1));
+  expect(jest.mocked(teamSettlementService.recalculateAndSaveTeamSettlement).mock.calls[0][0]).toMatchObject({
+    expectedRevision: 4, teamId: 'own', yearMonth: '2026-08'
+  });
+});
+
+it('확정 유지 재집계에서 변경 금액 검토를 취소하면 기존 확정 상태를 유지한다', async () => {
+  jest.mocked(teamSettlementService.recalculateAndSaveTeamSettlement).mockImplementation(async (params, review) => {
+    expect(params.keepConfirmed).toBe(true);
+    if (!await review?.(['공제 · 사무실비  20,000원 → 30,000원'])) throw new TeamSettlementReviewCancelledError();
+  });
+  const dialog = require('sweetalert2').fire;
+  dialog.mockResolvedValueOnce({ isConfirmed: true }).mockResolvedValueOnce({ isConfirmed: false });
+  render(<TeamSettlementPage />);
+  await waitFor(() => expect(screen.getByRole('button', { name: '재집계' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: '재집계' }));
+  await waitFor(() => expect(dialog).toHaveBeenCalledWith(expect.objectContaining({
+    text: expect.stringMatching(/사무실비.*20,000원.*30,000원/)
+  })));
+  expect(screen.getByRole('button', { name: '확정 취소' })).toBeEnabled();
+  expect(teamSettlementService.getTeamSettlement).toHaveBeenCalledTimes(1);
+  expect(require('../../utils/swal').toast.success).not.toHaveBeenCalled();
+  expect(require('../../utils/swal').toast.error).not.toHaveBeenCalled();
 });
 
 it('모바일 조회월을 변경하면 이전 월의 확정 상태를 표시하지 않는다', async () => {
@@ -1017,6 +1050,28 @@ it('추가의 같은 항목은 합계를 묶고 상세에서 원래 내역을 �
   expect(within(screen.getByRole('region', { name: '정산 요약' })).getByText('-450,000원')).toBeVisible();
   expect(JSON.stringify(saved)).toBe(original);
   expect(teamSettlementService.saveTeamSettlement).not.toHaveBeenCalled();
+});
+
+it('자동집계 변경을 보여주고 재검토를 취소하면 확정하지 않고 편집을 유지한다', async () => {
+  const draft = { ...document(), confirmedAt: null, sourceSnapshot: undefined, purchases: [] };
+  jest.mocked(teamSettlementService.getTeamSettlement).mockResolvedValue(draft);
+  jest.mocked(teamSettlementService.saveAndConfirmTeamSettlement).mockImplementation(async (doc, review) => {
+    const approved = await review?.(['공제 · 사무실비  10,000원 → 20,000원']);
+    if (!approved) throw new TeamSettlementReviewCancelledError();
+    return { ...doc, confirmedAt: '2026-08-02T00:00:00.000Z' };
+  });
+  const dialog = require('sweetalert2').fire;
+  dialog.mockResolvedValueOnce({ isConfirmed: true }).mockResolvedValueOnce({ isConfirmed: false });
+  render(<TeamSettlementPage />);
+  await waitFor(() => expect(screen.getByRole('button', { name: '저장 후 확정' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: '저장 후 확정' }));
+  await waitFor(() => expect(dialog).toHaveBeenCalledWith(expect.objectContaining({
+    text: expect.stringMatching(/사무실비.*10,000원.*20,000원/),
+    showCancelButton: true, focusCancel: true
+  })));
+  expect(screen.getByRole('button', { name: '저장 후 확정' })).toBeEnabled();
+  expect(teamSettlementService.saveTeamSettlement).not.toHaveBeenCalled();
+  expect(require('../../utils/swal').toast.success).not.toHaveBeenCalled();
 });
 
 it('누락 오류로 확정을 막고 첫 오류로 이동하면 접힌 정산누락을 연다', async () => {

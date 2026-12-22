@@ -3,15 +3,18 @@ import { usePayrollData } from './usePayrollData';
 import { dailyReportService } from '../../../services/dailyReportService';
 import { manpowerService } from '../../../services/manpowerService';
 import { siteService } from '../../../services/siteService';
+import { advancePaymentService } from '../../../services/advancePaymentService';
 
 jest.mock('../../../services/dailyReportService', () => ({ dailyReportService: { getReportsByRange: jest.fn() } }));
 jest.mock('../../../services/manpowerService', () => ({ manpowerService: { getWorkers: jest.fn() } }));
 jest.mock('../../../services/siteService', () => ({ siteService: { getSites: jest.fn() } }));
-jest.mock('../../../services/teamService', () => ({ teamService: { getTeams: async () => [{ id: 'team', name: '검증팀' }] } }));
+jest.mock('../../../services/teamService', () => ({ teamService: { getTeams: async () => [{ id: 'team', name: '검증팀' }, { id: 'team2', name: '검증2팀' }] } }));
 jest.mock('../../../services/payrollConfigService', () => ({
     payrollConfigService: { getConfig: async () => ({ deductionItems: [], insuranceConfig: {} }) }, DEFAULT_ADVANCE_ITEM_LABELS: {},
 }));
-jest.mock('../../../services/advancePaymentService', () => ({ advancePaymentService: { getAdvancePaymentsByYearMonth: async () => [] } }));
+jest.mock('../../../services/advancePaymentService', () => ({
+    advancePaymentService: { getAdvancePaymentsByYearMonth: jest.fn(), getAdvancePaymentsByMonths: jest.fn() },
+}));
 
 const deferred = () => {
     let resolve!: (reports: any[]) => void;
@@ -30,6 +33,75 @@ beforeEach(() => {
     jest.resetAllMocks();
     (manpowerService.getWorkers as jest.Mock).mockResolvedValue([fixtureWorker]);
     (siteService.getSites as jest.Mock).mockResolvedValue([]);
+    (advancePaymentService.getAdvancePaymentsByYearMonth as jest.Mock).mockResolvedValue([]);
+    (advancePaymentService.getAdvancePaymentsByMonths as jest.Mock).mockResolvedValue([]);
+});
+
+it.each([
+    ['전체 팀', 'team2', '월급제', undefined],
+    ['한 팀만 조회', 'team2', '월급제', 'team'],
+    ['한 팀에서 두 급여 유형', 'team', '일급제', 'team'],
+] as const)('같은 가불이 여러 급여에 적용될 수 있으면 확인을 요청한다 (%s)', async (_, teamId, payType, selectedTeamId) => {
+    const first = reports('2026-09', 200000)[0];
+    (dailyReportService.getReportsByRange as jest.Mock).mockResolvedValue([
+        first, { ...first, date: '2026-09-02', teamId, workers: [{ ...first.workers[0], teamId, payType }] },
+    ]);
+    (advancePaymentService.getAdvancePaymentsByYearMonth as jest.Mock).mockResolvedValue([{
+        id: 'legacy', yearMonth: '2026-09', workerId: 'worker', teamId: teamId === 'team' ? 'team' : '', items: { other: 30000 },
+    }]);
+    const { result } = renderHook(() => usePayrollData('2026-09', '2026-09', { selectedTeamId }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.loadError).toMatch(/가불.*팀.*급여/);
+    expect(result.current.paymentData).toEqual([]);
+    expect(result.current.ledgerRowsData).toEqual([]);
+});
+
+it('같은 월에 두 팀의 기록을 나누고 ID 없는 중복 기록도 최신 정정 0원을 우선한다', async () => {
+    const first = reports('2026-09', 200000)[0];
+    (dailyReportService.getReportsByRange as jest.Mock).mockResolvedValue([
+        first, { ...first, date: '2026-09-02', teamId: 'team2', workers: [{ ...first.workers[0], teamId: 'team2' }] },
+    ]);
+    const record = { workerId: 'worker', yearMonth: '2026-09', teamId: 'team', salaryModel: '월급제' };
+    (advancePaymentService.getAdvancePaymentsByYearMonth as jest.Mock).mockResolvedValue([
+        { ...record, items: { laborAdvance3: 45000 }, updatedAt: new Date('2026-09-02') },
+        { ...record, items: { laborAdvance3: 0 }, updatedAt: new Date('2026-09-03') },
+        { ...record, teamId: 'team2', items: { laborAdvance3: 22000 } },
+    ]);
+    const { result } = renderHook(() => usePayrollData('2026-09', '2026-09'));
+    await waitFor(() => expect(result.current.paymentData).toHaveLength(2));
+    expect(result.current.paymentData.map(row => row.totalDeduction)).toEqual([0, 22000]);
+    expect(result.current.ledgerRowsData.map(row => row.manual?.labor.currentAdvance)).toEqual([0, 22000]);
+});
+
+it.each([['2026-09', '2026-10'], ['2026-10', '2026-09']])('여러 달의 가불을 한 번에 조회하고 각 달에만 반영한다 (%s ~ %s)', async (start, end) => {
+    (dailyReportService.getReportsByRange as jest.Mock).mockResolvedValue([...reports('2026-09', 200000), ...reports('2026-10', 200000)]);
+    (advancePaymentService.getAdvancePaymentsByMonths as jest.Mock).mockResolvedValue([{
+        id: 'legacy', yearMonth: '2026-10', workerId: 'worker', items: { other: -1000 },
+    }]);
+    const { result } = renderHook(() => usePayrollData(start, end));
+    await waitFor(() => expect(result.current.paymentData).toHaveLength(2));
+    expect(dailyReportService.getReportsByRange).toHaveBeenCalledWith('2026-09-01', '2026-10-31');
+    expect(advancePaymentService.getAdvancePaymentsByMonths).toHaveBeenCalledTimes(1);
+    expect(advancePaymentService.getAdvancePaymentsByMonths).toHaveBeenCalledWith(['2026-09', '2026-10']);
+    expect(advancePaymentService.getAdvancePaymentsByYearMonth).not.toHaveBeenCalled();
+    expect(result.current.paymentData.find(row => row.month === '2026-09')?.totalDeduction).toBe(0);
+    expect(result.current.paymentData.find(row => row.month === '2026-10')?.totalDeduction).toBe(-1000);
+});
+
+it('표준 공제와 구형 별칭이 공존하면 원본 가불과 급여 합계를 한 번만 반영한다', async () => {
+    (dailyReportService.getReportsByRange as jest.Mock).mockResolvedValue(reports('2026-09', 200000));
+    (advancePaymentService.getAdvancePaymentsByYearMonth as jest.Mock).mockResolvedValue([{
+        workerId: 'worker', yearMonth: '2026-09', teamId: 'team', deposit: -11000,
+        items: { deposit: 9000, currentAdvance: 35000, corporateAdvance3: 0, laborAdvance3: 11000 },
+    }]);
+    const { result } = renderHook(() => usePayrollData('2026-09', '2026-09'));
+    await waitFor(() => expect(result.current.paymentData).toHaveLength(1));
+    expect(result.current.paymentData[0]).toMatchObject({
+        totalAmount: 200000, deductionBreakdown: { totalStandard: -11000, totalAdditional: 11000, total: 0, hasData: true },
+    });
+    expect(result.current.ledgerRowsData[0].manual).toMatchObject({
+        invoice: { currentAdvance: 0 }, labor: { other: -11000, currentAdvance: 11000 },
+    });
 });
 
 it('은행명만 저장된 정상 계좌를 누락으로 세지 않고 재조회에도 같은 검증을 적용한다', async () => {

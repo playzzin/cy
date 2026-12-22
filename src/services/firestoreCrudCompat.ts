@@ -1,5 +1,5 @@
 import { getTeamScopedRows, invalidateTeamScopedCache } from './teamScopedReadService';
-import { collection, deleteDoc, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, runTransaction, setDoc } from 'firebase/firestore';
 import { db } from '../config/firebase';
 
 type Cfg = {
@@ -63,6 +63,10 @@ const strip = (value: unknown): unknown => Array.isArray(value)
 const listVars = (args: any[]) => args.length > 1 && isObj(args[1]) ? { ...DEFAULT_LIST_VARS, ...args[1] } : args.length > 0 && isObj(args[0]) ? { ...DEFAULT_LIST_VARS, ...args[0] } : { ...DEFAULT_LIST_VARS };
 const mutateVars = (args: any[]) => args.length > 1 && isObj(args[1]) ? args[1] : args.length > 0 && isObj(args[0]) ? args[0] : {};
 const page = <T>(rows: T[], args: any[]) => { const vars = listVars(args) as any; const offset = typeof vars.offset === 'number' ? vars.offset : 0; const limit = typeof vars.limit === 'number' ? vars.limit : rows.length; return rows.slice(offset, offset + limit); };
+const readDocument = (col: string, snapshot: { id: string; data: () => unknown }) => {
+  const fields = strip(snapshot.data()) as Record<string, unknown>;
+  return col === 'daily_reports' ? { ...fields, id: snapshot.id } : { id: snapshot.id, ...fields };
+};
 const readRows = async (col: string, vars: any = {}) => {
   const filterKeys = col === 'system_configs' ? ['yearMonth', 'startDate', 'endDate', 'configId'] : ['yearMonth', 'startDate', 'endDate'];
   const filters = Object.fromEntries(filterKeys.filter(key => vars[key]).map(key => [key, vars[key]]));
@@ -73,11 +77,19 @@ const readRows = async (col: string, vars: any = {}) => {
     return snap.exists() ? [{ id: snap.id, ...(strip(snap.data()) as Record<string, unknown>) }] : [];
   }
   const snap = await getDocs(collection(db, col));
-  return snap.docs.map((d) => ({ id: d.id, ...(strip(d.data()) as Record<string, unknown>) }));
+  return snap.docs.map(d => readDocument(col, d));
 };
 const mkId = (prefix: string) => { const c: any = typeof crypto !== 'undefined' ? crypto : undefined; return c && typeof c.randomUUID === 'function' ? c.randomUUID() : `${prefix}_${Date.now()}_${Math.random().toString(16).slice(2)}`; };
 const list = async (cfg: Cfg, args: any[]) => ({ data: { [cfg.list]: page(await readRows(cfg.col, listVars(args)), args) } } as any);
-const getOne = async (cfg: Cfg, args: any[]) => { const vars = mutateVars(args) as any; const id = typeof vars.id === 'string' ? vars.id.trim() : ''; if (!id) return { data: { [cfg.get]: null } } as any; const scoped = await getTeamScopedRows(cfg.col); if (scoped !== null) return { data: { [cfg.get]: scoped.find(row => row.id === id) || null } } as any; const snap = await getDoc(doc(db, cfg.col, id)); return { data: { [cfg.get]: snap.exists() ? { id: snap.id, ...(strip(snap.data()) as Record<string, unknown>) } : null } } as any; };
+const getOne = async (cfg: Cfg, args: any[]) => {
+  const vars = mutateVars(args) as any;
+  const id = typeof vars.id === 'string' ? vars.id.trim() : '';
+  if (!id) return { data: { [cfg.get]: null } } as any;
+  const scoped = await getTeamScopedRows(cfg.col);
+  if (scoped !== null) return { data: { [cfg.get]: scoped.find(row => row.id === id) || null } } as any;
+  const snap = await getDoc(doc(db, cfg.col, id));
+  return { data: { [cfg.get]: snap.exists() ? readDocument(cfg.col, snap) : null } } as any;
+};
 const upsert = async (cfg: Cfg, mode: 'create' | 'update', args: any[]) => { const vars = mutateVars(args) as any; const inputId = typeof vars.id === 'string' ? vars.id.trim() : ''; const id = inputId || mkId(cfg.prefix); const ref = doc(db, cfg.col, id); const existing = await getDoc(ref); if (mode === 'update' && !existing.exists()) return { data: { [cfg.upd]: null } } as any; const payload = strip({ ...vars, createdAt: existing.exists() ? undefined : (vars.createdAt ?? new Date().toISOString()), updatedAt: vars.updatedAt ?? new Date().toISOString() }) as Record<string, unknown>; delete payload.id; await setDoc(ref, payload, { merge: true }); if (cfg.col === 'companies' || cfg.col === 'materials') invalidateTeamScopedCache(); return { data: { [mode === 'create' ? cfg.ins : cfg.upd]: { id } } } as any; };
 const remove = async (cfg: Cfg, args: any[]) => { const vars = mutateVars(args) as any; const id = typeof vars.id === 'string' ? vars.id.trim() : ''; if (!id) throw new Error(`[firestoreCrudCompat] Missing id for delete ${cfg.col}`); await deleteDoc(doc(db, cfg.col, id)); if (cfg.col === 'companies' || cfg.col === 'materials') invalidateTeamScopedCache(); return { data: { [cfg.del]: { id } } } as any; };
 const bindList = (cfg: Cfg) => (...args: any[]) => list(cfg, args);
@@ -96,7 +108,47 @@ export const listTeams = bindList(C.team); export const listAllTeams = listTeams
 export const listWorkers = bindList(C.worker); export const listAllWorkers = listWorkers; export const getWorker = bindGet(C.worker); export const createWorker = bindCreate(C.worker); export const updateWorker = bindUpdate(C.worker); export const deleteWorker = bindDelete(C.worker);
 export const listPositions = bindList(C.position); export const listAllPositions = listPositions; export const createPosition = bindCreate(C.position); export const updatePosition = bindUpdate(C.position); export const deletePosition = bindDelete(C.position);
 export const listSites = bindList(C.site); export const listAllSites = listSites; export const getSite = bindGet(C.site); export const createSite = bindCreate(C.site); export const updateSite = bindUpdate(C.site); export const deleteSite = bindDelete(C.site);
-export const listDailyReports = bindList(C.dailyReport); export const listAllDailyReports = listDailyReports; export const getDailyReport = bindGet(C.dailyReport); export const createDailyReport = bindCreate(C.dailyReport); export const updateDailyReport = bindUpdate(C.dailyReport); export const deleteDailyReport = bindDelete(C.dailyReport);
+export const listDailyReports = bindList(C.dailyReport);
+export const listAllDailyReports = listDailyReports;
+export const getDailyReport = bindGet(C.dailyReport);
+
+function dailyReportId(value: unknown) {
+  const id = typeof value === 'string' ? value.trim() : '';
+  if (!id || id.includes('/') || id === '.' || id === '..') throw new Error('일보 ID를 확인해 주세요.');
+  return id;
+}
+
+// A restored ID can appear after the initial lookup. Only insert while it is still absent.
+export const createDailyReport = async (...args: any[]) => {
+  const { id: input, ...fields } = mutateVars(args);
+  const id = input == null ? mkId(C.dailyReport.prefix) : dailyReportId(input);
+  const ref = doc(db, C.dailyReport.col, id);
+  const now = new Date().toISOString();
+  const payload = strip({ ...fields, createdAt: fields.createdAt ?? now, updatedAt: fields.updatedAt ?? now }) as Record<string, unknown>;
+  await runTransaction(db, async transaction => {
+    if ((await transaction.get(ref)).exists()) throw new Error('이미 존재하는 일보입니다. 원본을 다시 확인해 주세요.');
+    transaction.set(ref, payload);
+  });
+  return { data: { dailyReport_insert: { id } } };
+};
+
+export const updateDailyReport = async (...args: any[]) => {
+  const { id: input, createdAt, updatedAt, ...updates } = mutateVars(args);
+  const id = dailyReportId(input);
+  const { dailyReportService } = await import('./dailyReportService');
+  const original = await dailyReportService.getReport(id);
+  if (original) await dailyReportService.updateReport(id, updates, original);
+  return { data: { dailyReport_update: original ? { id } : null } };
+};
+
+export const deleteDailyReport = async (...args: any[]) => {
+  const id = dailyReportId(mutateVars(args).id);
+  const { dailyReportService } = await import('./dailyReportService');
+  const original = await dailyReportService.getReport(id);
+  if (original) await dailyReportService.deleteReport(id, original);
+  return { data: { dailyReport_delete: { id } } };
+};
+
 export const listDailyReportWorkers = bindList(C.dailyReportWorker); export const listAllDailyReportWorkers = listDailyReportWorkers; export const createDailyReportWorker = bindCreate(C.dailyReportWorker); export const updateDailyReportWorker = bindUpdate(C.dailyReportWorker); export const deleteDailyReportWorker = bindDelete(C.dailyReportWorker);
 export const listAppUsers = bindList(C.appUser); export const listAllAppUsers = listAppUsers; export const createAppUser = bindCreate(C.appUser); export const updateAppUser = bindUpdate(C.appUser); export const deleteAppUser = bindDelete(C.appUser);
 export const listAllMenuConfigs = bindList(C.menuConfig); export const createMenuConfig = bindCreate(C.menuConfig); export const updateMenuConfig = bindUpdate(C.menuConfig); export const deleteMenuConfig = bindDelete(C.menuConfig);

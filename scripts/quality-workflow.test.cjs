@@ -94,6 +94,12 @@ test('parallel lanes preserve full frontend, server, and rules verification', ()
   for (const script of ['run-smart-memo-rules-test.mjs', 'run-task-notification-rules-test.mjs', 'run-storage-manager-rules-test.mjs']) {
     assert.ok(commands(jobs.rules).includes(`node scripts/${script}`), `rules must retain ${script}`);
   }
+  const emulator = commands(jobs.rules).find(command => command.startsWith('firebase emulators:exec --only firestore --project demo-'));
+  assert.ok(emulator, 'the Firestore integration tests must run with fake data');
+  assert.ok(emulator.includes('scripts/erp-transactions.emulator.test.cjs'));
+  for (const suite of ['dailyReportEditor', 'workerSummaryDirectory', 'teamScopedRead', 'teamSettlementRead']) {
+    assert.ok(emulator.includes('functions/lib/' + suite + '.test.js'), 'missing emulator suite: ' + suite);
+  }
   for (const job of [jobs.frontend, jobs.server, jobs.rules]) {
     assert.notEqual(String(job.env?.CI).toLowerCase(), 'false');
     for (const step of job.steps) {

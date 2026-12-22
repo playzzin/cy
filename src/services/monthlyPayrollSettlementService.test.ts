@@ -50,11 +50,24 @@ it.each([
     ['confirmed', 'paid', 'paidAt'],
 ] as const)('%s → %s 변경 시 상태 시각과 수정 시각을 정상 저장한다', async (current, next, field) => {
     transaction.get.mockResolvedValue({ exists: () => true, data: () => ({ runStatus: current }) });
-    await monthlyPayrollSettlementService.transitionRunStatus(['fixture-settlement'], next);
+    await monthlyPayrollSettlementService.transitionRunStatus([{ id: 'fixture-settlement', runStatus: current }], next);
     const payload = transaction.update.mock.calls[0][1];
     expect(payload.updatedAt.isEqual(serverTimestamp())).toBe(true);
     expect(payload[field].isEqual(serverTimestamp())).toBe(true);
     expect(payload.runStatus).toBe(next);
+});
+
+it.each([
+    ['다른 초안', 5, 'reviewed'],
+    ['검토 취소', 4, 'draft'],
+] as const)('일괄 확정 중 하나라도 조회 당시와 다르면 전부 중지한다 (%s)', async (_, revision, status) => {
+    transaction.get.mockResolvedValueOnce({ exists: () => true, data: () => ({ runStatus: 'reviewed', draftRevision: 3 }) })
+        .mockResolvedValueOnce({ exists: () => true, data: () => ({ runStatus: status, draftRevision: revision }) });
+    await expect(monthlyPayrollSettlementService.transitionRunStatus([
+        { id: 'fixture-first', runStatus: 'reviewed', draftRevision: 3 },
+        { id: 'fixture-second', runStatus: 'reviewed', draftRevision: 4 },
+    ], 'confirmed')).rejects.toThrow('다시 조회');
+    expect(transaction.update).not.toHaveBeenCalled();
 });
 
 it('확정된 급여 저장본은 가불 수정으로 덮어쓰지 않는다', async () => {

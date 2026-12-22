@@ -316,24 +316,33 @@ export const monthlyPayrollSettlementService = {
     },
 
     async transitionRunStatus(
-        settlementIds: string[],
+        loaded: readonly Pick<MonthlyPayrollSettlement, 'id' | 'runStatus' | 'draftRevision'>[],
         nextStatus: Exclude<MonthlyPayrollRunStatus, 'draft'>,
         actor: MonthlyPayrollSettlementActor = {}
     ): Promise<void> {
-        const ids = Array.from(new Set(settlementIds.map((id) => toText(id)).filter(Boolean)));
+        const ids = loaded.map(settlement => toText(settlement.id));
         if (ids.length === 0) throw new Error('상태를 변경할 급여 저장본이 없습니다. 먼저 초안을 저장해 주세요.');
+        if (ids.some(id => !id) || new Set(ids).size !== ids.length) {
+            throw new Error('급여 저장본 식별자가 누락되거나 중복되었습니다. 다시 조회해 주세요.');
+        }
+        if (ids.length > 450) throw new Error('한 번에 상태를 변경할 수 있는 팀 수를 초과했습니다.');
 
         await withTimeout(
             runTransaction(db, async (transaction) => {
                 const refs = ids.map((id) => doc(db, COLLECTION_NAME, id));
                 const snapshots = await Promise.all(refs.map((ref) => transaction.get(ref)));
 
-                snapshots.forEach((snapshot) => {
+                snapshots.forEach((snapshot, index) => {
                     if (!snapshot.exists()) {
                         throw new Error('급여 초안을 찾을 수 없습니다. 먼저 초안을 저장해 주세요.');
                     }
 
-                    const current = normalizeRunStatus(snapshot.data().runStatus);
+                    const stored = snapshot.data();
+                    const current = normalizeRunStatus(stored.runStatus);
+                    const expected = loaded[index];
+                    if (current !== expected.runStatus || toFiniteNumber(stored.draftRevision) !== (expected.draftRevision ?? 0)) {
+                        throw new Error('다른 화면에서 급여 초안이나 상태가 변경됐습니다. 다시 조회한 뒤 확인해 주세요.');
+                    }
                     const allowed = (
                         (current === 'draft' && (nextStatus === 'reviewed' || nextStatus === 'confirmed'))
                         || (current === 'reviewed' && nextStatus === 'confirmed')

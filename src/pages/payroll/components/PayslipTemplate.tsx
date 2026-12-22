@@ -1,5 +1,6 @@
 import { forwardRef } from 'react';
 import { formatPayrollPaymentDate } from '../utils/paymentDate';
+import { formatPayrollDeduction } from '../utils/formatPayrollDeduction';
 import {
     PAYSLIP_ISSUE_RULE_VERSION,
     buildPayslipPayComponents,
@@ -34,12 +35,7 @@ interface DeductionBreakdown {
 
 const TEMP_WITHHOLDING_PREFIX = '[원천세]';
 
-const formatDeductionAmount = (value: number): string => {
-    const amount = Math.trunc(Number(value) || 0);
-    if (amount < 0) return `+${Math.abs(amount).toLocaleString('ko-KR')}원`;
-    if (amount > 0) return `-${amount.toLocaleString('ko-KR')}원`;
-    return '0원';
-};
+const formatDeductionAmount = (value: number): string => `${formatPayrollDeduction(Math.trunc(Number(value) || 0))}원`;
 
 type InsuranceAppliedReason = 'site' | 'client' | 'threshold' | 'manual' | 'all-labor';
 
@@ -214,7 +210,7 @@ export const PayslipTemplate = forwardRef<HTMLDivElement, Props>(({ data, month,
     const nonUtilityDeductionLines = allDeductionLines
         .filter((line) => !utilityDeductionLabels.has(String(line.label ?? '').trim()));
     const utilitySectionTotal = utilityDeductionLines.reduce((sum, line) => sum + line.amount, 0);
-    const showUtilitySection = applyUtilities || utilitySectionTotal > 0;
+    const showUtilitySection = applyUtilities || utilityDeductionLines.length > 0;
     const insuranceSummary = data.insuranceAppliedSummary;
     const insuranceAppliedSites = insuranceSummary?.appliedSites ?? [];
     const insuranceAppliedManDay = insuranceSummary?.appliedManDay ?? 0;
@@ -570,14 +566,14 @@ export const PayslipTemplate = forwardRef<HTMLDivElement, Props>(({ data, month,
                                                 <tr key={`ins-tax-${idx}`} className="odd:bg-white even:bg-slate-50/60">
                                                     <td className="px-2 py-1 border-b border-slate-100 text-slate-700">{line.label.replace('[세금]', TEMP_WITHHOLDING_PREFIX)}</td>
                                                     <td className="px-2 py-1 border-b border-slate-100 text-center font-mono text-slate-600">{resolveTaxLineRateText(line.label, data.taxRateSnapshot)}</td>
-                                                    <td className="px-2 py-1 border-b border-slate-100 text-right font-mono text-slate-700">-{line.amount.toLocaleString()}원</td>
+                                                    <td className="px-2 py-1 border-b border-slate-100 text-right font-mono text-slate-700">{formatDeductionAmount(line.amount)}</td>
                                                 </tr>
                                             ))}
                                         </tbody>
                                         <tfoot>
                                             <tr className="bg-emerald-50 font-bold text-emerald-900">
                                                 <td className="px-2 py-1 text-right" colSpan={2}>합계</td>
-                                                <td className="px-2 py-1 text-right">-{insuranceSectionTaxTotal.toLocaleString()}원</td>
+                                                <td className="px-2 py-1 text-right">{formatDeductionAmount(insuranceSectionTaxTotal)}</td>
                                             </tr>
                                         </tfoot>
                                     </table>
@@ -650,14 +646,14 @@ export const PayslipTemplate = forwardRef<HTMLDivElement, Props>(({ data, month,
                                                 <tr key={`withholding-tax-${idx}`} className="odd:bg-white even:bg-slate-50/60">
                                                     <td className="px-2 py-1 border-b border-slate-100 text-slate-700">{line.label.replace('[세금]', TEMP_WITHHOLDING_PREFIX)}</td>
                                                     <td className="px-2 py-1 border-b border-slate-100 text-center font-mono text-slate-600">{resolveTaxLineRateText(line.label, data.taxRateSnapshot)}</td>
-                                                    <td className="px-2 py-1 border-b border-slate-100 text-right font-mono text-slate-700">-{line.amount.toLocaleString()}원</td>
+                                                    <td className="px-2 py-1 border-b border-slate-100 text-right font-mono text-slate-700">{formatDeductionAmount(line.amount)}</td>
                                                 </tr>
                                             ))}
                                         </tbody>
                                         <tfoot>
                                             <tr className="bg-amber-50 font-bold text-amber-900">
                                                 <td className="px-2 py-1 text-right" colSpan={2}>합계</td>
-                                                <td className="px-2 py-1 text-right">-{withholdingSectionTaxTotal.toLocaleString()}원</td>
+                                                <td className="px-2 py-1 text-right">{formatDeductionAmount(withholdingSectionTaxTotal)}</td>
                                             </tr>
                                             <tr className="font-normal text-[10px] text-amber-900/90">
                                                 <td className="px-2 py-1 text-left" colSpan={3}>{withholdingDetailText}</td>
@@ -726,14 +722,14 @@ export const PayslipTemplate = forwardRef<HTMLDivElement, Props>(({ data, month,
                                                 <tr key={`biz-tax-${idx}`} className="odd:bg-white even:bg-slate-50/60">
                                                     <td className="px-2 py-1 border-b border-slate-100 text-slate-700">{line.label.replace('[세금]', TEMP_WITHHOLDING_PREFIX)}</td>
                                                     <td className="px-2 py-1 border-b border-slate-100 text-center font-mono text-slate-600">{resolveTaxLineRateText(line.label, data.taxRateSnapshot)}</td>
-                                                    <td className="px-2 py-1 border-b border-slate-100 text-right font-mono text-slate-700">-{line.amount.toLocaleString()}원</td>
+                                                    <td className="px-2 py-1 border-b border-slate-100 text-right font-mono text-slate-700">{formatDeductionAmount(line.amount)}</td>
                                                 </tr>
                                             ))}
                                         </tbody>
                                         <tfoot>
                                             <tr className="bg-sky-50 font-bold text-sky-900">
                                                 <td className="px-2 py-1 text-right" colSpan={2}>합계</td>
-                                                <td className="px-2 py-1 text-right">-{businessSectionTaxTotal.toLocaleString()}원</td>
+                                                <td className="px-2 py-1 text-right">{formatDeductionAmount(businessSectionTaxTotal)}</td>
                                             </tr>
                                         </tfoot>
                                     </table>
@@ -768,14 +764,14 @@ export const PayslipTemplate = forwardRef<HTMLDivElement, Props>(({ data, month,
                                             <tr key={`tax-${line.label}-${idx}`} className="odd:bg-white even:bg-slate-50/60">
                                                 <td className="px-3 py-2 border-b border-slate-100">{line.label.replace('[세금]', TEMP_WITHHOLDING_PREFIX)}</td>
                                                 <td className="px-3 py-2 border-b border-slate-100 text-center font-mono text-slate-600">{resolveTaxLineRateText(line.label, data.taxRateSnapshot)}</td>
-                                                <td className="px-3 py-2 border-b border-slate-100 text-right text-red-600">-{line.amount.toLocaleString()}원</td>
+                                                <td className="px-3 py-2 border-b border-slate-100 text-right text-red-600">{formatDeductionAmount(line.amount)}</td>
                                             </tr>
                                         ))}
                                     </tbody>
                                     <tfoot>
                                         <tr className="bg-rose-100 font-bold text-rose-800">
                                             <td className="px-3 py-2 border-t border-slate-200" colSpan={2}>세금 합계</td>
-                                            <td className="px-3 py-2 border-t border-slate-200 text-right">-{otherTaxTotal.toLocaleString()}원</td>
+                                            <td className="px-3 py-2 border-t border-slate-200 text-right">{formatDeductionAmount(otherTaxTotal)}</td>
                                         </tr>
                                     </tfoot>
                                 </table>

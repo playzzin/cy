@@ -2,6 +2,7 @@ import type { TeamSettlementDocument } from '../types/teamSettlement';
 import { TeamSettlementDocumentSchema } from '../types/teamSettlement';
 import {
   createTeamSettlementDraftFingerprint,
+  getTeamSettlementAmountChanges,
   getTeamSettlementConfirmationIssues
 } from './teamSettlementDraft';
 
@@ -19,6 +20,13 @@ const buildDocument = (): TeamSettlementDocument => ({
 });
 
 describe('teamSettlementDraft', () => {
+  test('동일한 원천 키가 두 번 포함된 구형 정산도 실제 합계 감소를 재검토한다', () => {
+    const row = { id: 'fee', source: 'auto' as const, origin: 'office_expense' as const, category: '사무실비', amount: 10000 };
+    const before = { ...buildDocument(), deductions: [row, row] };
+    const after = { ...buildDocument(), deductions: [row] };
+    expect(getTeamSettlementAmountChanges(before, after)).toEqual([expect.stringMatching(/사무실비.*20,000.*10,000/)]);
+  });
+
   test('중복된 공제나 추가 항목은 확정 전에 알린다', () => {
     const doc = buildDocument();
     const row = { id: 'same', source: 'manual' as const, origin: 'manual' as const, category: '경비', amount: 1000 };
