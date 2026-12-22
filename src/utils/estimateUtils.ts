@@ -168,7 +168,9 @@ export const ESTIMATE_PRINT_STYLES = `
         header, nav, #sidebar, .print\\:hidden, button, .sidebar-pc-toggle-btn { 
             display: none !important; 
         }
-        body, html { 
+        /* Chrome paints the paper margins using the root canvas color scheme. */
+        html { color-scheme: light !important; }
+        body, html {
             background: white !important;
             margin: 0 !important;
             padding: 0 !important;

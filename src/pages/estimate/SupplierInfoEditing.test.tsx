@@ -7,7 +7,7 @@ import { companyFirestoreService } from '../../services/companyFirestoreService'
 import materialService from '../../services/materialService';
 import { loadRentalCatalog } from '../../services/rentalCatalogService';
 import { downloadEstimateExcel } from '../../utils/estimateExcelUtils';
-import { getEmptyDraft } from '../../utils/estimateUtils';
+import { ESTIMATE_PRINT_STYLES, getEmptyDraft } from '../../utils/estimateUtils';
 import { AmountBarComponent, InfoTableComponent } from '../../components/estimate/EstimateSharedComponents';
 import EstimateManagePage from './EstimateManagePage';
 import TransactionManagePage from './TransactionManagePage';
@@ -29,6 +29,12 @@ jest.mock('../../services/materialService', () => ({
 jest.mock('../../hooks/useDocumentStamp', () => ({ useDocumentStamp: () => '/test-stamp.png' }));
 jest.mock('../../utils/estimateExcelUtils', () => ({ downloadEstimateExcel: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('sweetalert2', () => ({ __esModule: true, default: { fire: jest.fn() } }));
+
+test('어두운 테마에서도 인쇄할 때만 A4 용지의 기본 색상 체계를 밝게 고정한다', () => {
+    const [screenStyles, printStyles] = ESTIMATE_PRINT_STYLES.split('@media print');
+    expect(screenStyles).not.toContain('color-scheme');
+    expect(printStyles).toMatch(/html\s*\{\s*color-scheme:\s*light\s*!important/);
+});
 
 const supplier = {
     supplierCompany: '검증 공급사', supplierBizNo: '000-00-00000', supplierName: '대표자 A',
