@@ -1,4 +1,5 @@
-import { collection, deleteDoc, doc, getDocs, query, limit, setDoc, writeBatch } from 'firebase/firestore';
+import { collection, doc, getDocs, query, limit, runTransaction, writeBatch } from 'firebase/firestore';
+import { deleteDailyReportBatches } from './deleteDailyReportBatches';
 import { db } from '../config/firebase';
 import { dailyReportService, type DailyReport, type DailyReportWorker, type DailyReportWorkerRow } from './dailyReportService';
 import type { Team } from './teamService';
@@ -110,6 +111,7 @@ const toDateObject = (value: unknown): Date | undefined => {
 };
 
 const stripUndefinedDeep = (value: unknown): unknown => {
+    if (value instanceof Date) return value;
     if (Array.isArray(value)) {
         return value.map((entry) => stripUndefinedDeep(entry));
     }
@@ -196,10 +198,11 @@ const normalizeWorkerPayload = (value: unknown): DailyReportWorker | null => {
     const raw = isRecord(value) ? value : {};
     const workerId = String(raw.workerId ?? '').trim();
     const workerName = String(raw.name ?? raw.workerName ?? '').trim();
-    if (!workerId || !workerName) return null;
+    const teamOnly = raw.workerId === '' && raw.role === '팀' && !!toOptionalText(raw.teamId);
+    if ((!workerId && !teamOnly) || !workerName) return null;
 
     const status = raw.status === 'absent' || raw.status === 'half' ? raw.status : 'attendance';
-    const unitPrice = parseNumberValue(raw.unitPrice, 0);
+    const unitPrice = raw.unitPrice == null || raw.unitPrice === '' ? undefined : parseNumberValue(raw.unitPrice, 0);
 
     return {
         workerId,
@@ -214,6 +217,7 @@ const normalizeWorkerPayload = (value: unknown): DailyReportWorker | null => {
         salaryModel: resolveReportPayType(raw) || undefined,
         siteType: toOptionalText(raw.siteType),
         paymentType: toOptionalText(raw.paymentType),
+        workerTeamId: toOptionalText(raw.workerTeamId),
         workerTeamName: toOptionalText(raw.workerTeamName),
     };
 };
@@ -231,6 +235,9 @@ const normalizeReportPayload = (raw: JsonRecord): DailyReport | null => {
             .filter((worker): worker is DailyReportWorker => !!worker)
         : [];
 
+    if (!Array.isArray(rawWorkers) || workers.length !== rawWorkers.length) {
+        throw new Error('작업자 내역을 해석할 수 없어 일보 덮어쓰기를 중지했습니다.');
+    }
     const computed = computeReportTotals(workers);
 
     return {
@@ -440,6 +447,7 @@ const persistReport = async (nextReportInput: DailyReport, existingReport?: Dail
     const nextWorkers = (nextReportInput.workers ?? [])
         .map((worker) => normalizeWorkerPayload(worker))
         .filter((worker): worker is DailyReportWorker => !!worker);
+    if (nextWorkers.length !== nextReportInput.workers.length) throw new Error('일보의 작업자 원본을 확인해 주세요.');
     const totals = computeReportTotals(nextWorkers);
 
     const nextReport: DailyReport = {
@@ -451,19 +459,26 @@ const persistReport = async (nextReportInput: DailyReport, existingReport?: Dail
     };
 
     if (existingReport) {
-        await dailyReportService._updateStats(existingReport, -1);
+        if (existingReport.id !== nextId) throw new Error('업로드한 일보 ID와 기존 일보 ID가 다릅니다.');
+        await dailyReportService.updateReport(nextId, nextReport, existingReport);
+        return 'updated';
     }
 
     const payload = stripUndefinedDeep({
         ...nextReport,
         id: undefined,
-        createdAt: toDateObject(nextReport.createdAt) ?? toDateObject(existingReport?.createdAt) ?? new Date(),
+        createdAt: toDateObject(nextReport.createdAt) ?? new Date(),
         updatedAt: toDateObject(nextReport.updatedAt) ?? new Date(),
     });
 
-    await setDoc(doc(db, REPORT_COLLECTION, nextId), payload as JsonRecord);
+    if (nextId.includes('/')) throw new Error('업로드한 일보 ID를 확인해 주세요.');
+    const ref = doc(db, REPORT_COLLECTION, nextId);
+    await runTransaction(db, async tx => {
+        if ((await tx.get(ref)).exists()) throw new Error('이미 등록된 일보입니다. 다시 조회해 주세요.');
+        tx.set(ref, payload as JsonRecord);
+    });
     await dailyReportService._updateStats(nextReport, 1);
-    return existingReport ? 'updated' : 'created';
+    return 'created';
 };
 
 const clearCollection = async (collectionName: string): Promise<number> => {
@@ -591,14 +606,7 @@ export const dailyReportTransferService = {
 
     async resetDb(): Promise<{ reports: number; legacyRows: number }> {
         const reports = await dailyReportService.getAllReports();
-        let deletedReports = 0;
-
-        for (const report of reports) {
-            if (!report.id) continue;
-            await dailyReportService._updateStats(report, -1);
-            await deleteDoc(doc(db, REPORT_COLLECTION, report.id));
-            deletedReports += 1;
-        }
+        const deletedReports = await deleteDailyReportBatches(reports);
 
         const legacyRows = await clearCollection(LEGACY_WORKER_COLLECTION);
         return { reports: deletedReports, legacyRows };
@@ -775,14 +783,14 @@ export const dailyReportTransferService = {
 
             const mergedWorkers = existingReport
                 ? (() => {
-                    const workerMap = new Map<string, DailyReportWorker>(
-                        (existingReport.workers ?? []).map((worker) => [String(worker.workerId), worker])
-                    );
+                    const merged = [...existingReport.workers];
                     groupWorkers.forEach((worker) => {
-                        const previous = workerMap.get(String(worker.workerId));
-                        workerMap.set(String(worker.workerId), { ...previous, ...worker });
+                        const matches = merged.filter(previous => previous.workerId === worker.workerId);
+                        if (matches.length > 1) throw new Error('같은 작업자의 행이 여러 개입니다. 일보 목록에서 행을 선택해 수정해 주세요.');
+                        if (matches.length) merged[merged.indexOf(matches[0])] = { ...matches[0], ...worker };
+                        else merged.push(worker);
                     });
-                    return Array.from(workerMap.values());
+                    return merged;
                 })()
                 : groupWorkers;
 

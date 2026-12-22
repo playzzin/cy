@@ -32,12 +32,14 @@ import type { Team } from '../../services/teamService';
 import { teamSettlementService, type TeamSettlementSupportDetailRow } from '../../services/teamSettlementService';
 import { TeamSettlementConflictError } from '../../types/teamSettlement';
 import { vehicleBillingService } from '../../services/vehicleBillingService';
-import { officeService } from '../../services/officeService';
+import { reviewTeamSettlementChanges } from '../../utils/reviewTeamSettlementChanges';
 import { supportRateService, type SupportRate } from '../../services/supportRateService';
 import { toast } from '../../utils/swal';
 import {
   createTeamSettlementDraftFingerprint,
-  getTeamSettlementConfirmationIssues
+  getTeamSettlementConfirmationIssues,
+  stripSupportOriginalLines,
+  TeamSettlementReviewCancelledError
 } from '../../utils/teamSettlementDraft';
 import {
   getTeamSettlementSupportDetailConsistency,
@@ -195,14 +197,6 @@ const normalizeRateLookupKey = (value: unknown): string =>
     .trim()
     .replace(/\s+/g, '')
     .toLowerCase();
-
-const stripSupportOriginalLines = (doc: TeamSettlementDocument): TeamSettlementDocument => {
-  return {
-    ...doc,
-    sales: (doc.sales ?? []).filter((s) => s.origin !== 'support_outgoing'),
-    purchases: (doc.purchases ?? []).filter((p) => p.origin !== 'support_incoming')
-  };
-};
 
 const isEditable = (doc: TeamSettlementDocument | null): boolean => {
   return Boolean(doc && !doc.confirmedAt);
@@ -1599,7 +1593,10 @@ export const TeamSettlementPage: React.FC<{
     }
   }, [canWrite, doc, selectedTeamName]);
 
-  const confirmBeforeDiscard = useCallback(async (nextAction: string): Promise<boolean> => {
+  const confirmBeforeDiscard = useCallback(async (
+    nextAction: string,
+    onSaved?: (saved: TeamSettlementDocument) => void
+  ): Promise<boolean> => {
     if (saveStateRef.current === 'saving') return false;
     if (!isDirty) return true;
 
@@ -1615,7 +1612,9 @@ export const TeamSettlementPage: React.FC<{
     });
 
     if (result.isConfirmed) {
-      return Boolean(await persistCurrentDocument(false));
+      const saved = await persistCurrentDocument(false);
+      if (saved) onSaved?.(saved);
+      return Boolean(saved);
     }
     return result.isDenied;
   }, [isDirty, persistCurrentDocument]);
@@ -1640,7 +1639,10 @@ export const TeamSettlementPage: React.FC<{
   const handleRecalculate = useCallback(async () => {
     if (!canWrite || !selectedTeamId || !yearMonth || !doc) return;
     const scope = settlementScope.current;
-    if (!(await confirmBeforeDiscard('재집계'))) return;
+    const request = settlementLoadGeneration.current;
+    const isCurrent = () => scope === settlementScope.current && request === settlementLoadGeneration.current;
+    let expectedRevision = doc.revision;
+    if (!(await confirmBeforeDiscard('재집계', saved => { expectedRevision = saved.revision; })) || !isCurrent()) return;
 
     let keepConfirmed = false;
     let allowUnconfirm = false;
@@ -1662,16 +1664,18 @@ export const TeamSettlementPage: React.FC<{
       allowUnconfirm = result.isDenied;
     }
 
-    if (settlementScope.current !== scope || saveStateRef.current === 'saving') return;
+    if (!isCurrent() || saveStateRef.current === 'saving') return;
     saveStateRef.current = 'saving';
     setSaveState('saving');
     try {
       await teamSettlementService.recalculateAndSaveTeamSettlement({
-        yearMonth, teamId: selectedTeamId, keepConfirmed, allowUnconfirm, expectedRevision: doc.revision
-      });
+        yearMonth, teamId: selectedTeamId, keepConfirmed, allowUnconfirm, expectedRevision
+      }, changes => reviewTeamSettlementChanges(changes, isCurrent));
+      if (!isCurrent()) return;
       toast.success(keepConfirmed ? '재집계 완료 (확정 유지)' : allowUnconfirm ? '재집계 완료 (확정 해제)' : '재집계 완료');
       await loadSettlement();
     } catch (error) {
+      if (!isCurrent() || error instanceof TeamSettlementReviewCancelledError) return;
       console.error(error);
       toast.error(error instanceof TeamSettlementConflictError ? error.message : '재집계 실패');
     } finally {
@@ -1684,6 +1688,8 @@ export const TeamSettlementPage: React.FC<{
     const isSaving = () => saveStateRef.current === 'saving';
     if (!canWrite || !doc || doc.confirmedAt || isSaving()) return;
     const scope = settlementScope.current;
+    const request = settlementLoadGeneration.current;
+    const isCurrent = () => scope === settlementScope.current && request === settlementLoadGeneration.current;
 
     if (confirmationIssues.length > 0) {
       await Swal.fire({
@@ -1710,7 +1716,7 @@ export const TeamSettlementPage: React.FC<{
       cancelButtonText: '취소'
     });
 
-    if (!result.isConfirmed || scope !== settlementScope.current || isSaving()) return;
+    if (!result.isConfirmed || !isCurrent() || isSaving()) return;
 
     saveStateRef.current = 'saving';
     setSaveState('saving');
@@ -1718,23 +1724,19 @@ export const TeamSettlementPage: React.FC<{
       const confirmedDoc = await teamSettlementService.saveAndConfirmTeamSettlement({
         ...doc,
         teamName: doc.teamName || selectedTeamName
-      });
+      }, changes => reviewTeamSettlementChanges(changes, isCurrent));
+      if (!isCurrent()) return;
       setDoc(confirmedDoc);
       setSavedDocumentFingerprint(createTeamSettlementDraftFingerprint(confirmedDoc));
       setSaveState('idle');
-
-      try {
-        await officeService.syncTeamFeeFromSettlement(confirmedDoc);
-      } catch (syncError) {
-        console.error(syncError);
-        toast.error('정산은 확정됐지만 사무실비 동기화에 실패했습니다. 다시 확인해 주세요.');
-        await loadSettlement();
-        return;
-      }
-
       toast.success('확정 완료');
       await loadSettlement();
     } catch (error) {
+      if (!isCurrent()) return;
+      if (error instanceof TeamSettlementReviewCancelledError) {
+        setSaveState('idle');
+        return;
+      }
       console.error(error);
       setSaveState('error');
       toast.error(error instanceof TeamSettlementConflictError ? error.message : '확정 실패');
@@ -1764,14 +1766,6 @@ export const TeamSettlementPage: React.FC<{
       if (scope === settlementScope.current) {
         setDoc(unconfirmedDoc);
         setSavedDocumentFingerprint(createTeamSettlementDraftFingerprint(unconfirmedDoc));
-      }
-
-      try {
-        await officeService.deleteTeamFeeTransaction(doc.teamId, doc.yearMonth);
-      } catch (syncError) {
-        console.error(syncError);
-        toast.error('확정은 취소됐지만 사무실비 연결 내역 정리에 실패했습니다. 사무실 관리에서 확인해 주세요.');
-        return;
       }
 
       toast.success('확정 취소 완료');

@@ -4,6 +4,7 @@ import { teamService } from '../../services/teamService';
 import { siteService } from '../../services/siteService';
 import { companyService } from '../../services/companyService';
 import { dailyReportService } from '../../services/dailyReportService';
+import { deleteDailyReportBatches } from '../../services/deleteDailyReportBatches';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faDownload, faUpload, faTrash, faBook, faExclamationTriangle, faCheckCircle, faSpinner, faTimes, faChartPie, faSitemap } from '@fortawesome/free-solid-svg-icons';
 
@@ -158,7 +159,8 @@ const SystemManagementPage: React.FC = () => {
                             writerId: (r as any)?.writerId,
                             workers: (r as any)?.workers ?? []
                         } as any);
-                    } catch {
+                    } catch (error) {
+                        if ((error as { code?: string } | null)?.code !== 'functions/not-found') throw error;
                         await dailyReportService.addReport({ ...(r as any), legacyId, id: undefined } as any);
                     }
                     processedItems++;
@@ -225,16 +227,9 @@ const SystemManagementPage: React.FC = () => {
 
         if (colName === 'daily_reports') {
             const reports = await dailyReportService.getAllReports();
-            const ids = reports.map(r => r.id).filter(Boolean) as string[];
-            const total = ids.length;
-            const batchSize = 100;
-            let done = 0;
-            for (let i = 0; i < ids.length; i += batchSize) {
-                const chunk = ids.slice(i, i + batchSize);
-                await dailyReportService.deleteReports(chunk);
-                done += chunk.length;
+            await deleteDailyReportBatches(reports, (done, total) => {
                 setProgress({ current: done, total, message: `${displayName} 삭제 중... (${done}/${total})` });
-            }
+            });
             return;
         }
 

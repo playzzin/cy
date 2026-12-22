@@ -394,7 +394,7 @@ const DailyReportMassUploader: React.FC = () => {
                         workers: currentWorkers,
                         totalManDay,
                         responsibleTeamName: meta.responsibleTeamName
-                    });
+                    }, targetReport);
                     successCount += groupRows.length;
                     newLogs.push(`[수정] ${meta.date} ${meta.siteName} ${meta.teamName} (${currentWorkers.length}명)`);
                 } else {

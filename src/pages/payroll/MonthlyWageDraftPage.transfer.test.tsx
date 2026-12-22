@@ -149,6 +149,101 @@ it('저장된 가불과 법인 배분을 동일한 가불대장 계산으로 적
     }
 });
 
+it('분리한 급여의 법인·노무 이체 후보는 가불을 각자 차감하고 합계가 실지급액과 같다', async () => {
+    const first = reports()[0];
+    const labor = { ...first, id: 'report-labor', date: period + '-02', paymentType: '노무',
+        workers: [{ ...first.workers[0], manDay: 2 }] };
+    (dailyReportService.getReportsByRange as jest.Mock).mockResolvedValue([first, labor]);
+    const draft = saved('a');
+    const input = draft.rows[0].manualInput;
+    input.allocationMode = 'split';
+    input.invoice.carry = 100000;
+    input.labor.currentAdvance = -20000;
+    (monthlyPayrollSettlementService.getSettlementsByYear as jest.Mock).mockResolvedValue([draft]);
+    const { onLoad } = picker();
+    await ready();
+    for (const [type, expected] of [['invoiceNet', 1005000], ['laborNet', 241000], ['totalAmount', 1246000]] as const) {
+        fireEvent.change(screen.getByLabelText('급여 이체금액 기준'), { target: { value: type } });
+        await ready();
+        fireEvent.click(screen.getByRole('button', { name: '급여 불러오기' }));
+        expect(onLoad.mock.calls[onLoad.mock.calls.length - 1][0].candidates).toMatchObject([{ amount: expected }]);
+    }
+});
+
+it('확정한 월·팀의 일보에서 급여 유형이 바뀌어도 기존 확정자 외의 실시간 급여를 송금 후보에 섞지 않는다', async () => {
+    const first = reports()[0];
+    (dailyReportService.getReportsByRange as jest.Mock).mockResolvedValue([{
+        ...first, workers: [{ ...first.workers[0], payType: '일급제' }],
+    }]);
+    (monthlyPayrollSettlementService.getSettlementsByYear as jest.Mock).mockResolvedValue([saved('a', 'confirmed')]);
+    const { onLoad } = picker();
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: '급여 불러오기' }));
+    expect(onLoad.mock.calls[0][0].candidates).toMatchObject([{ amount: 555500, name: '검증 A' }]);
+});
+
+it('상위팀 조회 시 원천 일보가 사라진 하위팀의 구형 확정본도 이전 팀 ID로 한 번만 포함한다', async () => {
+    const teamSpy = jest.spyOn(teamService, 'getTeams').mockResolvedValue([
+        { id: 'team-a', legacyId: 'old-team-a', name: '검증팀 A', companyId: 'company', type: '시공팀' },
+        { id: 'team-b', parentTeamId: 'old-team-a', legacyId: 'old-team-b', name: '검증팀 B', companyId: 'company', type: '시공팀' },
+    ]);
+    try {
+        const confirmed = saved('b', 'confirmed');
+        confirmed.teamId = 'old-team-b';
+        const row = confirmed.rows[0];
+        row.teamId = row.paymentSnapshot.teamId = 'old-team-b';
+        row.rowKey = row.paymentSnapshot.id = row.rowKey.replace('team-b', 'old-team-b');
+        Reflect.deleteProperty(row, 'invoiceNetAmount');
+        Reflect.deleteProperty(row, 'laborNetAmount');
+        Reflect.deleteProperty(row.manualInput, 'allocationMode');
+        (dailyReportService.getReportsByRange as jest.Mock).mockResolvedValue([]);
+        (monthlyPayrollSettlementService.getSettlementsByYear as jest.Mock).mockResolvedValue([confirmed]);
+        const { onLoad } = picker();
+        await ready();
+        fireEvent.change(screen.getByLabelText('급여 조회 팀'), { target: { value: 'team-a' } });
+        await ready();
+        fireEvent.change(screen.getByLabelText('급여 이체금액 기준'), { target: { value: 'invoiceNet' } });
+        await ready();
+        fireEvent.click(screen.getByRole('button', { name: '급여 불러오기' }));
+        expect(onLoad.mock.calls[0][0].candidates).toMatchObject([{ amount: 555500, name: '검증 B' }]);
+    } finally { teamSpy.mockRestore(); }
+});
+
+it('팀을 고르면 상위 팀 ID가 다른 동명 팀의 급여를 섞지 않는다', async () => {
+    const teamSpy = jest.spyOn(teamService, 'getTeams').mockResolvedValue([
+        { id: 'team-a', name: '검증팀 A', companyId: 'company', type: '시공팀' },
+        { id: 'team-b', parentTeamId: 'other-id', parentTeamName: '검증팀 A', name: '검증팀 B', companyId: 'company', type: '시공팀' },
+    ]);
+    try {
+        const { onLoad } = picker();
+        await ready();
+        fireEvent.change(screen.getByLabelText('급여 조회 팀'), { target: { value: 'team-a' } });
+        await ready();
+        fireEvent.click(screen.getByRole('button', { name: '급여 불러오기' }));
+        expect(onLoad.mock.calls[0][0].candidates).toMatchObject([{ amount: 1105000, name: '검증 A' }]);
+    } finally { teamSpy.mockRestore(); }
+});
+
+it.each([[500000, 60000], [556500, -1000]])('분리 이체 합계가 원본과 다르면 해당 분리 이체만 제외한다 (%i, %i)', async (invoice, labor) => {
+    const confirmed = saved('a', 'confirmed');
+    const row = confirmed.rows[0];
+    row.manualInput.allocationMode = 'split';
+    row.invoiceNetAmount = invoice;
+    row.laborNetAmount = labor;
+    row.manualInput.invoice.carry = 7000;
+    (monthlyPayrollSettlementService.getSettlementsByYear as jest.Mock).mockResolvedValue([confirmed]);
+    const { onLoad } = picker();
+    await ready();
+    for (const [type, amounts] of [['invoiceNet', [1105000]], ['totalAmount', [555500, 1105000]], ['invoiceAdvance', [7000]]] as const) {
+        fireEvent.change(screen.getByLabelText('급여 이체금액 기준'), { target: { value: type } });
+        await ready();
+        fireEvent.click(screen.getByRole('button', { name: '급여 불러오기' }));
+        const result = onLoad.mock.calls[onLoad.mock.calls.length - 1][0];
+        expect(result.candidates.map(candidate => candidate.amount)).toEqual(amounts);
+    }
+    expect(onLoad.mock.calls[0][0].warnings.join(' ')).toMatch(/분리.*실지급액/);
+});
+
 it('지급완료된 월·팀은 제외하고 확정 급여는 저장 계좌와 금액을 유지한다', async () => {
     (monthlyPayrollSettlementService.getSettlementsByYear as jest.Mock).mockResolvedValue([saved('a', 'paid'), saved('b', 'confirmed')]);
     const { onLoad } = picker();

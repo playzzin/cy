@@ -13,7 +13,14 @@ import {
     faSpinner,
     faXmark,
 } from '@fortawesome/free-solid-svg-icons';
-import { dailyReportService, DailyReportWorker, DailyReportWorkerRow } from '../../services/dailyReportService';
+import {
+    dailyReportService,
+    DailyReport,
+    DailyReportWorker,
+    DailyReportWorkerBulkUpdateTarget,
+    DailyReportWorkerRow,
+    toDailyReportWorkerRows,
+} from '../../services/dailyReportService';
 import { dailyReportTransferService } from '../../services/dailyReportTransferService';
 import { fileTransferAuditService } from '../../services/fileTransferAuditService';
 import { teamService, Team } from '../../services/teamService';
@@ -21,6 +28,7 @@ import { manpowerService, Worker } from '../../services/manpowerService';
 import { siteService, Site } from '../../services/siteService';
 import { companyService, Company } from '../../services/companyService';
 import { confirm, toast } from '../../utils/swal';
+import { getErrorCode, getErrorMessage, isDeadlineExceededError } from '../../utils/firebaseError';
 import { normalizeTypedDateInput, sanitizeTypedDateInput } from '../../utils/typedDateInput';
 import { loadSessionState, saveSessionState } from '../../utils/sessionStorage';
 import { resolveReportPayType, resolveWorkerPayType } from '../../utils/payType';
@@ -125,6 +133,25 @@ type RowDraft = {
     paymentType: string;
 };
 
+type RowEdit = { row: DailyReportWorkerRow; draft: RowDraft };
+type ReportEdits = Pick<Parameters<typeof dailyReportService.applyReportEdits>[0],
+    'reportUpdates' | 'workerUpdates' | 'workerDeletes' | 'emptyReportIds'>;
+
+class ReportEditConflict extends Error {}
+
+const mergeReportUpdates = (byId: Map<string, Partial<DailyReport>>, reportId: string, updates: Partial<DailyReport>) => {
+    if (!Object.keys(updates).length) return;
+    const previous = byId.get(reportId);
+    // Multiple rows can edit the same shared field. Never silently discard one value.
+    if (previous && (Object.keys(updates) as (keyof DailyReport)[]).some(key => key in previous && previous[key] !== updates[key])) {
+        throw new ReportEditConflict('같은 일보에 서로 다른 값이 입력됐습니다. 현장과 담당팀 등 공통 항목을 확인해 주세요.');
+    }
+    byId.set(reportId, { ...previous, ...updates });
+};
+
+const buildReportUpdates = (byId: Map<string, Partial<DailyReport>>) =>
+    Array.from(byId, ([reportId, updates]) => ({ reportId, updates }));
+
 type WorkerDraftValidation =
     | { ok: true; manDay: number; unitPrice: number }
     | { ok: false; message: string };
@@ -137,7 +164,7 @@ const parseNonNegativeDraftNumber = (value: unknown, label: string): { ok: true;
 
     const numberValue = Number(text);
     if (!Number.isFinite(numberValue) || numberValue < 0) {
-        return { ok: false, message: `${label}은 0 이상 숫자로 입력해 주세요.` };
+        return { ok: false, message: `${label} 값은 0 이상의 숫자로 입력해 주세요.` };
     }
 
     return { ok: true, value: numberValue };
@@ -552,6 +579,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                 startDate: queryStartDate,
                 endDate: queryEndDate,
                 teamIds,
+                includeOriginal: workerAccessScope.mode === 'all',
             };
             const queryKey = JSON.stringify(queryParams);
             const cachedQuery = queryCacheRef.current;
@@ -1862,27 +1890,39 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
         });
     }, []);
 
-    const handleToggleEditMode = async () => {
-        if (savingRef.current) return;
-        if (isScopedReadOnly) {
-            toast.info('팀장·반장·작업자 계정은 범위 내 일보를 조회할 수 있습니다. 수정 권한은 별도로 부여하세요.');
-            return;
+    const runListMutation = useCallback(async (
+        operation: () => Promise<boolean>,
+        failureMessage: string,
+        rowKey?: string,
+    ): Promise<boolean> => {
+        if (savingRef.current || isQueryLoading || queryError || workerAccessScope.loading || workerAccessScope.mode !== 'all') return false;
+        // Acquire the lock before opening the confirmation dialog, including for single-row saves.
+        savingRef.current = true;
+        if (rowKey) setRowSavingKeys(new Set([rowKey]));
+        else setIsMutationLoading(true);
+        try {
+            return await operation();
+        } catch (error) {
+            if (error instanceof ReportEditConflict) {
+                toast.warning(error.message);
+            } else {
+                console.error('[DailyReportListV2] Failed to apply edits', error);
+                const message = getErrorMessage(error);
+                if (getErrorCode(error) === 'functions/aborted' || message.includes('다른 화면에서 일보가 변경됐습니다.')) {
+                    toast.error('다른 화면에서 일보가 변경됐습니다. 다시 조회해 주세요.');
+                } else if (isDeadlineExceededError(error) || message.includes('일보 저장 결과를 확인할 수 없습니다.')) {
+                    toast.info('일보 처리 결과를 확인할 수 없습니다. 잠시 후 다시 조회해 주세요.');
+                } else {
+                    toast.error(failureMessage);
+                }
+            }
+            return false;
+        } finally {
+            savingRef.current = false;
+            if (rowKey) setRowSavingKeys(new Set());
+            else setIsMutationLoading(false);
         }
-        if (isEditMode && pendingEditsRef.current) {
-            const result = await Swal.fire({
-                title: '저장하지 않은 변경이 있습니다', icon: 'warning',
-                text: '변경 내용을 저장한 뒤 수정을 종료할까요?',
-                showDenyButton: true, showCancelButton: true,
-                confirmButtonText: '저장 후 종료', denyButtonText: '변경 버리기', cancelButtonText: '계속 수정',
-            });
-            if (result.isConfirmed) { if (!await handleSaveAllDirtyRows(false)) return; }
-            else if (!result.isDenied) return;
-        }
-        if (isEditMode) {
-            setSelectedRowKeys(new Set()); setIsBulkEditOpen(false); setRowDrafts({}); setActiveEditRowKey(null);
-        }
-        setIsEditMode(previous => !previous);
-    };
+    }, [isQueryLoading, queryError, workerAccessScope.loading, workerAccessScope.mode]);
 
     useEffect(() => {
         if (!isScopedReadOnly) return;
@@ -1975,6 +2015,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
         if (draft.siteManagerId !== initialDraft.siteManagerId) return true;
         if (draft.siteManagerName !== initialDraft.siteManagerName) return true;
         if (draft.salaryModel !== resolveReportPayType(original)) return true;
+        if (!original.isEmptyReport && (!draft.manDay.trim() || !draft.unitPrice.trim())) return true;
         if (Number(draft.manDay) !== (Number.isFinite(original.manDay) ? original.manDay : 0)) return true;
         if (Number(draft.unitPrice) !== (Number.isFinite(original.unitPrice) ? original.unitPrice : 0)) return true;
         if (draft.workContent !== (original.workContent ?? '')) return true;
@@ -2030,35 +2071,13 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
         return Array.from(reportIds);
     }, [normalizeSiteId, rows]);
 
-    const splitResponsibleTeamUpdates = useCallback((updates: Partial<DailyReportWorkerRow> & { siteId?: string; siteName?: string }) => {
-        const responsibleUpdates: Partial<DailyReportWorkerRow> = {};
-        const otherUpdates: Partial<DailyReportWorkerRow> & { siteId?: string; siteName?: string } = {};
-        const siteWideKeys = new Set([
-            'responsibleTeamId',
-            'responsibleTeamName',
-            'siteManagerId',
-            'siteManagerName',
-            'companyId',
-            'companyName',
-            'constructorCompanyId',
-            'constructorCompanyName',
-            'partnerId',
-            'partnerName',
-        ]);
-
-        Object.entries(updates).forEach(([key, value]) => {
-            if (siteWideKeys.has(key)) {
-                (responsibleUpdates as any)[key] = value;
-                return;
-            }
-            (otherUpdates as any)[key] = value;
-        });
-
-        return { responsibleUpdates, otherUpdates };
-    }, []);
+    const splitResponsibleTeamUpdates = useCallback(({ siteId, siteName, ...responsibleUpdates }: Partial<DailyReport>) => ({
+        responsibleUpdates,
+        otherUpdates: siteId ? { siteId, siteName } : {},
+    }), []);
 
     const buildReportLevelUpdates = useCallback((original: DailyReportWorkerRow, draft: RowDraft) => {
-        const reportLevelUpdates: Partial<DailyReportWorkerRow> & { siteId?: string; siteName?: string } = {};
+        const reportLevelUpdates: Partial<DailyReport> = {};
         const initialDraft = getRowInitialDraft(original);
 
         if (
@@ -2126,7 +2145,11 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
         return reportLevelUpdates;
     }, [allWorkers, getRowInitialDraft, normalizeSiteId, normalizeTeamId, resolveCompanySelection, siteOptions, teams]);
 
-    const validateWorkerDraft = useCallback((r: DailyReportWorkerRow, draft: RowDraft): WorkerDraftValidation => {
+    const validateWorkerDraft = useCallback((
+        r: DailyReportWorkerRow,
+        draft: RowDraft,
+        savingKeys: ReadonlySet<string>,
+    ): WorkerDraftValidation => {
         const workerName = String(draft.workerName ?? '').trim();
         if (!workerName) {
             return { ok: false, message: '작업자 이름을 입력해 주세요.' };
@@ -2151,7 +2174,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                 if (existingRow.reportId !== r.reportId) return false;
                 const existingKey = getRowKey(existingRow);
                 if (existingKey === currentRowKey) return false;
-                const existingDraft = rowDrafts[existingKey];
+                const existingDraft = savingKeys.has(existingKey) ? rowDrafts[existingKey] : undefined;
                 const existingWorkerId = existingDraft?.workerId ?? existingRow.workerId;
                 return String(existingWorkerId) === nextWorkerId;
             });
@@ -2164,44 +2187,66 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
         return { ok: true, manDay: manDay.value, unitPrice: unitPrice.value };
     }, [allWorkers, getRowKey, rowDrafts, rows]);
 
-    const saveEmptyReportDraft = useCallback(async (r: DailyReportWorkerRow, draft: RowDraft) => {
-        if (!r.reportId) {
-            throw new Error('Empty report is missing reportId');
+    const applyListEdits = useCallback(async (
+        edits: ReportEdits,
+        savedKeys = new Set<string>(),
+        deletedKeys = new Set<string>(),
+    ) => {
+        const reportIds = new Set([
+            ...(edits.reportUpdates ?? []).map(target => target.reportId),
+            ...(edits.workerUpdates ?? []).map(target => target.reportId),
+            ...(edits.workerDeletes ?? []).map(target => target.reportId),
+            ...(edits.emptyReportIds ?? []),
+        ]);
+        const originals = rows.filter(row => reportIds.has(row.reportId));
+        const strictOriginalIds = new Set<string>();
+        for (const row of originals) {
+            const key = getRowKey(row);
+            if (!savedKeys.has(key) && !deletedKeys.has(key) && isRowDirty(row, rowDrafts[key])) {
+                strictOriginalIds.add(row.reportId);
+            }
         }
 
-        const reportLevelUpdates = buildReportLevelUpdates(r, draft);
-        const { responsibleUpdates, otherUpdates } = splitResponsibleTeamUpdates(reportLevelUpdates);
-        const updates: Record<string, unknown> = {
-            ...otherUpdates,
-            ...responsibleUpdates
-        };
+        const requestId = queryRequestIdRef.current;
+        const result = await dailyReportService.applyReportEdits({
+            ...edits,
+            originals,
+            ...(strictOriginalIds.size ? { strictOriginalIds: Array.from(strictOriginalIds) } : {}),
+        });
+        queryCacheRef.current = null;
+        if (requestId !== queryRequestIdRef.current) return result;
 
-        if (draft.siteType !== (r.siteType ?? '')) {
-            updates.siteType = draft.siteType;
-        }
-        if (draft.paymentType !== (r.paymentType ?? '')) {
-            updates.paymentType = draft.paymentType;
-        }
-        if (draft.workContent !== (r.workContent ?? '')) {
-            updates.workContent = draft.workContent;
-        }
+        const refreshed = new Map(result.reports.map(report => [
+            report.id,
+            toDailyReportWorkerRows([report]).map(row => ({ ...row, originalReport: report })),
+        ]));
+        const nextRows: DailyReportWorkerRow[] = [];
+        const nextDrafts: Record<string, RowDraft> = {};
+        const nextIndex = new Map<string, number>();
+        // Both lists follow report.workers order. Deleted workers no longer occupy an index.
+        for (const row of rows) {
+            const key = getRowKey(row);
+            if (deletedKeys.has(key)) continue;
+            const index = nextIndex.get(row.reportId) ?? 0;
+            const updated = refreshed.get(row.reportId)?.[index] ?? row;
+            nextIndex.set(row.reportId, index + 1);
+            nextRows.push(updated);
 
-        if (Object.keys(updates).length === 0) {
-            return;
+            const draft = rowDrafts[key];
+            if (!draft || savedKeys.has(key)) continue;
+            if (updated === row) {
+                nextDrafts[key] = draft;
+                continue;
+            }
+            // Carry over only actual edits, so saving a sibling cannot undo newly shared fields.
+            const initial = getRowInitialDraft(row);
+            const changes = Object.entries(draft).filter(([field, value]) => value !== initial[field as keyof RowDraft]);
+            nextDrafts[getRowKey(updated)] = { ...getRowInitialDraft(updated), ...Object.fromEntries(changes) };
         }
-
-        await dailyReportService.updateReport(r.reportId, updates as any);
-        setRows(prev => prev.map(row => {
-            if (row.reportId !== r.reportId) return row;
-            return {
-                ...row,
-                ...updates,
-                siteType: typeof updates.siteType === 'string' ? updates.siteType : row.siteType,
-                paymentType: typeof updates.paymentType === 'string' ? updates.paymentType : row.paymentType,
-                workContent: typeof updates.workContent === 'string' ? updates.workContent : row.workContent,
-            } as DailyReportWorkerRow;
-        }));
-    }, [buildReportLevelUpdates, splitResponsibleTeamUpdates]);
+        setRows(nextRows);
+        setRowDrafts(nextDrafts);
+        return result;
+    }, [getRowInitialDraft, getRowKey, isRowDirty, rowDrafts, rows]);
 
     const handleWorkerNameChange = useCallback((r: DailyReportWorkerRow, newName: string) => {
         const trimmedName = newName.trim();
@@ -2257,155 +2302,97 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
         }
     }, [allWorkers, teams, setRowDraft, rows, rowDrafts, getRowKey, normalizeTeamId]);
 
-    const saveRowDraft = useCallback(async (
-        r: DailyReportWorkerRow,
-        draft: RowDraft,
-        options?: { confirmSave?: boolean; successMessage?: string }
-    ) => {
-        if (savingRef.current) return false;
-        const key = getRowKey(r);
-        let validatedWorker: { manDay: number; unitPrice: number } | null = null;
+    const saveDraftRows = useCallback(async (
+        changes: RowEdit[],
+        confirmation: string | null,
+        successMessage: string,
+    ): Promise<boolean> => {
+        const savedKeys = new Set(changes.map(({ row }) => getRowKey(row)));
+        const reportUpdates = new Map<string, Partial<DailyReport>>();
+        const workerUpdates: DailyReportWorkerBulkUpdateTarget[] = [];
+        for (const { row, draft } of changes) {
+            if (!row.reportId) {
+                toast.warning('일보를 찾을 수 없습니다. 다시 조회해 주세요.');
+                return false;
+            }
+            const reportFields = buildReportLevelUpdates(row, draft);
+            if (row.isEmptyReport) {
+                if (draft.siteType !== (row.siteType ?? '')) reportFields.siteType = draft.siteType;
+                if (draft.paymentType !== (row.paymentType ?? '')) reportFields.paymentType = draft.paymentType;
+                if (draft.workContent !== (row.workContent ?? '')) reportFields.workContent = draft.workContent;
+                mergeReportUpdates(reportUpdates, row.reportId, reportFields);
+                continue;
+            }
 
-        if (!r.isEmptyReport) {
-            const validation = validateWorkerDraft(r, draft);
+            const validation = validateWorkerDraft(row, draft, savedKeys);
             if (!validation.ok) {
                 toast.warning(validation.message);
                 return false;
             }
-            validatedWorker = {
-                manDay: validation.manDay,
-                unitPrice: validation.unitPrice,
-            };
-        }
 
-        const { confirmSave = true, successMessage = '저장되었습니다.' } = options ?? {};
-
-        if (confirmSave) {
-            const result = await confirm.save('저장하시겠습니까?');
-            if (!result.isConfirmed) return false;
-        }
-
-        setRowSavingKeys(prev => {
-            const next = new Set(prev);
-            next.add(key);
-            return next;
-        });
-
-        queryCacheRef.current = null;
-        try {
-            if (r.isEmptyReport) {
-                await saveEmptyReportDraft(r, draft);
-                if (successMessage) {
-                    toast.success(successMessage);
+            const { responsibleUpdates, otherUpdates } = splitResponsibleTeamUpdates(reportFields);
+            mergeReportUpdates(reportUpdates, row.reportId, otherUpdates);
+            if (Object.keys(responsibleUpdates).length > 0) {
+                for (const reportId of getSameDateSiteReportIds(row)) {
+                    mergeReportUpdates(reportUpdates, reportId, responsibleUpdates);
                 }
-                clearRowDraft(key);
-                return true;
             }
 
-            const updates: any = {};
-
-            if (draft.workerId && String(draft.workerId) !== String(r.workerId)) {
-                updates.workerId = draft.workerId;
-            }
-            if (draft.workerName !== undefined && draft.workerName !== r.workerName) {
-                updates.name = draft.workerName;
-            }
-
-            const originalWorkerTeamName = resolveWorkerTeamDisplayName({
-                workerTeamId: r.workerTeamId,
-                workerTeamName: r.workerTeamName
-            });
+            const originalWorkerTeamName = resolveWorkerTeamDisplayName(row);
             const workerTeamNameChanged = draft.workerTeamName !== undefined && draft.workerTeamName !== originalWorkerTeamName;
-            const resolvedWorkerTeamIdFromName = resolveWorkerTeamCanonicalId({ workerTeamName: draft.workerTeamName });
-            const resolvedWorkerTeamId = workerTeamNameChanged
-                ? resolvedWorkerTeamIdFromName
-                : (draft.workerTeamId ? normalizeTeamId(draft.workerTeamId) : resolvedWorkerTeamIdFromName);
-
-            if (draft.workerId) {
-                const matchedWorker = allWorkers.find(w => String(w.id) === String(draft.workerId));
-                if (matchedWorker?.teamId) {
-                    updates.teamId = matchedWorker.teamId;
+            const teamIdFromName = resolveWorkerTeamCanonicalId({ workerTeamName: draft.workerTeamName });
+            const teamId = workerTeamNameChanged || !draft.workerTeamId ? teamIdFromName : normalizeTeamId(draft.workerTeamId);
+            const replacing = !!draft.workerId && draft.workerId !== row.workerId;
+            const updates: Partial<DailyReportWorker> = {};
+            // Display fallbacks (notably a missing price displayed as 0) are not stored values.
+            if (replacing) updates.workerId = draft.workerId;
+            if (draft.workerName !== undefined && draft.workerName !== row.workerName) updates.name = draft.workerName;
+            if (replacing || draft.salaryModel !== resolveReportPayType(row)) {
+                updates.salaryModel = draft.salaryModel;
+                updates.payType = draft.salaryModel;
+            }
+            if (validation.manDay !== row.manDay) updates.manDay = validation.manDay;
+            if (replacing || validation.unitPrice !== row.unitPrice) updates.unitPrice = validation.unitPrice;
+            if (draft.workContent !== (row.workContent ?? '')) updates.workContent = draft.workContent;
+            if (draft.siteType !== (row.siteType ?? '')) updates.siteType = draft.siteType;
+            if (draft.paymentType !== (row.paymentType ?? '')) updates.paymentType = draft.paymentType;
+            if (replacing || workerTeamNameChanged) {
+                updates.workerTeamName = draft.workerTeamName ?? originalWorkerTeamName;
+                const matchedWorker = draft.workerId ? allWorkers.find(worker => String(worker.id) === draft.workerId) : undefined;
+                const nextTeam = teamId || matchedWorker?.teamId;
+                if (nextTeam) {
+                    updates.teamId = nextTeam;
+                    if (row.originalReport?.workers[row.workerIndex ?? -1]?.workerTeamId) updates.workerTeamId = nextTeam;
                 }
             }
-            if (!updates.teamId && resolvedWorkerTeamId) {
-                updates.teamId = resolvedWorkerTeamId;
+            if (Object.keys(updates).length) {
+                workerUpdates.push({ reportId: row.reportId, workerId: row.workerId, workerIndex: row.workerIndex, updates });
             }
-
-            updates.salaryModel = draft.salaryModel;
-            updates.payType = draft.salaryModel;
-            updates.manDay = validatedWorker?.manDay ?? 0;
-            updates.unitPrice = validatedWorker?.unitPrice ?? 0;
-            updates.workContent = draft.workContent;
-            updates.workerTeamName = draft.workerTeamName ?? originalWorkerTeamName;
-            updates.siteType = draft.siteType;
-            updates.paymentType = draft.paymentType;
-            updates.amount = updates.manDay * updates.unitPrice;
-            const reportLevelUpdates = buildReportLevelUpdates(r, draft);
-            const { responsibleUpdates, otherUpdates } = splitResponsibleTeamUpdates(reportLevelUpdates);
-            const responsibleReportIds = Object.keys(responsibleUpdates).length > 0
-                ? getSameDateSiteReportIds(r)
-                : [];
-
-            await dailyReportService.updateWorkerInReport(
-                r.reportId,
-                r.workerId,
-                updates,
-                r.workerIndex,
-                otherUpdates as any
-            );
-            for (const reportId of responsibleReportIds) {
-                await dailyReportService.updateReport(reportId, responsibleUpdates as any);
-            }
-            if (successMessage) {
-                toast.success(successMessage);
-            }
-            queryCacheRef.current = null;
-            clearRowDraft(key);
-
-            const rowLevelWorkerUpdates: Partial<DailyReportWorkerRow> = { ...updates };
-            if (updates.name !== undefined) {
-                rowLevelWorkerUpdates.workerName = updates.name;
-                delete (rowLevelWorkerUpdates as any).name;
-            }
-            if (updates.teamId !== undefined) {
-                rowLevelWorkerUpdates.workerTeamId = updates.teamId;
-                delete (rowLevelWorkerUpdates as any).teamId;
-            }
-
-            setRows(prev => prev.map(row => {
-                const isSameReport = row.reportId === r.reportId;
-                const isTargetRow = getRowKey(row) === key;
-                const isSameDateSite = row.date === r.date && normalizeSiteId(row.siteId) === normalizeSiteId(r.siteId);
-
-                if (isTargetRow) {
-                    return { ...row, ...rowLevelWorkerUpdates, ...otherUpdates, ...(isSameDateSite ? responsibleUpdates : {}) };
-                }
-
-                if (isSameReport) {
-                    if (Object.keys(otherUpdates).length > 0) {
-                        return { ...row, ...otherUpdates, ...(isSameDateSite ? responsibleUpdates : {}) };
-                    }
-                }
-
-                if (isSameDateSite && Object.keys(responsibleUpdates).length > 0) {
-                    return { ...row, ...responsibleUpdates };
-                }
-
-                return row;
-            }));
-            return true;
-        } catch (error) {
-            console.error(error);
-            toast.error('저장 실패');
-            return false;
-        } finally {
-            setRowSavingKeys(prev => {
-                const next = new Set(prev);
-                next.delete(key);
-                return next;
-            });
         }
-    }, [allWorkers, buildReportLevelUpdates, clearRowDraft, confirm, getRowKey, getSameDateSiteReportIds, normalizeSiteId, normalizeTeamId, resolveWorkerTeamCanonicalId, resolveWorkerTeamDisplayName, saveEmptyReportDraft, splitResponsibleTeamUpdates, toast, validateWorkerDraft]);
+
+        if (!reportUpdates.size && !workerUpdates.length) {
+            toast.info('변경할 값이 없습니다.');
+            return false;
+        }
+        if (confirmation && !(await confirm.save(confirmation)).isConfirmed) return false;
+        await applyListEdits({ reportUpdates: buildReportUpdates(reportUpdates), workerUpdates }, savedKeys);
+        toast.success(successMessage);
+        return true;
+    }, [allWorkers, applyListEdits, buildReportLevelUpdates, getRowKey, getSameDateSiteReportIds, normalizeTeamId, resolveWorkerTeamCanonicalId, resolveWorkerTeamDisplayName, splitResponsibleTeamUpdates, validateWorkerDraft]);
+
+    const saveRowDraft = useCallback((
+        row: DailyReportWorkerRow,
+        draft: RowDraft,
+        options?: { confirmSave?: boolean; successMessage?: string },
+    ) => runListMutation(
+        () => saveDraftRows(
+            [{ row, draft }],
+            options?.confirmSave === false ? null : '저장하시겠습니까?',
+            options?.successMessage ?? '저장되었습니다.',
+        ),
+        '저장 실패',
+        getRowKey(row),
+    ), [getRowKey, runListMutation, saveDraftRows]);
 
     const handleSaveRow = useCallback(async (r: DailyReportWorkerRow) => {
         const key = getRowKey(r);
@@ -2484,8 +2471,8 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
         await handleQuickRowUpdate(r, nextChanges);
     }, [allWorkers, getRowKey, handleQuickRowUpdate, normalizeTeamId, rowDrafts, rows, teams, toast]);
 
-    const buildBulkReportLevelUpdates = (): Partial<DailyReportWorkerRow> & { siteId?: string; siteName?: string } => {
-        const updates: Partial<DailyReportWorkerRow> & { siteId?: string; siteName?: string } = {};
+    const buildBulkReportLevelUpdates = (): Partial<DailyReport> => {
+        const updates: Partial<DailyReport> = {};
 
         const applyCompany = (
             name: string,
@@ -2495,8 +2482,8 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
             const trimmed = name.trim();
             if (!trimmed) return;
             const resolved = resolveCompanySelection({ companyName: trimmed });
-            (updates as any)[idKey] = resolved.id;
-            (updates as any)[nameKey] = resolved.name;
+            updates[idKey] = resolved.id;
+            updates[nameKey] = resolved.name;
         };
 
         applyCompany(bulkCompanyName, 'companyId', 'companyName');
@@ -2565,35 +2552,23 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
             return;
         }
 
-        const ok = await confirm.batch('일보', selected.length);
-        if (!ok.isConfirmed) return;
-
-        setIsMutationLoading(true);
-        try {
-            const reportUpdatesById = new Map<string, Record<string, unknown>>();
-            const workerUpdateTargets: Parameters<typeof dailyReportService.bulkUpdateWorkersInReports>[0] = [];
-            const mergeReportUpdates = (reportId: string, updates: Record<string, unknown>) => {
-                if (!reportId || Object.keys(updates).length === 0) return;
-                reportUpdatesById.set(reportId, {
-                    ...(reportUpdatesById.get(reportId) ?? {}),
-                    ...updates
-                });
-            };
-
+        await runListMutation(async () => {
+            const reportUpdatesById = new Map<string, Partial<DailyReport>>();
+            const workerUpdateTargets: DailyReportWorkerBulkUpdateTarget[] = [];
             for (const r of selected) {
                 if (r.isEmptyReport) {
-                    const reportUpdates: Record<string, unknown> = { ...bulkReportLevelUpdates };
+                    const reportUpdates: Partial<DailyReport> = { ...bulkReportLevelUpdates };
                     if (nextWorkContent != null) reportUpdates.workContent = nextWorkContent;
                     if (bulkSiteType) reportUpdates.siteType = bulkSiteType;
                     if (bulkPaymentType) reportUpdates.paymentType = bulkPaymentType;
 
-                    mergeReportUpdates(r.reportId, reportUpdates);
+                    mergeReportUpdates(reportUpdatesById, r.reportId, reportUpdates);
                     continue;
                 }
 
                 if (hasBulkReportLevelUpdates) {
                     getSameDateSiteReportIds(r).forEach((reportId) => {
-                        mergeReportUpdates(reportId, bulkReportLevelUpdates as Record<string, unknown>);
+                        mergeReportUpdates(reportUpdatesById, reportId, bulkReportLevelUpdates);
                     });
                 }
 
@@ -2611,13 +2586,15 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                 }
             }
 
-            for (const [reportId, reportUpdates] of reportUpdatesById.entries()) {
-                await dailyReportService.updateReport(reportId, reportUpdates as any);
+            if (!reportUpdatesById.size && !workerUpdateTargets.length) {
+                toast.info('선택한 항목에 적용할 수 있는 값이 없습니다.');
+                return false;
             }
-
-            if (workerUpdateTargets.length > 0) {
-                await dailyReportService.bulkUpdateWorkersInReports(workerUpdateTargets);
-            }
+            if (!(await confirm.batch('일보', selected.length)).isConfirmed) return false;
+            await applyListEdits({
+                reportUpdates: buildReportUpdates(reportUpdatesById),
+                workerUpdates: workerUpdateTargets,
+            });
 
             toast.updated('일보');
             setSelectedRowKeys(new Set());
@@ -2634,13 +2611,8 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
             setBulkPartnerName('');
             setBulkResponsibleTeamName('');
             setBulkSiteManagerName('');
-            await fetchRows(true);
-        } catch (error) {
-            console.error('[DailyReportListV2] bulk update failed', error);
-            toast.error('일괄 수정에 실패했습니다.');
-        } finally {
-            setIsMutationLoading(false);
-        }
+            return true;
+        }, '일괄 수정에 실패했습니다.');
     };
 
     const handleBulkDelete = async () => {
@@ -2650,11 +2622,8 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
 
         if (selected.length === 0) return;
 
-        const ok = await confirm.delete(`선택한 ${selected.length}건 삭제`);
-        if (!ok.isConfirmed) return;
-
-        setIsMutationLoading(true);
-        try {
+        await runListMutation(async () => {
+            if (!(await confirm.delete(`선택한 ${selected.length}건 삭제`)).isConfirmed) return false;
             const selectedDates = new Set(selected.map((row) => row.date).filter(Boolean));
             const emptyReportIds = Array.from(new Set(
                 selected
@@ -2669,37 +2638,23 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                     workerIndex: row.workerIndex
                 }));
 
-            let successCount = 0;
+            const result = await applyListEdits({
+                workerDeletes: workerDeleteTargets,
+                emptyReportIds,
+            }, new Set(), selectedRowKeys);
 
-            if (workerDeleteTargets.length > 0) {
-                const result = await dailyReportService.deleteWorkersFromReports(workerDeleteTargets);
-                successCount += result.deletedWorkerCount;
-            }
-
-            if (emptyReportIds.length > 0) {
-                await dailyReportService.deleteReports(emptyReportIds);
-                successCount += selected.filter((row) => row.isEmptyReport).length;
-            }
-
-            if (selectedDates.size > 0) {
+            try {
                 clearDailyReportBoardDrafts(selectedDates);
+            } catch (error) {
+                console.warn('[DailyReportListV2] Failed to clear board drafts', error);
+                toast.warning('삭제는 완료됐지만 이 기기의 임시 입력을 지우지 못했습니다.');
             }
 
-            if (successCount === selected.length) {
-                toast.deleted('일보', successCount);
-            } else {
-                toast.updated(`일보 ${successCount}건 삭제 완료(실패 ${selected.length - successCount}건)`);
-            }
-
+            toast.deleted('일보', result.deletedWorkerCount + emptyReportIds.length);
             setSelectedRowKeys(new Set());
             setIsBulkEditOpen(false);
-            await fetchRows(true);
-        } catch (error) {
-            console.error('[DailyReportListV2] bulk delete failed', error);
-            toast.error('삭제 중 오류가 발생했습니다.');
-        } finally {
-            setIsMutationLoading(false);
-        }
+            return true;
+        }, '삭제 중 오류가 발생했습니다.');
     };
 
     const summaryMetrics = useMemo(() => buildDailyReportListSummary(sortedRows), [sortedRows]);
@@ -2720,156 +2675,57 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
         return metrics;
     }, [getTableGroupKey, sortedRows]);
 
-    const dirtyRowCount = useMemo(() => {
-        let count = 0;
-        const keys = Object.keys(rowDrafts);
-        for (const key of keys) {
-            const draft = rowDrafts[key];
-            const original = rowByKey.get(key);
-            if (original && isRowDirty(original, draft)) {
-                count++;
-            }
+    const dirtyRows = useMemo(() => {
+        const changes: RowEdit[] = [];
+        for (const [key, draft] of Object.entries(rowDrafts)) {
+            const row = rowByKey.get(key);
+            if (row && isRowDirty(row, draft)) changes.push({ row, draft });
         }
-        return count;
+        return changes;
     }, [rowDrafts, rowByKey, isRowDirty]);
 
+    const dirtyRowCount = dirtyRows.length;
     pendingEditsRef.current = dirtyRowCount > 0;
-    savingRef.current = isMutationLoading || rowSavingKeys.size > 0;
-    useDailyReportDraftGuard(dirtyRowCount > 0, savingRef.current);
+    const isSavingEdits = isMutationLoading || rowSavingKeys.size > 0;
+    useDailyReportDraftGuard(dirtyRowCount > 0, isSavingEdits);
 
-    const handleSaveAllDirtyRows = async (askConfirmation = true): Promise<boolean> => {
-        if (savingRef.current) return false;
-        if (dirtyRowCount === 0) return true;
-        if (askConfirmation) {
-            const result = await confirm.save(`변경된 ${dirtyRowCount}건의 항목을 일괄 저장하시겠습니까?`);
-            if (!result.isConfirmed) return false;
+    const handleSaveAllDirtyRows = () => runListMutation(
+        () => saveDraftRows(dirtyRows, `변경된 ${dirtyRowCount}건의 항목을 일괄 저장하시겠습니까?`, `${dirtyRowCount}건 저장 완료`),
+        '일괄 저장에 실패했습니다.',
+    );
+
+    const handleToggleEditMode = async () => {
+        if (savingRef.current) return;
+        if (isScopedReadOnly) {
+            toast.info('팀장·반장·작업자 계정은 범위 내 일보를 조회할 수 있습니다. 수정 권한은 별도로 부여하세요.');
+            return;
         }
-
-        setIsMutationLoading(true);
-        try {
-            const dirtyKeys = Object.keys(rowDrafts).filter(key => {
-                const original = rowByKey.get(key);
-                return original && isRowDirty(original, rowDrafts[key]);
-            });
-
-            let successCount = 0;
-            let failCount = 0;
-            const failedDraftKeys = new Set<string>();
-
-            for (const key of dirtyKeys) {
-                const r = rowByKey.get(key)!;
-                const draft = rowDrafts[key];
-
-                try {
-                    if (r.isEmptyReport) {
-                        await saveEmptyReportDraft(r, draft);
-                        successCount++;
-                        continue;
-                    }
-
-                    const validation = validateWorkerDraft(r, draft);
-                    if (!validation.ok) {
-                        failedDraftKeys.add(key);
-                        failCount++;
-                        console.warn('[SaveAll] Row validation failed:', validation.message);
-                        continue;
-                    }
-
-                    const updates: any = {};
-                    if (draft.workerId && String(draft.workerId) !== String(r.workerId)) updates.workerId = draft.workerId;
-                    if (draft.workerName !== undefined && draft.workerName !== r.workerName) updates.name = draft.workerName;
-                    
-                    const originalWorkerTeamName = resolveWorkerTeamDisplayName({
-                        workerTeamId: r.workerTeamId,
-                        workerTeamName: r.workerTeamName
-                    });
-                    const workerTeamNameChanged = draft.workerTeamName !== undefined && draft.workerTeamName !== originalWorkerTeamName;
-                    const resolvedWorkerTeamIdFromName = resolveWorkerTeamCanonicalId({ workerTeamName: draft.workerTeamName });
-
-                    if (workerTeamNameChanged) {
-                        if (resolvedWorkerTeamIdFromName) updates.teamId = resolvedWorkerTeamIdFromName;
-                    } else if (draft.workerTeamId !== undefined) {
-                        updates.teamId = normalizeTeamId(draft.workerTeamId);
-                    } else if (resolvedWorkerTeamIdFromName) {
-                        updates.teamId = resolvedWorkerTeamIdFromName;
-                    }
-
-                    if (!updates.teamId && draft.workerId) {
-                        const matchedWorker = allWorkers.find(w => String(w.id) === String(draft.workerId));
-                        if (matchedWorker?.teamId) {
-                            updates.teamId = matchedWorker.teamId;
-                        }
-                    }
-
-                    updates.salaryModel = draft.salaryModel;
-                    updates.payType = draft.salaryModel;
-                    updates.manDay = validation.manDay;
-                    updates.unitPrice = validation.unitPrice;
-                    updates.workContent = draft.workContent;
-                    updates.workerTeamName = draft.workerTeamName ?? originalWorkerTeamName;
-                    updates.siteType = draft.siteType;
-                    updates.paymentType = draft.paymentType;
-                    updates.amount = updates.manDay * updates.unitPrice;
-
-                    const reportLevelUpdates = buildReportLevelUpdates(r, draft);
-                    const { responsibleUpdates, otherUpdates } = splitResponsibleTeamUpdates(reportLevelUpdates);
-                    const responsibleReportIds = Object.keys(responsibleUpdates).length > 0
-                        ? getSameDateSiteReportIds(r)
-                        : [];
-
-                    await dailyReportService.updateWorkerInReport(
-                        r.reportId,
-                        r.workerId,
-                        updates,
-                        r.workerIndex,
-                        otherUpdates as any
-                    );
-                    for (const reportId of responsibleReportIds) {
-                        await dailyReportService.updateReport(reportId, responsibleUpdates as any);
-                    }
-
-                    successCount++;
-                } catch (error) {
-                    failCount++;
-                    failedDraftKeys.add(key);
-                    console.error('[SaveAll] Row save failed:', error);
-                }
-            }
-
-            if (failCount === 0) {
-                toast.success(`${successCount}건 저장 완료`);
-            } else {
-                toast.warning(`${successCount}건 저장, ${failCount}건 실패 (중복 등 확인 필요)`);
-            }
-
-            setRowDrafts(prev => {
-                const next = { ...prev };
-                dirtyKeys.forEach(key => {
-                    if (!failedDraftKeys.has(key)) {
-                        delete next[key];
-                    }
+        if (isEditMode && dirtyRowCount > 0) {
+            const canExit = await runListMutation(async () => {
+                const result = await Swal.fire({
+                    title: '저장하지 않은 변경이 있습니다', icon: 'warning',
+                    text: '변경 내용을 저장한 뒤 수정을 종료할까요?',
+                    showDenyButton: true, showCancelButton: true,
+                    confirmButtonText: '저장 후 종료', denyButtonText: '변경 버리기', cancelButtonText: '계속 수정',
                 });
-                return next;
-            });
-            queryCacheRef.current = null;
-            await fetchRows(true);
-            return failCount === 0;
-        } catch (error) {
-            console.error('[DailyReportListV2] Save All Failed (Critical)', error);
-            toast.error('일괄 저장 중 시스템 오류가 발생했습니다.');
-            return false;
-        } finally {
-            setIsMutationLoading(false);
+                if (result.isConfirmed) return saveDraftRows(dirtyRows, null, `${dirtyRowCount}건 저장 완료`);
+                return result.isDenied;
+            }, '일괄 저장에 실패했습니다.');
+            if (!canExit) return;
         }
+        if (isEditMode) {
+            setSelectedRowKeys(new Set()); setIsBulkEditOpen(false); setRowDrafts({}); setActiveEditRowKey(null);
+        }
+        setIsEditMode(previous => !previous);
     };
 
     const isTransferBusy = isQueryLoading
-        || isMutationLoading
+        || isSavingEdits
         || isDownloadingExcel
         || !!queryError
         || sortedRows.length === 0;
 
-    const isCopyDisabled = isTransferBusy || isEditMode || rowSavingKeys.size > 0 || isCopyingImage;
+    const isCopyDisabled = isTransferBusy || isEditMode || isCopyingImage;
     const handleCopyImage = async () => {
         if (isCopyDisabled || copyingImageRef.current || !resultsRef.current) return;
         // Reserve the clipboard during the click, before image rendering awaits (Safari).
@@ -2914,7 +2770,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
 
         setIsDownloadingExcel(true);
         try {
-            const exportRows = sortedRows.map((row) => ({
+            const exportRows = sortedRows.map(({ originalReport: _original, ...row }) => ({
                 ...row,
                 teamName: resolveResponsibleTeamDisplayName({
                     responsibleTeamId: row.responsibleTeamId,
@@ -2995,7 +2851,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
             )}
             <DailyReportListToolbar
                 dateRangeError={dateRangeError}
-                isSaving={isMutationLoading || rowSavingKeys.size > 0}
+                isSaving={isSavingEdits}
                 dateQueryMode={dateQueryMode}
                 startDateInput={startDateInput}
                 endDateInput={endDateInput}
@@ -3037,7 +2893,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                 showSiteDetailColumns={showSiteDetailColumns}
                 selectedRowCount={selectedRowKeys.size}
                 dirtyRowCount={dirtyRowCount}
-                isSearchDisabled={isQueryLoading || isMutationLoading || rowSavingKeys.size > 0}
+                isSearchDisabled={isQueryLoading || isSavingEdits}
                 isTransferBusy={isTransferBusy}
                 isDownloadingExcel={isDownloadingExcel}
                 isCopyingImage={isCopyingImage}
@@ -3080,7 +2936,8 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
             )}
 
             {isEditMode && isBulkEditOpen && (
-                <motion.div variants={queryResultItemVariants} className="bg-white p-3 rounded-xl shadow-sm border border-slate-200 flex flex-wrap gap-3 items-end">
+                <motion.div variants={queryResultItemVariants}>
+                <fieldset aria-label="선택 항목 일괄 수정" disabled={isSavingEdits || isQueryLoading} className="bg-white p-3 rounded-xl shadow-sm border border-slate-200 flex flex-wrap gap-3 items-end">
                     <div className="text-sm font-bold text-slate-700">선택 항목 일괄 수정</div>
 
                     <div className="flex flex-col">
@@ -3151,6 +3008,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                         <input
                             type="text"
                             list="responsible-team-list-v2"
+                            aria-label="일괄 현장소속팀"
                             value={bulkResponsibleTeamName}
                             onChange={(e) => setBulkResponsibleTeamName(e.target.value)}
                             placeholder="(미입력 변경없음)"
@@ -3197,6 +3055,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                         <label className="text-[11px] text-slate-500">공수</label>
                         <input
                             type="number"
+                            aria-label="일괄 공수"
                             value={bulkManDay}
                             onChange={(e) => setBulkManDay(e.target.value)}
                             placeholder="(미입력=변경없음)"
@@ -3219,6 +3078,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                         <label className="text-[11px] text-slate-500">비고</label>
                         <input
                             type="text"
+                            aria-label="일괄 비고"
                             value={bulkWorkContent}
                             onChange={(e) => setBulkWorkContent(e.target.value)}
                             placeholder="(미입력=변경없음)"
@@ -3243,6 +3103,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                     >
                         닫기
                     </button>
+                </fieldset>
                 </motion.div>
             )}
 
@@ -3376,7 +3237,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                                 {isEditMode && (
                                     <th className={`px-2.5 py-2 whitespace-nowrap w-[48px] ${isFixed ? 'sticky left-0 z-40 bg-[#2e75b6] border-r border-[#255e94]' : ''}`}>
                                         <input
-                                                    disabled={isMutationLoading || rowSavingKeys.size > 0}
+                                                    disabled={isSavingEdits}
                                             type="checkbox"
                                             className="w-4 h-4 text-brand-600 bg-gray-100 border-gray-300 rounded focus:ring-brand-500"
                                             checked={isAllSelected}
@@ -3519,7 +3380,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                                         {isEditMode && (
                                             <td className={`px-2.5 py-1.5 text-center ${isFixed ? 'sticky left-0 z-30 bg-inherit border-r border-slate-200' : ''}`}>
                                                 <input
-                                                    disabled={isMutationLoading || rowSavingKeys.size > 0}
+                                                    disabled={isSavingEdits}
                                                     type="checkbox"
                                                     checked={isSelected}
                                                     onChange={() => toggleSelectRow(key)}
@@ -3534,7 +3395,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                                             {isInlineEditing ? (
                                                 <div className="space-y-1">
                                                     <select
-                                                    disabled={isMutationLoading || rowSavingKeys.size > 0}
+                                                    disabled={isSavingEdits}
                                                         value={displayRow.siteId}
                                                         onChange={(e) => {
                                                             const nextSiteId = e.target.value;
@@ -3568,7 +3429,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                                                 <td className="px-2.5 py-1.5">
                                                     {isInlineEditing ? (
                                                         <input
-                                                    disabled={isMutationLoading || rowSavingKeys.size > 0}
+                                                    disabled={isSavingEdits}
                                                             type="text"
                                                             list="company-list-v2"
                                                             value={displaySiteDetail.companyName}
@@ -3585,7 +3446,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                                                 <td className="px-2.5 py-1.5">
                                                     {isInlineEditing ? (
                                                         <input
-                                                    disabled={isMutationLoading || rowSavingKeys.size > 0}
+                                                    disabled={isSavingEdits}
                                                             type="text"
                                                             list="company-list-v2"
                                                             value={displaySiteDetail.constructorCompanyName}
@@ -3602,7 +3463,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                                                 <td className="px-2.5 py-1.5">
                                                     {isInlineEditing ? (
                                                         <input
-                                                    disabled={isMutationLoading || rowSavingKeys.size > 0}
+                                                    disabled={isSavingEdits}
                                                             type="text"
                                                             list="company-list-v2"
                                                             value={displaySiteDetail.partnerName}
@@ -3621,7 +3482,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                                         <td className="px-2.5 py-1.5">
                                             {isInlineEditing ? (
                                                 <select
-                                                    disabled={isMutationLoading || rowSavingKeys.size > 0}
+                                                    disabled={isSavingEdits}
                                                     value={displayRow.siteType}
                                                     onChange={(e) => setRowDraft(row, { siteType: e.target.value })}
                                                     className={`w-full px-1 py-0.5 border rounded text-sm ${isDirty && draft?.siteType !== (row.siteType ?? '') ? 'border-amber-500 bg-amber-50' : 'border-slate-200'}`}
@@ -3638,7 +3499,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                                         <td className="px-2.5 py-1.5">
                                             {isInlineEditing ? (
                                                 <select
-                                                    disabled={isMutationLoading || rowSavingKeys.size > 0}
+                                                    disabled={isSavingEdits}
                                                     value={displayRow.paymentType}
                                                     onChange={(e) => setRowDraft(row, { paymentType: e.target.value })}
                                                     className={`w-full px-1 py-0.5 border rounded text-sm ${isDirty && draft?.paymentType !== (row.paymentType ?? '') ? 'border-amber-500 bg-amber-50' : 'border-slate-200'}`}
@@ -3654,7 +3515,8 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                                         <td className="px-2.5 py-1.5">
                                             {isInlineEditing ? (
                                                 <select
-                                                    disabled={isMutationLoading || rowSavingKeys.size > 0}
+                                                    disabled={isSavingEdits}
+                                                    aria-label="현장소속팀"
                                                     value={resolveResponsibleTeamOptionId({
                                                         responsibleTeamId: displayRow.responsibleTeamId,
                                                         responsibleTeamName: displayRow.responsibleTeamName ?? displayRow.teamName
@@ -3682,7 +3544,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                                             <td className="px-2.5 py-1.5">
                                                 {isInlineEditing ? (
                                                     <select
-                                                    disabled={isMutationLoading || rowSavingKeys.size > 0}
+                                                    disabled={isSavingEdits}
                                                         value={displayRow.siteManagerId ?? ''}
                                                         onChange={(e) => {
                                                             const managerId = e.target.value;
@@ -3711,7 +3573,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                                         <td className="px-2.5 py-1.5">
                                             {isInlineEditing && !isEmptyReport ? (
                                                 <input
-                                                    disabled={isMutationLoading || rowSavingKeys.size > 0}
+                                                    disabled={isSavingEdits}
                                                     type="text"
                                                     aria-label="작업자 이름"
                                                     list="worker-list-v2"
@@ -3730,7 +3592,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                                         <td className="px-2.5 py-1.5">
                                             {isInlineEditing && !isEmptyReport ? (
                                                 <input
-                                                    disabled={isMutationLoading || rowSavingKeys.size > 0}
+                                                    disabled={isSavingEdits}
                                                     type="text"
                                                     aria-label="작업자 소속팀"
                                                     list="worker-team-list-v2"
@@ -3753,7 +3615,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                                         <td className="px-2.5 py-1.5">
                                             {isInlineEditing && !isEmptyReport ? (
                                                 <input
-                                                    disabled={isMutationLoading || rowSavingKeys.size > 0}
+                                                    disabled={isSavingEdits}
                                                     type="text"
                                                     aria-label="급여방식"
                                                     list="daily-report-v2-salary-model-options"
@@ -3770,7 +3632,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                                         <td className="px-2.5 py-1.5 text-right font-sans tabular-nums">
                                             {isInlineEditing && !isEmptyReport ? (
                                                 <input
-                                                    disabled={isMutationLoading || rowSavingKeys.size > 0}
+                                                    disabled={isSavingEdits}
                                                     type="number"
                                                     step="0.1"
                                                     aria-label="공수"
@@ -3787,7 +3649,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                                         <td className="px-2.5 py-1.5 text-right font-sans tabular-nums">
                                             {isInlineEditing && !isEmptyReport ? (
                                                 <input
-                                                    disabled={isMutationLoading || rowSavingKeys.size > 0}
+                                                    disabled={isSavingEdits}
                                                     type="number"
                                                     aria-label="단가"
                                                     value={displayRow.unitPrice}
@@ -3809,7 +3671,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                                         <td className="px-2.5 py-1.5">
                                             {isInlineEditing ? (
                                                 <input
-                                                    disabled={isMutationLoading || rowSavingKeys.size > 0}
+                                                    disabled={isSavingEdits}
                                                     type="text"
                                                     aria-label="작업내용"
                                                     value={displayRow.workContent}
@@ -3827,7 +3689,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                                                         <>
                                                             <button
                                                                 onClick={() => handleSaveRow(row)}
-                                                                disabled={isMutationLoading || rowSavingKeys.size > 0}
+                                                                disabled={isSavingEdits}
                                                                 className="w-7 h-7 flex items-center justify-center bg-indigo-600 text-white rounded hover:bg-indigo-700 disabled:bg-slate-300"
                                                                 title="저장"
                                                             >
@@ -3838,7 +3700,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                                                                     clearRowDraft(key);
                                                                     if (isLightEditMode) setActiveEditRowKey(null);
                                                                 }}
-                                                                disabled={isMutationLoading || rowSavingKeys.size > 0}
+                                                                disabled={isSavingEdits}
                                                                 className="w-7 h-7 flex items-center justify-center bg-slate-200 text-slate-600 rounded hover:bg-slate-300"
                                                                 title="취소"
                                                             >

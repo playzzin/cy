@@ -20,6 +20,7 @@ import { manpowerService, Worker } from '../../services/manpowerService';
 // --- Types ---
 interface SupportWorker {
     reportId: string;
+    workerIndex: number;
     workerId: string;
     workerName: string;
     manDay: number;
@@ -38,22 +39,14 @@ interface TeamColumn {
 }
 
 // --- Draggable Worker Card ---
-const WorkerCard: React.FC<{ worker: SupportWorker; isOverlay?: boolean }> = ({ worker, isOverlay }) => {
-    const uniqueId = `${worker.reportId}_${worker.workerId}`;
-    const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
-        id: uniqueId,
-        data: { worker }
-    });
+const workerCardId = (worker: SupportWorker) => `${worker.reportId}:${worker.workerIndex}`;
 
+const WorkerCard: React.FC<{ worker: SupportWorker; isOverlay?: boolean }> = ({ worker, isOverlay }) => {
     return (
         <div
-            ref={setNodeRef}
-            {...listeners}
-            {...attributes}
             className={`
                 p-3 rounded-lg border shadow-sm mb-2 cursor-grab flex justify-between items-center
                 ${isOverlay ? 'bg-blue-50 border-blue-500 shadow-xl scale-105 z-50' : 'bg-white border-slate-200 hover:border-blue-300'}
-                ${isDragging ? 'opacity-50' : 'opacity-100'}
             `}
         >
             <div>
@@ -69,6 +62,19 @@ const WorkerCard: React.FC<{ worker: SupportWorker; isOverlay?: boolean }> = ({ 
             <div className="bg-slate-100 px-2 py-1 rounded text-sm font-bold text-slate-600">
                 {worker.manDay}공수
             </div>
+        </div>
+    );
+};
+
+const DraggableWorkerCard: React.FC<{ worker: SupportWorker }> = ({ worker }) => {
+    const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+        id: workerCardId(worker),
+        data: { worker }
+    });
+
+    return (
+        <div ref={setNodeRef} {...listeners} {...attributes} className={isDragging ? 'opacity-50' : undefined}>
+            <WorkerCard worker={worker} />
         </div>
     );
 };
@@ -109,7 +115,7 @@ const TeamColumnPanel: React.FC<{ column: TeamColumn; isSource?: boolean }> = ({
                     </div>
                 ) : (
                     column.workers.map(w => (
-                        <WorkerCard key={`${w.reportId}_${w.workerId}`} worker={w} />
+                        <DraggableWorkerCard key={workerCardId(w)} worker={w} />
                     ))
                 )}
             </div>
@@ -124,7 +130,7 @@ const SupportAssignmentPage: React.FC = () => {
     const [teams, setTeams] = useState<Team[]>([]);
     const [reports, setReports] = useState<DailyReport[]>([]);
     const [workers, setWorkers] = useState<Worker[]>([]);
-    const [activeId, setActiveId] = useState<string | null>(null);
+    const [activeWorker, setActiveWorker] = useState<SupportWorker | null>(null);
     const [loading, setLoading] = useState(false);
 
     // Derived State
@@ -161,7 +167,7 @@ const SupportAssignmentPage: React.FC = () => {
         }
     };
 
-    const fetchDailyData = async () => {
+    const fetchDailyData = async (afterMove = false) => {
         setLoading(true);
         try {
             // Fetch reports for the date
@@ -174,6 +180,12 @@ const SupportAssignmentPage: React.FC = () => {
             processColumns(dailyReports, myTeamId);
         } catch (error) {
             console.error("Failed to fetch daily data", error);
+            setReports([]);
+            setSourceColumn(null);
+            setTargetColumns([]);
+            alert(afterMove
+                ? '이동은 완료됐지만 일보를 다시 불러오지 못했습니다. 새로고침해 결과를 확인해 주세요.'
+                : '일보를 불러오지 못했습니다. 새로고침해 주세요.');
         } finally {
             setLoading(false);
         }
@@ -200,7 +212,7 @@ const SupportAssignmentPage: React.FC = () => {
                 teamManDayMap.set(teamId, 0);
             }
 
-            report.workers.forEach(worker => {
+            report.workers.forEach((worker, workerIndex) => {
                 const originalWorker = workers.find(w => w.id === worker.workerId);
                 const originalTeamId = originalWorker?.teamId || 'unknown';
                 const originalTeam = teams.find(t => t.id === originalTeamId);
@@ -208,6 +220,7 @@ const SupportAssignmentPage: React.FC = () => {
 
                 const supportWorker: SupportWorker = {
                     reportId: report.id!,
+                    workerIndex,
                     workerId: worker.workerId,
                     workerName: worker.name,
                     manDay: worker.manDay,
@@ -244,58 +257,61 @@ const SupportAssignmentPage: React.FC = () => {
     };
 
     const handleDragStart = (event: DragStartEvent) => {
-        setActiveId(event.active.id as string);
+        setActiveWorker(event.active.data.current?.worker ?? null);
     };
 
     const handleDragEnd = async (event: DragEndEvent) => {
         const { active, over } = event;
-        if (!over) return;
-
-        const worker = active.data.current?.worker as SupportWorker;
-        const targetTeamId = over.id as string;
-
-        if (worker.currentTeamId === targetTeamId) return;
+        setActiveWorker(null);
+        const worker = active.data.current?.worker as SupportWorker | undefined;
+        if (loading || !over || !worker || worker.currentTeamId === over.id) return;
 
         const sourceReport = reports.find(r => r.id === worker.reportId);
-        const targetReport = reports.find(r => r.teamId === targetTeamId && r.date === date);
-
-        if (!sourceReport) return;
-
-        if (!targetReport) {
-            alert("해당 팀의 금일 일보가 존재하지 않아 이동할 수 없습니다. 먼저 일보를 생성해주세요.");
+        const row = sourceReport?.workers[worker.workerIndex];
+        if (!sourceReport?.id || sourceReport.date !== date || sourceReport.teamId !== worker.currentTeamId ||
+            !row || row.workerId !== worker.workerId) {
+            alert('이동할 작업자의 일보 원본을 다시 확인해 주세요.');
+            return;
+        }
+        if (!row.workerId?.trim() || row.role === '팀' || row.workerId.startsWith('unknown_support_')) {
+            alert('팀 단위 배정이나 개인 ID가 없는 행은 작업자로 이동할 수 없습니다.');
             return;
         }
 
-        if (window.confirm(`${worker.workerName} 님을 ${worker.currentTeamName}에서 ${targetReport.teamName}(으)로 이동하시겠습니까?`)) {
-            try {
-                // 1. Remove from source report
-                await dailyReportService.removeWorkerFromReport(sourceReport.id!, worker.workerId);
+        const targets = reports.filter(r => r.teamId === over.id && r.date === date);
+        if (targets.length === 0) {
+            alert('선택한 날짜에 해당 팀의 일보가 없습니다. 먼저 일보를 생성해 주세요.');
+            return;
+        }
+        if (targets.length > 1) {
+            alert('해당 팀의 일보가 여러 건입니다. 이동할 현장의 일보 원본을 확인해 주세요.');
+            return;
+        }
+        const [targetReport] = targets;
+        if (!targetReport.id || sourceReport.id === targetReport.id) {
+            alert('이동할 팀의 일보 원본을 다시 확인해 주세요.');
+            return;
+        }
+        if (targetReport.workers.some(w => w.workerId === worker.workerId)) {
+            alert('대상 일보에 같은 작업자가 이미 있습니다. 두 일보의 원본과 공수를 확인해 주세요.');
+            return;
+        }
 
-                // 2. Add to target report
-                const workerDetails = sourceReport.workers.find(w => w.workerId === worker.workerId);
-                if (workerDetails) {
-                    await dailyReportService.addWorkerToReport(
-                        targetReport.date,
-                        targetReport.teamId,
-                        targetReport.teamName || '',
-                        targetReport.siteId,
-                        targetReport.siteName || '',
-                        workerDetails
-                    );
-                }
+        const from = `${worker.currentTeamName || sourceReport.teamId} (${sourceReport.siteName || sourceReport.siteId})`;
+        const to = `${targetReport.teamName || targetReport.teamId} (${targetReport.siteName || targetReport.siteId})`;
+        if (!window.confirm(`${worker.workerName} 님의 ${worker.manDay}공수를 이동하시겠습니까?\n${from} → ${to}`)) return;
 
-                fetchDailyData();
-
-            } catch (error) {
-                console.error("Failed to move worker", error);
-                alert("이동 중 오류가 발생했습니다.");
-            }
+        setLoading(true);
+        try {
+            await dailyReportService.moveWorkerBetweenReports(sourceReport, targetReport, worker.workerId, worker.workerIndex);
+            await fetchDailyData(true);
+        } catch (error) {
+            console.error('Failed to move worker', error);
+            alert('이동 결과를 확인할 수 없습니다. 두 일보의 원본을 다시 확인해 주세요.');
+        } finally {
+            setLoading(false);
         }
     };
-
-    const activeWorker = activeId
-        ? (sourceColumn?.workers.find(w => w.reportId === activeId) || targetColumns.flatMap(c => c.workers).find(w => w.reportId === activeId))
-        : null;
 
     return (
         <div className="p-6 h-full flex flex-col max-w-[1800px] mx-auto">
@@ -314,6 +330,7 @@ const SupportAssignmentPage: React.FC = () => {
                         <FontAwesomeIcon icon={faCalendarAlt} className="text-slate-400" />
                         <input
                             type="date"
+                            disabled={loading}
                             value={date}
                             onChange={(e) => setDate(e.target.value)}
                             className="border-none focus:ring-0 text-sm text-slate-700"
@@ -323,6 +340,7 @@ const SupportAssignmentPage: React.FC = () => {
                         <FontAwesomeIcon icon={faUsers} className="text-slate-400" />
                         <select
                             value={myTeamId}
+                            disabled={loading}
                             onChange={(e) => setMyTeamId(e.target.value)}
                             className="border-none focus:ring-0 text-sm text-slate-700 min-w-[150px]"
                         >
@@ -339,6 +357,7 @@ const SupportAssignmentPage: React.FC = () => {
                 collisionDetection={closestCenter}
                 onDragStart={handleDragStart}
                 onDragEnd={handleDragEnd}
+                onDragCancel={() => setActiveWorker(null)}
             >
                 <div className="flex gap-8 flex-1 min-h-0 overflow-x-auto pb-4">
                     {/* Source Column (My Team) */}

@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { formatPayrollDeduction } from '../utils/formatPayrollDeduction';
 
 export interface SimplePayrollClosingRow {
     id: string;
@@ -32,6 +33,7 @@ interface SimplePayrollClosingTableProps {
 }
 
 const formatWon = (value: number): string => `${Math.round(value || 0).toLocaleString('ko-KR')}원`;
+const formatDeductionWon = (value: number): string => `${formatPayrollDeduction(Math.round(value || 0))}원`;
 
 /**
  * A read-only payroll closing overview.
@@ -127,8 +129,8 @@ export const SimplePayrollClosingTable: React.FC<SimplePayrollClosingTableProps>
                 <SummaryCard label="대상자" value={`${rows.length}명`} />
                 <SummaryCard label="총공수" value={summary.totalManDay.toLocaleString('ko-KR')} />
                 <SummaryCard label="총급여" value={formatWon(summary.grossAmount)} />
-                <SummaryCard label="개인공제" value={`-${formatWon(summary.personalDeduction)}`} tone="amber" />
-                <SummaryCard label="세금·보험" value={`-${formatWon(summary.taxDeduction)}`} tone="rose" />
+                <SummaryCard label="개인공제" value={formatDeductionWon(summary.personalDeduction)} tone="amber" />
+                <SummaryCard label="세금·보험" value={formatDeductionWon(summary.taxDeduction)} tone="rose" />
                 <SummaryCard label="실지급액" value={formatWon(summary.netAmount)} tone="emerald" />
             </div>
 
@@ -171,10 +173,10 @@ export const SimplePayrollClosingTable: React.FC<SimplePayrollClosingTableProps>
                                         {formatWon(row.grossAmount)}
                                     </td>
                                     <td className="border-b border-slate-100 px-3 py-2.5 text-right tabular-nums text-amber-700">
-                                        -{formatWon(row.personalDeduction)}
+                                        {formatDeductionWon(row.personalDeduction)}
                                     </td>
                                     <td className="border-b border-slate-100 px-3 py-2.5 text-right tabular-nums text-rose-700">
-                                        -{formatWon(row.taxDeduction)}
+                                        {formatDeductionWon(row.taxDeduction)}
                                     </td>
                                     <td className={`border-b border-slate-100 px-3 py-2.5 text-right font-bold tabular-nums ${row.netAmount < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
                                         {formatWon(row.netAmount)}

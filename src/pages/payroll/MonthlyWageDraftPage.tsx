@@ -15,7 +15,9 @@ import { buildPayrollTransferDetail } from '../../features/bank-transfer/payroll
 import { storeTransferHandoff } from '../../features/bank-transfer/transferHandoff';
 import type { TransferLoadResult } from '../../features/bank-transfer/types';
 import { PayrollReviewCenter } from './components/PayrollReviewCenter';
-import { reviewPayroll, reviewTransferTotals, type PayrollReviewRow } from './utils/payrollReview';
+import { matchesSavedPayrollRecipients, reviewPayroll, reviewTransferTotals, savedNetDisagrees, splitTransferMatchesNet, type PayrollReviewRow } from './utils/payrollReview';
+import { formatPayrollDeduction } from './utils/formatPayrollDeduction';
+import { payrollTeamScope } from './utils/payrollAttendance';
 import { validatePayrollAccount } from './utils/payrollAccountValidation';
 import { resolveKBSalaryFilterFromPaymentId } from './utils/kbTransferExport';
 import { isFinalizedMonthlyPayrollRun, monthlyPayrollSettlementService, type MonthlyPayrollSavedManualInput, type MonthlyPayrollSettlement, type MonthlyPayrollSettlementSaveInput, type MonthlyPayrollRunStatus, type PayrollAllocationChange } from '../../services/monthlyPayrollSettlementService';
@@ -43,12 +45,12 @@ import { makePayrollCalculationOptionsSignature, resolveSavedPayrollCalculationO
 import { filterPayslipRowsBySalaryModel, resolvePayslipCalculationPolicy, resolvePayslipSalaryModel, type PayslipSalaryModelFilter } from './utils/payslipSalaryModel';
 import { normalizePayrollBankKey, resolvePayrollBankCode } from './utils/payrollBankCode';
 import { usePayrollData } from './hooks/usePayrollData';
-import { PaymentData, MonthlyAdvanceLedgerRow, MonthlyAdvanceLedgerWorkEntry, LedgerManualInput, DeductionBreakdown, WorkerWorkEntry, DeductionLine, LedgerUtilityInputLike, InsuranceAppliedSiteSummary, WithholdingAppliedSiteSummary, BusinessIncomeAppliedSiteSummary } from './types/payroll';
+import { PaymentData, MonthlyAdvanceLedgerRow, MonthlyAdvanceLedgerWorkEntry, LedgerManualInput, DeductionBreakdown, WorkerWorkEntry, DeductionLine, InsuranceAppliedSiteSummary, WithholdingAppliedSiteSummary, BusinessIncomeAppliedSiteSummary } from './types/payroll';
 import { resolveInitialLedgerManualInput } from './utils/advanceLedgerInput';
 import { BANK_CODES, WITHHOLDING_MAX_MAN_DAY } from './constants/payroll.constants';
 import { ActionButton, ActionCluster, FieldCard, FieldLabel, MonthButton, MonthGrid, QuickRangeButton, QuickRangeGroup, SearchField, SegmentedButton, SegmentedGroup, SelectField, ToggleChipButton, ToggleChipGroup, ToolbarBadge, ToolbarCard, ToolbarCardBody, ToolbarCardDescription, ToolbarCardHeader, ToolbarCardTitle, ToolbarContainer, ToolbarGrid, ToolbarInline, ToolbarLead, ToolbarLeadMeta, ToolbarSectionDivider, YearButton, YearNavigator, YearText } from './MonthlyWageStyles';
-import { CUSTOM_PAYSLIP_CONTRACTOR_VALUE, DEFAULT_PAYSLIP_CONTRACTOR_NAME, DEFAULT_PAYSLIP_CONTRACTOR_OPTIONS, buildAdvanceLabelSet, buildDailyFeeDeductionLines, buildDeductionBreakdownFromRecords, buildDeductionLabelMapFromConfig, buildStandardDeductionLabelMap, buildUtilityDeductionLines, buildVisibleUtilityDeductionLines, buildWorkEntriesForLedgerRow, createEmptyDeductionBreakdown, ensureAdvanceLinesInBreakdown, extractLedgerTaxAmountsFromItem, floorWon, getTaxLinesForItem, isAppliedUtilityOrFeeLabel, isBusinessSectionTaxLabel, isInsuranceSectionTaxLabel, isWithholdingSectionTaxLabel, mergeDeductionBreakdownWithLines, normalizeLineLabel, rebuildDeductionBreakdown, resolveTaxLineRateText, resolveWithholdingDetailText, stripTemporaryDeductionLines, stripTemporaryTaxLines, sumBusinessSectionTax, sumInsuranceSectionTax, sumWithholdingSectionTax, toNumber } from './MonthlyWageModel';
-import type { KBExcludedTransferRow, KBPreviewSnapshot, KBPreviewSourceRow, KBTransferRow } from './MonthlyWageModel';
+import { CUSTOM_PAYSLIP_CONTRACTOR_VALUE, DEFAULT_PAYSLIP_CONTRACTOR_NAME, DEFAULT_PAYSLIP_CONTRACTOR_OPTIONS, buildAdvanceLabelSet, buildDailyFeeDeductionLines, buildDeductionBreakdownFromRecords, buildDeductionLabelMapFromConfig, buildStandardDeductionLabelMap, buildUtilityDeductionLines, buildWorkEntriesForLedgerRow, createEmptyDeductionBreakdown, applyLedgerDeductions, extractLedgerTaxAmountsFromItem, floorWon, getTaxLinesForItem, isBusinessSectionTaxLabel, isInsuranceSectionTaxLabel, isWithholdingSectionTaxLabel, mergeDeductionBreakdownWithLines, normalizeLineLabel, rebuildDeductionBreakdown, resolveTaxLineRateText, resolveWithholdingDetailText, stripTemporaryDeductionLines, stripTemporaryTaxLines, sumBusinessSectionTax, sumInsuranceSectionTax, sumWithholdingSectionTax, toNumber } from './MonthlyWageModel';
+import { payrollClosingAmounts, type KBExcludedTransferRow, type KBPreviewSnapshot, type KBPreviewSourceRow, type KBTransferRow } from './MonthlyWageModel';
 export * from './MonthlyWageStyles';
 export * from './MonthlyWageModel';
 
@@ -734,18 +736,27 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
     // 확정/지급완료된 월·팀은 원천자료가 이후 변경되어도 당시 저장한
     // 급여 행을 사용한다. 기존 상세 화면과 출력 기능은 같은 목록을 보므로
     // 화면마다 다른 급여가 보이는 문제도 막을 수 있다.
+    const allowedTeamIdsForWorkerFilter = useMemo(
+        () => payrollTeamScope(allTeams, resolveCanonicalTeamId, selectedTeamId),
+        [allTeams, resolveCanonicalTeamId, selectedTeamId]
+    );
+    const payrollScopeKey = useCallback((month: string, teamId: string) =>
+        `${month}__${resolveCanonicalTeamId(teamId) || teamId}`, [resolveCanonicalTeamId]);
+    const finalizedPayrollSettlements = useMemo(() => savedPayrollSettlements.filter(settlement =>
+        monthRangeSet.has(settlement.yearMonth) && isFinalizedMonthlyPayrollRun(settlement.runStatus)
+    ), [monthRangeSet, savedPayrollSettlements]);
+    const finalizedScopeKeys = useMemo(() => new Set(finalizedPayrollSettlements.map(settlement =>
+        payrollScopeKey(settlement.yearMonth, settlement.teamId)
+    )), [finalizedPayrollSettlements, payrollScopeKey]);
     const finalizedSnapshotByPaymentId = useMemo(() => {
         const snapshots = new Map<string, {
             payment: PaymentData;
             row: MonthlyPayrollSettlement['rows'][number];
             settlementId: string;
+            paid: boolean;
         }>();
 
-        savedPayrollSettlements
-            .filter((settlement) => (
-                monthRangeSet.has(settlement.yearMonth)
-                && isFinalizedMonthlyPayrollRun(settlement.runStatus)
-            ))
+        finalizedPayrollSettlements
             .forEach((settlement) => {
                 settlement.rows.forEach((row) => {
                     const snapshot = row.paymentSnapshot as PaymentData | undefined;
@@ -755,48 +766,37 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
                         payment: snapshot,
                         row,
                         settlementId: settlement.id || '',
+                        paid: settlement.runStatus === 'paid',
                     });
                 });
             });
 
         return snapshots;
-    }, [monthRangeSet, savedPayrollSettlements]);
+    }, [finalizedPayrollSettlements]);
 
-    const filteredPaymentData = useMemo(() => {
-        const applyFinalizedSnapshot = (
-            source: PaymentData | undefined,
-            finalized: NonNullable<typeof finalizedSnapshotByPaymentId extends Map<string, infer T> ? T : never>
-        ): PaymentData => ({
-            ...(source ?? finalized.payment),
-            ...finalized.payment,
-            totalDeduction: toNumber(finalized.row.totalDeduction ?? finalized.payment.totalDeduction),
-            totalAmount: toNumber(finalized.row.netAmount ?? finalized.payment.totalAmount),
-            deductionBreakdown: finalized.payment.deductionBreakdown ?? source?.deductionBreakdown ?? createEmptyDeductionBreakdown(),
-            taxBreakdown: finalized.payment.taxBreakdown ?? source?.taxBreakdown ?? createEmptyDeductionBreakdown(),
-        });
+    const payrollRowsForCalculation = useMemo(() => {
+        // A confirmed team-month is a complete roster. A changed pay type or a newly
+        // reported worker must not create a second, live transfer next to that roster.
+        const rows = filteredPaymentSourceData.filter(source =>
+            !finalizedScopeKeys.has(payrollScopeKey(source.month, source.teamId))
+        );
 
-        const sourceIds = new Set(filteredPaymentSourceData.map((item) => item.id));
-        const rows = filteredPaymentSourceData.map((source) => {
-            const finalized = finalizedSnapshotByPaymentId.get(source.id);
-            return finalized ? applyFinalizedSnapshot(source, finalized) : source;
-        });
-
-        const workerSearch = workerSearchText.trim().toLowerCase();
-        finalizedSnapshotByPaymentId.forEach((finalized, paymentId) => {
-            if (sourceIds.has(paymentId)) return;
+        finalizedSnapshotByPaymentId.forEach((finalized) => {
             const payment = finalized.payment;
-            if (selectedTeamId && payment.teamId !== selectedTeamId) return;
-            if (filterMode !== 'worker') {
-                rows.push(applyFinalizedSnapshot(undefined, finalized));
-                return;
-            }
-            if (selectedWorkerId) {
-                if (payment.workerId === selectedWorkerId) rows.push(applyFinalizedSnapshot(undefined, finalized));
-                return;
-            }
-            if (!workerSearch || payment.workerName.toLowerCase().includes(workerSearch)) {
-                rows.push(applyFinalizedSnapshot(undefined, finalized));
-            }
+            if (allowedTeamIdsForWorkerFilter && !allowedTeamIdsForWorkerFilter.has(resolveCanonicalTeamId(payment.teamId))) return;
+            if (filterMode === 'worker' && (selectedWorkerId
+                ? payment.workerId !== selectedWorkerId
+                : !filterRowsByWorkerName([payment], workerSearchText).length)) return;
+            const saved = finalized.row;
+            rows.push({
+                ...payment,
+                totalDeduction: toNumber(saved.totalDeduction ?? payment.totalDeduction),
+                totalAmount: toNumber(saved.netAmount ?? payment.totalAmount),
+                invoiceNetAmount: toNumber(saved.invoiceNetAmount ?? payment.invoiceNetAmount),
+                laborNetAmount: toNumber(saved.laborNetAmount ?? payment.laborNetAmount),
+                deductionBreakdown: payment.deductionBreakdown ?? createEmptyDeductionBreakdown(),
+                taxBreakdown: payment.taxBreakdown ?? createEmptyDeductionBreakdown(),
+            });
         });
 
         return rows.sort((a, b) => (
@@ -809,22 +809,13 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
         filterMode,
         filteredPaymentSourceData,
         finalizedSnapshotByPaymentId,
-        selectedTeamId,
+        finalizedScopeKeys,
+        payrollScopeKey,
+        allowedTeamIdsForWorkerFilter,
+        resolveCanonicalTeamId,
         selectedWorkerId,
         workerSearchText,
     ]);
-
-    const payslipPaymentData = useMemo(
-        () => filterPayslipRowsBySalaryModel(filteredPaymentData, payslipSalaryModelFilter),
-        [filteredPaymentData, payslipSalaryModelFilter]
-    );
-
-    const kbSourcePaymentData = useMemo(() => {
-        return filterKBPaymentRows(filteredPaymentData, {
-            pageViewMode: pageViewMode === 'ledger' ? 'ledger' : 'standard',
-            ledgerSalaryModelFilter,
-        });
-    }, [filteredPaymentData, ledgerSalaryModelFilter, pageViewMode]);
 
     const matchesSalaryModelFilter = useCallback((row: MonthlyAdvanceLedgerRow): boolean => {
         if (ledgerSalaryModelFilter === 'all') return true;
@@ -833,16 +824,16 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
         return filter === ledgerSalaryModelFilter;
     }, [ledgerSalaryModelFilter]);
     const filteredLedgerRows = useMemo<MonthlyAdvanceLedgerRow[]>(() => {
-        const sourceRows = new Map(ledgerRowsData.map(row => [row.rowKey, row]));
-        const visiblePaymentIds = new Set(filteredPaymentData.map(item => item.id));
+        const visiblePaymentIds = new Set(payrollRowsForCalculation.map(item => item.id));
+        const sourceRows = new Map(ledgerRowsData.filter(row =>
+            visiblePaymentIds.has(row.id) && !finalizedSnapshotByPaymentId.has(row.id)
+        ).map(row => [row.rowKey, row]));
         finalizedSnapshotByPaymentId.forEach(({ payment, row: saved }, paymentId) => {
             if (!visiblePaymentIds.has(paymentId)) return;
             const rowKey = saved.rowKey || paymentId;
-            const source = sourceRows.get(rowKey);
             const corporateNet = toNumber(saved.invoiceNetAmount ?? payment.invoiceNetAmount);
-            const netAmount = toNumber(saved.netAmount ?? payment.totalAmount);
+            const personalNet = toNumber(saved.laborNetAmount ?? payment.laborNetAmount);
             sourceRows.set(rowKey, {
-                ...source,
                 rowKey, id: paymentId, month: payment.month, date: payment.month, type: '월급',
                 teamId: payment.teamId, teamName: payment.teamName,
                 workerId: payment.workerId, workerName: payment.workerName,
@@ -852,7 +843,7 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
                 invoiceGrossAmount: payment.invoiceGrossAmount, laborGrossAmount: payment.laborGrossAmount,
                 amount: payment.grossAmount, workEntries: payment.workEntries,
                 manual: saved.manualInput as LedgerManualInput | undefined,
-                finalizedAmounts: { corporateNet, personalNet: netAmount - corporateNet },
+                finalizedAmounts: { corporateNet, personalNet },
             });
         });
         const allRows = Array.from(sourceRows.values());
@@ -862,30 +853,30 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
             return rows.filter((item) => item.workerId === selectedWorkerId);
         }
         return filterRowsByWorkerName(rows, workerSearchText);
-    }, [filterMode, filteredPaymentData, finalizedSnapshotByPaymentId, ledgerRowsData, matchesSalaryModelFilter, transferPickerMode, selectedWorkerId, workerSearchText]);
+    }, [filterMode, payrollRowsForCalculation, finalizedSnapshotByPaymentId, ledgerRowsData, matchesSalaryModelFilter, transferPickerMode, selectedWorkerId, workerSearchText]);
     const visibleLedgerRowKeys = useMemo(() => ledgerSalaryModelFilter === 'all' ? undefined
         : new Set(filteredLedgerRows.filter(matchesSalaryModelFilter).map(row => row.rowKey)),
     [filteredLedgerRows, ledgerSalaryModelFilter, matchesSalaryModelFilter]);
 
     const paymentDataByLedgerKey = useMemo(() => {
         const map = new Map<string, PaymentData>();
-        filteredPaymentData.forEach((item) => {
+        payrollRowsForCalculation.forEach((item) => {
             const salaryModel = item.id.endsWith('__일급제') ? '일급제' : item.id.endsWith('__용역팀') ? '용역팀' : '월급제';
             map.set(`${item.month}__${item.workerId}__${item.teamId}__${salaryModel}`, item);
         });
         return map;
-    }, [filteredPaymentData]);
+    }, [payrollRowsForCalculation]);
 
     const paymentDataByWorkerMonthKey = useMemo(() => {
         const map = new Map<string, PaymentData[]>();
-        filteredPaymentData.forEach((item) => {
+        payrollRowsForCalculation.forEach((item) => {
             const key = `${item.month}__${item.workerId}`;
             const prev = map.get(key) ?? [];
             prev.push(item);
             map.set(key, prev);
         });
         return map;
-    }, [filteredPaymentData]);
+    }, [payrollRowsForCalculation]);
 
     const ledgerRows = useMemo<MonthlyAdvanceLedgerRow[]>(
         () =>
@@ -1042,182 +1033,39 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
         }
     }, [ledgerRows]);
 
-    const utilityInputByPaymentRowKey = useMemo(() => {
-        const map = new Map<string, LedgerUtilityInputLike>();
-        const paymentRows = basePaymentData.length > 0 ? basePaymentData : paymentData;
-
-        const upsertUtilityInput = (paymentRowKey: string, input: LedgerUtilityInputLike) => {
-            const existing = map.get(paymentRowKey);
-            if (!existing) {
-                map.set(paymentRowKey, input);
-                return;
-            }
-
-            const mergeSide = (side: 'invoice' | 'labor') => {
-                const prevSide = existing[side];
-                const nextSide = input[side];
-                return {
-                    ...prevSide,
-                    ...nextSide,
-                    lodging: toNumber(prevSide?.lodging) + toNumber(nextSide?.lodging),
-                    electricity: toNumber(prevSide?.electricity) + toNumber(nextSide?.electricity),
-                    gas: toNumber(prevSide?.gas) + toNumber(nextSide?.gas),
-                    water: toNumber(prevSide?.water) + toNumber(nextSide?.water),
-                    internet: toNumber(prevSide?.internet) + toNumber(nextSide?.internet),
-                    management: toNumber(prevSide?.management) + toNumber(nextSide?.management),
-                    fine: toNumber(prevSide?.fine) + toNumber(nextSide?.fine),
-                    other: toNumber(prevSide?.other) + toNumber(nextSide?.other),
-                };
-            };
-
-            map.set(paymentRowKey, {
-                ...existing,
-                ...input,
-                invoice: mergeSide('invoice'),
-                labor: mergeSide('labor'),
-            });
-        };
-
-        Object.entries(ledgerInputs).forEach(([ledgerRowKey, manual]) => {
-            const salaryModel = ledgerRowKey.endsWith('__일급제') ? '일급제' : ledgerRowKey.endsWith('__용역팀') ? '용역팀' : (ledgerRowKey.endsWith('__월급제') ? '월급제' : '');
-            if (!salaryModel) return;
-
-            const input = manual as LedgerUtilityInputLike;
-            const parts = ledgerRowKey.split('__');
-            if (parts.length < 4) return;
-            const [month, workerId, teamId] = parts;
-
-            const directPaymentKey = `${month}__${workerId}__${teamId}__${salaryModel}`;
-            if (paymentRows.some((item) => item.id === directPaymentKey)) {
-                upsertUtilityInput(directPaymentKey, input);
-                return;
-            }
-
-            const candidates = paymentRows.filter((item) => item.month === month && item.workerId === workerId && item.id.endsWith(`__${salaryModel}`));
-            if (candidates.length === 0) return;
-
-            const ledgerRow = ledgerRowsData.find((row) => row.rowKey === ledgerRowKey);
-            if (ledgerRow) {
-                const normalizedLedgerTeam = normalizeTeamName(ledgerRow.teamName);
-                const matched = candidates.find((candidate) => normalizeTeamName(candidate.teamName) === normalizedLedgerTeam);
-                if (matched) {
-                    upsertUtilityInput(matched.id, input);
-                    return;
-                }
-            }
-
-            if (candidates.length === 1) {
-                upsertUtilityInput(candidates[0].id, input);
-            }
-        });
-
-        return map;
-    }, [basePaymentData, ledgerInputs, ledgerRowsData, normalizeTeamName, paymentData]);
-
-    const utilityInputByWorkerMonthSingle = useMemo(() => {
-        const grouped = new Map<string, LedgerUtilityInputLike[]>();
-
-        Object.entries(ledgerInputs).forEach(([ledgerRowKey, manual]) => {
-            const salaryModel = ledgerRowKey.endsWith('__일급제') ? '일급제' : ledgerRowKey.endsWith('__용역팀') ? '용역팀' : (ledgerRowKey.endsWith('__월급제') ? '월급제' : '');
-            if (!salaryModel) return;
-            const parts = ledgerRowKey.split('__');
-            if (parts.length < 4) return;
-            const [month, workerId] = parts;
-            const key = `${month}__${workerId}__${salaryModel}`;
-            const list = grouped.get(key) ?? [];
-            list.push(manual as LedgerUtilityInputLike);
-            grouped.set(key, list);
-        });
-
-        const singleMap = new Map<string, LedgerUtilityInputLike>();
-        grouped.forEach((list, key) => {
-            if (list.length === 1) {
-                singleMap.set(key, list[0]);
-            }
-        });
-
-        return singleMap;
-    }, [ledgerInputs]);
-
-    const mergeUtilityInput = useCallback((left: LedgerUtilityInputLike, right: LedgerUtilityInputLike): LedgerUtilityInputLike => {
-        const mergeSide = (side: 'invoice' | 'labor') => ({
-            ...left[side],
-            ...right[side],
-            lodging: toNumber(left[side]?.lodging) + toNumber(right[side]?.lodging),
-            electricity: toNumber(left[side]?.electricity) + toNumber(right[side]?.electricity),
-            gas: toNumber(left[side]?.gas) + toNumber(right[side]?.gas),
-            water: toNumber(left[side]?.water) + toNumber(right[side]?.water),
-            internet: toNumber(left[side]?.internet) + toNumber(right[side]?.internet),
-            management: toNumber(left[side]?.management) + toNumber(right[side]?.management),
-            fine: toNumber(left[side]?.fine) + toNumber(right[side]?.fine),
-            other: toNumber(left[side]?.other) + toNumber(right[side]?.other),
-        });
-
+    // The hook creates matching payment and ledger keys for each month, worker,
+    // team and pay type. Reusing another row's only input could deduct it twice.
+    const filteredPaymentData = useMemo(() => payrollRowsForCalculation.map(item => {
+        if (finalizedSnapshotByPaymentId.has(item.id)) return item;
+        const manual = ledgerInputs[item.id] ?? initialLedgerInputs[item.id];
+        const deductionBreakdown = applyLedgerDeductions(item.deductionBreakdown, manual, payrollConfig);
+        const totalDeduction = deductionBreakdown.total + toNumber(item.taxBreakdown?.total);
+        const totalAmount = item.grossAmount - totalDeduction;
+        const computed = ledgerComputedAmountByRowKey.get(item.id);
+        const splitBase = item.invoiceNetAmount + item.laborNetAmount;
+        const invoiceNetAmount = computed?.corporateNet ?? (splitBase > 0
+            ? Math.round(totalAmount * (item.invoiceNetAmount / splitBase)) : item.invoiceNetAmount);
         return {
-            ...left,
-            ...right,
-            invoice: mergeSide('invoice'),
-            labor: mergeSide('labor'),
+            ...item,
+            deductionBreakdown,
+            totalDeduction,
+            totalAmount,
+            invoiceNetAmount,
+            laborNetAmount: computed?.personalNet ?? totalAmount - invoiceNetAmount,
         };
-    }, []);
+    }), [payrollRowsForCalculation, finalizedSnapshotByPaymentId, ledgerInputs, initialLedgerInputs, payrollConfig, ledgerComputedAmountByRowKey]);
 
-    const resolveUtilityInputForPaymentItem = useCallback((item: PaymentData): LedgerUtilityInputLike | undefined => {
-        const itemSalaryModel = item.id.endsWith('__일급제') ? '일급제' : item.id.endsWith('__용역팀') ? '용역팀' : '월급제';
-        const itemRowKey = item.id;
-        const direct = itemRowKey ? (ledgerInputsRef.current[itemRowKey] as LedgerUtilityInputLike | undefined) : undefined;
-        const mapped = itemRowKey ? utilityInputByPaymentRowKeyRef.current.get(itemRowKey) : undefined;
+    const payslipPaymentData = useMemo(
+        () => filterPayslipRowsBySalaryModel(filteredPaymentData, payslipSalaryModelFilter),
+        [filteredPaymentData, payslipSalaryModelFilter]
+    );
 
-        // 동일 행의 direct 입력이 있으면 우선 사용 (mapped와 합치면 2배 합산이 발생할 수 있음)
-        if (direct) return direct;
-        if (mapped) return mapped;
-
-        const itemTeamNormalized = normalizeTeamNameRef.current(item.teamName);
-        const monthWorkerKey = `${item.month}__${item.workerId}__${itemSalaryModel}`;
-        const singleFallback = utilityInputByWorkerMonthSingleRef.current.get(monthWorkerKey);
-
-        const monthWorkerEntries = Object.entries(ledgerInputsRef.current)
-            .filter(([ledgerRowKey]) => ledgerRowKey.endsWith(`__${itemSalaryModel}`))
-            .filter(([ledgerRowKey]) => {
-                const parts = ledgerRowKey.split('__');
-                if (parts.length < 4) return false;
-                const [month, workerId] = parts;
-                return month === item.month && workerId === item.workerId;
-            })
-            .map(([ledgerRowKey, manual]) => {
-                const ledgerRow = ledgerRowsDataRef.current.find((row) => row.rowKey === ledgerRowKey);
-                return {
-                    team: normalizeTeamNameRef.current(ledgerRow?.teamName),
-                    input: manual as LedgerUtilityInputLike,
-                };
-            });
-
-        const teamMatchedInputs = monthWorkerEntries
-            .filter((entry) => !itemTeamNormalized || !entry.team || entry.team === itemTeamNormalized)
-            .map((entry) => entry.input);
-
-        if (teamMatchedInputs.length > 1) {
-            return teamMatchedInputs.reduce((acc, cur) => mergeUtilityInputRef.current(acc, cur));
-        }
-
-        if (teamMatchedInputs.length === 1) {
-            return teamMatchedInputs[0];
-        }
-
-        if (singleFallback) {
-            return singleFallback;
-        }
-
-        const paymentRows = (basePaymentDataRef.current.length > 0 ? basePaymentDataRef.current : paymentDataRef.current)
-            .filter((row) => row.month === item.month && row.workerId === item.workerId);
-
-        if (paymentRows.length === 1 && monthWorkerEntries.length > 0) {
-            return monthWorkerEntries
-                .map((entry) => entry.input)
-                .reduce((acc, cur) => mergeUtilityInputRef.current(acc, cur));
-        }
-
-        return undefined;
-    }, []);
+    const kbSourcePaymentData = useMemo(() => {
+        return filterKBPaymentRows(filteredPaymentData, {
+            pageViewMode: pageViewMode === 'ledger' ? 'ledger' : 'standard',
+            ledgerSalaryModelFilter,
+        });
+    }, [filteredPaymentData, ledgerSalaryModelFilter, pageViewMode]);
 
     const payslipTarget = useMemo(() => {
         if (payslipPaymentData.length === 0) return null;
@@ -1323,22 +1171,15 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
 
     // useRef로 최신 상태 액세스 - 의존성 없이 항상 최신값 사용
     const basePaymentDataRef = React.useRef(basePaymentData);
-    const paymentDataRef = React.useRef(paymentData);
     // 연속 토글 디바운스 타이머
     const applyDebounceRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
     const payrollConfigRef = React.useRef(payrollConfig);
     const normalizeTeamNameRef = React.useRef(normalizeTeamName);
-    const buildUtilityDeductionLinesRef = React.useRef(buildVisibleUtilityDeductionLines);
     const mergeDeductionBreakdownWithLinesRef = React.useRef(mergeDeductionBreakdownWithLines);
     const calculateWorkEntryTaxBreakdownRef = React.useRef(calculateWorkEntryTaxBreakdown);
     const rebuildDeductionBreakdownRef = React.useRef(rebuildDeductionBreakdown);
     const stripTemporaryDeductionLinesRef = React.useRef(stripTemporaryDeductionLines);
     const stripTemporaryTaxLinesRef = React.useRef(stripTemporaryTaxLines);
-    const ledgerInputsRef = React.useRef(ledgerInputs);
-    const ledgerRowsDataRef = React.useRef(ledgerRowsData);
-    const utilityInputByPaymentRowKeyRef = React.useRef(utilityInputByPaymentRowKey);
-    const utilityInputByWorkerMonthSingleRef = React.useRef(utilityInputByWorkerMonthSingle);
-    const mergeUtilityInputRef = React.useRef(mergeUtilityInput);
 
     const clearApplyWatchdog = useCallback(() => {
         if (applyWatchdogRef.current !== null) {
@@ -1370,21 +1211,14 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
 
     React.useEffect(() => {
         basePaymentDataRef.current = basePaymentData;
-        paymentDataRef.current = paymentData;
         payrollConfigRef.current = payrollConfig;
         normalizeTeamNameRef.current = normalizeTeamName;
-        buildUtilityDeductionLinesRef.current = buildVisibleUtilityDeductionLines;
         mergeDeductionBreakdownWithLinesRef.current = mergeDeductionBreakdownWithLines;
         calculateWorkEntryTaxBreakdownRef.current = calculateWorkEntryTaxBreakdown;
         rebuildDeductionBreakdownRef.current = rebuildDeductionBreakdown;
         stripTemporaryDeductionLinesRef.current = stripTemporaryDeductionLines;
         stripTemporaryTaxLinesRef.current = stripTemporaryTaxLines;
-        ledgerInputsRef.current = ledgerInputs;
-        ledgerRowsDataRef.current = ledgerRowsData;
-        utilityInputByPaymentRowKeyRef.current = utilityInputByPaymentRowKey;
-        utilityInputByWorkerMonthSingleRef.current = utilityInputByWorkerMonthSingle;
-        mergeUtilityInputRef.current = mergeUtilityInput;
-    }, [basePaymentData, paymentData, payrollConfig, normalizeTeamName, ledgerInputs, ledgerRowsData, utilityInputByPaymentRowKey, utilityInputByWorkerMonthSingle, mergeUtilityInput]);
+    }, [basePaymentData, payrollConfig, normalizeTeamName]);
 
     React.useEffect(() => {
         return () => {
@@ -1454,32 +1288,7 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
 
             try {
                 const basePD = basePaymentDataRef.current;
-                const ledgerInputsMap = ledgerInputsRef.current;
                 const dailyFeePerManDay = Math.max(0, Math.floor(toNumber(config?.insuranceConfig?.dailyWorkerFeePerManDay ?? 0)));
-
-                const ledgerEntriesMergedByMonthWorker = new Map<string, { team: string | undefined, input: any }[]>();
-                Object.entries(ledgerInputsMap).forEach(([ledgerRowKey, manual]) => {
-                    const parts = ledgerRowKey.split('__');
-                    if (parts.length < 4) return;
-                    const [month, workerId, , salaryModelStr] = parts;
-                    const ledgerRow = ledgerRowsDataRef.current.find((row) => row.rowKey === ledgerRowKey);
-                    const team = normalizeTeamNameRef.current(ledgerRow?.teamName);
-
-                    const groupKey = `${month}__${workerId}__${salaryModelStr}`;
-                    let group = ledgerEntriesMergedByMonthWorker.get(groupKey);
-                    if (!group) {
-                        group = [];
-                        ledgerEntriesMergedByMonthWorker.set(groupKey, group);
-                    }
-                    group.push({ team, input: manual });
-                });
-
-                const paymentRowsCountByMonthWorker = new Map<string, number>();
-                basePD.forEach((row) => {
-                    const key = `${row.month}__${row.workerId}`;
-                    paymentRowsCountByMonthWorker.set(key, (paymentRowsCountByMonthWorker.get(key) || 0) + 1);
-                });
-
 
                 const newPaymentData = basePD.map((item) => {
                     const calculationPolicy = resolvePayslipCalculationPolicy(item, {
@@ -1490,65 +1299,14 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
                     const sourceDeductionBreakdownRaw = stripTemporaryDeductionLinesRef.current(item.deductionBreakdown);
                     const baseTaxBreakdown = stripTemporaryTaxLinesRef.current(item.taxBreakdown);
 
-                    const itemRowKey = item.id;
-                    const direct = itemRowKey ? (ledgerInputsMap[itemRowKey] as any) : undefined;
-                    const mapped = itemRowKey ? utilityInputByPaymentRowKeyRef.current.get(itemRowKey) : undefined;
-
-                    let utilityInput: any = undefined;
-                    if (direct) {
-                        utilityInput = direct;
-                    } else if (mapped) {
-                        utilityInput = mapped;
-                    } else {
-                        const itemSalaryModel = item.id.endsWith('__일급제') ? '일급제' : '월급제';
-                        const itemTeamNormalized = normalizeTeamNameRef.current(item.teamName);
-                        const monthWorkerKey = `${item.month}__${item.workerId}__${itemSalaryModel}`;
-                        const singleFallback = utilityInputByWorkerMonthSingleRef.current.get(monthWorkerKey);
-
-                        const monthWorkerEntries = ledgerEntriesMergedByMonthWorker.get(monthWorkerKey) || [];
-
-                        const teamMatchedInputs = monthWorkerEntries
-                            .filter((entry) => !itemTeamNormalized || !entry.team || entry.team === itemTeamNormalized)
-                            .map((entry) => entry.input);
-
-                        if (teamMatchedInputs.length > 1) {
-                            utilityInput = teamMatchedInputs.reduce((acc, cur) => mergeUtilityInputRef.current(acc, cur));
-                        } else if (teamMatchedInputs.length === 1) {
-                            utilityInput = teamMatchedInputs[0];
-                        } else if (singleFallback) {
-                            utilityInput = singleFallback;
-                        } else {
-                            const pRowsCount = paymentRowsCountByMonthWorker.get(`${item.month}__${item.workerId}`) || 0;
-                            if (pRowsCount === 1 && monthWorkerEntries.length > 0) {
-                                utilityInput = monthWorkerEntries
-                                    .map((entry) => entry.input)
-                                    .reduce((acc, cur) => mergeUtilityInputRef.current(acc, cur));
-                            }
-                        }
-                    }
-
-                    const utilityLines = effectiveApplyUtilities && utilityInput
-                        ? buildUtilityDeductionLinesRef.current(utilityInput)
-                        : [];
                     const dailyFeeLines = buildDailyFeeDeductionLines({
                         item,
                         applyDailyFee: calculationPolicy.applyDailyFee,
                         dailyFeePerManDay,
                     });
-                    const deductionAppliedLines = [...utilityLines, ...dailyFeeLines];
-                    const sourceDeductionBreakdown = ensureAdvanceLinesInBreakdown(
-                        sourceDeductionBreakdownRaw,
-                        utilityInput,
-                        config
+                    const nextDeductionBreakdown = mergeDeductionBreakdownWithLinesRef.current(
+                        sourceDeductionBreakdownRaw, dailyFeeLines
                     );
-                    const rebasedDeductionBreakdown = rebuildDeductionBreakdownRef.current({
-                        standardLines: (sourceDeductionBreakdown.standardLines ?? []).filter((line: DeductionLine) => !isAppliedUtilityOrFeeLabel(String(line.label ?? '').trim())),
-                        additionalLines: (sourceDeductionBreakdown.additionalLines ?? []).filter((line: DeductionLine) => !isAppliedUtilityOrFeeLabel(String(line.label ?? '').trim())),
-                    });
-
-                    const nextDeductionBreakdown = (effectiveApplyUtilities || params.applyDailyFee)
-                        ? mergeDeductionBreakdownWithLinesRef.current(rebasedDeductionBreakdown, deductionAppliedLines)
-                        : sourceDeductionBreakdown;
 
                     let nextTaxBreakdown = rebuildDeductionBreakdownRef.current({
                         standardLines: [],
@@ -1772,73 +1530,7 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
         utilitiesApplied,
     ]);
 
-    const resolvedPayslipTarget = useMemo(() => {
-        if (!payslipTarget) return null;
-        // 확정본은 현재 공제 옵션을 다시 적용하지 않는다.
-        if (finalizedSnapshotByPaymentId.has(payslipTarget.id)) return payslipTarget;
-        if (!utilitiesApplied && !dailyFeeApplied) return payslipTarget;
-
-        const baseRows = basePaymentData.length > 0 ? basePaymentData : paymentData;
-        const payslipRowKey = payslipTarget.id;
-        const baseItem = payslipRowKey
-            ? baseRows.find((item) => item.id === payslipRowKey)
-            : baseRows.find((item) => (
-                item.month === payslipTarget.month
-                && item.workerId === payslipTarget.workerId
-                && normalizeTeamName(item.teamName) === normalizeTeamName(payslipTarget.teamName)
-            ));
-
-        // 기준 원본 행을 찾지 못하면 현재 계산값을 그대로 사용해 중복 병합을 방지한다.
-        if (!baseItem) {
-            return payslipTarget;
-        }
-
-        const utilityInput = resolveUtilityInputForPaymentItem(payslipTarget);
-
-        const utilityLines = utilitiesApplied ? buildVisibleUtilityDeductionLines(utilityInput) : [];
-        const dailyFeePerManDay = Math.max(0, Math.floor(toNumber(payrollConfig?.insuranceConfig?.dailyWorkerFeePerManDay ?? 0)));
-        const dailyFeeLines = buildDailyFeeDeductionLines({
-            item: payslipTarget,
-            applyDailyFee: dailyFeeApplied,
-            dailyFeePerManDay,
-        });
-        const deductionAppliedLines = [...utilityLines, ...dailyFeeLines];
-            const sourceDeductionBreakdownRaw = stripTemporaryDeductionLines(baseItem.deductionBreakdown);
-            const sourceDeductionBreakdown = ensureAdvanceLinesInBreakdown(
-                sourceDeductionBreakdownRaw,
-                utilityInput,
-                payrollConfig
-            );
-            const baseDeductionBreakdown = rebuildDeductionBreakdown({
-                standardLines: (sourceDeductionBreakdown.standardLines ?? []).filter((line: DeductionLine) => !isAppliedUtilityOrFeeLabel(String(line.label ?? '').trim())),
-                additionalLines: (sourceDeductionBreakdown.additionalLines ?? []).filter((line: DeductionLine) => !isAppliedUtilityOrFeeLabel(String(line.label ?? '').trim())),
-        });
-        const nextDeductionBreakdown = mergeDeductionBreakdownWithLines(baseDeductionBreakdown, deductionAppliedLines);
-        const nextTaxBreakdown = rebuildDeductionBreakdown({
-            standardLines: [...(payslipTarget.taxBreakdown?.standardLines ?? [])],
-            additionalLines: [...(payslipTarget.taxBreakdown?.additionalLines ?? [])],
-        });
-        const nextTotalDeduction = nextDeductionBreakdown.total + nextTaxBreakdown.total;
-        const nextTotalAmount = payslipTarget.grossAmount - nextTotalDeduction;
-
-        return {
-            ...payslipTarget,
-            deductionBreakdown: nextDeductionBreakdown,
-            taxBreakdown: nextTaxBreakdown,
-            totalDeduction: nextTotalDeduction,
-            totalAmount: nextTotalAmount,
-        };
-    }, [
-        basePaymentData,
-        dailyFeeApplied,
-        finalizedSnapshotByPaymentId,
-        normalizeTeamName,
-        paymentData,
-        payrollConfig,
-        payslipTarget,
-        resolveUtilityInputForPaymentItem,
-        utilitiesApplied,
-    ]);
+    const resolvedPayslipTarget = payslipTarget;
 
     const payslipIssueSummary = useMemo<PayslipIssueSummary>(
         () => validateMonthlyPayslipRows(payslipPaymentData),
@@ -2296,32 +1988,6 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
         [isEntryInWorkerTeamSite, workerTeamByWorkerId]
     );
 
-    const allowedTeamIdsForWorkerFilter = useMemo(() => {
-        if (!selectedTeamId) return null;
-
-        const selectedTeamName = allTeams.find(t => t.id === selectedTeamId)?.name ?? '';
-        const selectedTeamNameNormalized = normalizeTeamName(selectedTeamName);
-
-        const ids = new Set<string>();
-        ids.add(selectedTeamId);
-
-        allTeams.forEach(team => {
-            if (!team.id) return;
-            if (team.parentTeamId === selectedTeamId) {
-                ids.add(team.id);
-                return;
-            }
-            if (selectedTeamNameNormalized) {
-                const parentNameNormalized = normalizeTeamName(team.parentTeamName ?? '');
-                if (parentNameNormalized && parentNameNormalized === selectedTeamNameNormalized) {
-                    ids.add(team.id);
-                }
-            }
-        });
-
-        return ids;
-    }, [allTeams, normalizeTeamName, selectedTeamId]);
-
     const workerOptions = useMemo(() => {
         const text = workerSearchText.trim().toLowerCase();
         const shouldIncludeDailyWage = pageViewMode !== 'standard';
@@ -2338,7 +2004,7 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
                 if (!allowedTeamIdsForWorkerFilter) return true;
                 const workerTeamId = (w.teamId ?? '').trim();
                 if (!workerTeamId) return false;
-                return allowedTeamIdsForWorkerFilter.has(workerTeamId);
+                return allowedTeamIdsForWorkerFilter.has(resolveCanonicalTeamId(workerTeamId));
             })
             .filter((w) => {
                 if (!text) return true;
@@ -2348,7 +2014,7 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
             .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '', 'ko'));
 
         return rows;
-    }, [allWorkers, allowedTeamIdsForWorkerFilter, pageViewMode, workerSearchText]);
+    }, [allWorkers, allowedTeamIdsForWorkerFilter, pageViewMode, resolveCanonicalTeamId, workerSearchText]);
 
     // ★ 행별 표시 데이터 캐시 - 렌더 루프 안에서 매번 재계산하던 수십 개의 계산값을
     //    여기서 한 번만 처리한다. expandedRows 토글 같은 무관한 상태 변경 시 완전히 건너뜀.
@@ -2382,57 +2048,8 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
             withholdingDetailText: string;
         }>();
 
-        const baseRows = basePaymentData.length > 0 ? basePaymentData : paymentData;
-        const baseRowsById = new Map<string, PaymentData>();
-        baseRows.forEach((row) => {
-            baseRowsById.set(row.id, row);
-        });
-
-        const dailyFeePerManDay = Math.max(0, Math.floor(toNumber(payrollConfig?.insuranceConfig?.dailyWorkerFeePerManDay ?? 0)));
-
         filteredPaymentData.forEach((item) => {
-            const isFinalizedSnapshot = finalizedSnapshotByPaymentId.has(item.id);
-            const baseItemForDisplay = isFinalizedSnapshot
-                ? item
-                : baseRowsById.get(item.id) ?? item;
-
-            // utility input 해결 (state 값 직접 사용)
-            const directUtility = ledgerInputs[item.id] as LedgerUtilityInputLike | undefined;
-            const mappedUtility = utilityInputByPaymentRowKey.get(item.id);
-            let utilityInputForDisplay: LedgerUtilityInputLike | undefined = directUtility ?? mappedUtility;
-            if (!utilityInputForDisplay) {
-                const itemSalaryModel = item.id.endsWith('__일급제') ? '일급제' : '월급제';
-                const monthWorkerKey = `${item.month}__${item.workerId}__${itemSalaryModel}`;
-                utilityInputForDisplay = utilityInputByWorkerMonthSingle.get(monthWorkerKey);
-            }
-
-            const utilityLinesForDisplay = !isFinalizedSnapshot && utilitiesApplied
-                ? buildVisibleUtilityDeductionLines(utilityInputForDisplay)
-                : [];
-            const dailyFeeLinesForDisplay = buildDailyFeeDeductionLines({
-                item,
-                applyDailyFee: !isFinalizedSnapshot && dailyFeeApplied,
-                dailyFeePerManDay,
-            });
-            const deductionAppliedLines = [...utilityLinesForDisplay, ...dailyFeeLinesForDisplay];
-
-            const sourceDeduction = isFinalizedSnapshot
-                ? (baseItemForDisplay.deductionBreakdown ?? createEmptyDeductionBreakdown())
-                : ensureAdvanceLinesInBreakdown(
-                    stripTemporaryDeductionLines(baseItemForDisplay.deductionBreakdown),
-                    utilityInputForDisplay,
-                    payrollConfig
-                );
-            const baseDeduction = rebuildDeductionBreakdown({
-                standardLines: (sourceDeduction.standardLines ?? []).filter((line: DeductionLine) => !isAppliedUtilityOrFeeLabel(String(line.label ?? '').trim())),
-                additionalLines: (sourceDeduction.additionalLines ?? []).filter((line: DeductionLine) => !isAppliedUtilityOrFeeLabel(String(line.label ?? '').trim())),
-            });
-            const deductionBreakdownForDisplay = isFinalizedSnapshot
-                ? sourceDeduction
-                : (utilitiesApplied || dailyFeeApplied)
-                ? mergeDeductionBreakdownWithLines(baseDeduction, deductionAppliedLines)
-                : sourceDeduction;
-
+            const deductionBreakdownForDisplay = item.deductionBreakdown;
             const deductionLines = [
                 ...(deductionBreakdownForDisplay.standardLines ?? []),
                 ...(deductionBreakdownForDisplay.additionalLines ?? []),
@@ -2446,19 +2063,10 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
             const advanceTotalForDisplay = advanceLinesForDisplay.reduce((sum, l) => sum + toNumber(l.amount), 0);
             const nonAdvanceDeductionTotalForDisplay = nonAdvanceDeductionLinesForDisplay.reduce((sum, l) => sum + toNumber(l.amount), 0);
 
-            const taxLinesForItem = isFinalizedSnapshot
-                ? [
-                    ...(item.taxBreakdown?.standardLines ?? []),
-                    ...(item.taxBreakdown?.additionalLines ?? []),
-                ]
-                : getTaxLinesForItem(item);
+            const taxLinesForItem = getTaxLinesForItem(item);
             const taxTotalForDisplay = taxLinesForItem.reduce((sum, l) => sum + toNumber(l.amount), 0);
-            const totalDeductionForDisplay = isFinalizedSnapshot
-                ? toNumber(item.totalDeduction)
-                : deductionBreakdownForDisplay.total + taxTotalForDisplay;
-            const totalAmountForDisplay = isFinalizedSnapshot
-                ? toNumber(item.totalAmount)
-                : item.grossAmount - totalDeductionForDisplay;
+            const totalDeductionForDisplay = item.totalDeduction;
+            const totalAmountForDisplay = item.totalAmount;
 
             const insuranceTaxLines: DeductionLine[] = [];
             const withholdingTaxLines: DeductionLine[] = [];
@@ -2529,19 +2137,7 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
         });
 
         return cache;
-    }, [
-        advanceLabelSet,
-        basePaymentData,
-        dailyFeeApplied,
-        finalizedSnapshotByPaymentId,
-        filteredPaymentData,
-        ledgerInputs,
-        paymentData,
-        payrollConfig,
-        utilityInputByPaymentRowKey,
-        utilityInputByWorkerMonthSingle,
-        utilitiesApplied,
-    ]);
+    }, [advanceLabelSet, filteredPaymentData]);
 
     const normalizeBankKey = useCallback(normalizePayrollBankKey, []);
 
@@ -2723,20 +2319,6 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
         return rowDisplay ? rowDisplay.totalAmountForDisplay : toNumber(item.totalAmount);
     };
 
-    const resolveDisplayInvoiceNetAmount = (item: PaymentData): number => {
-        const displayTotal = resolveDisplayTotalAmount(item);
-        const invoiceNet = toNumber(item.invoiceNetAmount);
-        const laborNet = toNumber(item.laborNetAmount);
-        const splitBase = invoiceNet + laborNet;
-        if (splitBase <= 0) return invoiceNet;
-        return Math.round(displayTotal * (invoiceNet / splitBase));
-    };
-
-    const resolveDisplayLaborNetAmount = (item: PaymentData): number => {
-        const displayTotal = resolveDisplayTotalAmount(item);
-        return displayTotal - resolveDisplayInvoiceNetAmount(item);
-    };
-
     // The simplified closing view only summarizes values already calculated by
     // the existing payroll screen. Once a run is confirmed, its saved payment
     // snapshot takes precedence so source-data edits cannot change this view.
@@ -2752,24 +2334,14 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
                     teamName: String(payment.teamName ?? row.teamName ?? '').trim(),
                     totalManDay: Math.max(0, toNumber(row.totalManDay ?? payment.totalManDay)),
                     grossAmount: Math.max(0, toNumber(row.grossAmount ?? payment.grossAmount)),
-                    personalDeduction: Math.max(0, toNumber(row.personalDeduction)),
-                    taxDeduction: Math.max(0, toNumber(row.taxDeduction)),
-                    totalDeduction: Math.max(0, toNumber(row.totalDeduction ?? payment.totalDeduction)),
+                    personalDeduction: toNumber(row.personalDeduction ?? payment.deductionBreakdown?.total),
+                    taxDeduction: toNumber(row.taxDeduction ?? payment.taxBreakdown?.total),
+                    totalDeduction: toNumber(row.totalDeduction ?? payment.totalDeduction),
                     netAmount: toNumber(row.netAmount ?? payment.totalAmount),
                     isValid: row.isValid !== false,
                     isSnapshot: true,
                 };
             }
-
-            const rowDisplay = rowDisplayCache.get(item.id);
-            const personalDeduction = Math.max(
-                0,
-                toNumber(rowDisplay?.deductionBreakdownForDisplay.total ?? item.deductionBreakdown?.total)
-            );
-            const taxDeduction = Math.max(0, toNumber(rowDisplay?.taxTotalForDisplay));
-            const totalDeduction = rowDisplay
-                ? Math.max(0, toNumber(rowDisplay.totalDeductionForDisplay))
-                : personalDeduction + taxDeduction;
 
             return {
                 id: item.id,
@@ -2778,39 +2350,16 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
                 teamName: String(item.teamName ?? '').trim(),
                 totalManDay: Math.max(0, toNumber(item.totalManDay)),
                 grossAmount: Math.max(0, toNumber(item.grossAmount)),
-                personalDeduction,
-                taxDeduction,
-                totalDeduction,
-                netAmount: rowDisplay
-                    ? toNumber(rowDisplay.totalAmountForDisplay)
-                    : toNumber(item.totalAmount),
+                ...payrollClosingAmounts(item, rowDisplayCache.get(item.id)),
                 isValid: Boolean(item.isValid),
                 isSnapshot: false,
             };
         })
     ), [filteredPaymentData, finalizedSnapshotByPaymentId, rowDisplayCache]);
 
-    const resolveLedgerComputedAmountForPaymentItem = (
-        item: PaymentData
-    ): MonthlyAdvanceLedgerComputedAmount | undefined => {
-        const salaryModel = item.id.endsWith('__일급제')
-            ? '일급제'
-            : item.id.endsWith('__용역팀')
-                ? '용역팀'
-                : '월급제';
-        const ledgerRow = ledgerRows.find((row) => (
-            row.month === item.month
-            && row.workerId === item.workerId
-            && row.teamId === item.teamId
-            && String(row.salaryModel ?? '월급제') === salaryModel
-        ));
-        const rowKey = String(ledgerRow?.rowKey ?? '').trim();
-        return rowKey ? ledgerComputedAmountByRowKey.get(rowKey) : undefined;
-    };
-
     const resolveKBAdvanceAmounts = (item: PaymentData) => {
-        const manual = finalizedSnapshotByPaymentId.get(item.id)?.row.manualInput
-            ?? resolveUtilityInputForPaymentItem(item);
+        const finalized = finalizedSnapshotByPaymentId.get(item.id);
+        const manual = finalized ? finalized.row.manualInput : ledgerInputs[item.id] ?? initialLedgerInputs[item.id];
         const toSafeNumber = (value: unknown): number => (
             typeof value === 'number' && Number.isFinite(value) ? value : 0
         );
@@ -2843,8 +2392,8 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
         return kbSourcePaymentData.map((item) => {
             const finalized = finalizedSnapshotByPaymentId.get(item.id);
             const advances = resolveKBAdvanceAmounts(item);
-            const ledgerAmount = resolveLedgerComputedAmountForPaymentItem(item);
             const display = rowDisplayCache.get(item.id);
+            const mode = finalized ? finalized.row.manualInput?.allocationMode : ledgerComputedAmountByRowKey.get(item.id)?.allocationMode;
             const salaryLabel = item.id.endsWith('__일급제')
                 ? '일급제'
                 : item.id.endsWith('__용역팀')
@@ -2853,6 +2402,9 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
 
             return {
                 sourceRowId: item.id,
+                isSplit: mode === 'split',
+                paid: finalized?.paid,
+                savedNetMismatch: finalized && savedNetDisagrees(finalized.row),
                 month: item.month,
                 teamName: item.teamName,
                 workerName: item.workerName,
@@ -2869,16 +2421,8 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
                     deductionBreakdown: display?.deductionBreakdownForDisplay ?? item.deductionBreakdown,
                     taxBreakdown: display ? { standardLines: display.taxLinesForItem, additionalLines: [] } : item.taxBreakdown,
                 }, { salaryLabel, amountBasis: '현재 화면 실지급액', originalAmount: resolveDisplayTotalAmount(item), isFinalized: Boolean(finalized) }),
-                invoiceNetAmount: finalized
-                    ? toNumber(finalized.row.invoiceNetAmount)
-                    : ledgerAmount
-                    ? (ledgerAmount.allocationMode === 'corporate' ? ledgerAmount.corporateNet : 0)
-                    : resolveDisplayInvoiceNetAmount(item),
-                laborNetAmount: finalized
-                    ? toNumber(finalized.row.laborNetAmount)
-                    : ledgerAmount
-                    ? (ledgerAmount.allocationMode === 'labor' ? ledgerAmount.personalNet : 0)
-                    : resolveDisplayLaborNetAmount(item),
+                invoiceNetAmount: !finalized && mode === 'labor' ? 0 : item.invoiceNetAmount,
+                laborNetAmount: !finalized && mode === 'corporate' ? 0 : item.laborNetAmount,
                 ...advances,
             };
         });
@@ -2957,7 +2501,13 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
 
         sourceRows.forEach((sourceRow) => {
             const amount = resolveKBSourceAmount(sourceRow, amountType);
-            if (!Number.isFinite(amount) || amount <= 0) {
+            const invalidSplit = sourceRow.isSplit && (amountType === 'invoiceNet' || amountType === 'laborNet')
+                && !splitTransferMatchesNet(sourceRow.invoiceNetAmount, sourceRow.laborNetAmount, sourceRow.totalAmount);
+            const reason = sourceRow.paid ? '지급완료된 급여'
+                : sourceRow.savedNetMismatch ? '저장된 실지급액 불일치'
+                : invalidSplit ? '분리 이체 합계와 실지급액 불일치'
+                : !Number.isFinite(amount) || amount <= 0 ? '이체금액 0원 이하' : '';
+            if (reason) {
                 excludedRows.push({
                     sourceRowId: sourceRow.sourceRowId,
                     month: sourceRow.month,
@@ -2965,7 +2515,7 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
                     workerName: sourceRow.workerName,
                     salaryLabel: sourceRow.salaryLabel,
                     amount: Number.isFinite(amount) ? amount : 0,
-                    reason: '이체금액 0원 이하',
+                    reason,
                 });
                 return;
             }
@@ -3195,7 +2745,8 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
 
     const kbPreviewRows = kbPreviewSnapshot?.rows ?? [];
     const kbTransferReview = kbPreviewSnapshot ? reviewTransferTotals(
-        kbPreviewSnapshot.sourceRows.map(row => ({ sourceRowId: row.sourceRowId, amount: resolveKBSourceAmount(row, kbAmountType) })),
+        kbPreviewSnapshot.sourceRows.filter(row => !row.paid)
+            .map(row => ({ sourceRowId: row.sourceRowId, amount: resolveKBSourceAmount(row, kbAmountType) })),
         kbPreviewRows,
     ) : null;
     const kbAllPreviewRowsSelected = kbPreviewRows.length > 0
@@ -3555,17 +3106,7 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
             const incomeTax = floorWon(businessIncomeAppliedAmount * incomeTaxRate);
             const residentTax = floorWon(businessIncomeAppliedAmount * residentTaxRate);
             const rowDisplay = rowDisplayCache.get(item.id);
-            const personalDeduction = Math.max(
-                0,
-                toNumber(rowDisplay?.deductionBreakdownForDisplay.total ?? item.deductionBreakdown?.total)
-            );
-            const taxDeduction = Math.max(0, toNumber(rowDisplay?.taxTotalForDisplay));
-            const totalDeduction = rowDisplay
-                ? Math.max(0, toNumber(rowDisplay.totalDeductionForDisplay))
-                : personalDeduction + taxDeduction;
-            const netAmount = rowDisplay
-                ? toNumber(rowDisplay.totalAmountForDisplay)
-                : toNumber(item.totalAmount);
+            const { personalDeduction, taxDeduction, totalDeduction, netAmount } = payrollClosingAmounts(item, rowDisplay);
             const paymentSnapshot = {
                 ...item,
                 totalDeduction,
@@ -3597,10 +3138,8 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
                     ?? Math.max(0, toNumber(item.invoiceGrossAmount)),
                 laborGrossAmount: computedAmount?.laborGrossAmount
                     ?? Math.max(0, toNumber(item.laborGrossAmount)),
-                invoiceNetAmount: computedAmount?.corporateNet
-                    ?? resolveDisplayInvoiceNetAmount(item),
-                laborNetAmount: computedAmount?.personalNet
-                    ?? resolveDisplayLaborNetAmount(item),
+                invoiceNetAmount: item.invoiceNetAmount,
+                laborNetAmount: item.laborNetAmount,
                 totalManDay: Math.max(0, toNumber(item.totalManDay)),
                 unitPrice: Math.max(0, toNumber(item.unitPrice)),
                 personalDeduction,
@@ -3737,7 +3276,7 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
     }, [payrollScopeKeys, scopedPayrollSettlements]);
 
     const payrollReviewRows = useMemo<PayrollReviewRow[]>(() => {
-        const savedById = new Map(savedPayrollSettlements.flatMap(settlement => settlement.rows.map(row => [
+        const savedById = new Map(scopedPayrollSettlements.flatMap(settlement => settlement.rows.map(row => [
             String(row.paymentSnapshot?.id ?? row.rowKey), row,
         ] as const)));
         return simplePayrollClosingRows.map((row, index) => {
@@ -3751,6 +3290,9 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
                 taxDeduction: display?.taxTotalForDisplay ?? row.taxDeduction,
                 totalDeduction: display?.totalDeductionForDisplay ?? payment.totalDeduction,
                 netAmount: display?.totalAmountForDisplay ?? payment.totalAmount,
+                invoiceNetAmount: payment.invoiceNetAmount,
+                laborNetAmount: payment.laborNetAmount,
+                allocationMode: ledgerComputedAmountByRowKey.get(payment.id)?.allocationMode,
                 workerId: payment.workerId,
                 teamId: payment.teamId,
                 salaryModel: resolveKBSalaryFilterFromPaymentId(payment.id),
@@ -3761,7 +3303,7 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
                 saved: savedById.get(row.id),
             };
         });
-    }, [simplePayrollClosingRows, filteredPaymentData, rowDisplayCache, savedPayrollSettlements]);
+    }, [simplePayrollClosingRows, filteredPaymentData, rowDisplayCache, scopedPayrollSettlements, ledgerComputedAmountByRowKey]);
     const payrollReview = useMemo(() => reviewPayroll(payrollReviewRows), [payrollReviewRows]);
 
     const reloadPayrollSettlements = useCallback(async () => {
@@ -3797,6 +3339,10 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
             alert('선택한 모든 월·팀의 급여 초안을 먼저 저장해 주세요.');
             return;
         }
+        if (!matchesSavedPayrollRecipients(payrollReviewRows, scopedPayrollSettlements)) {
+            alert('저장본과 화면의 지급 대상이 다릅니다. 월·팀·작업자·급여 유형을 다시 조회하고 저장본을 확인해 주세요.');
+            return;
+        }
         if ((nextStatus === 'reviewed' || nextStatus === 'confirmed') && payrollReview.errorCount > 0) {
             alert(`정산 확인센터에 금액·중복·저장본 확인 항목이 ${payrollReview.errorCount}건 있습니다. 먼저 내용을 확인해 주세요.`);
             return;
@@ -3823,21 +3369,26 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
 
         setPayrollSettlementSaving(true);
         setPayrollSettlementFeedback(`${actionLabel} 처리 중...`);
+        let transitioned = false;
         try {
             await monthlyPayrollSettlementService.transitionRunStatus(
-                scopedPayrollSettlements.map((settlement) => settlement.id || ''),
+                scopedPayrollSettlements,
                 nextStatus,
                 {
                     uid: currentUser?.uid,
                     name: currentUser?.displayName || currentUser?.email,
                 }
             );
+            transitioned = true;
             await reloadPayrollSettlements();
             setPayrollSettlementFeedback(`${actionLabel} 처리 완료`);
         } catch (error) {
-            console.error('[MonthlyWageDraftPage] payroll run transition failed:', error);
-            const message = error instanceof Error ? error.message : '급여 상태 저장 중 오류가 발생했습니다.';
-            setPayrollSettlementFeedback('급여 상태 저장에 실패했습니다.');
+            console.error(transitioned ? '[MonthlyWageDraftPage] reload after status update failed:' : '[MonthlyWageDraftPage] payroll run transition failed:', error);
+            const message = transitioned
+                ? `${actionLabel} 처리됐습니다. 변경된 급여 상태를 확인하려면 다시 조회해 주세요.`
+                : error instanceof Error && !('code' in error) ? error.message : '급여 상태 저장 중 오류가 발생했습니다.';
+            if (transitioned) setPayrollSettlementLoadError(message);
+            setPayrollSettlementFeedback(message);
             alert(message);
         } finally {
             setPayrollSettlementSaving(false);
@@ -3895,7 +3446,11 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
             const { rows, excludedRows } = buildKBTransferRowsFromSources(sourceRows, kbAmountType, '', '', new Set());
             const warnings: string[] = [];
             if (paidIds.size > 0) warnings.push(`지급완료된 급여 ${paidIds.size}건은 송금 대상에서 제외했습니다.`);
-            if (excludedRows.length > 0) warnings.push(`선택한 금액 기준에서 0원 이하인 ${excludedRows.length}건은 제외했습니다.`);
+            const excludedCounts = new Map<string, number>();
+            excludedRows.forEach(row => excludedCounts.set(row.reason, (excludedCounts.get(row.reason) ?? 0) + 1));
+            excludedCounts.forEach((count, reason) => warnings.push(reason === '이체금액 0원 이하'
+                ? `선택한 금액 기준에서 0원 이하인 ${count}건은 제외했습니다.`
+                : `${reason} ${count}건을 제외했습니다.`));
             if (sourceRows.length === 0 && paidIds.size === 0) warnings.push('선택한 월·팀·급여 구분의 급여 내역이 없습니다.');
             if (rows.some(row => row.validationErrors.length > 0)) warnings.push('계좌 정보가 누락된 급여는 송금 목록에 담은 뒤 계좌를 선택해 주세요.');
             const candidates = buildPayrollPreviewCandidates(rows, kbAmountType, getKBAmountTypeDisplayLabel(kbAmountType)).map(candidate => {
@@ -4500,6 +4055,8 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
                                             <tr id={`payroll-review-${item.id}`} className={`transition ${rowBgClass} ${!item.isValid ? 'bg-red-50' : ''} ${isExpanded ? 'ring-1 ring-indigo-200' : ''}`}>
                                                 <td className="sticky left-0 z-20 bg-inherit px-2 py-1.5 text-center border-b border-slate-100 shadow-[inset_-1px_0_0_rgba(0,0,0,0.1)]">
                                                     <button
+                                                        aria-label={`${item.workerName} 급여 상세`}
+                                                        aria-expanded={isExpanded}
                                                         onClick={() => toggleRow(item.id)}
                                                         className={`w-5 h-5 rounded-full flex items-center justify-center transition-colors ${isExpanded ? 'bg-brand-100 text-brand-600' : 'text-slate-400 hover:bg-slate-100'}`}
                                                     >
@@ -4654,14 +4211,14 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
                                                                                     {nonAdvanceDeductionLinesForDisplay.map((line, idx) => (
                                                                                         <tr key={`deduction-${line.label}-${idx}`} className="hover:bg-amber-50/30">
                                                                                             <td className="px-3 py-2 text-slate-700">{line.label}</td>
-                                                                                            <td className="px-3 py-2 text-right text-red-600 font-medium">-{line.amount.toLocaleString()}</td>
+                                                                                            <td className="px-3 py-2 text-right text-red-600 font-medium">{formatPayrollDeduction(line.amount)}</td>
                                                                                         </tr>
                                                                                     ))}
                                                                                 </tbody>
                                                                                 <tfoot className="bg-amber-50 font-bold text-amber-800">
                                                                                     <tr>
                                                                                         <td className="px-3 py-2 text-right">공제 합계</td>
-                                                                                        <td className="px-3 py-2 text-right">-{nonAdvanceDeductionTotalForDisplay.toLocaleString()}</td>
+                                                                                        <td className="px-3 py-2 text-right">{formatPayrollDeduction(nonAdvanceDeductionTotalForDisplay)}</td>
                                                                                     </tr>
                                                                                 </tfoot>
                                                                             </table>
@@ -4694,14 +4251,14 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
                                                                                     {advanceLinesForDisplay.map((line, idx) => (
                                                                                         <tr key={`advance-${line.label}-${idx}`} className="hover:bg-yellow-50/40">
                                                                                             <td className="px-3 py-2 text-slate-700">{line.label}</td>
-                                                                                            <td className="px-3 py-2 text-right text-red-600 font-medium">-{line.amount.toLocaleString()}</td>
+                                                                                            <td className="px-3 py-2 text-right text-red-600 font-medium">{formatPayrollDeduction(line.amount)}</td>
                                                                                         </tr>
                                                                                     ))}
                                                                                 </tbody>
                                                                                 <tfoot className="bg-yellow-50 font-bold text-yellow-900">
                                                                                     <tr>
                                                                                         <td className="px-3 py-2 text-right">가불 합계</td>
-                                                                                        <td className="px-3 py-2 text-right">-{advanceTotalForDisplay.toLocaleString()}</td>
+                                                                                        <td className="px-3 py-2 text-right">{formatPayrollDeduction(advanceTotalForDisplay)}</td>
                                                                                     </tr>
                                                                                 </tfoot>
                                                                             </table>
@@ -4777,14 +4334,14 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
                                                                                             <tr key={`ins-tax-${idx}`}>
                                                                                                 <td className="px-2 py-1 text-slate-700">{line.label}</td>
                                                                                                 <td className="px-2 py-1 text-center font-mono text-slate-600">{resolveTaxLineRateText(line.label, item.taxRateSnapshot)}</td>
-                                                                                                <td className="px-2 py-1 text-right font-mono text-slate-700">-{line.amount.toLocaleString()}</td>
+                                                                                                <td className="px-2 py-1 text-right font-mono text-slate-700">{formatPayrollDeduction(line.amount)}</td>
                                                                                             </tr>
                                                                                         ))}
                                                                                     </tbody>
                                                                                     <tfoot className="bg-emerald-50 font-bold text-emerald-900">
                                                                                         <tr>
                                                                                             <td className="px-2 py-1 text-right" colSpan={2}>합계</td>
-                                                                                            <td className="px-2 py-1 text-right">-{insuranceSectionTaxTotal.toLocaleString()}</td>
+                                                                                            <td className="px-2 py-1 text-right">{formatPayrollDeduction(insuranceSectionTaxTotal)}</td>
                                                                                         </tr>
                                                                                     </tfoot>
                                                                                 </table>
@@ -4856,14 +4413,14 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
                                                                                             <tr key={`withholding-tax-${idx}`}>
                                                                                                 <td className="px-2 py-1 text-slate-700">{line.label}</td>
                                                                                                 <td className="px-2 py-1 text-center font-mono text-slate-600">{resolveTaxLineRateText(line.label, item.taxRateSnapshot)}</td>
-                                                                                                <td className="px-2 py-1 text-right font-mono text-slate-700">-{line.amount.toLocaleString()}</td>
+                                                                                                <td className="px-2 py-1 text-right font-mono text-slate-700">{formatPayrollDeduction(line.amount)}</td>
                                                                                             </tr>
                                                                                         ))}
                                                                                     </tbody>
                                                                                     <tfoot className="bg-amber-50 font-bold text-amber-900">
                                                                                         <tr>
                                                                                             <td className="px-2 py-1 text-right" colSpan={2}>합계</td>
-                                                                                            <td className="px-2 py-1 text-right">-{withholdingSectionTaxTotal.toLocaleString()}</td>
+                                                                                            <td className="px-2 py-1 text-right">{formatPayrollDeduction(withholdingSectionTaxTotal)}</td>
                                                                                         </tr>
                                                                                         <tr className="font-normal text-[10px] text-amber-900/90">
                                                                                             <td className="px-2 py-1 text-left" colSpan={3}>{withholdingDetailText}</td>
@@ -4931,14 +4488,14 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
                                                                                             <tr key={`biz-tax-${idx}`}>
                                                                                                 <td className="px-2 py-1 text-slate-700">{line.label}</td>
                                                                                                 <td className="px-2 py-1 text-center font-mono text-slate-600">{resolveTaxLineRateText(line.label, item.taxRateSnapshot)}</td>
-                                                                                                <td className="px-2 py-1 text-right font-mono text-slate-700">-{line.amount.toLocaleString()}</td>
+                                                                                                <td className="px-2 py-1 text-right font-mono text-slate-700">{formatPayrollDeduction(line.amount)}</td>
                                                                                             </tr>
                                                                                         ))}
                                                                                     </tbody>
                                                                                     <tfoot className="bg-sky-50 font-bold text-sky-900">
                                                                                         <tr>
                                                                                             <td className="px-2 py-1 text-right" colSpan={2}>합계</td>
-                                                                                            <td className="px-2 py-1 text-right">-{businessSectionTaxTotal.toLocaleString()}</td>
+                                                                                            <td className="px-2 py-1 text-right">{formatPayrollDeduction(businessSectionTaxTotal)}</td>
                                                                                         </tr>
                                                                                     </tfoot>
                                                                                 </table>
@@ -4972,14 +4529,14 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
                                                                                         <tr key={`tax-${line.label}-${idx}`} className="hover:bg-rose-50/30">
                                                                                             <td className="px-3 py-2 text-slate-700">{line.label}</td>
                                                                                             <td className="px-3 py-2 text-center font-mono text-slate-600">{resolveTaxLineRateText(line.label, item.taxRateSnapshot)}</td>
-                                                                                            <td className="px-3 py-2 text-right text-red-600 font-medium">-{line.amount.toLocaleString()}</td>
+                                                                                            <td className="px-3 py-2 text-right text-red-600 font-medium">{formatPayrollDeduction(line.amount)}</td>
                                                                                         </tr>
                                                                                     ))}
                                                                                 </tbody>
                                                                                 <tfoot className="bg-rose-50 font-bold text-rose-800">
                                                                                     <tr>
                                                                                         <td className="px-3 py-2 text-right" colSpan={2}>세금 합계</td>
-                                                                                        <td className="px-3 py-2 text-right">-{otherTaxTotal.toLocaleString()}</td>
+                                                                                        <td className="px-3 py-2 text-right">{formatPayrollDeduction(otherTaxTotal)}</td>
                                                                                     </tr>
                                                                                 </tfoot>
                                                                             </table>
@@ -4993,11 +4550,11 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
                                                                         </div>
                                                                         <div className="flex items-center justify-between">
                                                                             <span className="font-bold text-slate-700">세후 금액</span>
-                                                                            <span className="font-mono text-emerald-700 font-bold">{item.totalAmount.toLocaleString()}</span>
+                                                                            <span className="font-mono text-emerald-700 font-bold">{totalAmountForDisplay.toLocaleString()}</span>
                                                                         </div>
                                                                         <div className="flex items-center justify-between">
                                                                             <span className="font-bold text-slate-700">총 차감액(공제+세금)</span>
-                                                                            <span className="font-mono text-red-700 font-bold">-{item.totalDeduction.toLocaleString()}</span>
+                                                                            <span aria-label="총 차감액" className="font-mono text-red-700 font-bold">{formatPayrollDeduction(totalDeductionForDisplay)}</span>
                                                                         </div>
                                                                     </div>
                                                                 </div>
