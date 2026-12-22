@@ -9,6 +9,81 @@ jest.mock('../../services/vehicleFineImportService', () => ({ vehicleFineImportS
 jest.mock('../common/OriginalDocumentThumbnail', () => ({ VehicleFineThumbnail: ({ label }: { label: string }) => <span role="img" aria-label={label} /> }));
 const expenses = ['first', 'second'].map((id, index) => ({ id, vehicleId: 'test', date: `2026-11-0${index + 1}`, type: 'FINE', amount: 32000, payer: 'COMPANY', fineNotice: { sourceFileName: `${id}.png`, sourceSha256: 'a'.repeat(64) } } as VehicleExpenseRecord));
 
+const aggregate = { ...expenses[0], id: 'vehicle-ledger__dec', date: '2026-12-01', fineNotice: undefined, amount: 0 };
+const linked = { ...expenses[0], date: '2026-12-02', attachmentExpenseId: aggregate.id, originalAvailable: true };
+
+test('조회 중이거나 12월의 합산 행에 연결이 없으면 가짜 0원 고지서를 열지 않는다', async () => {
+    let resolve!: (items: { expenseId: string; notices: [] }[]) => void;
+    jest.mocked(vehicleFineImportService.getDetails).mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+    render(<VehicleFinePhotos expenses={[aggregate]} vehiclePlate="가상차량" />);
+    expect(screen.getByRole('status')).toHaveTextContent('불러오는 중');
+    expect(screen.queryByRole('button', { name: /사진 보기/ })).toBeNull();
+    resolve([{ expenseId: aggregate.id, notices: [] }]);
+    await screen.findByText('등록된 고지서 없음');
+    expect(screen.queryByRole('button', { name: /사진 보기/ })).toBeNull();
+    expect(vehicleFineImportService.getAttachment).not.toHaveBeenCalled();
+});
+
+test('상세 조회 실패 시 합산 행으로 우회하지 않고 다시 조회해 남은 원본만 표시한다', async () => {
+    jest.mocked(vehicleFineImportService.getDetails).mockRejectedValueOnce(new Error('failed')).mockResolvedValueOnce([{
+        expenseId: aggregate.id, notices: [linked, { ...linked, id: 'lost', originalAvailable: false },
+            { ...linked, id: 'deleted', fineNotice: { ...linked.fineNotice!, attachmentRemoved: true } }],
+    }]);
+    render(<VehicleFinePhotos expenses={[aggregate]} vehiclePlate="가상차량" />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('상세내역');
+    expect(screen.queryByRole('button', { name: /사진 보기/ })).toBeNull();
+    fireEvent.click(screen.getByText('다시 시도'));
+    fireEvent.click(await screen.findByText('사진 보기 · 1건'));
+    await screen.findByAltText('과태료 고지서 원본');
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    expect(vehicleFineImportService.getAttachment).toHaveBeenCalledWith(linked.id, aggregate.id);
+});
+
+test('같은 합산 ID라도 연결 목록 변경 시 이전 응답과 삭제된 원본을 표시하지 않는다', async () => {
+    const details = jest.mocked(vehicleFineImportService.getDetails);
+    details.mockResolvedValueOnce([{ expenseId: aggregate.id, notices: [linked] }])
+        .mockResolvedValueOnce([{ expenseId: aggregate.id, notices: [] }]);
+    const view = render(<VehicleFinePhotos expenses={[{ ...aggregate, fineSourceExpenseIds: [linked.id] }]} vehiclePlate="가상차량" />);
+    await screen.findByText('사진 보기 · 1건');
+    view.rerender(<VehicleFinePhotos expenses={[{ ...aggregate, fineSourceExpenseIds: [] }]} vehiclePlate="가상차량" />);
+    await screen.findByText('등록된 고지서 없음');
+    expect(screen.queryByText(/사진 보기/)).toBeNull();
+    expect(vehicleFineImportService.getAttachment).not.toHaveBeenCalled();
+});
+
+test('다른 창에서 이미 삭제된 첨부는 상세를 다시 확인하고 목록에서 제외한다', async () => {
+    const deleted = { ...linked, fineNotice: { ...linked.fineNotice!, attachmentRemoved: true } };
+    jest.mocked(vehicleFineImportService.getDetails).mockResolvedValueOnce([{ expenseId: aggregate.id, notices: [linked] }])
+        .mockResolvedValueOnce([{ expenseId: aggregate.id, notices: [deleted] }]);
+    jest.mocked(vehicleFineImportService.getAttachment).mockRejectedValueOnce(Object.assign(new Error('연결된 고지서를 찾을 수 없습니다.'), { code: 'functions/not-found' }));
+    render(<VehicleFinePhotos expenses={[aggregate]} vehiclePlate="가상차량" />);
+    fireEvent.click(await screen.findByText('사진 보기 · 1건'));
+    await screen.findByText('등록된 고지서 없음');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(vehicleFineImportService.removeAttachment).not.toHaveBeenCalled();
+    expect(vehicleFineImportService.getAttachment).toHaveBeenCalledTimes(1);
+});
+
+test('한 파일을 여러 경로로 전달해도 한 번만 세고 마지막 삭제와 재조회 후 버튼이 사라진다', async () => {
+    const deleted = { ...linked, fineNotice: { ...linked.fineNotice!, attachmentRemoved: true } };
+    jest.mocked(vehicleFineImportService.getDetails).mockResolvedValueOnce([{ expenseId: aggregate.id, notices: [linked, linked] }])
+        .mockResolvedValueOnce([{ expenseId: aggregate.id, notices: [deleted] }]);
+    jest.mocked(vehicleFineImportService.removeAttachment).mockResolvedValue(undefined);
+    const view = render(<VehicleFinePhotos expenses={[aggregate]} vehiclePlate="가상차량" />);
+    fireEvent.click(await screen.findByText('사진 보기 · 1건'));
+    await screen.findByAltText('과태료 고지서 원본');
+    fireEvent.click(screen.getByText('선택한 파일 삭제'));
+    fireEvent.click(screen.getByText('확인, 파일 삭제'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByText(/사진 보기/)).toBeNull();
+    view.unmount();
+    render(<VehicleFinePhotos expenses={[aggregate]} vehiclePlate="가상차량" />);
+    await screen.findByText('등록된 고지서 없음');
+    expect(vehicleFineImportService.removeAttachment).toHaveBeenCalledTimes(1);
+    expect(vehicleFineImportService.removeAttachment).toHaveBeenCalledWith(linked.id, aggregate.id, linked.fineNotice!.sourceSha256);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test-preview');
+});
+
 test('월대장의 고지서 상세는 자동 표시하고 남아 있는 사진은 연결된 원본으로 바로 연다', async () => {
     const anchor = { ...expenses[0], id: 'vehicle-ledger__sample', fineNotice: undefined, amount: 64000 };
     jest.mocked(vehicleFineImportService.getDetails).mockResolvedValue([{ expenseId: anchor.id, notices: [
@@ -37,7 +112,7 @@ test('selected notice deletion is confirmed, failure is retryable and the second
     expect(await screen.findByRole('alert')).toHaveTextContent('다시 시도');
     fireEvent.click(screen.getByRole('button', { name: '확인, 파일 삭제' }));
     await waitFor(() => expect(screen.queryByRole('option', { name: /first.png/ })).not.toBeInTheDocument());
-    expect(remove).toHaveBeenLastCalledWith('first', undefined);
+    expect(remove).toHaveBeenLastCalledWith('first', undefined, expenses[0].fineNotice!.sourceSha256);
     expect(screen.queryByRole('option', { name: /first.png/ })).not.toBeInTheDocument();
     expect(screen.getByRole('option', { name: /second.png/ })).toBeInTheDocument();
     await waitFor(() => expect(vehicleFineImportService.getAttachment).toHaveBeenLastCalledWith('second'));
@@ -61,7 +136,7 @@ test('월별대장 관리자 화면에서는 확인한 연결 고지서만 첨�
     expect(confirmation.getByText('second.png')).toBeVisible();
     fireEvent.click(confirmation.getByRole('button', { name: '확인, 파일 삭제' }));
     await waitFor(() => expect(screen.queryByRole('option', { name: /second.png/ })).not.toBeInTheDocument());
-    expect(remove).toHaveBeenCalledWith('second', anchor.id);
+    expect(remove).toHaveBeenCalledWith('second', anchor.id, expenses[1].fineNotice!.sourceSha256);
     expect(screen.getByRole('option', { name: /first.png/ })).toBeInTheDocument();
     await screen.findByAltText('과태료 고지서 원본');
     expect(vehicleFineImportService.getAttachment).toHaveBeenLastCalledWith('first', anchor.id);
