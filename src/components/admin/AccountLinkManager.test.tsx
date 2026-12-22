@@ -1,4 +1,6 @@
 import React from 'react';
+import ToastViewport from '../common/ToastViewport';
+import { toastStore } from '../../utils/toast';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import AccountLinkManager from './AccountLinkManager';
@@ -26,6 +28,7 @@ const links = [{ id: 'link-1', uid: 'pending-user', entityType: 'company', entit
 const previewData = { companies, officeStaff: [], links };
 
 beforeEach(() => {
+    toastStore.reset();
     jest.resetAllMocks();
     (companyService.getCompanies as jest.Mock).mockResolvedValue(companies);
     (officeStaffService.getOfficeStaff as jest.Mock).mockResolvedValue([]);
@@ -90,13 +93,14 @@ it('요청을 확인한 뒤 확정해야 승인하고 취소하면 서버를 호
 });
 
 it('승인 성공 안내를 표시하고 처리된 연결 요청을 목록에서 제거한다', async () => {
+    render(<ToastViewport />);
     const changed = jest.fn();
     const activeUsers = users.map((user) => ({ ...user, status: 'active' as const }));
     (accountLinkService.getAllLinks as jest.Mock).mockResolvedValueOnce(links).mockResolvedValue([{ ...links[0], status: 'active' }]);
     render(<AccountLinkManager users={activeUsers} workers={workers} approvalsOnly onChanged={changed} actorEmail="admin@example.test" />);
     fireEvent.click(await screen.findByRole('button', { name: '승인하고 연결' }));
     fireEvent.click(screen.getByRole('button', { name: '연결 확정' }));
-    expect(await screen.findByText('대기 사용자님의 예시 회사 연결을 승인했습니다.')).toBeInTheDocument();
+    expect(await screen.findByText('계정 연결 요청을 승인했습니다.')).toBeInTheDocument();
     expect(await screen.findByText('승인 대기 요청이 없습니다.')).toBeInTheDocument();
     expect(screen.getByText('0건 표시 · 전체 0건')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '승인하고 연결' })).not.toBeInTheDocument();
@@ -133,13 +137,14 @@ it('처리 중에는 중복 확정과 범위 변경을 막는다', async () => {
 });
 
 it('반려도 확인 후 사유와 함께 처리하고 성공 안내를 표시한다', async () => {
+    render(<ToastViewport />);
     (accountLinkService.getAllLinks as jest.Mock).mockResolvedValueOnce(links).mockResolvedValue([{ ...links[0], status: 'rejected' }]);
     render(<AccountLinkManager users={users} workers={workers} approvalsOnly actorEmail="admin@example.test" />);
     fireEvent.click(await screen.findByRole('button', { name: '반려하기' }));
     expect(accountLinkService.rejectLink).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText(/반려 사유/), { target: { value: '  회사 정보 확인 필요  ' } });
     fireEvent.click(screen.getByRole('button', { name: '반려 확정' }));
-    expect(await screen.findByText('대기 사용자님의 예시 회사 연결 요청을 반려했습니다.')).toBeInTheDocument();
+    expect(await screen.findByText('계정 연결 요청을 반려했습니다.')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('button', { name: '반려하기' })).not.toBeInTheDocument());
     expect(accountLinkService.rejectLink).toHaveBeenCalledWith(links[0], { email: 'admin@example.test' }, '회사 정보 확인 필요');
 });
@@ -259,6 +264,7 @@ it('확인 중 대상을 바꾸면 이전 확인을 폐기하고 다시 확인�
 });
 
 it('연결 해제 영향 확인과 취소를 지원하고 중복 해제 요청을 막는다', async () => {
+    render(<ToastViewport />);
     let finish: () => void = () => {};
     (accountLinkService.unlinkConnection as jest.Mock).mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));
     render(<AccountLinkManager users={users} workers={workers} lockedUserId="sample-user" />);
@@ -272,5 +278,5 @@ it('연결 해제 영향 확인과 취소를 지원하고 중복 해제 요청�
     expect(accountLinkService.unlinkConnection).toHaveBeenCalledTimes(1);
     expect(accountLinkService.unlinkConnection).toHaveBeenCalledWith({ uid: 'sample-user', entityType: 'worker', entityId: 'worker-1', entityIds: ['worker-1'] });
     await act(async () => { finish(); });
-    expect(await screen.findByText('예시 작업자 연결을 해제했습니다.')).toBeInTheDocument();
+    expect(await screen.findByText('계정 연결을 해제했습니다.')).toBeInTheDocument();
 });

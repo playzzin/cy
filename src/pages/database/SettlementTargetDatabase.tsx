@@ -1,3 +1,4 @@
+import { notice } from '../../utils/toast';
 import React, { useEffect, useMemo, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -286,6 +287,7 @@ const SettlementTargetDatabase: React.FC<SettlementTargetDatabaseProps> = ({ hid
         } catch (err) {
             console.error('[SettlementTargetDatabase] save failed:', err);
             setError('정산 대상자 저장 중 오류가 발생했습니다.');
+            notice.error('정산 대상자 저장 중 오류가 발생했습니다.');
         } finally {
             setSaving(false);
         }
@@ -303,6 +305,7 @@ const SettlementTargetDatabase: React.FC<SettlementTargetDatabaseProps> = ({ hid
         } catch (err) {
             console.error('[SettlementTargetDatabase] deactivate failed:', err);
             setError('정산 대상자 사용 중지 중 오류가 발생했습니다.');
+            notice.error('정산 대상자 사용 중지 중 오류가 발생했습니다.');
         } finally {
             setSaving(false);
         }

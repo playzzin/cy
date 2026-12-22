@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { notice } from '../../utils/toast';
 import { HotTable } from '@handsontable/react';
 import { registerAllModules } from 'handsontable/registry';
 import 'handsontable/dist/handsontable.full.min.css';
@@ -172,7 +173,7 @@ const DailyReportExcelPage: React.FC = () => {
                 });
 
                 setData(currentData);
-                Swal.fire('Success', `${processed.length}명의 데이터가 분석되었습니다.`, 'success');
+                notice.info(`${processed.length}명 분석 완료 · 검토 후 저장해 주세요.`);
 
             } catch (error) {
                 console.error(error);
@@ -189,7 +190,7 @@ const DailyReportExcelPage: React.FC = () => {
         const validRows = data.filter(r => r.workerName && r.workerName.trim() !== '');
 
         if (validRows.length === 0) {
-            Swal.fire('Info', '저장할 데이터가 없습니다.', 'info');
+            notice.info('저장할 데이터가 없습니다.');
             return;
         }
 
@@ -217,6 +218,9 @@ const DailyReportExcelPage: React.FC = () => {
         }
 
         setLoading(true);
+        const job = notice.begin('엑셀 일보 저장 중');
+        let count = 0;
+        let pending: ReportRow[][] = [];
         try {
             // Group by Key (Date + Site + Team)
             const groups: { [key: string]: typeof resolvedRows } = {};
@@ -227,10 +231,8 @@ const DailyReportExcelPage: React.FC = () => {
                 groups[key].push(row);
             });
 
-            // Save sequentially or parallel
-            let count = 0;
-            for (const key in groups) {
-                const groupRows = groups[key];
+            pending = Object.values(groups);
+            for (const groupRows of pending) {
                 const first = groupRows[0];
 
                 await dailyReportService.addReport({
@@ -256,18 +258,19 @@ const DailyReportExcelPage: React.FC = () => {
                         workContent: r.content,
                         status: 'attendance'
                     }))
-                });
+                }, 'silent');
                 count++;
+                job.update(`일보 저장 중 · ${count} / ${pending.length}건`, count * 100 / pending.length);
             }
 
-            Swal.fire('Success', `${count}건의 일보가 저장되었습니다.`, 'success');
-            // Clear or Redirect?
-            // navigate('/report/list');
+            job.finish('success', `일보 ${count}건을 저장했습니다.`);
             setData(generateEmptyRows(50)); // Reset
 
         } catch (error) {
             console.error(error);
-            Swal.fire('Error', '저장 실패', 'error');
+            // Keep the failed and unattempted groups only, so a retry cannot duplicate confirmed writes.
+            if (pending.length) setData([...pending.slice(count).flat(), ...generateEmptyRows(10)]);
+            job.finish('error', `일보 저장 ${count}건 · 실패 1건 · 미처리 ${Math.max(0, pending.length - count - 1)}건. 남은 행을 목록과 대조해 주세요.`);
         } finally {
             setLoading(false);
         }
@@ -275,33 +278,34 @@ const DailyReportExcelPage: React.FC = () => {
 
     return (
         <div className="flex flex-col h-full bg-slate-50 p-4">
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm mb-4 flex justify-between items-center">
+            <div className="bg-white p-3 sm:p-4 rounded-xl border border-slate-200 shadow-sm mb-3 sm:mb-4 flex flex-wrap gap-3 justify-between items-center">
                 <div className="flex items-center gap-3">
                     <div className="p-2 bg-green-100 text-green-600 rounded-lg">
                         <FontAwesomeIcon icon={faFileExcel} size="lg" />
                     </div>
                     <div>
-                        <h1 className="text-xl font-bold text-slate-800">스마트 일보 입력 (v3)</h1>
-                        <p className="text-sm text-slate-500">AI로 분석된 데이터를 그리드에서 수정 후 저장하세요.</p>
+                        <h1 className="text-base sm:text-xl font-bold text-slate-800">스마트 일보 입력 (v3)</h1>
+                        <p className="text-sm text-slate-500">분석 결과를 확인한 뒤 저장하세요.</p>
                     </div>
                 </div>
-                <div className="flex gap-2">
-                    <button onClick={handleAIAnalysis} className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg shadow transition flex items-center gap-2">
+                <div className="flex w-full sm:w-auto gap-2 text-sm sm:text-base whitespace-nowrap">
+                    <button onClick={handleAIAnalysis} disabled={loading} className="flex-auto px-3 sm:px-4 py-2 min-h-10 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg shadow transition flex items-center justify-center gap-2 disabled:opacity-60">
                         <FontAwesomeIcon icon={faRobot} /> AI 일보 분석
                     </button>
-                    <button onClick={handleSave} className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shadow transition flex items-center gap-2">
+                    <button onClick={handleSave} disabled={loading} className="flex-auto px-3 sm:px-5 py-2 min-h-10 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shadow transition flex items-center justify-center gap-2 disabled:opacity-60">
                         {loading ? <FontAwesomeIcon icon={faSpinner} spin /> : <FontAwesomeIcon icon={faCheck} />} 저장
                     </button>
                 </div>
             </div>
 
-            <div className="flex-1 bg-white rounded-xl shadow border border-slate-200 overflow-hidden relative">
+            {/* HotTable's intermediate wrapper must also fill the available height. */}
+            <div className="flex-1 min-h-0 bg-white rounded-xl shadow border border-slate-200 overflow-hidden relative [&>div]:h-full">
                 <HotTable
                     ref={hotRef}
                     data={data}
                     colHeaders={['날짜', '현장명', '팀명', '작업자명', '공수', '단가', '직종', '작업내용', '비고']}
                     columns={[
-                        { data: 'date', type: 'date', dateFormat: 'YYYY-MM-DD', correctFormat: true, width: 100 },
+                        { data: 'date', type: 'date', dateFormat: 'YYYY-MM-DD', correctFormat: true, width: 132 },
                         { data: 'siteName', type: 'dropdown', source: sites.map(s => s.name), width: 120 },
                         { data: 'teamName', type: 'dropdown', source: teams.map(t => t.name), width: 100 },
                         { data: 'workerName', type: 'text', width: 100 },

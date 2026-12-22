@@ -1,3 +1,5 @@
+import { notice } from '../../utils/toast';
+import { saveInline } from './databaseFeedback';
 import SecureSignature from '../../components/SecureSignature';
 import React, { useState, useEffect, useRef } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -29,7 +31,7 @@ import WorkerModal from '../manpower/WorkerModal';
 import WorkerIdCardRegistrationModal from '../../components/manpower/WorkerIdCardRegistrationModal';
 import WorkerAccountSummary from '../../components/accounts/WorkerAccountSummary';
 import WorkerAccountRegistrationModal from '../../components/accounts/WorkerAccountRegistrationModal';
-import { assertWorkerDirectPayAccount } from '../../utils/workerDirectPayAccount';
+import { assertWorkerDirectPayAccount, WorkerDirectPayAccountError } from '../../utils/workerDirectPayAccount';
 import type { WorkerAccountPurpose } from '../../utils/workerAccount';
 import { normalizeBankAccountFields } from '../../services/bankAccountPhotoService';
 import SignatureGeneratorModal from '../../components/signatures/SignatureGeneratorModal';
@@ -232,7 +234,7 @@ const WorkerDatabase: React.FC<WorkerDatabaseProps> = ({ hideHeader = false, hig
         if (field === 'accountNumber' || field === 'directPayAccountNumber') {
             const normalized = normalizeBankAccountFields({ accountNumber: value }).accountNumber;
             if (String(value ?? '').trim() && !normalized) {
-                alert('계좌번호는 앞자리 0을 포함한 숫자 6~20자리로 입력해 주세요.');
+                notice.warning('계좌번호는 앞자리 0을 포함한 숫자 6~20자리로 입력해 주세요.');
                 await fetchWorkers();
                 return;
             }
@@ -241,9 +243,10 @@ const WorkerDatabase: React.FC<WorkerDatabaseProps> = ({ hideHeader = false, hig
         }
         try {
             assertWorkerDirectPayAccount(workers.find(worker => worker.id === id), { [field]: value });
-            await manpowerService.updateWorker(id, { [field]: value });
+            const ok = await saveInline(() => manpowerService.updateWorker(id, { [field]: value }, 'silent'), '작업자 정보를 저장했습니다.');
+            if (!ok) await fetchWorkers();
         } catch (error) {
-            alert(error instanceof Error ? error.message : '저장하지 못했습니다. 다시 시도해 주세요.');
+            notice.warning(error instanceof WorkerDirectPayAccountError ? error.message : '직불용 계좌의 예금주와 작업자 정보를 확인해 주세요.');
             fetchWorkers(); // Revert on error
         }
     };
@@ -254,10 +257,11 @@ const WorkerDatabase: React.FC<WorkerDatabaseProps> = ({ hideHeader = false, hig
         setWorkers(prev => prev.map(w => w.id === workerId ? { ...w, laborStatementPayType: payType } : w));
 
         try {
-            await manpowerService.updateWorker(workerId, { laborStatementPayType: payType });
+            await manpowerService.updateWorker(workerId, { laborStatementPayType: payType }, 'silent');
+            notice.info(payType === 'direct' ? '지급구분을 직불로 변경했습니다.' : '지급구분을 위임으로 변경했습니다.');
         } catch (error) {
             console.error('Failed to update worker labor statement pay type', error);
-            alert('직불여부 변경에 실패했습니다. 다시 시도해 주세요.');
+            notice.error('직불여부 변경에 실패했습니다. 다시 시도해 주세요.');
             fetchWorkers();
         }
     };
@@ -278,20 +282,51 @@ const WorkerDatabase: React.FC<WorkerDatabaseProps> = ({ hideHeader = false, hig
         setWorkers(prev => prev.map(w => w.id === workerId ? { ...w, status: newStatus } : w));
 
         try {
-            await manpowerService.updateWorker(workerId, { status: newStatus });
+            await manpowerService.updateWorker(workerId, { status: newStatus }, 'silent');
+            if (getCanonicalStatus(newStatus) === '퇴사') notice.warning('작업자를 퇴사 처리했습니다.');
+            else notice.info('작업자 상태를 변경했습니다.');
         } catch (error) {
             console.error('Failed to update worker status', error);
-            alert('상태 변경에 실패했습니다. 다시 시도해 주세요.');
+            notice.error('상태 변경에 실패했습니다. 다시 시도해 주세요.');
             // 실패 시 최신 데이터로 롤백
             fetchWorkers();
         }
     };
 
+    const saveAssignment = async (workerId: string, updates: Partial<Worker>) => {
+        const worker = workers.find(row => row.id === workerId);
+        if (!worker || (worker.teamId || '') === (updates.teamId || '')) return;
+        const task = notice.begin('작업자 소속을 변경하고 있습니다.', 400);
+        setWorkers(prev => prev.map(row => row.id === workerId ? { ...row, ...updates } : row));
+        try {
+            const undo = await manpowerService.changeWorkerTeam(workerId, worker.teamId || '', updates);
+            if (undo === null) {
+                task.finish('error', '소속이 이미 변경됐습니다. 최신 목록을 확인해 주세요.');
+                await fetchWorkers();
+                return;
+            }
+            task.finish('info', updates.teamId ? '작업자 소속팀을 변경했습니다.' : '작업자 팀 배정을 해제했습니다.',
+                undo ? { action: { label: '되돌리기', run: async () => {
+                    const restored = await undo();
+                    if (restored) notice.info('이전 팀 배정으로 되돌렸습니다.');
+                    else notice.error('자료가 변경되어 되돌리지 않았습니다. 최신 목록을 확인해 주세요.');
+                    await fetchWorkers();
+                } } } : undefined);
+        } catch {
+            task.finish('error', '소속팀을 변경하지 못했습니다. 목록을 확인해 주세요.');
+            await fetchWorkers();
+        }
+    };
+
+    const saveAffiliation = async (id: string, updates: Partial<Worker>) => {
+        setWorkers(prev => prev.map(row => row.id === id ? { ...row, ...updates } : row));
+        const ok = await saveInline(() => manpowerService.updateWorker(id, updates, 'silent'), '소속 회사를 변경했습니다.');
+        if (!ok) await fetchWorkers();
+    };
+
     const handleWorkerTeamSelect = async (workerId: string, teamId: string) => {
         if (!teamId) {
-            // Unassign
-            setWorkers(prev => prev.map(w => w.id === workerId ? { ...w, teamId: '', teamName: '', teamType: '미배정' } : w));
-            await manpowerService.updateWorker(workerId, { teamId: '', teamName: '', teamType: '미배정' });
+            await saveAssignment(workerId, { teamId: '', teamName: '', teamType: '미배정' });
             return;
         }
 
@@ -316,27 +351,19 @@ const WorkerDatabase: React.FC<WorkerDatabaseProps> = ({ hideHeader = false, hig
                 color: team.color || DEFAULT_TEAM_COLOR
             };
 
-            setWorkers(prev => prev.map(w => w.id === workerId ? { ...w, ...updates } : w));
-            try {
-                await manpowerService.updateWorker(workerId, updates);
-            } catch (e) {
-                console.error(e);
-                fetchWorkers();
-            }
+            await saveAssignment(workerId, updates);
         }
     };
 
 
     const handleWorkerCompanySelect = async (workerId: string, companyId: string) => {
         if (!companyId) {
-            setWorkers(prev => prev.map(w => w.id === workerId ? { ...w, companyId: '', companyName: '' } : w));
-            await manpowerService.updateWorker(workerId, { companyId: '', companyName: '' });
+            await saveAffiliation(workerId, { companyId: '', companyName: '' });
             return;
         }
         const company = companies.find(c => c.id === companyId);
         if (company) {
-            setWorkers(prev => prev.map(w => w.id === workerId ? { ...w, companyId: company.id, companyName: company.name } : w));
-            await manpowerService.updateWorker(workerId, { companyId: company.id, companyName: company.name });
+            await saveAffiliation(workerId, { companyId: company.id, companyName: company.name });
         }
     }
 
@@ -347,12 +374,7 @@ const WorkerDatabase: React.FC<WorkerDatabaseProps> = ({ hideHeader = false, hig
             return;
         }
 
-        setWorkers(prev => prev.map(w => w.id === workerId ? {
-            ...w,
-            companyId: '',
-            companyName: normalizedCompanyName
-        } : w));
-        await manpowerService.updateWorker(workerId, {
+        await saveAffiliation(workerId, {
             companyId: '',
             companyName: normalizedCompanyName
         });
@@ -405,11 +427,10 @@ const WorkerDatabase: React.FC<WorkerDatabaseProps> = ({ hideHeader = false, hig
         if (window.confirm(`[${workerName}] 작업자를 영구 삭제하시겠습니까?\n이 작업은 되돌릴 수 없습니다.`)) {
             try {
                 await manpowerService.deleteWorker(workerId);
-                alert('작업자가 삭제되었습니다.');
                 await fetchWorkers();
             } catch (error) {
                 console.error("삭제 실패:", error);
-                alert('삭제 중 오류가 발생했습니다.');
+                notice.error('삭제 중 오류가 발생했습니다.');
             }
         }
     };
@@ -753,14 +774,15 @@ const WorkerDatabase: React.FC<WorkerDatabaseProps> = ({ hideHeader = false, hig
         if (selectedWorkerIds.length === 0) return;
 
         if (window.confirm(`선택한 ${selectedWorkerIds.length}명의 작업자를 정말 퇴사 처리하시겠습니까? (일보 이력은 유지됩니다)`)) {
+            const task = notice.begin('일괄 퇴사 처리 중', 350);
             try {
                 await manpowerService.retireWorkers(selectedWorkerIds);
                 setSelectedWorkerIds([]);
                 await fetchWorkers();
-                alert("일괄 퇴사 처리되었습니다.");
+                task.finish('warning', '작업자 ' + selectedWorkerIds.length + '명을 퇴사 처리했습니다.');
             } catch (error) {
                 console.error("Failed to delete workers", error);
-                alert("일괄 퇴사 처리에 실패했습니다.");
+                task.finish('error', '일괄 퇴사 처리에 실패했습니다.');
             }
         }
     };
@@ -768,15 +790,21 @@ const WorkerDatabase: React.FC<WorkerDatabaseProps> = ({ hideHeader = false, hig
 
 
     // 선택 항목 다운로드 (신분증)
+    const showBulkResult = (task: ReturnType<typeof notice.begin>, label: string, success: number, failed: number) => {
+        task.finish(failed ? 'error' : 'success', label + ' · 성공 ' + success + '건 · 실패 ' + failed + '건',
+            failed ? { action: { label: '결과 보기', run: () => setIsBulkProgressOpen(true) } } : undefined);
+    };
+
     const handleBulkDownload = async () => {
         if (selectedWorkerIds.length === 0) return;
 
         const workersToDownload = workers.filter(w => selectedWorkerIds.includes(w.id!) && w.fileNameSaved);
         if (workersToDownload.length === 0) {
-            alert("선택한 작업자 중 다운로드할 신분증 이미지가 없습니다.");
+            notice.warning("선택한 작업자 중 다운로드할 신분증 이미지가 없습니다.");
             return;
         }
 
+        const task = notice.begin('신분증 파일을 모으고 있습니다.');
         setIsBulkProgressOpen(true);
         setBulkProgress({ current: 0, total: workersToDownload.length, success: 0, fail: 0 });
         setBulkLogs([]);
@@ -813,6 +841,7 @@ const WorkerDatabase: React.FC<WorkerDatabaseProps> = ({ hideHeader = false, hig
             const nextSuccessCount = successCount;
             const nextFailCount = failCount;
             setBulkProgress(prev => ({ ...prev, success: nextSuccessCount, fail: nextFailCount }));
+            task.update('처리 중 · ' + (i + 1) + ' / ' + workersToDownload.length + '건', 100 * (i + 1) / workersToDownload.length);
         }
 
         if (successCount > 0) {
@@ -823,14 +852,17 @@ const WorkerDatabase: React.FC<WorkerDatabaseProps> = ({ hideHeader = false, hig
                 void recordIdentityDocumentLog({ action: 'download_zip', status: failCount > 0 ? 'partial' : 'success',
                     personNames: workersToDownload.map((worker) => worker.name), personCount: workersToDownload.length, fileCount: successCount,
                     ...(failCount > 0 ? { reason: 'processing_failed' as const } : {}) });
+                showBulkResult(task, '신분증 다운로드', successCount, failCount);
                 setBulkLogs(prev => [`[완료] 다운로드 시작`, ...prev]);
             } catch (zipError) {
                 void recordIdentityDocumentLog({ action: 'download_zip', status: 'failure', personNames: workersToDownload.map((worker) => worker.name),
                     personCount: workersToDownload.length, fileCount: 0, reason: 'processing_failed' });
+                task.finish('error', '압축 파일을 만들지 못했습니다.');
                 console.error("Zip generation failed:", zipError);
                 setBulkLogs(prev => [`[오류] 압축 파일 생성 실패`, ...prev]);
             }
         } else {
+            showBulkResult(task, '신분증 다운로드', 0, failCount);
             setBulkLogs(prev => [`[알림] 다운로드 가능한 파일이 없습니다.`, ...prev]);
             void recordIdentityDocumentLog({ action: 'download_zip', status: 'failure', personNames: workersToDownload.map((worker) => worker.name),
                 personCount: workersToDownload.length, fileCount: 0, reason: 'processing_failed' });
@@ -842,7 +874,7 @@ const WorkerDatabase: React.FC<WorkerDatabaseProps> = ({ hideHeader = false, hig
     // 개별 신분증 다운로드
     const handleDownloadIdCard = async (worker: Worker) => {
         if (!worker.fileNameSaved) {
-            alert("등록된 신분증 이미지가 없습니다.");
+            notice.warning("등록된 신분증 이미지가 없습니다.");
             return;
         }
 
@@ -871,23 +903,23 @@ const WorkerDatabase: React.FC<WorkerDatabaseProps> = ({ hideHeader = false, hig
         } catch (error: unknown) {
             console.error("Download failed:", error);
             void recordIdentityDocumentLog({ action: 'download_image', status: 'failure', workerId: worker.id, personNames: [worker.name], fileCount: 1, reason: 'processing_failed' });
-            alert("파일을 찾을 수 없거나 접근 권한이 없습니다.");
+            notice.error("파일을 찾을 수 없거나 접근 권한이 없습니다.");
         }
     };
 
     const handleSaveWorker = async (workerData: Partial<Worker>, savedId?: string) => {
         const id = savedId || currentWorker?.id;
         if (id) {
-            await manpowerService.updateWorker(id, workerData);
+            await manpowerService.updateWorker(id, workerData, 'silent');
             return { id };
         }
         const existingWorker = workers.find(w => w.name === workerData.name);
         if (existingWorker?.id) {
             if (!window.confirm("'" + workerData.name + "' 작업자가 이미 존재합니다.\n기존 정보를 업데이트하시겠습니까?")) return null;
-            await manpowerService.updateWorker(existingWorker.id, workerData);
+            await manpowerService.updateWorker(existingWorker.id, workerData, 'silent');
             return { id: existingWorker.id, bankPhotoId: existingWorker.bankPhotoId, directPayBankPhotoId: existingWorker.directPayBankPhotoId };
         }
-        return { id: await manpowerService.addWorker(workerData as Omit<Worker, 'id'>) };
+        return { id: await manpowerService.addWorker(workerData as Omit<Worker, 'id'>, true) };
     };
 
     const handleBankBookUpdate = async (updates: { workerId: string, bankName: string, accountNumber: string, accountHolder: string }[]) => {
@@ -898,7 +930,7 @@ const WorkerDatabase: React.FC<WorkerDatabaseProps> = ({ hideHeader = false, hig
                     bankName: update.bankName,
                     accountNumber: update.accountNumber,
                     accountHolder: update.accountHolder
-                })
+                }, 'silent')
             ));
             await fetchData(); // 데이터 새로고침
         } finally {
@@ -915,6 +947,7 @@ const WorkerDatabase: React.FC<WorkerDatabaseProps> = ({ hideHeader = false, hig
         matchedWorkerId?: string
     }[]) => {
         setLoading(true);
+        const task = notice.begin('작업자 등록 중');
         setIsBulkProgressOpen(true);
         setBulkProgress({ current: 0, total: newWorkers.length, success: 0, fail: 0 });
         setBulkLogs([]);
@@ -946,7 +979,7 @@ const WorkerDatabase: React.FC<WorkerDatabaseProps> = ({ hideHeader = false, hig
                         status: '미배정',
                         unitPrice: 0,
                         fileNameSaved: storagePath
-                    });
+                    }, true);
                     setBulkLogs(prev => [`[신규] ${worker.name} 등록 완료`, ...prev]);
                     processed = true;
                 } else if (worker.matchType === 'update' && worker.matchedWorkerId) {
@@ -956,14 +989,14 @@ const WorkerDatabase: React.FC<WorkerDatabaseProps> = ({ hideHeader = false, hig
                     if (worker.idNumber) updates.idNumber = worker.idNumber;
                     if (worker.address) updates.address = worker.address;
 
-                    await manpowerService.updateWorker(worker.matchedWorkerId, updates);
+                    await manpowerService.updateWorker(worker.matchedWorkerId, updates, 'silent');
                     setBulkLogs(prev => [`[업데이트] ${worker.name} 정보 보충 완료`, ...prev]);
                     processed = true;
                 } else if (worker.matchType === 'duplicate' && worker.matchedWorkerId) {
                     // 중복 - 사진만 업데이트
                     await manpowerService.updateWorker(worker.matchedWorkerId, {
                         fileNameSaved: storagePath
-                    });
+                    }, 'silent');
                     setBulkLogs(prev => [`[사진] ${worker.name} 신분증 사진 업데이트`, ...prev]);
                     processed = true;
                 }
@@ -990,11 +1023,12 @@ const WorkerDatabase: React.FC<WorkerDatabaseProps> = ({ hideHeader = false, hig
             const nextSuccessCount = successCount;
             const nextFailCount = failCount;
             setBulkProgress(prev => ({ ...prev, success: nextSuccessCount, fail: nextFailCount }));
+            task.update('처리 중 · ' + (i + 1) + ' / ' + newWorkers.length + '건', 100 * (i + 1) / newWorkers.length);
         }
 
         setLoading(false);
         fetchWorkers();
-        // Keep progress modal open to show results
+        showBulkResult(task, '작업자 등록', successCount, failCount);
     };
 
     return (
@@ -1962,6 +1996,7 @@ const WorkerDatabase: React.FC<WorkerDatabaseProps> = ({ hideHeader = false, hig
                     isOpen={isModalOpen}
                     onClose={() => setIsModalOpen(false)}
                     onSave={handleSaveWorker}
+                    onComplete={() => currentWorker?.id ? notice.info('작업자 정보를 수정했습니다.') : notice.success('작업자 정보를 저장했습니다.')}
                     onSaved={() => { void fetchWorkers(); }}
                     initialData={currentWorker}
                     teams={teams}
@@ -2018,7 +2053,7 @@ const WorkerDatabase: React.FC<WorkerDatabaseProps> = ({ hideHeader = false, hig
                     await manpowerService.updateWorkersBatch(selectedWorkerIds, updates);
                     await fetchWorkers();
                     setSelectedWorkerIds([]);
-                    alert('일괄 수정이 완료되었습니다.');
+                    notice.info('작업자 ' + selectedWorkerIds.length + '명을 수정했습니다.');
                 }}
                 selectedCount={selectedWorkerIds.length}
                 teams={teams}

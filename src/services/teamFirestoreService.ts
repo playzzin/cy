@@ -17,7 +17,6 @@ import { db } from '../config/firebase';
 import { TeamSchema, TeamZod } from '../types/zod/teamSchema';
 import { createConverter } from '../utils/firestoreConverter';
 import { stripUndefinedFields } from '../utils/stripUndefinedFields';
-import { toast } from '../utils/swal';
 
 const COLLECTION_NAME = 'teams';
 const teamConverter = createConverter(TeamSchema);
@@ -55,7 +54,6 @@ export const teamFirestoreService = {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
         } as any);
-        toast.saved('팀', 1);
         return docRef.id;
     },
 
@@ -65,12 +63,10 @@ export const teamFirestoreService = {
             ...stripUndefinedFields(data as Record<string, unknown>),
             updatedAt: serverTimestamp(),
         });
-        toast.updated('팀');
     },
 
     async deleteTeam(id: string): Promise<void> {
         await deleteDoc(doc(db, COLLECTION_NAME, id));
-        toast.deleted('팀', 1);
     },
 
     // 누적 공수 증가/감소

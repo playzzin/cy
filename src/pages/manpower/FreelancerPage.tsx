@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { notice } from '../../utils/toast';
 import { useMasterData } from '../../contexts/MasterDataContext';
 import CompanyTeamSelector from '../../components/common/CompanyTeamSelector';
 import { HotTable } from '@handsontable/react';
@@ -678,7 +679,7 @@ const FreelancerPage: React.FC = () => {
             if (name && (row.isNewFreelancer || originalValues.size)) dataToSave.push({ row: { ...row, name }, originalValues });
         }
         if (!dataToSave.length) {
-            Swal.fire({ icon: 'info', title: '저장할 내용이 없습니다.', timer: 1500, showConfirmButton: false });
+            notice.info('저장할 변경사항이 없습니다.');
             return;
         }
 
@@ -688,7 +689,7 @@ const FreelancerPage: React.FC = () => {
             await freelancerService.saveYearlyPayments(year, dataToSave);
             paymentEditsRef.current.clear();
             await fetchData();
-            await Swal.fire('저장 완료', '변경사항이 저장되었습니다.', 'success');
+            notice.success(`프리랜서 ${dataToSave.length}명의 변경사항을 저장했습니다.`);
         } catch (error) {
             console.error('Save failed:', error);
             await Swal.fire('저장 실패', error instanceof FreelancerPaymentConflictError ? error.message : '저장 중 오류가 발생했습니다.', 'error');

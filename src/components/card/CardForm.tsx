@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { notice } from '../../utils/toast';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
     faBuildingColumns,
@@ -131,10 +132,10 @@ export const CardForm: React.FC<CardFormProps> = ({ initialData, onClose, onSucc
 
             if (initialData?.id) {
                 await cardService.updateCard(initialData.id, payload);
-                await Swal.fire('수정 완료', '카드 정보가 수정되었습니다.', 'success');
+                notice.info('카드 정보를 수정했습니다.');
             } else {
                 await cardService.createCard({ ...payload, status: 'AVAILABLE' });
-                await Swal.fire('등록 완료', '새 카드가 등록되었습니다.', 'success');
+                notice.success('카드를 등록했습니다.');
             }
 
             onSuccess();

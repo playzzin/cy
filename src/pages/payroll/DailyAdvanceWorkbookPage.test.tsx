@@ -1,3 +1,4 @@
+import { toast } from '../../utils/swal';
 import React from 'react';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -540,7 +541,8 @@ describe('대납출력부', () => {
       await waitFor(() => expect(dailyAdvanceStatementRecruiterFeeService.saveFees).toHaveBeenCalledWith([
         expect.objectContaining({ month: fixtureMonth, teamKey: 'team-b', workerId: 'b', amount: 34000 }),
       ]));
-      await waitFor(() => expect(alert).toHaveBeenCalledWith('청구서 인력소개비를 저장했습니다.'));
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('청구서 인력소개비를 저장했습니다.'));
+      expect(alert).not.toHaveBeenCalled();
       await openStatement('검증팀 A 선택');
       expect(screen.getByPlaceholderText('0')).toHaveValue('12000');
       expect(screen.getByRole('button', { name: '인력소개비 저장 (1)' })).toBeInTheDocument();

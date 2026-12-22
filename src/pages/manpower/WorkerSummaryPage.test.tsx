@@ -472,7 +472,7 @@ test('선택한 작업자별로 새 사진과 기존 원본을 분석하고 확�
     await screen.findByRole('button', { name: '가상가 직불용 계좌 등록/수정' });
     expect(manpowerService.updateWorker).toHaveBeenCalledWith('one', {
         directPayBankName: fields.bankName, directPayAccountNumber: '000987654321', directPayAccountHolder: fields.accountHolder,
-    });
+    }, 'silent');
     expect(saveWorkerBankPhoto).toHaveBeenCalledWith('one', file, expect.any(String), '', 'directPay');
     expect(screen.getByText('직불 계좌 등록됨 · 통장사본 등록됨')).toBeVisible();
 
@@ -485,7 +485,7 @@ test('선택한 작업자별로 새 사진과 기존 원본을 분석하고 확�
     await screen.findByRole('button', { name: '가상나 직불용 계좌 등록/수정' });
     expect(manpowerService.updateWorker).toHaveBeenLastCalledWith('two', {
         directPayBankName: fields.bankName, directPayAccountNumber: fields.accountNumber, directPayAccountHolder: '가상나',
-    });
+    }, 'silent');
     expect(saveWorkerBankPhoto).toHaveBeenCalledTimes(1);
     expect(screen.getAllByText('직불 계좌 등록됨 · 통장사본 등록됨')).toHaveLength(2);
 });

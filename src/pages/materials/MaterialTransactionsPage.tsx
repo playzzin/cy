@@ -1,4 +1,5 @@
 import './MaterialWorkspace.css';
+import { notice } from '../../utils/toast';
 import { useMaterialAdministration } from '../../hooks/useMaterialAdministration';
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -295,11 +296,11 @@ const MaterialTransactionsPage: React.FC = () => {
             } else {
                 await materialService.deleteOutboundTransaction(tx.id);
             }
-            alert('삭제되었습니다.');
+            notice.warning('입출고 내역을 삭제했습니다.');
             await handleSearch(); // Refresh list
         } catch (error) {
             console.error('Deletion failed:', error);
-            alert('삭제에 실패했습니다.');
+            notice.error('입출고 내역을 삭제하지 못했습니다.');
         } finally {
             setLoading(false);
         }
@@ -315,6 +316,8 @@ const MaterialTransactionsPage: React.FC = () => {
         if (!window.confirm(`선택한 입출고 내역 ${selectedRows.length}건을 삭제하시겠습니까?`)) return;
 
         setLoading(true);
+        const job = notice.begin('선택한 입출고 내역 삭제 중', 300);
+        let deleted = 0;
         try {
             for (const tx of selectedRows) {
                 if (tx.type === 'inbound') {
@@ -322,13 +325,16 @@ const MaterialTransactionsPage: React.FC = () => {
                 } else {
                     await materialService.deleteOutboundTransaction(tx.id);
                 }
+                deleted++;
+                job.update(`입출고 내역 삭제 중 · ${deleted} / ${selectedRows.length}건`, deleted * 100 / selectedRows.length);
             }
             setSelectedTransactionKeys(new Set());
-            alert('선택한 내역이 삭제되었습니다.');
+            job.finish('warning', `입출고 내역 ${deleted}건을 삭제했습니다.`);
             await handleSearch();
         } catch (error) {
             console.error('Bulk deletion failed:', error);
-            alert('선택 삭제에 실패했습니다.');
+            job.finish('error', `입출고 삭제 ${deleted}건 · 실패 1건 · 미처리 ${selectedRows.length - deleted - 1}건`);
+            await handleSearch();
         } finally {
             setLoading(false);
         }
@@ -436,13 +442,13 @@ const MaterialTransactionsPage: React.FC = () => {
                 await materialService.updateOutboundTransaction(editingTx.id, updates);
             }
 
-            alert('수정되었습니다.');
+            notice.info('입출고 내역을 수정했습니다.');
             setIsEditModalOpen(false);
             setEditingTx(null);
             await handleSearch(); // Refresh list
         } catch (error) {
             console.error('Update failed:', error);
-            alert('수정에 실패했습니다.');
+            notice.error('입출고 내역을 수정하지 못했습니다.');
         } finally {
             setLoading(false);
         }

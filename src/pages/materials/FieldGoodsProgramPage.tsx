@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { notice } from '../../utils/toast';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import {
@@ -819,10 +820,10 @@ const FieldGoodsProgramPage: React.FC = () => {
             const savedRows = await fieldGoodsService.addTransactionsBatch(payload);
             setTransactions((prev) => sortTransactions([...savedRows, ...prev]));
             resetInputLines();
-            alert(`${savedRows.length}건을 DB 원장에 저장했습니다.`);
+            notice.success(`${savedRows.length}건을 DB 원장에 저장했습니다.`);
         } catch (error) {
             console.error('Failed to save field goods input:', error);
-            alert('DB 저장에 실패했습니다. Firebase 권한과 네트워크 상태를 확인해 주세요.');
+            notice.error('DB 저장에 실패했습니다. Firebase 권한과 네트워크 상태를 확인해 주세요.');
         } finally {
             setSaving(false);
         }
@@ -1206,7 +1207,7 @@ const FieldGoodsProgramPage: React.FC = () => {
             const unmatchedNotice = unmatchedTeamNames.size
                 ? ` / 팀 DB 미매칭 ${unmatchedTeamNames.size}건 제외`
                 : '';
-            alert(`엑셀 데이터를 불러왔습니다. DB 원장 ${savedRows.length}건 저장${unmatchedNotice}`);
+            notice[unmatchedNotice ? 'warning' : 'success'](`엑셀에서 DB 원장 ${savedRows.length}건 저장${unmatchedNotice}`);
         } catch (error) {
             console.error('Excel import failed:', error);
             alert('엑셀 파일을 불러오지 못했습니다.');
@@ -1347,10 +1348,10 @@ const FieldGoodsProgramPage: React.FC = () => {
             for (const transaction of validRows) {
                 await createExpenseClaimFromTransaction(transaction);
             }
-            alert(`${validRows.length}건의 경비 전표를 생성/갱신했습니다.`);
+            notice.success(`${validRows.length}건의 경비 전표를 생성/갱신했습니다.`);
         } catch (error) {
             console.error('Failed to create field goods expense claims:', error);
-            alert('경비 전표 생성에 실패했습니다. Firebase 권한과 네트워크 상태를 확인해 주세요.');
+            notice.error('경비 전표 생성에 실패했습니다. Firebase 권한과 네트워크 상태를 확인해 주세요.');
         } finally {
             setSaving(false);
         }

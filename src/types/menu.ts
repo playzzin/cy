@@ -1,6 +1,7 @@
 import type { SidebarFontId } from '../constants/sidebarFonts';
 import type { SidebarTheme } from '../constants/sidebarThemes';
 import type { DevMenuLayout } from './menuSchema';
+import type { ToastSettings } from './toastSettings';
 
 export interface MenuItem {
     text: string;
@@ -41,6 +42,7 @@ export interface SiteData {
     sidebarSelectedBackgroundColor?: string;
     sidebarFontPreset?: SidebarFontId;
     teamFontPreset?: SidebarFontId;
+    toastSettings?: ToastSettings;
     menuRegistrationVersion?: number;
     linkedPositionGroups?: { sourceSite: string; text?: string }[];
     /** DEV 좌측 메뉴 아래에 직책별 원본 메뉴 연결 (기본: 켜짐) */

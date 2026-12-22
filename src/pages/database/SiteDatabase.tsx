@@ -1,3 +1,5 @@
+import { deleteDatabaseRows, saveInline } from './databaseFeedback';
+import { notice } from '../../utils/toast';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -413,52 +415,36 @@ const SiteDatabase: React.FC<SiteDatabaseProps> = ({ hideHeader = false, highlig
 
         try {
             setLoading(true);
-            await Promise.all(selectedSiteIds.map(id => siteService.deleteSite(id)));
+            const failed = await deleteDatabaseRows('현장', selectedSiteIds, id => siteService.deleteSite(id, 'silent'));
             await refreshSites(); // Context 새로고침
-            setSelectedSiteIds([]);
-            alert('삭제되었습니다.');
+            setSelectedSiteIds(failed);
         } catch (error) {
             console.error("Bulk delete failed:", error);
-            alert('삭제 중 오류가 발생했습니다.');
+            notice.error('삭제 후 목록을 다시 불러오지 못했습니다. 새로고침해 주세요.');
         } finally {
             setLoading(false);
         }
     };
 
-    const handleSiteChange = async (id: string, field: keyof Site, value: any) => {
-        // Context 데이터는 불변이므로 직접 수정하지 않고 DB만 업데이트
-        try {
-            await siteService.updateSite(id, { [field]: value });
-        } catch (error) {
-            console.error("Failed to update site", error);
-        }
-    };
-
-    const handleSiteBlur = async (id: string, field: keyof Site, value: any) => {
-        try {
-            await siteService.updateSite(id, { [field]: value });
-            await refreshSites(); // Context 새로고침
-        } catch (error) {
-            console.error("Failed to update site", error);
-            await refreshSites();
-        }
+    const handleSiteBlur = async (id: string, field: keyof Site, value: string | number, input?: HTMLInputElement) => {
+        const before = sites.find(site => site.id === id);
+        if (String(before?.[field] ?? '') === String(value)) return;
+        const saved = await saveInline(() => siteService.updateSite(id, { [field]: value }, 'silent'), '현장 정보를 저장했습니다.');
+        if (!saved && input?.value === value) input.value = String(before?.[field] ?? '');
+        await refreshSites();
     };
 
     const handleSiteSelectChange = async (id: string, updates: Partial<Site>) => {
-        try {
-            await siteService.updateSite(id, updates);
-            await refreshSites(); // Context 새로고침
-        } catch (error) {
-            console.error("Failed to update site select", error);
-            await refreshSites();
-        }
+        const message = 'status' in updates ? '현장 상태를 변경했습니다.'
+            : 'responsibleTeamId' in updates ? '현장 담당팀을 변경했습니다.' : '현장 정보를 변경했습니다.';
+        await saveInline(() => siteService.updateSite(id, updates, 'silent'), message);
+        await refreshSites();
     };
 
     const handleSiteSave = async () => {
         await refreshSites(); // Context 새로고침
         setShowSiteModal(false);
         setEditingSite(null);
-        alert('현장 정보가 저장되었습니다.');
     };
 
 
@@ -539,7 +525,7 @@ const SiteDatabase: React.FC<SiteDatabaseProps> = ({ hideHeader = false, highlig
 
         } catch (error) {
             console.error("Failed to fetch site history:", error);
-            alert("히스토리 불러오기 실패");
+            notice.error('현장 이력을 불러오지 못했습니다.');
         } finally {
             setHistoryLoading(false);
         }
@@ -866,9 +852,9 @@ const SiteDatabase: React.FC<SiteDatabaseProps> = ({ hideHeader = false, highlig
                                                                         </span>
                                                                         <input
                                                                             type="text"
-                                                                            value={site.name}
-                                                                            onChange={(e) => handleSiteChange(site.id!, 'name', e.target.value)}
-                                                                            onBlur={(e) => handleSiteBlur(site.id!, 'name', e.target.value)}
+                                                                            key={site.name}
+                                                                            defaultValue={site.name}
+                                                                            onBlur={(e) => handleSiteBlur(site.id!, 'name', e.target.value, e.currentTarget)}
                                                                             className="border rounded px-2 py-1 w-full text-sm font-medium"
                                                                         />
                                                                     </div>
@@ -879,9 +865,9 @@ const SiteDatabase: React.FC<SiteDatabaseProps> = ({ hideHeader = false, highlig
                                                                 ) : (
                                                                     <input
                                                                         type="text"
-                                                                        value={String(site[col.key as keyof Site] || '')}
-                                                                        onChange={(e) => handleSiteChange(site.id!, col.key as keyof Site, e.target.value)}
-                                                                        onBlur={(e) => handleSiteBlur(site.id!, col.key as keyof Site, e.target.value)}
+                                                                        key={String(site[col.key as keyof Site] || '')}
+                                                                        defaultValue={String(site[col.key as keyof Site] || '')}
+                                                                        onBlur={(e) => handleSiteBlur(site.id!, col.key as keyof Site, e.target.value, e.currentTarget)}
                                                                         className="border rounded px-2 py-1 w-full text-sm"
                                                                     />
                                                                 )

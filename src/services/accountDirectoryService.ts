@@ -1,3 +1,4 @@
+import { toast } from '../utils/swal';
 import { accountDirectoryFirestoreService } from './accountDirectoryFirestoreService';
 import { databaseLogService } from './databaseLogService';
 import { AccountDirectoryZod as AccountDirectory } from '../types/zod/accountDirectorySchema';
@@ -38,13 +39,14 @@ export const accountDirectoryService = {
         return accountDirectoryFirestoreService.getEntriesByCategory(category);
     },
 
-    addEntry: async (entry: Omit<AccountDirectory, 'id' | 'createdAt' | 'updatedAt'>): Promise<string> => {
+    addEntry: async (entry: Omit<AccountDirectory, 'id' | 'createdAt' | 'updatedAt'>, feedback: 'auto' | 'silent' = 'auto'): Promise<string> => {
         const id = await accountDirectoryFirestoreService.addEntry(entry);
         await logAccountChange('created', null, snapshotAccount(id, entry as Record<string, unknown>), 'accountDirectoryService.addEntry');
+        if (feedback === 'auto') toast.saved('계좌');
         return id;
     },
 
-    updateEntry: async (id: string, entry: Partial<AccountDirectory>): Promise<void> => {
+    updateEntry: async (id: string, entry: Partial<AccountDirectory>, feedback: 'auto' | 'silent' = 'auto'): Promise<void> => {
         const existing = await accountDirectoryFirestoreService.getEntry(id);
         const cleanedUpdates = stripUndefinedFields(entry as Record<string, unknown>);
         await accountDirectoryFirestoreService.updateEntry(id, cleanedUpdates as Partial<AccountDirectory>);
@@ -54,9 +56,10 @@ export const accountDirectoryService = {
             snapshotAccount(id, { ...(existing ? existing as Record<string, unknown> : {}), ...cleanedUpdates }),
             'accountDirectoryService.updateEntry'
         );
+        if (feedback === 'auto') toast.updated('계좌');
     },
 
-    deleteEntry: async (id: string): Promise<void> => {
+    deleteEntry: async (id: string, feedback: 'auto' | 'silent' = 'auto'): Promise<void> => {
         const existing = await accountDirectoryFirestoreService.getEntry(id);
         await accountDirectoryFirestoreService.deleteEntry(id);
         await logAccountChange(
@@ -65,5 +68,6 @@ export const accountDirectoryService = {
             null,
             'accountDirectoryService.deleteEntry'
         );
+        if (feedback === 'auto') toast.deleted('계좌');
     },
 };

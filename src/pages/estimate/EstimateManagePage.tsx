@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react';
+import { notice } from '../../utils/toast';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
     faPlus, faSave, faSpinner, faTrash, faMagnifyingGlass, faFileInvoiceDollar,
@@ -48,12 +49,7 @@ const EstimateManagePage: React.FC = () => {
     const handleExcelDownload = async () => {
         try {
             await downloadEstimateExcel(draft, itemsWithCalc, subtotal, tax, total, 'estimate', { freezePanes: false });
-            Swal.fire({
-                icon: 'success',
-                title: '엑셀 변환 완료',
-                text: '품목 및 서식이 적용된 엑셀 파일이 생성되었습니다.',
-                toast: true, position: 'top-end', showConfirmButton: false, timer: 3000
-            });
+            notice.success('견적서 엑셀 파일을 만들었습니다.');
         } catch (e) {
             console.error(e);
             Swal.fire('오류', '엑셀 생성 중 문제가 발생했습니다.', 'error');
@@ -207,11 +203,11 @@ const EstimateManagePage: React.FC = () => {
             const payload = { ...draft, items: itemsWithCalc, subtotal, total };
             if (draft.id) {
                 await estimateService.updateEstimate(draft.id, payload);
-                Swal.fire('성공', '견적서가 수정되었습니다.', 'success');
+                notice.info('견적서를 수정했습니다.');
             } else {
                 const newId = await estimateService.addEstimate(payload);
                 setDraft(prev => ({ ...prev, id: newId }));
-                Swal.fire('성공', '새 견적서가 저장되었습니다.', 'success');
+                notice.success('견적서를 저장했습니다.');
             }
             loadData();
         } catch (e) {
@@ -235,7 +231,7 @@ const EstimateManagePage: React.FC = () => {
         if (result.isConfirmed) {
             try {
                 await estimateService.deleteEstimate(id);
-                Swal.fire('삭제됨', '견적서가 삭제되었습니다.', 'success');
+                notice.warning('견적서를 삭제했습니다.');
                 loadData();
                 if (draft.id === id) resetPage();
             } catch (e) { Swal.fire('오류', '삭제 중 문제가 발생했습니다.', 'error'); }

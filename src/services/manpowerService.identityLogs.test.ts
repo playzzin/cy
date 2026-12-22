@@ -10,7 +10,7 @@ jest.mock('./databaseLogService', () => ({ databaseLogService: { safeCreateLog: 
 jest.mock('./identityBundleLogService', () => ({ identityBundleLogService: { log: jest.fn() } }));
 jest.mock('./teamScopedReadService', () => ({ getTeamScopedRows: jest.fn() }));
 jest.mock('../utils/devAdminSession', () => ({ isDevAdminSessionEnabled: () => false }));
-jest.mock('../utils/swal', () => ({ toast: { warning: jest.fn() } }));
+jest.mock('../utils/swal', () => ({ toast: { saved: jest.fn(), updated: jest.fn(), deleted: jest.fn(), warning: jest.fn() } }));
 
 const log = identityBundleLogService.log as jest.Mock;
 beforeEach(() => {

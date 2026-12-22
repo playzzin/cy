@@ -1,3 +1,4 @@
+import { toast } from '../utils/swal';
 import { getTeamScopedRows, invalidateTeamScopedCache } from './teamScopedReadService';
 import { siteFirestoreService } from './siteFirestoreService';
 import { databaseLogService } from './databaseLogService';
@@ -32,7 +33,7 @@ const logDatabaseChange = async (
 };
 
 export const siteService = {
-    addSite: async (site: Partial<Site> & Pick<Site, 'name' | 'code' | 'address' | 'status'>): Promise<string> => {
+    addSite: async (site: Partial<Site> & Pick<Site, 'name' | 'code' | 'address' | 'status'>, feedback: 'auto' | 'silent' = 'auto'): Promise<string> => {
         const id = await siteFirestoreService.addSite(site as any);
         clearSiteListCache();
         await logDatabaseChange('created', 'site', null, snapshotRecord(id, site as Record<string, unknown>), 'siteService.addSite');
@@ -69,10 +70,11 @@ export const siteService = {
                 console.error("Failed to sync site to client company:", err);
             }
         }
+        if (feedback === 'auto') toast.saved('현장');
         return id;
     },
 
-    updateSite: async (id: string, site: Partial<Site>): Promise<void> => {
+    updateSite: async (id: string, site: Partial<Site>, feedback: 'auto' | 'silent' = 'auto'): Promise<void> => {
         const existing = await siteFirestoreService.getSite(id);
         const nameChanged = site.name && existing && existing.name !== site.name;
         const cleanedUpdates = stripUndefinedFields(site as Record<string, unknown>);
@@ -95,9 +97,10 @@ export const siteService = {
                 console.error("Failed to sync site name to workers:", e);
             }
         }
+        if (feedback === 'auto') toast.updated('현장');
     },
 
-    deleteSite: async (id: string): Promise<void> => {
+    deleteSite: async (id: string, feedback: 'auto' | 'silent' = 'auto'): Promise<void> => {
         const existing = await siteFirestoreService.getSite(id);
         await siteFirestoreService.deleteSite(id);
         clearSiteListCache();
@@ -108,6 +111,7 @@ export const siteService = {
             null,
             'siteService.deleteSite'
         );
+        if (feedback === 'auto') toast.deleted('현장');
     },
 
     updateSitesBatch: async (ids: string[], updates: Partial<Site>): Promise<void> => {

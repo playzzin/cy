@@ -1,4 +1,5 @@
 import SecureSignature from '../../components/SecureSignature';
+import { notice } from '../../utils/toast';
 import '../../components/common/DocumentTable.css';
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { captureA4DocumentImage } from '../../utils/a4DocumentImage';
@@ -378,7 +379,7 @@ const DelegationLetterV2Page: React.FC = () => {
         try {
             const image = await captureA4DocumentImage(root, 1.5);
             await navigator.clipboard.write([new ClipboardItem({ 'image/png': image })]);
-            alert('위임장이 이미지로 복사되었습니다.\nCtrl+V로 붙여넣으세요.');
+            notice.success('위임장 이미지를 복사했습니다.');
         } catch (error) {
             console.error('Delegation copy failed:', error);
             alert('위임장 이미지 복사에 실패했습니다. 서명과 클립보드 권한을 확인해 주세요.');

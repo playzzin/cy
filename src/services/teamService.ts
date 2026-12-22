@@ -1,3 +1,4 @@
+import { toast } from '../utils/swal';
 import { getTeamScopedRows, invalidateTeamScopedCache } from './teamScopedReadService';
 import { teamFirestoreService } from './teamFirestoreService';
 import { databaseLogService } from './databaseLogService';
@@ -33,7 +34,7 @@ const logTeamChange = async (
 };
 
 export const teamService = {
-    addTeam: async (team: Team): Promise<string> => {
+    addTeam: async (team: Team, feedback: 'auto' | 'silent' = 'auto'): Promise<string> => {
         const normalizedTeam: Team = { ...team };
         if (typeof normalizedTeam.iconKey !== 'string') {
             normalizedTeam.iconKey = '';
@@ -45,10 +46,11 @@ export const teamService = {
         const id = await teamFirestoreService.addTeam(normalizedTeam as any);
         clearTeamListCache();
         await logTeamChange('created', null, snapshotTeam(id, normalizedTeam as Record<string, unknown>), 'teamService.addTeam');
+        if (feedback === 'auto') toast.saved('팀');
         return id;
     },
 
-    updateTeam: async (id: string, team: Partial<Team>): Promise<void> => {
+    updateTeam: async (id: string, team: Partial<Team>, feedback: 'auto' | 'silent' = 'auto'): Promise<void> => {
         const existing = await teamFirestoreService.getTeam(id);
         const nameChanged = team.name && existing && existing.name !== team.name;
         const colorChanged = team.color && existing && existing.color !== team.color;
@@ -94,9 +96,10 @@ export const teamService = {
                 console.error("Failed to sync team color:", e);
             }
         }
+        if (feedback === 'auto') toast.updated('팀');
     },
 
-    deleteTeam: async (id: string): Promise<void> => {
+    deleteTeam: async (id: string, feedback: 'auto' | 'silent' = 'auto'): Promise<void> => {
         const existing = await teamFirestoreService.getTeam(id);
         await teamFirestoreService.deleteTeam(id);
         clearTeamListCache();
@@ -106,6 +109,7 @@ export const teamService = {
             null,
             'teamService.deleteTeam'
         );
+        if (feedback === 'auto') toast.deleted('팀');
     },
 
     getTeams: async (): Promise<Team[]> => {

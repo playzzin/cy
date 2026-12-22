@@ -11,7 +11,6 @@ import {
 import { db } from '../config/firebase';
 import { createConverter } from '../utils/firestoreConverter';
 import { stripUndefinedFields } from '../utils/stripUndefinedFields';
-import { toast } from '../utils/swal';
 import { AccountDirectorySchema, AccountDirectoryZod } from '../types/zod/accountDirectorySchema';
 
 const COLLECTION_NAME = 'account_directory_entries';
@@ -54,7 +53,6 @@ export const accountDirectoryFirestoreService = {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
         } as any);
-        toast.saved('계좌', 1);
         return docRef.id;
     },
 
@@ -64,11 +62,9 @@ export const accountDirectoryFirestoreService = {
             ...stripUndefinedFields(data as Record<string, unknown>),
             updatedAt: serverTimestamp(),
         });
-        toast.updated('계좌');
     },
 
     async deleteEntry(id: string): Promise<void> {
         await deleteDoc(doc(db, COLLECTION_NAME, id));
-        toast.deleted('계좌', 1);
     },
 };

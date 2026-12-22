@@ -1,3 +1,4 @@
+import { notice } from '../../utils/toast';
 import { WorkerDirectPayAccountError } from '../../utils/workerDirectPayAccount';
 import React, { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -108,9 +109,12 @@ export default function AccountPhotoRegistrationModal({ targets, initialTargetId
     const save = async () => {
         if (!canSave || running.current) return;
         running.current = true; setBusy('save'); setError('');
-        let failed = false;
+        const task = notice.begin('계좌 저장 중', pending.length > 1 ? 0 : 450);
+        let saved = 0;
         try {
-            for (const row of pending) {
+            for (let index = 0; index < pending.length; index += 1) {
+                const row = pending[index];
+                task.update('계좌 저장 중 · ' + (index + 1) + ' / ' + pending.length + '건', 100 * index / pending.length);
                 if (!alive.current) break;
                 const fields = normalizeBankAccountFields(row.fields);
                 const accountKey = JSON.stringify([row.targetId, fields]);
@@ -121,16 +125,20 @@ export default function AccountPhotoRegistrationModal({ targets, initialTargetId
                         savedFields.current.set(row.id, accountKey);
                     }
                     await onSavePhoto?.(row.targetId, row.file);
+                    saved += 1;
                     updateRow(row.id, { status: 'saved', error: undefined });
                 } catch (failure) {
-                    failed = true;
                     const partial = onSavePhoto && savedFields.current.get(row.id) === accountKey;
                     updateRow(row.id, { error: partial
                         ? `계좌정보는 저장됐지만 통장사진은 저장하지 못했습니다. 다시 저장을 눌러 주세요. ${failure instanceof Error ? failure.message : ''}`
                         : failure instanceof WorkerDirectPayAccountError ? failure.message : '저장하지 못했습니다. 연결 상태와 권한을 확인한 뒤 다시 저장해 주세요.' });
                 }
             }
+            const failed = pending.length - saved;
+            if (!alive.current) task.dismiss();
             if (alive.current) {
+                const label = onSavePhoto ? '계좌·사진' : '계좌';
+                task.finish(failed ? 'error' : 'success', label + ' ' + saved + '건 저장' + (failed ? ' · 실패 ' + failed + '건' : ' 완료'));
                 if (failed) setError('일부 계좌를 저장하지 못했습니다. 저장 완료된 항목은 다시 저장하지 않습니다.');
                 else onClose();
             }

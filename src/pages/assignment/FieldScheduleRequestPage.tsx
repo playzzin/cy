@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { notice } from '../../utils/toast';
 import { Link } from 'react-router-dom';
 import {
     CalendarDays,
@@ -542,7 +543,7 @@ export default function FieldScheduleRequestPage() {
                 status: 'requested',
             });
             await loadRequests();
-            setMessage(`${formatDate(selectedDate)} 요청을 저장했습니다.`);
+            notice.success(`${formatDate(selectedDate)} 현장 요청 ${requestedHeadcount}명을 저장했습니다.`);
         } catch (error) {
             console.error('[FieldScheduleRequestPage] Failed to save request', error);
             setMessage('요청 저장에 실패했습니다.');
@@ -565,7 +566,7 @@ export default function FieldScheduleRequestPage() {
                     await fieldScheduleRequestService.deleteRequest(selectedDateOffDutyRequest.id);
                     await loadRequests();
                 }
-                setMessage(`${formatDate(selectedDate)} 휴무자를 비웠습니다.`);
+                notice.info(`${formatDate(selectedDate)} 휴무자를 비웠습니다.`);
                 return;
             }
 
@@ -592,7 +593,7 @@ export default function FieldScheduleRequestPage() {
                 status: 'requested',
             });
             await loadRequests();
-            setMessage(`${formatDate(selectedDate)} 휴무자 ${offDutyWorkerIds.length}명을 저장했습니다.`);
+            notice.success(`${formatDate(selectedDate)} 휴무자 ${offDutyWorkerIds.length}명을 저장했습니다.`);
         } catch (error) {
             console.error('[FieldScheduleRequestPage] Failed to save off-duty request', error);
             setMessage('휴무자 저장에 실패했습니다.');
@@ -609,7 +610,7 @@ export default function FieldScheduleRequestPage() {
         try {
             await fieldScheduleRequestService.deleteRequest(request.id);
             await loadRequests();
-            setMessage('요청을 삭제했습니다.');
+            notice.info('요청을 삭제했습니다.');
         } catch (error) {
             console.error('[FieldScheduleRequestPage] Failed to delete request', error);
             setMessage('요청 삭제에 실패했습니다.');
@@ -633,7 +634,7 @@ export default function FieldScheduleRequestPage() {
             if (request.date === selectedDate) {
                 setOffDutyWorkerIds((prev) => prev.filter((id) => id !== workerId));
             }
-            setMessage(`${formatDate(request.date)} ${workerName} 휴무를 취소했습니다.`);
+            notice.info(`${formatDate(request.date)} 휴무를 취소했습니다.`);
         } catch (error) {
             console.error('[FieldScheduleRequestPage] Failed to remove off-duty worker', error);
             setMessage('휴무자 취소에 실패했습니다.');
@@ -652,7 +653,7 @@ export default function FieldScheduleRequestPage() {
                 setMessage(`${formatDate(previousDate)} 요청이 없습니다.`);
                 return;
             }
-            await Promise.all(previousRows.map((request) => {
+            const results = await Promise.allSettled(previousRows.map((request) => {
                 const offDutyOnly = isOffDutyOnlyFieldScheduleRequest(request);
                 return fieldScheduleRequestService.upsertRequest({
                     ...request,
@@ -666,7 +667,10 @@ export default function FieldScheduleRequestPage() {
                 });
             }));
             await loadRequests();
-            setMessage(`${formatDate(previousDate)} 요청 ${previousRows.length}건을 복사했습니다.`);
+            const failed = results.filter(result => result.status === 'rejected').length;
+            const label = `${formatDate(previousDate)} → ${formatDate(selectedDate)} 요청 ${results.length - failed}건 복사 저장`;
+            if (failed) notice.error(`${label} · 실패 ${failed}건. 요청 목록을 확인해 주세요.`);
+            else notice.success(label);
         } catch (error) {
             console.error('[FieldScheduleRequestPage] Failed to copy previous requests', error);
             setMessage('전날 요청 복사에 실패했습니다.');
