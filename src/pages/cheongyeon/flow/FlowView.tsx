@@ -13,6 +13,7 @@ import {
     Minimize2,
     Pause,
     Play,
+    Repeat2,
     RotateCcw,
     Users,
     X,
@@ -20,6 +21,7 @@ import {
 import type { OrganizationCompany } from '../organizationModel';
 import { FlowMode, HUB, SiteFilter, StreetLookup, areaLabel, collectFlows, createLookup, inCapital } from './flowModel';
 import FlowAtlas from './FlowAtlas';
+import type { useFlowView } from './useFlowView';
 import OutputView from './OutputView';
 import type { DirectorySite } from './outputModel';
 import { matchLabel } from './siteArea';
@@ -37,9 +39,28 @@ type Props = {
     loading: boolean;
     refresh: () => void;
     mode: FlowMode;
+    tour?: ReturnType<typeof useFlowView>;
     directory?: readonly DirectorySite[];
 };
 const fmt = (v: number) => v.toLocaleString('ko-KR');
+
+// Keep the progress bar in step with visible playback without updating React every frame.
+const sceneDuration = 10000;
+function SceneProgress({ running, advance }: { running: boolean; advance: () => void }) {
+    const remaining = useRef(sceneDuration);
+    useEffect(() => {
+        if (!running) return;
+        const started = performance.now();
+        const timer = window.setTimeout(advance, remaining.current);
+        return () => {
+            window.clearTimeout(timer);
+            remaining.current = Math.max(0, remaining.current - (performance.now() - started));
+        };
+    }, [advance, running]);
+    return <span className="af-scene-progress" aria-hidden="true" style={{
+        animationDuration: sceneDuration + 'ms', animationPlayState: running ? 'running' : 'paused',
+    }} />;
+}
 
 export default function FlowView({
     company,
@@ -52,6 +73,7 @@ export default function FlowView({
     siteError,
     loading,
     refresh,
+    tour,
     mode,
 }: Props) {
     const [includeEstimates, setEstimates] = useState(true);
@@ -75,7 +97,16 @@ export default function FlowView({
         () => collectFlows(company, team?.id || '', mode, status, roadLookup, includeEstimates),
         [company, team, mode, status, roadLookup, includeEstimates],
     );
-    const needsIndex = output ? !roadLookup : summary.needsStreets;
+    const canTour = !!tour && !output && !siteError && company.teams.some(t => t.sites.length > 0);
+    const automatic = canTour && tour?.automatic;
+    const setAutomatic = tour?.setAutomatic;
+    const pinScene = () => setAutomatic?.(false);
+    // Prepare the street index during the opening leg so the next map opens with resolved sites.
+    const prepareSites = useMemo(
+        () => automatic && inbound && !roadLookup && collectFlows(company, team?.id || '', 'sites', status).needsStreets,
+        [automatic, inbound, roadLookup, company, team, status],
+    );
+    const needsIndex = output ? !roadLookup : summary.needsStreets || prepareSites;
     useEffect(() => {
         if (!needsIndex || roadError) return;
         let cancelled = false;
@@ -90,6 +121,7 @@ export default function FlowView({
             cancelled = true;
         };
     }, [needsIndex, roadError]);
+    const advancing = playing && !loading && !(needsIndex && !roadError);
     const { total, mapped, local, rows, missing, unclear, unlinked } = summary;
     const outside = mapped - local;
     const selected = rows.find((row) => row.area === selection);
@@ -106,14 +138,20 @@ export default function FlowView({
     useEffect(() => {
         const node = board.current;
         if (!node || typeof IntersectionObserver === 'undefined') return;
-        const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting));
-        observer.observe(node);
+        // Exclude the fixed CRA header and the long mobile region list below the map.
+        const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting), {
+            rootMargin: '-60px 0px 0px',
+        });
+        observer.observe(node.querySelector('.af-scene') ?? node);
         return () => observer.disconnect();
-    }, []);
+    }, [output, showError]);
     useEffect(() => {
         const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)');
         const motion = () => {
-            if (reduce?.matches) setPaused(true);
+            if (reduce?.matches) {
+                setPaused(true);
+                setAutomatic?.(false);
+            }
         };
         const change = () => setBackground(document.hidden);
         reduce?.addEventListener?.('change', motion);
@@ -122,7 +160,7 @@ export default function FlowView({
             document.removeEventListener('visibilitychange', change);
             reduce?.removeEventListener?.('change', motion);
         };
-    }, []);
+    }, [setAutomatic]);
     useEffect(() => {
         const esc = (event: KeyboardEvent) => {
             if (
@@ -145,12 +183,13 @@ export default function FlowView({
     }, [teamId, mode, status, includeEstimates]);
 
     const toggle = (area: string) => {
+        pinScene();
         select(area === chosen ? '' : area);
         if (!inCapital(area)) zoom(false);
     };
     const props = { rows, inbound, playing, selected: chosen, onSelect: toggle };
     return (
-        <div className={'cy-org af-page' + (large ? ' af-expanded' : '')} data-direction={mode}>
+        <div className={'cy-org af-page' + (large ? ' af-expanded' : '')} data-direction={mode} data-motion={playing ? 'running' : 'paused'}>
             <div className="af-shell">
                 {needsIndex && roadError && (
                     <p role="alert" className="af-warning">
@@ -163,26 +202,26 @@ export default function FlowView({
                 <div className="af-board" ref={board}>
                     <div className="af-toolbar">
                         <nav className="af-switch" aria-label="지도 종류">
-                            <a href="#flow-map" aria-current={inbound ? 'page' : undefined}>
+                            <a href="#flow-map" onClick={() => tour?.choose('workers')} aria-current={inbound ? 'page' : undefined}>
                                 <ArrowDownLeft />
                                 작업자 <ArrowRight /> 안산
                             </a>
-                            <a href="#flow-sites" aria-current={mode === 'sites' ? 'page' : undefined}>
+                            <a href="#flow-sites" onClick={() => tour?.choose('sites')} aria-current={mode === 'sites' ? 'page' : undefined}>
                                 <ArrowUpRight />
                                 안산 <ArrowRight /> 현장
                             </a>
-                            <a href="#flow-output" aria-current={output ? 'page' : undefined}>
+                            <a href="#flow-output" onClick={() => tour?.choose('output')} aria-current={output ? 'page' : undefined}>
                                 <BarChart3 />
                                 출력분포도
                             </a>
                         </nav>
-                        <div className="af-filters">
+                        <div className="af-filters" onFocusCapture={pinScene} onPointerDown={pinScene}>
                             <label className="af-filter">
                                 <Users />
                                 <select
                                     aria-label="지도에서 볼 팀"
                                     value={team?.id || ''}
-                                    onChange={(e) => onTeamChange(e.target.value)}
+                                    onChange={(e) => { pinScene(); onTeamChange(e.target.value); }}
                                 >
                                     <option value="">전체 팀 ({company.teams.length})</option>
                                     {company.teams.map((t) => (
@@ -199,7 +238,7 @@ export default function FlowView({
                                     <select
                                         aria-label="현장 진행 상태"
                                         value={status}
-                                        onChange={(e) => setStatus(e.target.value as SiteFilter)}
+                                        onChange={(e) => { pinScene(); setStatus(e.target.value as SiteFilter); }}
                                     >
                                         <option value="all">모든 현장</option>
                                         <option value="active">진행 중</option>
@@ -223,6 +262,19 @@ export default function FlowView({
                             )}
                         </div>
                         <div className="af-tools">
+                            {canTour && (
+                                <button type="button" className="af-tool af-tour" aria-label="작업자와 현장 지도 자동 전환"
+                                    aria-pressed={!!automatic} title={automatic ? '현재 방향에 고정' : '두 지도를 차례로 재생'}
+                                    onClick={() => {
+                                        if (!automatic) {
+                                            setPaused(false);
+                                            select('');
+                                        }
+                                        setAutomatic?.(!automatic);
+                                    }}>
+                                    <Repeat2 /><span>자동</span>
+                                </button>
+                            )}
                             <button
                                 type="button"
                                 className="af-tool af-play"
@@ -254,6 +306,7 @@ export default function FlowView({
                                 {large ? <Minimize2 /> : <Maximize2 />}
                             </button>
                         </div>
+                        {automatic && tour && <SceneProgress key={key} advance={tour.advance} running={advancing} />}
                     </div>
                     {showError ? (
                         <div className="af-state" role="status">
@@ -285,10 +338,11 @@ export default function FlowView({
                         <div className="af-body">
                             <section
                                 className={'af-scene' + (metro ? ' is-zoomed' : '')}
+                                style={automatic ? { '--af-scene-duration': sceneDuration + 'ms', '--af-clock': advancing ? 'running' : 'paused' } as React.CSSProperties : undefined}
                                 aria-label={viewLabel + ' 지도'}
                             >
                                 <div className="af-overview">
-                                    <div className="af-lead">
+                                    <div key={key} className="af-lead">
                                         <p className="af-kicker">
                                             <i />
                                             {inbound ? '안산 집결' : '현장 이동'}
@@ -338,7 +392,7 @@ export default function FlowView({
                                         <FlowAtlas key={key + 'metro'} {...props} metro />
                                     </div>
                                 </div>
-                                <div className="af-area-toggle">
+                                <div className="af-area-toggle" onFocusCapture={pinScene} onPointerDown={pinScene}>
                                     <button type="button" aria-pressed={!metro} onClick={() => zoom(false)}>
                                         전국
                                     </button>
@@ -376,7 +430,7 @@ export default function FlowView({
                                     <span>지역별 대표 지점</span>
                                 </footer>
                             </section>
-                            <aside className="af-panel" aria-label="지역별 상세">
+                            <aside className="af-panel" aria-label="지역별 상세" onFocusCapture={pinScene} onPointerDown={pinScene} onWheel={pinScene}>
                                 <div className="af-panel-top">
                                     <h2>
                                         {inbound ? <Users /> : <HardHat />}
@@ -423,7 +477,7 @@ export default function FlowView({
                                         )}
                                     </div>
                                 )}
-                                <div className="af-list" ref={inspector}>
+                                <div className="af-list" ref={inspector} key={mode}>
                                     {rows.map((row, index) => (
                                         <button
                                             key={row.area}
@@ -479,7 +533,7 @@ export default function FlowView({
                                                     <input
                                                         type="checkbox"
                                                         checked={includeEstimates}
-                                                        onChange={(e) => setEstimates(e.target.checked)}
+                                                        onChange={(e) => { pinScene(); setEstimates(e.target.checked); }}
                                                     />
                                                     추정 {summary.estimates}곳 포함
                                                 </label>

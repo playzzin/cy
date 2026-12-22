@@ -1,8 +1,9 @@
 import React from 'react';
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { buildOrganization } from '../organizationModel';
 import FlowView from './FlowView';
+import { useFlowView } from './useFlowView';
 
 const company = buildOrganization({
     companies: [{ id: 'demo', name: '검증 회사', code: 'CY', type: '시공사' }],
@@ -71,4 +72,62 @@ it('hides stale sites after a failed refresh and offers retry', () => {
     expect(screen.queryByText('경기 파주시')).toBeNull();
     fireEvent.click(screen.getByText('다시 조회'));
     expect(props.refresh).toHaveBeenCalledTimes(1);
+});
+
+function Tour() {
+    const tour = useFlowView();
+    return <FlowView {...props} tour={tour} mode={tour.mode} />;
+}
+
+it('runs both map directions without changing history and resumes the remaining time after a pause', () => {
+    jest.useFakeTimers('modern');
+    try {
+        render(<Tour />);
+        const advance = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
+        const automatic = screen.getByRole('button', { name: /지도 자동 전환/ });
+        expect(automatic).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByText(/안산 집결/)).toBeVisible();
+        advance(6000);
+        fireEvent.click(screen.getByLabelText('흐름 일시정지'));
+        advance(20000);
+        expect(screen.getByText(/안산 집결/)).toBeVisible();
+        fireEvent.click(screen.getByLabelText('흐름 재생'));
+        advance(4100);
+        expect(screen.getByText(/현장 이동/)).toBeVisible();
+        expect(window.location.hash).toBe('');
+        advance(10000);
+        expect(screen.getByText(/안산 집결/)).toBeVisible();
+        fireEvent.click(screen.getByRole('button', { name: /마포구/ }));
+        expect(automatic).toHaveAttribute('aria-pressed', 'false');
+        advance(15000);
+        expect(screen.getByRole('status')).toHaveTextContent('마포구');
+        fireEvent.click(automatic);
+        advance(10000);
+        expect(screen.getByText(/현장 이동/)).toBeVisible();
+        fireEvent.change(screen.getByLabelText('지도에서 볼 팀'), { target: { value: 'red' } });
+        advance(15000);
+        expect(screen.getByText(/현장 이동/)).toBeVisible();
+        expect(automatic).toHaveAttribute('aria-pressed', 'false');
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
+it('honors explicit map links and reduced motion instead of automatically changing scenes', () => {
+    const media = window.matchMedia;
+    try {
+        window.history.replaceState(null, '', '#flow-sites');
+        const { unmount } = render(<Tour />);
+        expect(screen.getByText(/현장 이동/)).toBeVisible();
+        expect(screen.getByLabelText(/지도 자동 전환/)).toHaveAttribute('aria-pressed', 'false');
+        unmount();
+        window.history.replaceState(null, '', '/');
+        window.matchMedia = jest.fn().mockReturnValue({ matches: true });
+        render(<Tour />);
+        expect(screen.getByLabelText('흐름 재생')).toBeVisible();
+        expect(screen.getByLabelText(/지도 자동 전환/)).toHaveAttribute('aria-pressed', 'false');
+    } finally {
+        window.matchMedia = media;
+        window.history.replaceState(null, '', '/');
+    }
 });

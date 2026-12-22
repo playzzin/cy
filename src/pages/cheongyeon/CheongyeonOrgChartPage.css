@@ -37,15 +37,6 @@ body.cy-organization-theme .app.cheongyeon-mode .header-btn { color: #e2eaf4 !im
 .cy-org-updated { color: #d3dfed; font-size: 11px; text-align: right; }
 .cy-org-sync-dot { display: inline-block; width: 6px; height: 6px; margin-right: 6px; background: #80decd; border-radius: 50%; }
 .cy-org-sync-dot.is-stale { background: #ffd185; }
-.cy-org-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid #365269; border-top: 0; border-radius: 0 0 15px 15px; background: #101e2f; margin-bottom: 28px; overflow: hidden; }
-.cy-org-stats > div, .cy-org-stats > button { min-width: 0; padding: 22px 26px; border: 0; border-right: 1px solid var(--org-border); background: transparent; text-align: left; color: #f4f7fc; }
-.cy-org-stats > :last-child { border-right: 0; }
-.cy-org-stats > button:hover, .cy-org-stats > button.is-active { background: #26362f; }
-.cy-org-stats > :last-child > strong { color: #ffe0a8; }
-.cy-org-stats > * > span { display: flex; gap: 8px; align-items: center; color: #b6c7d8; font-size: 12px; font-weight: 550; }
-.cy-org-stats strong { display: block; margin-top: 10px; font-size: 33px; font-weight: 700; letter-spacing: -.06em; font-variant-numeric: tabular-nums; }
-.cy-org-stats strong small { margin-left: 6px; font-size: 13px; font-weight: 500; color: var(--org-muted); }
-.cy-org-stats p { color: var(--org-muted); font-size: 10px; margin: 6px 0 0; line-height: 1.5; }
 .cy-org-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px; margin-bottom: 20px; border: 1px solid #665439; border-radius: 10px; color: #f4d6a7; background: #2b281f; font-size: 13px; line-height: 1.6; }
 .cy-org-notice.is-error { color: #ffd1ce; background: #36252d; border-color: #81515a; }
 .cy-org-notice button { padding: 5px 10px; border: 1px solid currentColor; border-radius: 6px; background: transparent; color: inherit; }
@@ -173,7 +164,6 @@ body.cy-organization-theme .app.cheongyeon-mode .header-btn { color: #e2eaf4 !im
 @media (max-width: 1100px) {
     .cy-org-shell { width: calc(100% - 40px); }
     .cy-org-explorer.has-details { grid-template-columns: minmax(0, 1fr) 310px; }
-    .cy-org-stats > div, .cy-org-stats > button { padding: 18px; }
     .cy-org-forest { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
 }
 @media (max-width: 850px) {
@@ -182,16 +172,10 @@ body.cy-organization-theme .app.cheongyeon-mode .header-btn { color: #e2eaf4 !im
     .cy-org-detail { position: static; scroll-margin-top: 90px; }
     .cy-org-detail-body { max-height: 500px; }
 
-    .cy-org-overview { justify-self: start; max-width: none; }
 }
 @media (max-width: 600px) {
     .cy-org-shell { width: calc(100% - 28px); }
 
-    .cy-org-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .cy-org-stats > *:nth-child(2) { border-right: 0; }
-    .cy-org-stats > *:nth-child(-n+2) { border-bottom: 1px solid var(--org-border); }
-    .cy-org-stats strong { font-size: 28px; }
-    .cy-org-stats > * > span { font-size: 11px; }
     .cy-org-workspace-heading { flex-wrap: wrap; gap: 8px; }
     .cy-org-workspace-heading h2 { font-size: 20px; overflow-wrap: anywhere; }
     .cy-org-view-switch button { padding: 9px; font-size: 11px; gap: 5px; }
@@ -224,24 +208,21 @@ body.cy-organization-theme .app.cheongyeon-mode .header-btn { color: #e2eaf4 !im
     .cy-org-view-switch, .cy-org-toolbar, .cy-org-results-bar > div,
     .cy-org-detail, .cy-org-branch-toggle { display: none !important; }
     .cy-org-explorer.has-details { grid-template-columns: 1fr; }
-    .cy-org-map, .cy-org-team, .cy-org-team:hover, .cy-org-team.is-selected, .cy-org-team.is-context, .cy-org-stats,
-    .cy-org-stats > button:hover, .cy-org-stats > button.is-active,
+    .cy-org-map, .cy-org-team, .cy-org-team:hover, .cy-org-team.is-selected, .cy-org-team.is-context,
     .cy-org-table, .cy-org-table thead { color: #132638; background: white; box-shadow: none; border-color: #aebec7; }
-    .cy-org h1, .cy-org h2, .cy-org-team-name, .cy-org-stats strong, .cy-org-stats > :last-child > strong,
+    .cy-org h1, .cy-org h2, .cy-org-team-name,
     .cy-org-root strong, .cy-org-leader, .cy-org-team-bottom b,
     .cy-org-table th button, .cy-org-results-bar strong { color: #132638; }
-    .cy-org-team-sites, .cy-org-team-bottom, .cy-org-stats > * > span,
+    .cy-org-team-sites, .cy-org-team-bottom,
     .cy-org-root small, .cy-org-root > span, .cy-org-team-open { color: #485767; }
     .cy-org-root { background: #e9f2ef; color: #216859; border-color: #699b8e; }
     .cy-org-root { box-shadow: none; }
     .cy-org h1 { font-size: 28px; }
 
-    .cy-org-stats > div, .cy-org-stats > button { padding: 12px 18px; }
-    .cy-org-stats strong { font-size: 24px; margin-top: 5px; }
     .cy-org-updated { color: #485767; }
     .cy-org-unassigned, .cy-org-notice { color: #5b451d; background: #faf5e9; border-color: #beab83; }
     .cy-org-forest { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .cy-org-team { min-height: 155px; break-inside: avoid; }
-    .cy-org-stats, .cy-org-table tr { break-inside: avoid; }
+    .cy-org-table tr { break-inside: avoid; }
     .cy-org-table-scroll { overflow: visible; }
 }

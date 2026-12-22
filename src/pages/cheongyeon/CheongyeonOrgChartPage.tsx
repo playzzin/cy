@@ -4,11 +4,10 @@ import { faArrowRight, faBuilding, faChevronDown, faChevronRight, faCircleExclam
 import type { Worker } from '../../services/manpowerService';
 import { useOrganizationTree } from './hooks/useOrganizationTree';
 import { buildOrganization, defaultCompany, matchesOrganizationQuery, OrganizationTeam, siteStatus, teamStatus, text, UNASSIGNED_COMPANY, visibleOrganizationTeams, workerRole } from './organizationModel';
-import OrganizationOverview from './OrganizationOverview';
-import { organizationTeamColor } from './OrganizationOverviewDiagram';
+import TeamOrbit, { organizationTeamColor } from './TeamOrbit';
 import './CheongyeonOrgChartPage.css';
 
-import { ArrowUp, Building2, ChevronDown, MapPinned, Network, Route, Users } from 'lucide-react';
+import { ArrowUp, Building2, ChevronDown, MapPinned, Network, Orbit, Route, Users } from 'lucide-react';
 import { OrganizationFlow, useFlowView } from './flow/useFlowView';
 import './OrganizationDashboard.css';
 
@@ -19,9 +18,9 @@ const scrollToSection = (id: string) => {
 };
 // A directly opened anchor may shift as the lazy map replaces its placeholder.
 // Keep the section in view only if the user has not since focused another control.
+const isTeamLink = () => ['#org-chart-title', '#org-overview'].includes(window.location.hash);
 const alignFocusedSection = () => {
-    const id = window.location.hash.slice(1);
-    if ((id === 'org-overview' || id === 'org-chart-title') && document.activeElement?.id === id) {
+    if (isTeamLink() && document.activeElement?.id === 'org-chart-title') {
         document.activeElement.scrollIntoView?.({ block: 'start' });
     }
 };
@@ -43,7 +42,7 @@ const CheongyeonOrgChartPage: React.FC = () => {
     const [query, setQuery] = useState('');
     const [status, setStatus] = useState('all');
     const [attention, setAttention] = useState(false);
-    const [view, setView] = useState<'chart' | 'list'>('chart');
+    const [view, setView] = useState<'orbit' | 'chart' | 'list'>('orbit');
     const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [detailTab, setDetailTab] = useState<'people' | 'sites'>('people');
@@ -71,12 +70,9 @@ const CheongyeonOrgChartPage: React.FC = () => {
     const members = selected?.members.filter(worker => matchesOrganizationQuery(worker.name + ' ' + workerRole(worker), memberQuery)) || [];
     const focusedWorker = members.find(worker => worker.id === workerId);
     const visibleSites = selected?.sites.filter(entry => matchesOrganizationQuery([entry.name, entry.site?.code, entry.site?.address].filter(Boolean).join(' '), siteQuery)) || [];
-    const memberCount = teams.reduce((sum, team) => sum + team.members.length, 0) + (company?.unassigned.length || 0);
-    const siteCount = new Set(teams.flatMap(team => team.sites.filter(site => site.site).map(site => site.key))).size;
     const attentionCount = teams.filter(team => team.issues.length).length;
-    const knownStatuses = teams.filter(team => text(team.source.status));
-    const activeCount = knownStatuses.filter(team => team.source.status === 'active').length;
-    const mode = useFlowView();
+    const tour = useFlowView();
+    const { mode } = tour;
     const [mapTeamId, setMapTeamId] = useState('');
     const mapTeam = teams.find(team => team.id === mapTeamId);
     const [revision, setRevision] = useState(0);
@@ -84,9 +80,7 @@ const CheongyeonOrgChartPage: React.FC = () => {
     const loaded = Boolean(data);
     useEffect(() => {
         // The anchor may not exist until the first organization request finishes.
-        if (!loaded) return;
-        const id = window.location.hash.slice(1);
-        if (id === 'org-overview' || id === 'org-chart-title') scrollToSection(id);
+        if (loaded && isTeamLink()) scrollToSection('org-chart-title');
     }, [loaded]);
 
     useEffect(() => {
@@ -106,8 +100,14 @@ const CheongyeonOrgChartPage: React.FC = () => {
 
     const resetFilters = () => { setQuery(''); setStatus('all'); setAttention(false); };
     const changeCompany = (id: string) => { setCompanyId(id); setMapTeamId(''); setSelectedId(null); setCollapsed(new Set()); resetFilters(); };
+    const focusTeam = (id: string) => {
+        tour.setAutomatic(false);
+        setMapTeamId(id);
+        setSelectedId(null);
+    };
     const selectTeam = (team: OrganizationTeam, button: HTMLButtonElement) => {
         openerRef.current = button;
+        tour.setAutomatic(false);
         setSelectedId(team.id);
         setMapTeamId(team.id);
         setDetailTab('people');
@@ -181,7 +181,6 @@ const CheongyeonOrgChartPage: React.FC = () => {
                 <h1><Network aria-hidden="true" />조직도</h1>
                 <nav aria-label="조직도 섹션">
                     <a href="#org-flow"><Route />흐름 지도</a>
-                    <a href="#org-overview"><Network />조직 개요</a>
                     <a href="#org-chart-title"><Users />팀 구성 <b>{teams.length}</b></a>
                 </nav>
                 <div className="org-mast-tools">
@@ -201,30 +200,9 @@ const CheongyeonOrgChartPage: React.FC = () => {
             {siteError && mode === 'workers' && <div role="alert" className="cy-org-notice">{siteError}<button onClick={refreshAll} disabled={loading}>다시 조회</button></div>}
             {company && <section className="org-flow-view" aria-label="흐름 지도">
                 <OrganizationFlow company={company} mode={mode} directory={data?.sites} teamId={mapTeam?.id || ''}
-                    onTeamChange={id => { setMapTeamId(id); setSelectedId(null); }} onOpenTeam={openMapTeam} onReady={alignFocusedSection}
+                    tour={tour} onTeamChange={focusTeam} onOpenTeam={openMapTeam} onReady={alignFocusedSection}
                     revision={revision} refresh={refreshAll} loading={loading} siteError={siteError} />
             </section>}
-            <section id="org-overview" className="org-summary" tabIndex={-1} aria-labelledby="org-summary-title">
-                <div className="org-section-heading">
-                    <h2 id="org-summary-title"><Network />조직 개요</h2>
-                    <span className="cy-org-updated"><span className={'cy-org-sync-dot ' + (error ? 'is-stale' : '')} />{updatedAt ? '최근 조회 ' + updatedAt.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : '조회 정보 없음'}</span>
-                    {backToMap}
-                </div>
-                <div className={'org-summary-layout' + (teams.length ? ' has-overview' : '')}>
-                    <div className="org-metrics">
-                        <div className="org-identity"><Building2 /><strong>{company?.name || '등록된 회사 없음'}</strong><span>{company?.type}</span></div>
-                        <section className="cy-org-stats" aria-label="선택한 회사 전체 조직 현황">
-                            <div><span>등록 팀</span><strong>{number(teams.length)}<small>개</small></strong><p>{teams.length && !knownStatuses.length ? '팀 상태 미등록' : '운영 중 ' + number(activeCount) + '개'}</p></div>
-                            <div><span>재직 구성원</span><strong>{number(memberCount)}<small>명</small></strong><p>휴직 포함 · 퇴사·비활성 제외</p></div>
-                            <div><span>확인된 담당 현장</span><strong>{siteError ? '—' : number(siteCount)}<small>곳</small></strong><p>중복 없이 집계 · 완료 현장 포함</p></div>
-                            <button className={attention ? 'is-active' : ''} onClick={() => { setAttention(previous => !previous); scrollToSection('org-chart-title'); }} aria-pressed={attention}>
-                                <span>정보 확인이 필요한 팀 <FontAwesomeIcon icon={faArrowRight} /></span><strong>{number(attentionCount)}<small>개</small></strong><p>팀장 지정 · 조직·현장 연결</p>
-                            </button>
-                        </section>
-                    </div>
-                    {company && teams.length > 0 && <OrganizationOverview key={company.id} company={company} focus={mapTeam?.id} />}
-                </div>
-            </section>
             {company?.id === UNASSIGNED_COMPANY && <div className="cy-org-notice">회사가 연결되지 않았거나 기존 연결을 찾을 수 없는 조직입니다. 특정 회사의 인원으로 합산하지 않습니다.</div>}
             {company && company.unassigned.length > 0 && <details className="cy-org-unassigned"><summary><FontAwesomeIcon icon={faCircleExclamation} /> 팀 미배정 구성원 {company.unassigned.length}명 <span>구성원 확인</span></summary>
                 <p>{company.id === UNASSIGNED_COMPANY ? '회사와 팀의 소속 관계를 확인할 수 없는 구성원입니다.' : '이 회사에 등록되어 있지만 소속 팀을 확인할 수 없는 구성원입니다.'}</p>
@@ -233,7 +211,8 @@ const CheongyeonOrgChartPage: React.FC = () => {
             <section className="cy-org-workspace" aria-labelledby="org-chart-title">
                 <div className="cy-org-workspace-heading org-section-heading"><h2 id="org-chart-title" tabIndex={-1}><Users />팀 구성</h2>
                     <div className="cy-org-view-switch" role="group" aria-label="조직도 보기 방식">
-                        <button aria-pressed={view === 'chart'} onClick={() => setView('chart')}><FontAwesomeIcon icon={faSitemap} /> 조직도</button>
+                        <button aria-pressed={view === 'orbit'} onClick={() => setView('orbit')}><Orbit size={15} />오르빗</button>
+                        <button aria-pressed={view === 'chart'} onClick={() => setView('chart')}><FontAwesomeIcon icon={faSitemap} /> 계층도</button>
                         <button aria-pressed={view === 'list'} onClick={() => setView('list')}><FontAwesomeIcon icon={faList} /> 목록</button>
                     </div>
                     {backToMap}
@@ -246,17 +225,25 @@ const CheongyeonOrgChartPage: React.FC = () => {
                     </select></label>
                 </div>
                 <div className="cy-org-results-bar"><p role="status">{filtering ? '검색 결과 ' : '전체 '}<strong>{filtered.matched.length}개 팀</strong>{filtering && ' / 전체 ' + teams.length + '개'}{attention && <span className="cy-org-filter-tag">정보 확인 필요</span>}</p>
-                    <div>{filtering && <button onClick={resetFilters}>필터 초기화</button>}{view === 'chart' && teams.some(team => team.parentId) && <>
+                    <div>
+                        {updatedAt && <span className="cy-org-updated"><span className={'cy-org-sync-dot ' + (error ? 'is-stale' : '')} />최근 조회 {updatedAt.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}</span>}
+                        {(attentionCount > 0 || attention) && <button type="button" className="org-issues-filter" aria-label={'정보 확인이 필요한 팀 ' + attentionCount + '개'} onClick={() => setAttention(previous => !previous)} aria-pressed={attention}>
+                            <FontAwesomeIcon icon={faCircleExclamation} /> 확인 필요 {attentionCount}개
+                        </button>}
+                        {filtering && <button onClick={resetFilters}>필터 초기화</button>}{view === 'chart' && teams.some(team => team.parentId) && <>
                         <button onClick={() => setCollapsed(new Set())} disabled={filtering}>모두 펼치기</button><button onClick={() => setCollapsed(new Set(teams.map(team => team.id)))} disabled={filtering}>모두 접기</button>
                     </>}</div>
                 </div>
                 <div className={'cy-org-explorer ' + (selected ? 'has-details' : '')}>
-                    <div className="cy-org-map">
+                    <div className={'cy-org-map' + (view === 'orbit' && filtered.matched.length ? ' is-orbit' : '')}>
                         {!filtered.matched.length ? <div className="cy-org-empty"><FontAwesomeIcon icon={faSitemap} /><h3>{teams.length ? '조건에 맞는 팀이 없습니다' : '아직 연결된 팀이 없습니다'}</h3>
                             <p>{teams.length ? '다른 검색어나 팀 상태로 다시 찾아보세요.' : '회사와 팀의 소속 관계가 등록되면 여기에 표시됩니다.'}</p>{filtering && <button className="cy-org-button" onClick={resetFilters}>필터 초기화</button>}</div>
-                            : view === 'chart' ? <>
-                                <div className="cy-org-root"><FontAwesomeIcon icon={faBuilding} /><div><small>{company?.type}</small><strong>{company?.name}</strong></div><span>직속 팀 {(related.get(null) || []).length}개</span></div>
-                                <ul className="cy-org-forest" aria-label="회사별 팀 관계">{(related.get(null) || []).map(branch)}</ul>
+                            : view !== 'list' ? <>
+                                {view === 'orbit' && company && <TeamOrbit key={company.id} company={company}
+                                    teams={filtered.matched} focusedId={mapTeam?.id} onFocus={focusTeam}
+                                    onOpen={selectTeam} siteError={Boolean(siteError)} />}
+                                <div className="cy-org-root" hidden={view === 'orbit'}><FontAwesomeIcon icon={faBuilding} /><div><small>{company?.type}</small><strong>{company?.name}</strong></div><span>직속 팀 {(related.get(null) || []).length}개</span></div>
+                                <ul className="cy-org-forest" hidden={view === 'orbit'} aria-label="회사별 팀 관계">{(related.get(null) || []).map(branch)}</ul>
                             </> : <div className="cy-org-table-scroll"><table className="cy-org-table"><caption className="cy-org-sr">검색 조건에 맞는 팀 목록</caption><thead><tr><th scope="col">팀 / 팀장</th><th scope="col">상위 팀</th><th scope="col">상태</th><th scope="col">구성원</th><th scope="col">담당 현장</th><th scope="col"><span className="cy-org-sr">정보 상태</span></th></tr></thead>
                                 <tbody>{filtered.matched.map(team => <tr key={team.id} className={selected?.id === team.id ? 'is-selected' : ''}>
                                     <th scope="row"><button onClick={event => selectTeam(team, event.currentTarget)} aria-label={team.name + ' 팀 상세 보기'}>{team.name}<small>{team.leaderLabel}</small></button></th>
@@ -270,7 +257,7 @@ const CheongyeonOrgChartPage: React.FC = () => {
                         {selected.parentId && <p className="cy-org-parent-label">상위 팀 · {teams.find(team => team.id === selected.parentId)?.name}</p>}
                         {selected.issues.length > 0 && <ul className="cy-org-detail-issues">{selected.issues.map(issue => <li key={issue}><FontAwesomeIcon icon={faCircleExclamation} /> {issue}</li>)}</ul>}
                         <a className="org-team-flow" href={detailTab === 'sites' ? '#flow-sites' : '#flow-map'}
-                            onClick={() => scrollToSection('org-flow')}><MapPinned size={16} />이 팀 흐름 지도<FontAwesomeIcon icon={faArrowRight} /></a>
+                            onClick={() => { tour.choose(detailTab === 'sites' ? 'sites' : 'workers'); scrollToSection('org-flow'); }}><MapPinned size={16} />이 팀 흐름 지도<FontAwesomeIcon icon={faArrowRight} /></a>
                         <div className="cy-org-detail-tabs" role="group" aria-label="팀 상세 정보">
                             <button aria-pressed={detailTab === 'people'} onClick={() => setDetailTab('people')}>구성원 <b>{selected.members.length}</b></button>
                             <button aria-pressed={detailTab === 'sites'} onClick={() => setDetailTab('sites')}>담당 현장 <b>{siteError ? '—' : selected.sites.length}</b></button>

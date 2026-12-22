@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import type { FlowMode } from './flowModel';
 
@@ -11,13 +11,30 @@ function routeMode(hash: string): FlowMode | undefined {
     return undefined;
 }
 
-// Section anchors move within the document. Only a map route changes its direction.
+// Automatic playback is transient. Only an explicit map link should change browser history.
+function initialView() {
+    const mode = routeMode(window.location.hash) ?? 'workers';
+    const explicit = window.location.hash.startsWith('#flow-');
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    return { mode, automatic: !explicit && !reduced };
+}
+
 export function useFlowView() {
-    const [mode, setMode] = useState<FlowMode>(() => routeMode(window.location.hash) ?? 'workers');
+    const [view, setView] = useState(initialView);
+    const choose = useCallback((mode: FlowMode) => setView({ mode, automatic: false }), []);
+    const setAutomatic = useCallback((automatic: boolean) => {
+        setView(prev => prev.automatic === automatic ? prev : { ...prev, automatic });
+    }, []);
+    const advance = useCallback(() => {
+        setView(prev => prev.automatic && prev.mode !== 'output'
+            ? { ...prev, mode: prev.mode === 'workers' ? 'sites' : 'workers' }
+            : prev);
+    }, []);
     useEffect(() => {
         const change = () => {
             const next = routeMode(window.location.hash);
-            if (next) setMode(next);
+            if (!window.location.hash) setView(initialView());
+            else if (next) choose(next);
         };
         window.addEventListener('hashchange', change);
         window.addEventListener('popstate', change);
@@ -25,8 +42,8 @@ export function useFlowView() {
             window.removeEventListener('hashchange', change);
             window.removeEventListener('popstate', change);
         };
-    }, []);
-    return mode;
+    }, [choose]);
+    return { ...view, choose, setAutomatic, advance };
 }
 
 export function OrganizationFlow(props: React.ComponentProps<typeof FlowView>) {

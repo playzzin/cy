@@ -146,9 +146,11 @@ function Route({
     const active = selected === node.area;
     const opacity = selected && !active ? 0.15 : 1;
     const width = (active ? 2.6 : 0.8) + weight * 2.2;
-    const seconds = cap(1.7, 1.35 + node.length / 177, 4.7);
-    const delay = ((index * 0.618) % 1) * 1.05;
-    const reveal = 0.66 + delay * 0.6 + Math.min(0.42, node.length * 0.0012);
+    // Long hauls set off first, so the first wave converges on the hub together.
+    const distance = Math.min(1, node.length / 350);
+    const seconds = 2.1 + 1.5 * distance;
+    const delay = (1 - distance) * .8 + ((index * .618) % 1) * .56;
+    const reveal = .8 + distance * .8;
     const size = cap(0.38, node.length / 98, 1);
     return (
         <g opacity={opacity} className="af-line">
@@ -168,9 +170,11 @@ function Route({
                 strokeLinecap="round"
                 pathLength={1}
                 strokeDasharray="1 1"
+                strokeDashoffset={intro ? 1 : 0}
             >
                 {intro && (
-                    <animate attributeName="stroke-dashoffset" from="1" to="0" dur={reveal + 's'} fill="freeze" />
+                    <animate attributeName="stroke-dashoffset" from="1" to="0" begin={delay * .6 + 's'}
+                        calcMode="spline" keySplines=".25 .07 .22 1" dur={reveal + 's'} fill="freeze" />
                 )}
             </path>
             {node.length > 44 && (
@@ -187,6 +191,10 @@ function Route({
                         begin={delay + 's'}
                         dur={seconds + 's'}
                         rotate="auto"
+                        calcMode="spline"
+                        keyTimes="0;1"
+                        keyPoints="0;1"
+                        keySplines=".28 .12 .67 .94"
                         repeatCount="indefinite"
                     />
                     <animate
@@ -198,7 +206,7 @@ function Route({
                         repeatCount="indefinite"
                     />
                     <g transform={'scale(' + size + ')'}>
-                        <path d="M-22 0Q-10 -1.2 0 -2V2Q-10 1.2 -22 0" fill={'url(#' + id + 'trail)'} />
+                        <path d="M-30 0Q-15 -.6 0 -2V2Q-15 .6 -30 0" fill={'url(#' + id + 'trail)'} />
                         <circle r={active ? 13 : 10} fill={'url(#' + id + 'flare)'} />
                         <circle r={1.9 + weight * 0.7} fill="#fff" />
                     </g>
@@ -212,7 +220,7 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, onS
     const distribution = !!metricUnit;
     const frame = useRef<HTMLDivElement>(null);
     const svg = useRef<SVGSVGElement>(null);
-    const intro = useRef(playing);
+    const [intro] = useState(playing);
     const id = 'af' + useId().replace(/[^a-z0-9]/gi, '');
     const { width, height } = useFrameSize(frame);
     const ready = width > 100 && height > 100;
@@ -234,10 +242,7 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, onS
         const root = svg.current;
         if (!root) return;
         if (playing) root.unpauseAnimations?.();
-        else {
-            intro.current = false;
-            root.pauseAnimations?.();
-        }
+        else root.pauseAnimations?.();
     }, [playing, ready]);
     const unit = metricUnit || (inbound ? '명' : '곳');
     const pin = (area: string, count: number, x: number, y: number, caption?: Caption) => {
@@ -291,6 +296,7 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, onS
                                 ))}
                             <linearGradient id={id + 'trail'}>
                                 <stop stopColor="var(--signal)" stopOpacity="0" />
+                                <stop offset=".57" stopColor="var(--signal)" stopOpacity=".64" />
                                 <stop offset="1" stopColor="#f6ffff" />
                             </linearGradient>
                             <radialGradient id={id + 'flare'}>
@@ -352,18 +358,21 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, onS
                                     />
                                 );
                             })}
-                        {!distribution &&
-                            nodes.map((node, index) => (
-                                <Route
-                                    key={node.area}
-                                    node={node}
-                                    index={index}
-                                    max={max}
-                                    selected={selected}
-                                    id={id}
-                                    intro={playing && intro.current}
-                                />
-                            ))}
+                        {!distribution && (
+                            <g className="af-route-layer">
+                                {nodes.map((node, index) => (
+                                    <Route
+                                        key={node.area}
+                                        node={node}
+                                        index={index}
+                                        max={max}
+                                        selected={selected}
+                                        id={id}
+                                        intro={intro}
+                                    />
+                                ))}
+                            </g>
+                        )}
                         {nodes.map(
                             (node) =>
                                 node.label && (
@@ -401,6 +410,14 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, onS
                                 <MarkerLabel point={hub} box={hubLabel} active={selected === HUB} hub />
                                 <g transform={'translate(' + hub.x + ' ' + hub.y + ')'}>
                                     <circle r="29" fill={'url(#' + id + 'gold)'} />
+                                    {intro && (
+                                        <circle r="10" fill="none" stroke="var(--signal-light)" opacity="0">
+                                            <animate attributeName="r" values={inbound ? '74;10' : '10;74'}
+                                                dur="1.35s" begin={inbound ? '2.2s' : '0s'} />
+                                            <animate attributeName="opacity" values="0;.66;0"
+                                                dur="1.35s" begin={inbound ? '2.2s' : '0s'} />
+                                        </circle>
+                                    )}
                                     {[0, 1.45].map((start) => (
                                         <circle key={start} r="11" fill="none" stroke="#ffcc6c" strokeWidth="1.3">
                                             <animate

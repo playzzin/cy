@@ -7,10 +7,6 @@ import type { OrganizationData } from './organizationModel';
 
 jest.mock('../../services/dailyReportService', () => ({ dailyReportService: { getReportsByRange: jest.fn().mockResolvedValue([]) } }));
 jest.mock('./hooks/useOrganizationTree', () => ({ useOrganizationTree: jest.fn() }));
-jest.mock('./OrganizationOverviewPlayer', () => ({
-    __esModule: true,
-    default: ({ overview }: { overview: { companyName: string } }) => <p>{overview.companyName} 모션 미리보기</p>,
-}));
 const mockHook = useOrganizationTree as jest.MockedFunction<typeof useOrganizationTree>;
 const refresh = jest.fn();
 const fixture = (): OrganizationData => ({
@@ -31,12 +27,12 @@ const fixture = (): OrganizationData => ({
 const ready = () => ({ data: fixture(), loading: false, error: '', siteError: '', updatedAt: new Date('2026-09-16T01:00:00Z'), refresh });
 beforeEach(() => { window.history.replaceState(null, '', '/cheongyeon/organization'); jest.clearAllMocks(); mockHook.mockReturnValue(ready()); });
 
-it.each([['org-overview', '조직 개요'], ['org-chart-title', '팀 구성']])('keeps the linked section focused when the map loads at #%s', async (id, name) => {
+it.each(['org-overview', 'org-chart-title'])('focuses the team section for both current and legacy links at #%s', async id => {
     window.history.replaceState(null, '', '/cheongyeon/organization#' + id);
     render(<CheongyeonOrgChartPage />);
     const company = screen.getByRole('combobox', { name: '조회할 회사' });
     expect(await screen.findByLabelText('지도에서 볼 팀')).toBeVisible();
-    const target = id === 'org-overview' ? screen.getByRole('region', { name }) : screen.getByRole('heading', { name });
+    const target = screen.getByRole('heading', { name: '팀 구성' });
     expect(target).toHaveFocus();
     act(() => company.focus());
     fireEvent.change(company, { target: { value: 'c2' } });
@@ -54,28 +50,30 @@ it('switches companies without leaking teams and can inspect unassigned colleagu
     expect(screen.queryByRole('button', { name: '전기팀 팀 상세 보기' })).not.toBeInTheDocument();
 });
 
-it('shows the selected company’s hierarchy immediately and resets its motion when changing company', async () => {
+it('starts with the orbit and clears the flipped card when changing company', async () => {
     const state = ready();
     state.data.teams.push({ id: 't4', name: '설비팀', type: '시공팀', companyId: 'c2' });
     mockHook.mockReturnValue(state);
     render(<CheongyeonOrgChartPage />);
-    expect(screen.getByRole('heading', { name: '조직도', level: 1 })).toBeVisible();
-    expect(within(screen.getByLabelText('선택한 회사의 조직 개요')).getByText('전기팀')).toBeVisible();
-    expect(screen.getByRole('button', { name: '전기팀 팀 상세 보기' })).toBeVisible();
-    expect(screen.queryByText('청연 모션 미리보기')).not.toBeInTheDocument();
-    const stage = screen.getByRole('group', { name: '직속 팀 관계도' });
-    Object.defineProperties(stage, { clientWidth: { value: 360 }, clientHeight: { value: 300 } });
-    fireEvent.click(screen.getByRole('button', { name: '모션 재생' }));
-    expect(await screen.findByText('청연 모션 미리보기')).toBeVisible();
-    fireEvent.change(screen.getByRole('combobox', { name: '조회할 회사' }), { target: { value: 'c2' } });
-    expect(screen.queryByText('청연 모션 미리보기')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '모션 재생' })).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.queryByText('전기팀')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '설비팀 팀 상세 보기' })).toBeVisible();
+    expect(await screen.findByRole('region', { name: '팀 오르빗' })).toBeVisible();
+    expect(screen.getByRole('button', { name: '오르빗' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('조직 개요')).not.toBeInTheDocument();
+    const flip = screen.getByRole('button', { name: /카드 뒤집기/ });
+    fireEvent.click(flip);
+    expect(flip).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.change(screen.getByLabelText('조회할 회사'), { target: { value: 'c2' } });
+    expect(screen.getByRole('button', { name: '설비팀 카드 뒤집기' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: '다음 팀' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: '전기팀 중앙으로 이동' })).toBeNull();
 });
+
+function showTree() {
+    fireEvent.click(screen.getByRole('button', { name: '계층도' }));
+}
 
 it('finds a member by Korean initials, keeps parent context, and opens the right team', () => {
     render(<CheongyeonOrgChartPage />);
+    showTree();
     fireEvent.change(screen.getByRole('searchbox', { name: '팀, 구성원, 직무 또는 현장 검색' }), { target: { value: 'ㅇㅎㄴ' } });
     expect(screen.getByText('1개 팀')).toBeVisible();
     expect(screen.getByText('상위 팀')).toBeVisible();
@@ -94,6 +92,7 @@ it('finds a member by Korean initials, keeps parent context, and opens the right
 
 it('shows real site status and zero confirmed assignments without inventing a leader', () => {
     render(<CheongyeonOrgChartPage />);
+    showTree();
     fireEvent.click(screen.getByRole('button', { name: '전기팀 팀 상세 보기' }));
     const detail = screen.getByRole('complementary', { name: '전기팀' });
     expect(within(detail).getAllByText('팀장 미지정').length).toBeGreaterThan(0);
@@ -119,6 +118,7 @@ it('filters status and attention, resets an empty search, and switches to a usab
 
 it('collapses and expands descendants and exposes matching children while searching', () => {
     render(<CheongyeonOrgChartPage />);
+    showTree();
     fireEvent.click(screen.getByRole('button', { name: '모두 접기' }));
     expect(screen.queryByRole('button', { name: '전기팀 팀 상세 보기' })).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole('searchbox', { name: '팀, 구성원, 직무 또는 현장 검색' }), { target: { value: '전기팀' } });
@@ -137,6 +137,7 @@ it('offers retry on failure and keeps unavailable site data clearly marked', () 
     mockHook.mockReturnValue({ ...ready(), siteError: '현장 조회 실패' });
     rerender(<CheongyeonOrgChartPage />);
     expect(screen.getByRole('alert')).toHaveTextContent('현장 조회 실패');
+    showTree();
     fireEvent.click(screen.getByRole('button', { name: '전기팀 팀 상세 보기' }));
     const detail = screen.getByRole('complementary', { name: '전기팀' });
     fireEvent.click(within(detail).getByRole('button', { name: /담당 현장/ }));
@@ -148,6 +149,7 @@ it('paginates a large roster and searches across all members', () => {
     state.data.workers = Array.from({ length: 45 }, (_, index) => ({ id: 'm' + index, name: '동료' + String(index).padStart(2, '0'), teamId: 't2', role: '기사' }));
     mockHook.mockReturnValue(state);
     render(<CheongyeonOrgChartPage />);
+    showTree();
     fireEvent.click(screen.getByRole('button', { name: '전기팀 팀 상세 보기' }));
     const detail = screen.getByRole('complementary', { name: '전기팀' });
     expect(within(detail).queryByRole('button', { name: /동료44/ })).not.toBeInTheDocument();
@@ -165,6 +167,7 @@ it('summarizes numerous sites and searches by code beyond the initially rendered
     }));
     mockHook.mockReturnValue(state);
     render(<CheongyeonOrgChartPage />);
+    showTree();
     const card = screen.getByRole('button', { name: '전기팀 팀 상세 보기' });
     expect(card).toHaveTextContent('외 128곳');
     expect(within(card).queryByText('검증현장129')).not.toBeInTheDocument();
@@ -187,7 +190,7 @@ it('opens the workers map above the company and teams without requiring a hash o
     const map = screen.getByRole('region', { name: '흐름 지도' });
     expect(await within(map).findByText(/안산 집결/)).toBeVisible();
     expect(within(map).getByRole('link', { name: /작업자.*안산/ })).toHaveAttribute('aria-current', 'page');
-    expect(map.compareDocumentPosition(screen.getByRole('region', { name: '조직 개요' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(map.compareDocumentPosition(screen.getByRole('region', { name: '팀 구성' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole('region', { name: '팀 구성' })).toBeVisible();
     expect(window.location.hash).toBe('');
     fireEvent.change(screen.getByLabelText('지도에서 볼 팀'), { target: { value: 't2' } });
@@ -209,6 +212,7 @@ it('keeps map context when jumping between sections and handles the existing map
     };
     changeHash('#flow-sites');
     render(<CheongyeonOrgChartPage />);
+    showTree();
     expect(await screen.findByLabelText('현장 진행 상태')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '전기팀 팀 상세 보기' }));
     expect(screen.getByLabelText('지도에서 볼 팀')).toHaveValue('t2');
@@ -221,16 +225,51 @@ it('keeps map context when jumping between sections and handles the existing map
     expect(screen.getByRole('link', {name:/작업자.*안산/})).toHaveAttribute('aria-current', 'page');
 });
 
-it('shows later branches on demand, then follows the team selected on the map', async () => {
+it('rotates through all teams, flips in place and follows map selection', async () => {
     const state = ready();
-    state.data.teams.push(...['t4','t5','t6'].map(id => ({ id, name: id + '공정관리팀', type: '시공팀', companyId: 'c1' })));
+    state.data.teams.push(...['t4','t5','t6','t7','t8'].map(id => ({ id, name: id + '공정관리팀', type: '시공팀', companyId: 'c1' })));
     mockHook.mockReturnValue(state);
     render(<CheongyeonOrgChartPage />);
-    const overview = within(screen.getByLabelText('선택한 회사의 조직 개요'));
-    fireEvent.click(overview.getByRole('button', { name: '다음 직속 팀' }));
-    expect(overview.getByText('t6공정관리팀')).toBeVisible();
-    fireEvent.click(overview.getByRole('button', { name: '이전 직속 팀' }));
-    expect(overview.queryByText('t6공정관리팀')).toBeNull();
-    fireEvent.change(await screen.findByLabelText('지도에서 볼 팀'), { target: { value: 't6' } });
-    expect(overview.getByText('t6공정관리팀')).toBeVisible();
+    const map = await screen.findByLabelText('지도에서 볼 팀');
+    const orbit = within(screen.getByRole('region', { name: '팀 오르빗' }));
+    const index = within(orbit.getByRole('group', { name: '팀 바로 선택' }));
+    const choices = index.getAllByRole('button');
+    expect(choices).toHaveLength(8);
+    fireEvent.click(orbit.getByRole('button', { name: '이전 팀' }));
+    expect(choices[7]).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(orbit.getByRole('button', { name: '다음 팀' }));
+    expect(choices[0]).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(index.getByRole('button', { name: '전기팀' }));
+    expect(map).toHaveValue('t2');
+    const turn = orbit.getByRole('button', { name: '전기팀 카드 뒤집기' });
+    fireEvent.click(turn);
+    expect(turn).toHaveAttribute('aria-pressed', 'true');
+    expect(orbit.getByText('상위 팀 · 시공본부')).toBeVisible();
+    expect(orbit.getByText('검증 현장')).toBeVisible();
+    fireEvent.keyDown(turn, { key: 'Escape' });
+    expect(turn).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.keyDown(turn, { key: 'ArrowRight' });
+    expect(orbit.getByRole('button', { name: /카드 뒤집기/ })).toHaveFocus();
+    expect(map).not.toHaveValue('t2');
+    fireEvent.change(map, { target: { value: 't6' } });
+    expect(orbit.getByRole('button', { name: 't6공정관리팀 카드 뒤집기' })).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(orbit.getByRole('button', { name: 't6공정관리팀 팀 상세 보기' }));
+    expect(screen.getByRole('complementary', { name: 't6공정관리팀' })).toBeVisible();
+});
+
+it('allows sideways swipes while leaving vertical gestures and the search filter alone', async () => {
+    render(<CheongyeonOrgChartPage />);
+    const map = await screen.findByLabelText('지도에서 볼 팀');
+    const turn = screen.getByRole('button', { name: /카드 뒤집기/ });
+    const gesture = (x: number, y: number) => {
+        fireEvent.touchStart(turn, { touches: [{ clientX: 160, clientY: 150 }] });
+        fireEvent.touchEnd(turn, { changedTouches: [{ clientX: x, clientY: y }] });
+    };
+    gesture(104, 30);
+    expect(map).toHaveValue('');
+    gesture(60, 130);
+    expect(map).not.toHaveValue('');
+    fireEvent.change(screen.getByLabelText('팀, 구성원, 직무 또는 현장 검색'), { target: { value: 'ㅇㅎㄴ' } });
+    expect(screen.getByRole('button', { name: '전기팀 카드 뒤집기' })).toBeVisible();
+    expect(screen.getByRole('button', { name: '이전 팀' })).toBeDisabled();
 });
