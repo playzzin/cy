@@ -161,34 +161,35 @@ export const numberToKorean = (num: number): string => {
     return result;
 };
 
-export const PRINT_STYLES = `
+// Mount the paper and dashboard overrides only while a sales document is open.
+export const ESTIMATE_PRINT_STYLES = `
+    @page { size: A4 portrait; margin: 10mm; }
     @media print {
         header, nav, #sidebar, .print\\:hidden, button, .sidebar-pc-toggle-btn { 
             display: none !important; 
         }
-        body, html { 
+        /* Chrome paints the paper margins using the root canvas color scheme. */
+        html { color-scheme: light !important; }
+        body, html {
             background: white !important;
             margin: 0 !important;
             padding: 0 !important;
         }
-        main { 
-            position: absolute !important;
-            left: 0 !important;
-            top: 0 !important;
+        .app, .app #main-content, .estimate-editor, .estimate-workspace,
+        .estimate-editor main, .estimate-editor main > div {
+            display: block !important;
+            position: static !important;
             width: 100% !important;
+            max-width: none !important;
+            height: auto !important;
+            min-height: 0 !important;
             margin: 0 !important;
             padding: 0 !important;
             overflow: visible !important;
+            background: white !important;
         }
-        .flex-1 { overflow: visible !important; }
         .no-print { display: none !important; }
         * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-    }
-`;
-
-export const ESTIMATE_PRINT_STYLES = `${PRINT_STYLES}
-    @media print {
-        #main-content { max-width: none !important; }
     }
 `;
 

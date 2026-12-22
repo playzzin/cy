@@ -65,7 +65,9 @@
 .as-team-tools button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
 .as-team-viewport { position: relative; min-width: 0; container: advance-list / inline-size; padding-bottom: 8px; }
 .as-team-viewport:focus-visible { outline: 2px solid #9fceec; outline-offset: -2px; }
-.as-team-grid { display: grid; grid-template-columns: repeat(var(--as-excel-columns,4),minmax(0,1fr)); gap: 10px; align-items: stretch; }
+.as-team-grid { display: grid; gap: 10px; align-items: stretch; }
+/* Keep team widths stable when a round or search returns fewer teams. */
+.as-team-grid-compact { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .as-team-grid-wide { grid-template-columns: minmax(0, 1fr); }
 .as-team { min-width: 0; container: advance-team / inline-size; border: 1px solid color-mix(in srgb,var(--as-team-color) 30%,white); border-top: 5px solid var(--as-team-color); border-radius: 8px; overflow: hidden; background: white; }
 .as-team:focus-visible { outline: 3px solid #60a5fa; outline-offset: 3px; }
@@ -169,7 +171,7 @@
     .as-team-grid-compact .as-deposit-select { font-size: 12px; padding: 3px 1px; }
     .as-team-grid-compact .as-memo-edit { width: 24px; height: 30px; padding: 3px; }
     @container advance-list (max-width: 960px) {
-        .as-team-grid-compact { grid-template-columns: repeat(var(--as-tablet-columns,2),minmax(0,1fr)); }
+        .as-team-grid-compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     @container advance-list (max-width: 560px) {
         .as-team-grid-compact { grid-template-columns: minmax(0,1fr); }

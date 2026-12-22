@@ -2,6 +2,7 @@ import { buildLedgerPrintDocument } from './printing/ledgerPrintDocument';
 import { buildSummaryPrintDocument } from './printing/summaryPrintDocument';
 import { buildQuarterVatPrintDocument } from './printing/quarterVatPrintDocument';
 import React, { Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import Swal from 'sweetalert2';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -6738,8 +6739,8 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                         onClose={() => setAdjustmentChoices(null)} />
                 )}
 
-                {receiptHistoryTargetId && (
-                    <div className="workbook-modal-overlay" onClick={handleCloseReceiptHistory}>
+                {receiptHistoryTargetId && createPortal(
+                    <div className={`workbook-modal-overlay tenant-${tenantKey}`} onClick={handleCloseReceiptHistory}>
                         <div className="workbook-modal" role="dialog" aria-modal="true" aria-labelledby="workbook-receipt-history-title" onClick={(event) => event.stopPropagation()}>
                             <div className="workbook-modal-header">
                                 <div>
@@ -7012,7 +7013,8 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                 <div className="sheet-empty-state">대상 매출을 찾을 수 없습니다.</div>
                             )}
                         </div>
-                    </div>
+                    </div>,
+                    document.body
                 )}
 
                 <datalist id="workbook-partner-options">

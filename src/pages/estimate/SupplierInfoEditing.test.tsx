@@ -7,7 +7,7 @@ import { companyFirestoreService } from '../../services/companyFirestoreService'
 import materialService from '../../services/materialService';
 import { loadRentalCatalog } from '../../services/rentalCatalogService';
 import { downloadEstimateExcel } from '../../utils/estimateExcelUtils';
-import { getEmptyDraft } from '../../utils/estimateUtils';
+import { ESTIMATE_PRINT_STYLES, getEmptyDraft } from '../../utils/estimateUtils';
 import { AmountBarComponent, InfoTableComponent } from '../../components/estimate/EstimateSharedComponents';
 import EstimateManagePage from './EstimateManagePage';
 import TransactionManagePage from './TransactionManagePage';
@@ -29,6 +29,12 @@ jest.mock('../../services/materialService', () => ({
 jest.mock('../../hooks/useDocumentStamp', () => ({ useDocumentStamp: () => '/test-stamp.png' }));
 jest.mock('../../utils/estimateExcelUtils', () => ({ downloadEstimateExcel: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('sweetalert2', () => ({ __esModule: true, default: { fire: jest.fn() } }));
+
+test('어두운 테마에서도 인쇄할 때만 A4 용지의 기본 색상 체계를 밝게 고정한다', () => {
+    const [screenStyles, printStyles] = ESTIMATE_PRINT_STYLES.split('@media print');
+    expect(screenStyles).not.toContain('color-scheme');
+    expect(printStyles).toMatch(/html\s*\{\s*color-scheme:\s*light\s*!important/);
+});
 
 const supplier = {
     supplierCompany: '검증 공급사', supplierBizNo: '000-00-00000', supplierName: '대표자 A',
@@ -113,6 +119,8 @@ it.each(['standard', 'rental'] as const)('좁은 화면에서 %s 명세표를 �
     expect(body).toHaveClass('hidden');
     fireEvent.click(documentView);
     expect(registration).toHaveValue('000-00-99999');
+    expect(registration).toHaveClass('print:hidden');
+    expect(within(body).getByText('000-00-99999')).toHaveClass('print:inline');
     fireEvent.click(list);
     fireEvent.click(screen.getByRole('button', { name: mode === 'rental' ? '임대 명세표' : '새 명세표' }));
     expect(documentView).toHaveAttribute('aria-pressed', 'true');
@@ -165,8 +173,10 @@ describe.each(pages)('$type 상단 공급자 정보', ({ type, Page, save, edit 
         const document = within(screen.getByRole('main'));
         const companyInput = document.getByDisplayValue(updatedSupplier.supplierCompany);
         fireEvent.change(companyInput, { target: { value: '문서에서 변경한 공급사' } });
+        expect(document.getByText('문서에서 변경한 공급사')).toHaveClass('print:inline');
         expect(panel.getByLabelText('상호', { exact: true })).toHaveValue('문서에서 변경한 공급사');
         fireEvent.change(companyInput, { target: { value: updatedSupplier.supplierCompany } });
+        expect(document.queryByText('문서에서 변경한 공급사')).not.toBeInTheDocument();
         expect(document.getByDisplayValue(updatedSupplier.supplierName)).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('button', { name: '공급자 정보' }));

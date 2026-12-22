@@ -1,4 +1,5 @@
 import React from 'react';
+import { DocumentInput } from './DocumentInput';
 import './EstimateDocument.css';
 import { 
     EXCEL_FONT,
@@ -40,7 +41,7 @@ export const TransactionTable = React.memo(({ draft, itemsWithCalc, isEdit, upda
 
     return (
         <div className="estimate-form-frame estimate-items w-full">
-            <table style={{ width: '100%', minWidth: isEdit ? '1400px' : '1340px', tableLayout: 'fixed', whiteSpace: 'nowrap' }}>
+            <table className={isEdit ? 'estimate-edit-table' : undefined} style={{ width: '100%', minWidth: isEdit ? '1400px' : '1340px', tableLayout: 'fixed', whiteSpace: 'nowrap' }}>
                 <colgroup><col style={{ width: '135px' }} /><col style={{ width: '260px' }} /><col style={{ width: '80px' }} /><col style={{ width: '90px' }} /><col style={{ width: '130px' }} /><col style={{ width: '150px' }} /><col style={{ width: '130px' }} /><col style={{ width: '230px' }} />{isEdit && <col style={{ width: '55px' }} />}</colgroup>
                 <thead>
                     <tr style={{ height: 'calc(32px + var(--estimate-table-row-offset, 0px))' }}>
@@ -61,23 +62,23 @@ export const TransactionTable = React.memo(({ draft, itemsWithCalc, isEdit, upda
                         const vatAmt = supplyAmt ? Math.round(supplyAmt * vatRate / 100) : 0;
                         return (
                             <tr key={item.id} style={{ height: 'calc(24px + var(--estimate-table-row-offset, 0px))' }}>
-                                <td style={{ ...cellStyle(), textAlign: 'center' }}>
+                                <td className="estimate-item-date" style={{ ...cellStyle(), textAlign: 'center' }}>
                                     {isEdit ? (
-                                        <input value={item.itemDate || ''} onChange={e => updateItem(item.id, 'itemDate', e.target.value)} style={{ ...inputStyle, textAlign: 'center' }} placeholder="날짜" />
+                                        <DocumentInput value={item.itemDate || ''} onChange={e => updateItem(item.id, 'itemDate', e.target.value)} style={{ ...inputStyle, textAlign: 'center' }} placeholder="날짜" />
                                     ) : (item.itemDate || '')}
                                 </td>
-                                <td style={{ ...cellStyle(), textAlign: 'left', paddingLeft: '4px' }}>{isEdit ? <input value={item.category} onChange={e => updateItem(item.id, 'category', e.target.value)} style={{ ...inputStyle, textAlign: 'left' }} /> : item.category}</td>
+                                <td style={{ ...cellStyle(), textAlign: 'left', paddingLeft: '4px' }}>{isEdit ? <DocumentInput value={item.category} onChange={e => updateItem(item.id, 'category', e.target.value)} style={{ ...inputStyle, textAlign: 'left' }} /> : item.category}</td>
                                 <td style={cellStyle()}>{isEdit ? (
                                     <>
-                                        <input value={item.unit} list="units-list" onChange={e => updateItem(item.id, 'unit', e.target.value)} style={inputStyle} />
+                                        <DocumentInput value={item.unit} list="units-list" onChange={e => updateItem(item.id, 'unit', e.target.value)} style={inputStyle} />
                                         <datalist id="units-list">{COMMON_UNITS.map(u => <option key={u} value={u} />)}</datalist>
                                     </>
                                 ) : item.unit}</td>
-                                <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px' }}>{isEdit ? <input type="text" inputMode="decimal" value={formatEditableDecimal(item.quantity)} onChange={e => updateItem(item.id, 'quantity', parseFormattedNumber(e.target.value))} style={{ ...inputStyle, textAlign: 'right' }} /> : (item.quantity ? formatDecimal(item.quantity) : '')}</td>
-                                <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px' }}>{isEdit ? <input type="text" inputMode="numeric" value={formatEditableCurrency(item.finalUnitPrice)} onChange={e => updateItem(item.id, 'finalUnitPrice', parseFormattedNumber(e.target.value))} style={{ ...inputStyle, textAlign: 'right' }} /> : (item.finalUnitPrice ? formatCurrency(item.finalUnitPrice) : '')}</td>
+                                <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px' }}>{isEdit ? <DocumentInput type="text" inputMode="decimal" value={formatEditableDecimal(item.quantity)} onChange={e => updateItem(item.id, 'quantity', parseFormattedNumber(e.target.value))} style={{ ...inputStyle, textAlign: 'right' }} /> : (item.quantity ? formatDecimal(item.quantity) : '')}</td>
+                                <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px' }}>{isEdit ? <DocumentInput type="text" inputMode="numeric" value={formatEditableCurrency(item.finalUnitPrice)} onChange={e => updateItem(item.id, 'finalUnitPrice', parseFormattedNumber(e.target.value))} style={{ ...inputStyle, textAlign: 'right' }} /> : (item.finalUnitPrice ? formatCurrency(item.finalUnitPrice) : '')}</td>
                                 <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 700 }}>{supplyAmt ? formatCurrency(supplyAmt) : ''}</td>
                                 <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px' }}>{vatAmt ? formatCurrency(vatAmt) : ''}</td>
-                                <td style={{ ...cellStyle(), textAlign: 'left', paddingLeft: '4px' }}>{isEdit ? <input value={item.note || ''} onChange={e => updateItem(item.id, 'note', e.target.value)} style={{ ...inputStyle, textAlign: 'left' }} /> : item.note}</td>
+                                <td style={{ ...cellStyle(), textAlign: 'left', paddingLeft: '4px' }}>{isEdit ? <DocumentInput value={item.note || ''} onChange={e => updateItem(item.id, 'note', e.target.value)} style={{ ...inputStyle, textAlign: 'left' }} /> : item.note}</td>
                                 {isEdit && <td style={{ ...cellStyle(), padding: '0' }}><button onClick={() => setDraft((d: any) => ({ ...d, items: d.items.filter((it: any) => it.id !== item.id) }))} style={{ width: '100%', height: '100%', background: '#ef5350', color: '#fff', border: 'none', cursor: 'pointer' }}>×</button></td>}
                             </tr>
                         );
@@ -95,7 +96,7 @@ export const TransactionTable = React.memo(({ draft, itemsWithCalc, isEdit, upda
                         </tr>
                     ))}
                     {isEdit && (
-                        <tr style={{ height: 'calc(32px + var(--estimate-table-row-offset, 0px))', backgroundColor: '#f8fafc' }}>
+                        <tr className="print:hidden" style={{ height: 'calc(32px + var(--estimate-table-row-offset, 0px))', backgroundColor: '#f8fafc' }}>
                             <td colSpan={8} style={{ ...cellStyle(), padding: '0' }}>
                                 <button 
                                     onClick={() => setDraft((d: any) => ({ ...d, items: [...d.items, createItem()] }))}
