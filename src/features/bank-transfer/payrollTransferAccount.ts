@@ -1,6 +1,14 @@
 import { getKBValidationErrorLabel, validateKBTransferRow } from '../../pages/payroll/utils/kbTransferExport';
 import { resolvePayrollBankCode } from '../../pages/payroll/utils/payrollBankCode';
-import type { TransferBankAccount, TransferRow } from './types';
+import type { TransferBankAccount, TransferCandidate, TransferRow } from './types';
+
+export const isWorkerTransfer = (row: TransferCandidate) =>
+    row.category === 'worker' && (row.source === 'payroll' || row.source === 'account');
+
+export const sameTransferAccount = (row: TransferBankAccount, other: TransferBankAccount) =>
+    row.bankCode.trim() === other.bankCode.trim()
+    && row.accountNumber.replace(/[ -]/g, '') === other.accountNumber.replace(/[ -]/g, '')
+    && row.accountHolder.trim() === other.accountHolder.trim();
 
 export function toTransferBankAccount(account: Omit<TransferBankAccount, 'bankCode'> & { bankCode?: string }): TransferBankAccount {
     const { bankName, accountNumber, accountHolder } = account;
@@ -24,4 +32,28 @@ export function updatePayrollTransferAccount(row: TransferRow, account: Partial<
         detail: row.detail.replace(/ · 대표계좌 적용$/, ''),
         warning: warning || undefined,
     };
+}
+
+/** A saved transfer may already have been edited. Never infer its personal account from the displayed payee. */
+export function personalTransferAccount(row: TransferRow, directory: ReadonlyMap<string, TransferCandidate>) {
+    if (!isWorkerTransfer(row)) return undefined;
+    if (row.payrollPersonalAccount) return row.payrollPersonalAccount;
+    const registered = row.source === 'account' && directory.get(row.id);
+    if (registered && registered.sourceId === row.sourceId && registered.source === 'account' && registered.category === 'worker') {
+        return toTransferBankAccount(registered);
+    }
+    return undefined;
+}
+
+export function switchWorkerAccount(row: TransferRow, personal: TransferBankAccount | undefined, primary?: TransferBankAccount): TransferRow {
+    if (!isWorkerTransfer(row) || !personal) return row;
+    return {
+        ...updatePayrollTransferAccount(row, toTransferBankAccount(primary ?? personal), !!primary),
+        payrollPersonalAccount: personal,
+    };
+}
+
+export function workerAccountState(row: TransferRow, personal: TransferBankAccount | undefined, primary: TransferBankAccount | null) {
+    if (row.usesPrimaryAccount) return primary && sameTransferAccount(row, primary) ? 'primary' : 'previous';
+    return personal && sameTransferAccount(row, personal) ? 'personal' : 'custom';
 }

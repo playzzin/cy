@@ -4,14 +4,20 @@ import { getTransferExportCells, SOURCE_LABELS } from './transferModel';
 import { buildTransferReview } from './transferReview';
 import type { TransferRow, WorkerEmployment } from './types';
 import { getWorkerEmployment } from './workerEmployment';
+import { isWorkerTransfer, type workerAccountState } from './payrollTransferAccount';
 import WorkerEmploymentBadge from './WorkerEmploymentBadge';
 
+const accountLabels = {
+    primary: '사장님 통장 · 대표계좌', personal: '개인 통장',
+    custom: '지정 계좌', previous: '저장된 대표계좌 · 현재 설정 확인',
+};
 const money = (amount: number) => Number.isFinite(amount) ? amount.toLocaleString('ko-KR') : '확인 필요';
-export default function TransferPreview({ rows, total, errorsByRow, review, onBack, onDetail, onExport, canExport, reviewed, onReview, onFix, workerEmployment = {} }: {
+export default function TransferPreview({ accountState, rows, total, errorsByRow, review, onBack, onDetail, onExport, canExport, reviewed, onReview, onFix, workerEmployment = {} }: {
     rows: TransferRow[]; total: number; errorsByRow: Map<string, string[]>; review: ReturnType<typeof buildTransferReview>;
     onBack: () => void; onDetail: (row: TransferRow) => void; onExport: () => void; canExport: boolean;
     reviewed: boolean; onReview: () => void; onFix: (row: TransferRow) => void;
     workerEmployment?: Record<string, WorkerEmployment>;
+    accountState: (row: TransferRow) => ReturnType<typeof workerAccountState>;
 }) {
     const invalidCount = rows.filter(row => errorsByRow.get(row.rowId)?.length).length;
     return <section className="bt-preview" aria-label="국민은행 엑셀 미리보기">
@@ -34,7 +40,9 @@ export default function TransferPreview({ rows, total, errorsByRow, review, onBa
             const notes = review.notes.get(row.rowId) ?? [];
             return <React.Fragment key={row.rowId}><tr aria-label={`${row.name} 엑셀 출력값`} className={errors.length ? 'bt-review-has-error' : notes.length ? 'bt-review-has-note' : ''}>
                 <td className="bt-preview-person"><strong>{index + 1}. {row.name}</strong><WorkerEmploymentBadge status={getWorkerEmployment(row, workerEmployment)} /><small>{row.groupName || '소속 미지정'}</small><small>{SOURCE_LABELS[row.source]} · {row.period || '월 지정 없음'}</small></td>
-                <td>{bankCode || '—'}<small className="bt-review-period">{row.bankName}</small></td><td className="bt-number">{accountNumber || '미입력'}<small className="bt-review-period">예금주 {row.accountHolder || '미등록'}</small></td><td className="bt-amount">{money(amount)}</td><td>{receiverDisplay}</td><td>{senderMemo}</td>
+                <td>{bankCode || '—'}<small className="bt-review-period">{row.bankName}</small></td><td className="bt-number">{accountNumber || '미입력'}<small className="bt-review-period">예금주 {row.accountHolder || '미등록'}</small>
+                    {isWorkerTransfer(row) && <small className="bt-review-period">{accountLabels[accountState(row)]}</small>}
+                </td><td className="bt-amount">{money(amount)}</td><td>{receiverDisplay}</td><td>{senderMemo}</td>
                 <td className="bt-preview-check"><span className={errors.length ? 'bt-invalid' : 'bt-valid'}>{errors.join(' · ') || '파일 형식 확인'}</span><div>
                     {row.source !== 'account' && <button aria-label={`${row.name} 상세내역 확인`} onClick={() => onDetail(row)}>상세내역</button>}
                     <button aria-label={`${row.name} 송금 내용 수정`} onClick={() => onFix(row)}>수정</button>

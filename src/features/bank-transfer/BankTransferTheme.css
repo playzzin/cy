@@ -102,15 +102,29 @@
 .bank-transfer-page .bt-list-totals strong { color:#e2e8f0; font-size:12px; }
 .bank-transfer-page .bt-list-totals>span:last-child strong { color:#fcd34d; }
 .bank-transfer-page .bt-group-totals { margin-top:5px; }
-.bank-transfer-page .bt-group-totals summary,.bank-transfer-page .bt-bulk-settings>summary { color:#cbd5e1; font-size:11px; }
+.bank-transfer-page .bt-group-totals summary { color:#cbd5e1; font-size:11px; }
 .bank-transfer-page .bt-group-totals p { color:#94a3b8; font-size:11px; }
 .bank-transfer-page .bt-group-totals button { background:#02061766; color:#cbd5e1; min-width:115px; }
-.bank-transfer-page .bt-bulk-settings { background:#0f172a; border-color:#334155; }
-.bank-transfer-page .bt-bulk-settings>summary { padding:7px 12px; }
-.bank-transfer-page .bt-memo-settings { padding:5px 10px 8px; background:transparent; gap:6px; align-items:start; }
-.bank-transfer-page .bt-memo-settings label { display:grid; grid-template-columns:auto minmax(0,1fr); gap:3px 8px; align-items:center; padding:5px 8px; border:1px solid #334155; border-radius:8px; background:linear-gradient(180deg,#0f172a,#1e293b); white-space:nowrap; }
-.bank-transfer-page .bt-memo-settings small { grid-column:1/-1; color:#94a3b8; font-size:11px; white-space:normal; }
-.bank-transfer-page .bt-memo-settings button { align-self:center; }
+.bank-transfer-page .bt-bank-memos { display:grid; gap:8px; padding:10px 12px; border-bottom:1px solid var(--bt-line); background:var(--bt-surface); font-size:12px; }
+.bank-transfer-page .bt-memo-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.bank-transfer-page .bt-memo-fields label { display:grid; gap:4px; min-width:0; font-weight:650; }
+.bank-transfer-page .bt-memo-fields small { margin-left:4px; color:var(--bt-muted); font-weight:500; }
+.bank-transfer-page :is(.bt-memo-line,.bt-memo-presets,.bt-memo-actions,.bt-worker-account-info,.bt-worker-options) { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.bank-transfer-page .bt-memo-line { justify-content:space-between; color:var(--bt-muted); }
+.bank-transfer-page .bt-memo-line small { font-size:11px; }
+.bank-transfer-page .bt-memo-example { overflow-wrap:anywhere; }
+.bank-transfer-page .bt-memo-example strong { color:var(--bt-accent); margin-left:3px; }
+.bank-transfer-page .bt-memo-presets select { width:auto; font-size:12px; padding:4px 7px; }
+.bank-transfer-page .bt-memo-actions { margin-left:auto; }
+.bank-transfer-page .bt-memo-actions button:first-of-type { border-color:#d99a23; color:var(--bt-accent); }
+.bank-transfer-page .bt-worker-account-info { font-size:12px; }
+.bank-transfer-page .bt-worker-account-info span { font-size:11px; color:var(--bt-muted); }
+.bank-transfer-page .bt-worker-options,.bank-transfer-page .bt-worker-options~small { grid-column:1/-1; }
+.bank-transfer-page .bt-worker-options { gap:4px; margin-top:3px; }
+.bank-transfer-page .bt-worker-options button { flex:1; min-height:30px; padding:3px 6px; font-size:12px; }
+.bank-transfer-page .bt-row-account small { word-break:keep-all; }
+.bank-transfer-page :is(.bt-worker-options,.bt-memo-presets) button[aria-pressed=true] { background:#fbbf241a; border-color:#d99a23; color:var(--bt-accent); }
+.bank-transfer-page .bt-row-account>button { grid-column:2; grid-row:2; }
 .bank-transfer-page .bt-list-tools { padding:7px 12px; gap:6px; border-bottom:1px solid #334155; }
 .bank-transfer-page .bt-payroll-accounts { display:grid; gap:8px; padding:10px 12px; border-bottom:1px solid #334155; background:#0f172a; }
 .bank-transfer-page .bt-payroll-account-actions { display:flex; align-items:center; flex-wrap:wrap; gap:6px; font-size:12px; }
@@ -207,8 +221,6 @@
 @media(max-width:1100px) {
     .bank-transfer-page .bt-workspace { grid-template-columns:minmax(280px,.8fr) minmax(0,1.2fr); }
     .bank-transfer-page .bt-review-mode { grid-template-columns:minmax(0,1fr); }
-    .bank-transfer-page .bt-memo-settings { grid-template-columns:minmax(0,1fr); }
-    .bank-transfer-page .bt-memo-settings button { justify-self:end; }
 }
 @media(max-width:850px) {
     .bank-transfer-page { padding:12px 12px 88px; }
@@ -227,7 +239,13 @@
     .bank-transfer-page .bt-saved-lists>summary>small { display:none; }
     .bank-transfer-page .bt-sticky-progress>span { flex:1 1 42%; flex-wrap:wrap; }
     .bank-transfer-page .bt-review-mode .bt-row-fields,.bank-transfer-page .bt-inline-account .bt-row-fields { grid-template-columns:minmax(0,1fr); }
-    .bank-transfer-page .bt-memo-settings label { grid-template-columns:auto minmax(0,1fr); }
+    .bank-transfer-page .bt-memo-presets select { font-size:12px; }
+    .bank-transfer-page :is(.bt-memo-presets,.bt-memo-actions,.bt-worker-options,.bt-payroll-account-actions) button { min-height:36px; padding:5px 7px; }
+    .bank-transfer-page .bt-memo-actions { margin-left:0; }
+    .bank-transfer-page .bt-payroll-account-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .bank-transfer-page .bt-payroll-account-actions span { grid-column:1/-1; }
+    .bank-transfer-page .bt-memo-actions,.bank-transfer-page .bt-memo-presets { width:100%; }
+    .bank-transfer-page .bt-memo-actions button,.bank-transfer-page .bt-memo-presets select { flex:1; }
     .bank-transfer-page .bt-preview-footer-actions { width:100%; }
     .bank-transfer-page .bt-preview-footer-actions button { flex:1; white-space:normal; }
     .bank-transfer-page .bt-kb-preview-header { align-items:start; }

@@ -61,7 +61,7 @@ beforeEach(() => {
     } });
 });
 
-it('선택한 급여만 통합급여 대표계좌로 바꾸고 저장 후 원계좌로 복원한다', async () => {
+it('선택한 급여·등록 계좌 작업자 모두 대표계좌로 바꾸고 저장 후 개인 통장으로 복원한다', async () => {
     const personalAccount = { bankName: '국민은행', bankCode: '004', accountNumber: '00000000001', accountHolder: '급여작업자' };
     const payroll = candidate({ ...personalAccount, id: 'payroll:w1:totalAmount', source: 'payroll', name: '급여작업자', amount: 123000, payrollPersonalAccount: personalAccount });
     const otherAccount = { ...personalAccount, accountNumber: '00000000002', accountHolder: '다른작업자' };
@@ -75,21 +75,22 @@ it('선택한 급여만 통합급여 대표계좌로 바꾸고 저장 후 원계
     fireEvent.click(screen.getByRole('button', { name: '급여작업자 담기' }));
     fireEvent.click(screen.getByRole('button', { name: '다른작업자 담기' }));
     expect(mockUsePagePrimaryAccount).toHaveBeenCalledWith('monthly-wage');
-    const apply = screen.getByRole('button', { name: '선택 → 대표계좌' });
+    const apply = screen.getByRole('button', { name: '사장님 통장 적용' });
     expect(apply).toBeDisabled();
     fireEvent.click(screen.getByLabelText('가상작업자 송금 선택'));
-    expect(apply).toBeDisabled();
+    expect(apply).toBeEnabled();
     fireEvent.click(screen.getByLabelText('급여작업자 송금 선택'));
     fireEvent.click(apply);
     expect(screen.getByLabelText('급여작업자 송금 계좌번호')).toHaveValue('00900000001');
     expect(screen.getByLabelText('다른작업자 송금 계좌번호')).toHaveValue('00000000002');
-    expect(screen.getByLabelText('가상작업자 송금 계좌번호')).toHaveValue('00123456789');
+    expect(screen.getByLabelText('가상작업자 송금 계좌번호')).toHaveValue('00900000001');
     fireEvent.click(screen.getByRole('button', { name: '목록 저장' }));
     fireEvent.click(screen.getByRole('button', { name: '엑셀 미리보기' }));
     confirmReview();
     fireEvent.click(screen.getByRole('button', { name: '국민은행용 엑셀 다운로드' }));
     const workbook = (XLSX.writeFile as jest.Mock).mock.calls[0][0];
     const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    expect([sheet.A2.v, sheet.B2.v, sheet.C2.v]).toEqual(['088', '00900000001', 1000]);
     expect([sheet.A3.v, sheet.B3.v, sheet.C3.v]).toEqual(['088', '00900000001', 123000]);
     expect([sheet.A4.v, sheet.B4.v, sheet.C4.v]).toEqual(['004', '00000000002', 67000]);
     const saved = loadTransferDrafts(mockUid)[0];
@@ -97,10 +98,103 @@ it('선택한 급여만 통합급여 대표계좌로 바꾸고 저장 후 원계
     unmount();
     render(view());
     fireEvent.click(await screen.findByLabelText('급여작업자 송금 선택'));
-    fireEvent.click(screen.getByRole('button', { name: '원계좌 복원' }));
+    fireEvent.click(screen.getByLabelText('가상작업자 송금 선택'));
+    fireEvent.click(screen.getByRole('button', { name: '개인 통장 복원' }));
+    expect(screen.getByLabelText('가상작업자 송금 계좌번호')).toHaveValue('00123456789');
     expect(screen.getByLabelText('급여작업자 송금 계좌번호')).toHaveValue(personalAccount.accountNumber);
     expect(screen.getByLabelText('급여작업자 송금 예금주')).toHaveValue(personalAccount.accountHolder);
     expect(screen.getByLabelText('급여작업자 이체금액')).toHaveValue(123000);
+});
+
+it('사장님 통장을 개별 지정해도 작업자 이름으로 가불·월 메모를 만들고 D열은 유지한다', async () => {
+    render(view()); await addWorker();
+    const options = within(screen.getByRole('group', { name: '가상작업자 입금계좌 선택' }));
+    const personal = options.getByRole('button', { name: '개인 통장' });
+    const primary = options.getByRole('button', { name: '사장님 통장' });
+    expect(personal).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(primary);
+    expect(primary).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText('가상작업자 송금 예금주')).toHaveValue('검증대표예금주');
+    fireEvent.change(screen.getByLabelText('가상작업자 받는분통장표시'), { target: { value: '기존문구' } });
+    fireEvent.change(screen.getByLabelText('가상작업자 이체금액'), { target: { value: '85000' } });
+    fireEvent.click(screen.getByLabelText('가상작업자 송금 선택'));
+    fireEvent.click(screen.getByRole('button', { name: '이름 + 가불' }));
+    const apply = screen.getByRole('button', { name: '메모만 적용' });
+    expect(screen.getByLabelText('가상작업자 내통장메모')).toHaveValue('가상작업자');
+    fireEvent.click(apply);
+    expect(screen.getByLabelText('가상작업자 내통장메모')).toHaveValue('가상작업자 가불');
+    fireEvent.change(screen.getByLabelText('이름 뒤에 붙일 월'), { target: { value: '{이름} 10월' } });
+    fireEvent.click(apply);
+    expect(screen.getByLabelText('가상작업자 내통장메모')).toHaveValue('가상작업자 10월');
+    fireEvent.click(screen.getByRole('button', { name: '엑셀 미리보기' }));
+    expect(screen.getByText('사장님 통장 · 대표계좌')).toBeInTheDocument();
+    confirmReview();
+    fireEvent.click(screen.getByRole('button', { name: '국민은행용 엑셀 다운로드' }));
+    const workbook = (XLSX.writeFile as jest.Mock).mock.calls[0][0];
+    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    expect([sheet.A2.v, sheet.B2.v, sheet.C2.v, sheet.D2.v, sheet.E2.v])
+        .toEqual(['088', '00900000001', 85000, '기존문구', '가상작업자 10월']);
+});
+
+it('혼합 선택은 작업자 계좌만 전환하고 직접 편집해도 원래 개인 통장으로 돌아간다', async () => {
+    render(view()); await addWorker();
+    fireEvent.click(screen.getByRole('button', { name: '가상회사 담기' }));
+    expect(screen.queryByRole('group', { name: '가상회사 입금계좌 선택' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('송금 목록 전체 선택'));
+    fireEvent.click(screen.getByRole('button', { name: '사장님 통장 적용' }));
+    expect(screen.getByLabelText('가상회사 송금 계좌번호')).toHaveValue('00987654321');
+    const number = screen.getByLabelText('가상작업자 송금 계좌번호');
+    expect(number).toHaveValue('00900000001');
+    fireEvent.change(number, { target: { value: '00000000088' } });
+    expect(screen.getByRole('button', { name: '사장님 통장' })).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(screen.getByRole('button', { name: '개인 통장' }));
+    expect(number).toHaveValue('00123456789');
+});
+
+it.each([
+    { loading: true, account: null }, { loading: false, account: null },
+    { loading: false, error: '조회 실패', account: { bankName: '국민은행', accountNumber: '000000001', accountHolder: '이전 계좌' } },
+    { loading: false, account: { bankName: '', accountNumber: '', accountHolder: '' } },
+])('대표계좌를 사용할 수 없으면 전환을 차단하고 개인 통장을 유지한다 (%#)', async state => {
+    mockUsePagePrimaryAccount.mockReturnValue(state);
+    render(view()); await addWorker();
+    fireEvent.click(screen.getByLabelText('가상작업자 송금 선택'));
+    expect(screen.getByRole('button', { name: '사장님 통장 적용' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '사장님 통장' })).toBeDisabled();
+    expect(screen.getByLabelText('가상작업자 송금 계좌번호')).toHaveValue('00123456789');
+});
+
+it('기존 등록 계좌 내역은 직접 바꾼 값을 유지하고 같은 작업자 번호를 확인한 뒤에만 복원한다', async () => {
+    const saved = oldSupportDraft();
+    const original = createTransferRow(candidate({ amount: 1000 }), '', '{이름}');
+    delete original.payrollPersonalAccount;
+    saved.rows = [{ ...original, accountNumber: '00000000099', accountHolder: '기존수취인' }];
+    saveTransferDraft(mockUid, saved);
+    (loadAccountTransferCandidates as jest.Mock).mockResolvedValueOnce({ candidates: [candidate({ sourceId: 'w2' }), second], warnings: [] });
+    const { unmount } = render(view());
+    await screen.findByRole('button', { name: '가상회사 담기' });
+    expect(screen.getByRole('button', { name: '개인 통장' })).toBeDisabled();
+    unmount();
+    render(view());
+    const restore = await screen.findByRole('button', { name: '개인 통장' });
+    await waitFor(() => expect(restore).toBeEnabled());
+    const number = screen.getByLabelText('가상작업자 송금 계좌번호');
+    expect(number).toHaveValue('00000000099');
+    fireEvent.click(restore);
+    expect(number).toHaveValue('00123456789');
+});
+
+it('저장한 대표계좌와 현재 설정이 달라도 자동 변경하지 않고 검토 단계에 표시한다', async () => {
+    const saved = oldSupportDraft();
+    const original = createTransferRow(candidate({ amount: 15000 }), '', '{이름}');
+    saved.rows = [{ ...original, usesPrimaryAccount: true, accountHolder: '이전대표', accountNumber: '00000000077' }];
+    saveTransferDraft(mockUid, saved);
+    render(view());
+    expect(await screen.findByText('저장된 대표계좌와 현재 설정을 확인하세요.')).toBeVisible();
+    expect(screen.getByRole('button', { name: '사장님 통장' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByLabelText('가상작업자 송금 계좌번호')).toHaveValue('00000000077');
+    fireEvent.click(screen.getByRole('button', { name: '엑셀 미리보기' }));
+    expect(screen.getByText('저장된 대표계좌 · 현재 설정 확인')).toBeVisible();
 });
 
 it('기존 송금 목록은 원계좌를 재조회한 후에 복원할 수 있다', async () => {
@@ -110,7 +204,7 @@ it('기존 송금 목록은 원계좌를 재조회한 후에 복원할 수 있�
     saveTransferDraft(mockUid, saved);
     render(view());
     fireEvent.click(await screen.findByLabelText('가상작업자 송금 선택'));
-    const restore = screen.getByRole('button', { name: '원계좌 복원' });
+    const restore = screen.getByRole('button', { name: '개인 통장 복원' });
     expect(restore).toBeDisabled();
     fireEvent.click(screen.getByRole('tab', { name: '급여' }));
     await screen.findByRole('button', { name: '급여 불러오기' });
@@ -766,9 +860,9 @@ it('팀별 필터를 바꿔도 선택을 유지하며 선택한 대상에만 메
     fireEvent.click(screen.getByLabelText('송금 목록 전체 선택'));
     fireEvent.change(screen.getByLabelText('송금 목록 팀·거래처'), { target: { value: '검증회사' } });
     expect(screen.getByText(/선택 중인 숨겨진 항목 1건/)).toBeInTheDocument();
-    fireEvent.click(screen.getByText('통장 표시·메모 일괄 설정 · 선택 1건에 적용'));
+    expect(screen.getByRole('region', { name: '통장 표시·메모 일괄 설정' })).toBeVisible();
     fireEvent.change(screen.getByLabelText('내통장메모 규칙'), { target: { value: '{이름} 정산' } });
-    fireEvent.click(screen.getByRole('button', { name: '선택 1건에 적용' }));
+    fireEvent.click(screen.getByRole('button', { name: '표시·메모 함께 적용' }));
     expect(screen.getByLabelText('가상회사 내통장메모')).toHaveValue('가상회사');
     fireEvent.click(screen.getByRole('button', { name: '필터 초기화' }));
     expect(screen.getByLabelText('가상작업자 내통장메모')).toHaveValue('가상작업자 정산');
