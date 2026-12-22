@@ -73,7 +73,7 @@ jest.mock('lucide-react', () => ({
   ExternalLink: () => null, Maximize: () => null, ZoomIn: () => null, ZoomOut: () => null,
 }));
 jest.mock('../../constants/iconMap', () => ({ iconMap: {} }));
-jest.mock('../../services/vehicleFineImportService', () => ({ vehicleFineImportService: { getAttachment: jest.fn() } }));
+jest.mock('../../services/vehicleFineImportService', () => ({ vehicleFineImportService: { getAttachment: jest.fn(), getDetails: jest.fn(), removeAttachment: jest.fn() } }));
 jest.mock('./VehicleFineImportModal', () => ({ __esModule: true, default: () => null }));
 jest.mock('./VehicleTollImportModal', () => ({ __esModule: true, default: () => null }));
 jest.mock('../../services/vehicleMonthlyLedgerSaveCoordinator', () => {
@@ -454,7 +454,8 @@ it('ledger rejection preserves the original error, failure feedback and zero pos
 });
 
 it('저장된 과태료의 사진 버튼을 열고 기존 원본 안내를 보여 주며 대장은 수정하지 않는다', async () => {
-  stored = [{ id: 'fine-photo', vehicleId: 'A', vehiclePlate: 'TEST-A', date: '2026-09-03', type: 'FINE', amount: 32000, payer: 'COMPANY', status: 'ACTIVE' }];
+  stored = [{ id: 'fine-photo', vehicleId: 'A', vehiclePlate: 'TEST-A', date: '2026-09-03', type: 'FINE', amount: 32000, payer: 'COMPANY', status: 'ACTIVE',
+    fineNotice: { sourceFileName: 'notice.png', sourceSha256: 'a'.repeat(64) } as VehicleExpenseRecord['fineNotice'] }];
   jest.mocked(vehicleFineImportService.getAttachment).mockRejectedValueOnce(new Error('원본을 다시 분석해 주세요.'));
   await ready();
   expect(vehicleFineImportService.getAttachment).not.toHaveBeenCalled();
@@ -462,4 +463,43 @@ it('저장된 과태료의 사진 버튼을 열고 기존 원본 안내를 보�
   expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('다시 분석');
   expect(vehicleFineImportService.getAttachment).toHaveBeenCalledWith('fine-photo');
   expect(ledger).not.toHaveBeenCalled();
+});
+
+it('원본 없는 수동 과태료는 금액만 남기고 사진 조회나 삭제를 요청하지 않는다', async () => {
+  stored = [{ id: 'manual-fine', vehicleId: 'A', vehiclePlate: 'TEST-A', date: '2026-09-03', type: 'FINE', amount: 32000, payer: 'COMPANY' }];
+  await ready();
+  expect(screen.getByText('등록된 고지서 없음')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /과태료 사진 보기/ })).toBeNull();
+  expect(vehicleFineImportService.getAttachment).not.toHaveBeenCalled();
+  expect(vehicleFineImportService.removeAttachment).not.toHaveBeenCalled();
+  expect(ledger).not.toHaveBeenCalled();
+});
+
+it('월대장 연결 원본을 하나씩 삭제해도 남은 사진과 대장 금액을 그대로 유지한다', async () => {
+  const anchor: VehicleExpenseRecord = { id: 'vehicle-ledger__sep', vehicleId: 'A', vehiclePlate: 'TEST-A', date: '2026-09-01',
+    type: 'FINE', amount: 64000, payer: 'COMPANY', fineSourceExpenseIds: ['first', 'second'] };
+  stored = [anchor];
+  const notices = ['first', 'second'].map(id => ({ ...anchor, id, attachmentExpenseId: anchor.id, amount: 32000,
+    fineNotice: { sourceFileName: id + '.png', sourceSha256: 'a'.repeat(64) } as VehicleExpenseRecord['fineNotice'] }));
+  jest.mocked(vehicleFineImportService.getDetails).mockResolvedValue([{ expenseId: anchor.id, notices }]);
+  jest.mocked(vehicleFineImportService.getAttachment).mockResolvedValue({ base64: 'aGVsbG8=', mimeType: 'image/png', fileName: 'test.png' });
+  jest.mocked(vehicleFineImportService.removeAttachment).mockResolvedValue(undefined);
+  URL.createObjectURL = jest.fn(() => 'blob:test');
+  URL.revokeObjectURL = jest.fn();
+  await ready();
+  fireEvent.click(await screen.findByText('사진 보기 · 2건'));
+  const readsBeforeRemoval = expenses.mock.calls.length;
+  for (const notice of notices) {
+    await screen.findByRole('option', { name: new RegExp(notice.id + '.png') });
+    fireEvent.click(screen.getByText('선택한 파일 삭제'));
+    fireEvent.click(screen.getByText('확인, 파일 삭제'));
+    await waitFor(() => expect(screen.queryByRole('option', { name: new RegExp(notice.id + '.png') })).toBeNull());
+    expect(vehicleFineImportService.removeAttachment).toHaveBeenLastCalledWith(notice.id, anchor.id, 'a'.repeat(64));
+  }
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByText('등록된 고지서 없음')).toBeInTheDocument();
+  expect(expenses).toHaveBeenCalledTimes(readsBeforeRemoval);
+  expect(stored[0].amount).toBe(64000);
+  expect(ledger).not.toHaveBeenCalled();
+  expect(vehicleService.applyVehicleExpenseChanges).not.toHaveBeenCalled();
 });

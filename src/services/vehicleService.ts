@@ -253,8 +253,11 @@ export const vehicleService = {
         await vehicleFirestoreService.saveVehicleExpense({ ...data, id } as Partial<VehicleExpenseRecord> & { id: string });
     },
 
+    correctFineDriver: vehicleFirestoreService.correctFineDriver,
+
     applyVehicleExpenseChanges: async (params: {
         upserts?: Array<Partial<VehicleExpenseRecord> & { id: string }>;
+        expectedFines?: VehicleExpenseRecord[];
         cancelIds?: string[];
         operationId?: string;
     }): Promise<void> => {

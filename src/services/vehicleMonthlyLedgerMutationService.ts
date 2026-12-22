@@ -46,6 +46,7 @@ export interface VehicleMonthlyLedgerVisibleRow<TRow extends VehicleMonthlyLedge
 export interface VehicleMonthlyLedgerMutationDependencies {
   applyExpenseChanges: (params: {
     upserts: Array<Partial<VehicleExpenseRecord> & { id: string }>;
+    expectedFines: VehicleExpenseRecord[];
     cancelIds: string[];
     operationId?: string;
   }) => Promise<void>;
@@ -107,6 +108,9 @@ const buildExpenseId = (
 ].map(sanitizeIdPart).join('__');
 
 const buildDefaultOperationId = (yearMonth: string): string => `vehicle-monthly-ledger:${yearMonth}`;
+
+// Match vehicleExpenseSchema and the server's explicitSourceIds limit per ledger row.
+const MAX_FINE_SOURCE_IDS = 200;
 
 const uniqueIds = (ids: unknown[]): string[] => Array.from(new Set(
   ids.map((id) => String(id ?? '').trim()).filter(Boolean)
@@ -214,6 +218,9 @@ export const saveVehicleMonthlyLedgerMutation = async <TRow extends VehicleMonth
     expenseTypes.forEach((type) => {
       const sourceIds = type === 'FINE' ? fineSources.filter(source => source.vehicleId === row.vehicle.id
         && source.date >= row.segment.startDate && source.date <= row.segment.endDate).map(source => source.id) : [];
+      if (sourceIds.length > MAX_FINE_SOURCE_IDS) {
+        throw new Error(`${row.vehicle.licensePlate} 차량의 한 배정 기간에는 과태료 고지서를 최대 ${MAX_FINE_SOURCE_IDS}건까지 연결할 수 있습니다. 저장을 중단했습니다.`);
+      }
       const repairAmount = type === 'REPAIR' ? originalExpenses.filter(expense =>
         isRepairLedgerExpense(expense) && expense.vehicleId === row.vehicle.id && expense.status !== 'CANCELLED'
         && expense.date >= row.segment.startDate && expense.date <= row.segment.endDate
@@ -261,6 +268,7 @@ export const saveVehicleMonthlyLedgerMutation = async <TRow extends VehicleMonth
 
   await deps.applyExpenseChanges({
     upserts: expenseUpserts,
+    expectedFines: fineAnchors,
     cancelIds: expenseCancelIds,
     operationId: resolvedOperationId
   });

@@ -68,15 +68,28 @@ test('등록→취소→재등록, AI 판독 변경, 실제 중복 방지와 사
         const details = (actor = context) => getVehicleFineNoticeDetails.run({ expenseIds: [anchorId] }, actor);
         assert.equal((await details()).items[0].notices[0].id, changedId, '청구 대상이 바뀐 기존 월대장의 원본도 유일한 차량/기간/작업으로 복원');
         assert.equal((await details(leader)).items[0].notices[0].originalAvailable, true);
+        await anchorRef.update({ operationId: 'vehicle-monthly-ledger:2026-11', fineChargeTarget: 'DRIVER',
+            lastOperationId: 'vehicle-fine-target-correction:2026-11:fine-vehicle',
+            fineDriverBillingTarget: { workerId: 'test-driver', workerName: '가상 운전자' } });
+        assert.equal((await details(leader)).items[0].notices[0].id, changedId, '운전자 정정 후 ID가 유지된 기존 월대장도 원본 조회');
+        assert.equal((await commit('7654321')).duplicateCount, 1, '명시 연결 이전 월대장에 보존된 원본 재등록 차단');
         const conflictingId = anchorId.replace('__BILLING_TARGET', '__DRIVER');
-        await db.doc(`vehicleExpenses/${conflictingId}`).set({ ...(await anchorRef.get()).data(), fineChargeTarget: 'DRIVER' });
+        await db.doc(`vehicleExpenses/${conflictingId}`).set({ ...(await anchorRef.get()).data(), lastOperationId: 'vehicle-monthly-ledger:2026-11' });
         assert.equal((await details()).items[0].notices.length, 0, '현재 대장이 둘 이상 일치하면 과거 연결을 추정하지 않음');
+        assert.equal((await getVehicleFineNoticeDetails.run({ expenseIds: [conflictingId] }, context)).items[0].notices.length, 0,
+            '정정 전과 정정 후의 대장을 각각 조회해도 모호한 연결은 제외');
+        await assert.rejects(getVehicleFineNoticeDetails.run({ expenseIds: [anchorId], includeFileAvailability: false }, context),
+            denied('failed-precondition'), '겹치는 구 대장을 명시적인 빈 연결로 덮어쓰지 않음');
+        await assert.rejects(commit('7654321'), denied('failed-precondition'), '대장 중첩이 해소되기 전에는 취소 원본을 덮어쓰지 않음');
+        assert.equal((await sourceRef.get()).data()?.status, 'CANCELLED');
         await db.doc(`vehicleExpenses/${conflictingId}`).delete();
         await assert.rejects(details({ auth: { uid: 'unlinked-reader', token: {} } }), denied('permission-denied'));
         const linkedPhoto = () => getVehicleFineNoticeAttachment.run({ expenseId: changedId, attachmentExpenseId: anchorId }, leader);
         assert.equal((await linkedPhoto()).base64, png);
         await assert.rejects(photo(changedId, leader), denied('not-found'), '취소 원본 단독 접근은 허용하지 않음');
-        await anchorRef.update({ fineSourceExpenseIds: [changedId], lastOperationId: 'next-monthly-save', amount: 0 });
+        await anchorRef.update({ fineSourceExpenseIds: [changedId], amount: 0 });
+        assert.equal((await details()).items[0].notices[0].id, changedId, '운전자 정정 이후에도 명시 연결 유지');
+        await anchorRef.update({ fineChargeTarget: 'BILLING_TARGET', lastOperationId: 'next-monthly-save' });
         assert.equal((await details()).items[0].notices.length, 1, '금액 변경/반복 저장/0원에서도 원본 연결 보존');
         const originalRead = (await import('./vehicleFineSource')).readVehicleFineSource;
         const sourceModuleForLink = await import('./vehicleFineSource');
@@ -100,8 +113,19 @@ test('등록→취소→재등록, AI 판독 변경, 실제 중복 방지와 사
         await assert.rejects(deleteVehicleFineNoticeAttachment.run({ expenseId: changedId }, context), denied('not-found'));
         await assert.rejects(deleteVehicleFineNoticeAttachment.run(removeLinked, leader), denied('permission-denied'));
         await assert.rejects(deleteVehicleFineNoticeAttachment.run({ ...removeLinked, expenseId: firstId }, context), denied('not-found'));
-        assert.equal((await deleteVehicleFineNoticeAttachment.run(removeLinked, context)).alreadyRemoved, false);
+        await assert.rejects(deleteVehicleFineNoticeAttachment.run({ ...removeLinked, expectedSourceSha256: 'f'.repeat(64) }, context), denied('failed-precondition'));
+        await assert.rejects(deleteVehicleFineNoticeAttachment.run({ ...removeLinked, expectedSourceSha256: '' }, context), denied('invalid-argument'));
+        assert.equal((await linkedPhoto()).base64, png, '내용이 바뀐 원본을 이전 화면에서 삭제할 수 없음');
+        const checkedRemoval = { ...removeLinked, expectedSourceSha256: sourceSha256 };
+        assert.equal((await deleteVehicleFineNoticeAttachment.run(checkedRemoval, context)).alreadyRemoved, false);
+        assert.equal((await deleteVehicleFineNoticeAttachment.run(checkedRemoval, context)).alreadyRemoved, true);
         assert.equal((await deleteVehicleFineNoticeAttachment.run(removeLinked, context)).alreadyRemoved, true);
+        for (const payment of ['7654321', '9876543']) {
+            const replay = await commit(payment);
+            assert.equal(replay.createdCount, 0, '월대장 연결 사진 삭제 후 판독 결과가 달라져도 재청구 방지');
+            assert.equal(replay.duplicateCount, 1);
+            assert.equal(replay.results[0].expenseId, changedId);
+        }
         const linkedAfter = (await details()).items[0].notices;
         assert.equal(linkedAfter[0].id, changedId);
         assert.equal(linkedAfter[0].fineNotice.attachmentRemoved, true);
