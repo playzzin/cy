@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { BarChart3, ChevronLeft, ChevronRight, CalendarDays, CircleAlert, Play, Pause, X, MapPin } from 'lucide-react';
 import type { OrganizationCompany } from '../organizationModel';
 import FlowAtlas from './FlowAtlas';
+import { useSceneClock } from '../useSceneClock';
 import { areaLabel, inCapital, StreetLookup } from './geoIndex';
 import { matchLabel } from './siteArea';
 import {
@@ -32,6 +33,7 @@ type Props = {
     metro: boolean;
     zoom: (value: boolean) => void;
     playing: boolean;
+    sceneRef?: React.Ref<HTMLElement>;
     onPlay: () => void;
     replay: number;
 };
@@ -40,6 +42,7 @@ const fmt = (v: number) => v.toLocaleString('ko-KR', { maximumFractionDigits: 4 
 const shortDate = (s: string) => Number(s.slice(5, 7)) + '월 ' + Number(s.slice(-2)) + '일';
 const metricKeys = Object.keys(metrics) as Metric[];
 const EMPTY: OutputEntry[] = [];
+const regionalCues = [2000, 5300, 8600, 11900];
 
 export default function OutputView({
     company,
@@ -55,6 +58,7 @@ export default function OutputView({
     metro,
     zoom,
     playing,
+    sceneRef,
     onPlay,
     replay,
 }: Props) {
@@ -65,6 +69,8 @@ export default function OutputView({
     const [result, setResult] = useState<Result>();
     const [retry, tryAgain] = useState(0);
     const [running, run] = useState(false);
+    const [autoRegions, setAutoRegions] = useState(() => !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+    const [round, setRound] = useState(0);
     const { title, unit } = metrics[metric];
 
     // Do not start a report read from the worker or site maps. Keep only the
@@ -128,6 +134,16 @@ export default function OutputView({
     const rows = useMemo(() => ranked.map((r) => ({ area: r.area, count: r[metric], sites: [] })), [ranked, metric]);
     const selected = ranked.find((r) => r.area === selection);
     const max = rows[0]?.count || 1;
+    // Only animate the data already loaded for the current month. The day, metric and totals stay fixed.
+    const canGuide = !running && !day && !selected && rows.length > 1 && !metro;
+    const guiding = canGuide && autoRegions;
+    useEffect(() => { setRound(0); }, [month, metric, teamId, revision, includeEstimates, replay, guiding]);
+    const { step: cue } = useSceneClock(
+        guiding ? JSON.stringify([month, metric, teamId, revision, includeEstimates, replay, round]) : 'off',
+        guiding && playing, regionalCues, () => setRound(value => value + 1),
+    );
+    const rank = guiding && cue > 0 && cue <= rows.length ? (round * 3 + cue - 1) % rows.length : -1;
+    const feature = rows[rank];
     const teamNames = useMemo(() => new Map(company.teams.map((t) => [t.id, t.name])), [company]);
     const choose = (value: string) => {
         run(false);
@@ -140,6 +156,7 @@ export default function OutputView({
         setMonth(v);
     };
     const toggle = (area: string) => {
+        setAutoRegions(false);
         run(false);
         select(area === selection ? '' : area);
         if (!inCapital(area)) zoom(false);
@@ -172,6 +189,7 @@ export default function OutputView({
         inbound: false,
         playing,
         selected: selected?.area || '',
+        spotlight: feature?.area,
         onSelect: toggle,
         metricUnit: unit,
         scaleMax: max,
@@ -311,7 +329,12 @@ export default function OutputView({
                         </div>
                     </div>
                     <div className="af-body">
-                        <section className={'af-scene' + (metro ? ' is-zoomed' : '')} aria-label="출력일보 지역 분포">
+                        <section
+                            ref={sceneRef}
+                            className={'af-scene' + (metro ? ' is-zoomed' : '')}
+                            aria-label="출력일보 지역 분포"
+                            style={{ '--af-clock': playing ? 'running' : 'paused' } as React.CSSProperties}
+                        >
                             <div className="af-overview">
                                 <div className="af-lead">
                                     <p className="af-kicker">
@@ -377,7 +400,13 @@ export default function OutputView({
                                 </div>
                             )}
                             <footer className="af-legend">
-                                {selected ? (
+                                {feature ? (
+                                    <div className="af-route-caption af-output-feature" key={feature.area}>
+                                        <small>{String(rank + 1).padStart(2, '0')}</small>
+                                        <b>{areaLabel(feature.area)}</b>
+                                        <strong>{fmt(feature.count)}{unit}</strong>
+                                    </div>
+                                ) : selected ? (
                                     <span className="af-key">
                                         {areaLabel(selected.area)} · {fmt(selected[metric])}
                                         {unit}
@@ -402,6 +431,12 @@ export default function OutputView({
                                     <BarChart3 />
                                     지역별 {title}
                                 </h2>
+                                {canGuide && <button className="af-region-auto" type="button"
+                                    aria-label="출력 지역 자동 강조" aria-pressed={autoRegions}
+                                    onClick={() => {
+                                        if (!autoRegions && !playing) onPlay();
+                                        setAutoRegions(!autoRegions);
+                                    }}>자동 강조</button>}
                                 <span>{ranked.length}개 지역</span>
                             </div>
                             {selected && (
@@ -441,7 +476,7 @@ export default function OutputView({
                                     <button
                                         type="button"
                                         key={r.area}
-                                        className="af-row"
+                                        className={'af-row' + (r.area === feature?.area ? ' is-touring' : '')}
                                         aria-pressed={r.area === selection}
                                         onClick={() => toggle(r.area)}
                                     >
