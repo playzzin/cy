@@ -93,3 +93,27 @@ it('waits for sources and allows retry on failure', async () => {
     expect(await screen.findByText('이 기간에 출력 기록이 없습니다.')).toBeVisible();
     expect(getReports).toHaveBeenCalledTimes(2);
 });
+
+it('previews ranked regions without changing the period, totals or report read count', async () => {
+    jest.useFakeTimers('modern');
+    try {
+        getReports.mockResolvedValue([report(month, '01', 3), {
+            ...report(month, '03', 2), siteId: 'other', siteAddress: '서울 마포구',
+        }]);
+        render(<OutputView {...props} />);
+        await waitFor(() => expect(total()).toHaveTextContent(/^5공수/));
+        const automatic = screen.getByRole('button', { name: '출력 지역 자동 강조' });
+        expect(automatic).toHaveAttribute('aria-pressed', 'true');
+        act(() => { jest.advanceTimersByTime(2300); });
+        expect(screen.getByText('안산시', { selector: '.af-output-feature b' })).toBeVisible();
+        act(() => { jest.advanceTimersByTime(3300); });
+        expect(screen.getByText('서울 마포구', { selector: '.af-output-feature b' })).toBeVisible();
+        expect(total()).toHaveTextContent(/^5공수/);
+        fireEvent.click(automatic);
+        expect(automatic).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.queryByText('서울 마포구', { selector: '.af-output-feature b' })).toBeNull();
+        expect(getReports).toHaveBeenCalledTimes(1);
+    } finally {
+        jest.useRealTimers();
+    }
+});

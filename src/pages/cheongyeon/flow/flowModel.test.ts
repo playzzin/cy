@@ -1,5 +1,5 @@
 import { buildOrganization, OrganizationData } from '../organizationModel';
-import { collectFlows, createLookup, HUB, resolveArea, coordinates, FlowRow } from './flowModel';
+import { collectFlows, createLookup, HUB, resolveArea, coordinates, FlowRow, tourStops } from './flowModel';
 import { arrangeMap } from './geometry';
 import streets from './streets.json';
 import localities from './localities.json';
@@ -117,4 +117,16 @@ describe('organization flows', () => {
             expect(node.route.startsWith('M' + outbound.hub.x + ',' + outbound.hub.y + 'Q')).toBe(true);
         expect(arrangeMap(rows, 340, 270, true, false, '').nodes.map((n) => n.area)).toEqual(['경기 화성시']);
     });
+});
+
+it('alternates capital and other regions in travel order, rotating stops and skipping local or empty routes', () => {
+    const rows: FlowRow[] = [HUB, '서울 마포구', '경기 수원시', '강원 강릉시', '울산 동구', '충북 청주시']
+        .map((area, i) => ({ area, count: 5 - i, sites: [] }));
+    const route = (inbound: boolean, pass: number) => tourStops(rows, inbound, pass).map(r => r.area);
+    expect(route(true, 0)).toEqual(['강원 강릉시', '서울 마포구']);
+    expect(route(false, 1)).toEqual(['경기 수원시', '울산 동구']);
+    expect(route(true, 2)).toEqual(route(true, 0));
+    expect(tourStops(rows.slice(0, 3), false, 1)).toEqual(rows.slice(1, 3));
+    expect(tourStops(rows.slice(0, 2), true, 1)).toEqual([rows[1]]);
+    expect(tourStops([rows[0], rows[5]], true, 0)).toEqual([]);
 });
