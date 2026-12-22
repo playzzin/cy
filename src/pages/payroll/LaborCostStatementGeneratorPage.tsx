@@ -9,7 +9,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { createEmptyRow, downloadLaborStatementWorkbook, formatRetiredWorkerName, getMonthLastDay, sumDaysForMonth,
-  type LaborStatementDocument, type LaborStatementRow as RowState, type PayType } from './utils/laborStatementWorkbook';
+  type LaborStatementDocument, type LaborStatementExpense, type LaborStatementRow as RowState, type PayType } from './utils/laborStatementWorkbook';
 import type { PrimaryAccountPage } from '../../services/primaryAccountService';
 
 import { manpowerService, Worker } from '../../services/manpowerService';
@@ -161,6 +161,7 @@ const parseComma = (val: string): string => {
 
 // --- Component ---
 export interface LaborStatementSheet {
+  expenses?: LaborStatementExpense[];
   id: string;
   label: string;
   siteName: string;
@@ -171,7 +172,10 @@ export interface LaborStatementSheet {
 export interface LaborEditorOutput {
   documents: LaborStatementDocument[];
   activeIndex: number;
-  sheetRef: React.RefObject<HTMLDivElement>;
+  selectSheet: (id: string) => void;
+  setBillingVisible: (visible: boolean) => void;
+  includeExpenses: boolean;
+  setIncludeExpenses: (include: boolean) => void;
   accountReady: () => boolean;
   accountsLoaded: boolean;
   dbPayType: boolean;
@@ -180,6 +184,7 @@ export interface LaborEditorOutput {
 }
 
 export interface LaborStatementSource {
+  compact?: boolean;
   month: string;
   sheets: LaborStatementSheet[];
   workers: Worker[];
@@ -210,6 +215,9 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
   const [endDate, setEndDate] = useState('');
   const [siteChoice, setSelectedSiteId] = useState('ALL');
   const activeSheet = source?.sheets.find(sheet => sheet.id === siteChoice) ?? source?.sheets[0];
+  const [excludedExpenses, setExcludedExpenses] = useState<Record<string, boolean>>({});
+  const expensesFor = (sheet?: LaborStatementSheet) =>
+    sheet && showBillingColumns && !excludedExpenses[sheet.id] ? sheet.expenses : undefined;
   const selectedSiteId = activeSheet?.id ?? siteChoice;
   const [siteSearchQuery, setSiteSearchQuery] = useState('');
   const [isSitePickerOpen, setIsSitePickerOpen] = useState(false);
@@ -1007,11 +1015,14 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
 
 
   const activeDocument: LaborStatementDocument = {
+    expenses: expensesFor(activeSheet),
     rows, month, statementTitle, siteNameInput: activeSheet?.siteName ?? siteNameInput, showBankColumn, showBillingColumns, showBankUnderAddress,
     showTeamUnderName, isSplitView, masterBank, masterOwner, masterAccount,
   };
+  const activeExpenseTotal = activeDocument.expenses?.reduce((total, item) => total + item.amount, 0) ?? 0;
   const documents = source ? source.sheets.map(sheet => ({
-    ...activeDocument, ...accountForSheet(sheet), siteNameInput: sheet.siteName, rows: drafts[`${month}|${sheet.id}`] ?? seededSheets.get(sheet.id)!,
+    ...activeDocument, expenses: expensesFor(sheet), ...accountForSheet(sheet), siteNameInput: sheet.siteName,
+    rows: drafts[`${month}|${sheet.id}`] ?? seededSheets.get(sheet.id)!,
   })) : [activeDocument];
   const handleExcelDownload = async () => {
     if (rows.some(row => row.payType === 'delegate') && !ensurePagePrimaryAccountReady(pagePrimaryAccount)) return;
@@ -1119,8 +1130,8 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
     const rowHeight = isSplitView ? 60 : 30;
     const footerHeight = isSplitView ? 60 : 32;
     const outerGapHeight = 16;
-    return pageHeaderHeight + tableHeadHeight + footerHeight + (rows.length * rowHeight) + outerGapHeight;
-  }, [isSplitView, rows.length]);
+    return pageHeaderHeight + tableHeadHeight + footerHeight + (rows.length * rowHeight) + outerGapHeight + (activeExpenseTotal ? 56 : 0);
+  }, [isSplitView, rows.length, activeExpenseTotal]);
 
   const printScale = useMemo(() => {
     const safeA4WidthPx = 1094;
@@ -1193,7 +1204,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
       active = false;
       document.fonts?.removeEventListener('loadingdone', fitAccountColumns);
     };
-  }, [rows, showBankColumn, showBankUnderAddress]);
+  }, [rows, showBankColumn, showBankUnderAddress, source?.compact]);
 
   useEffect(() => {
     if (!isSitePickerOpen) return;
@@ -1213,10 +1224,8 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
   }, [isSitePickerOpen]);
 
   return (
-    <div className="labor-statement-page flex flex-col h-full bg-[#f8fafc] text-slate-800 print:font-sans">
+    <div className={`labor-statement-page flex flex-col h-full bg-[#f8fafc] text-slate-800 print:font-sans ${source?.compact ? 'labor-statement-reading' : ''}`}>
       <style>{`
-        /* html2canvas uses a hidden 1px image to measure text. Tailwind's block image reset shifts its baseline. */
-        body > div[style*="visibility: hidden"] > img[width="1"][height="1"] { display: inline-block !important; }
         @media screen {
           .labor-statement-page { font-family: var(--cy-font-family); }
           .labor-statement-table th { font-size: var(--statement-table-font-size, 13px); }
@@ -1337,6 +1346,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
         }
       `}</style>
       <div className="labor-statement-toolbar bg-white border-b border-slate-200 shadow-sm z-20 flex-shrink-0">
+        {!source?.compact && <>
         <div className="min-h-16 px-4 py-3 sm:px-6 flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-6">
             <div className="flex items-center gap-3">
@@ -1569,13 +1579,17 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
               </button>
             </div>
           </div>
-          <div className="flex flex-col items-end min-w-[150px]">
+          <div hidden={!showBillingColumns} className="flex flex-col items-end min-w-[150px]">
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">총 인건비 합계</span>
             <span className="text-xl font-black text-slate-800 tabular-nums leading-none mt-0.5">{statementSummary.totalAmount.toLocaleString()}<span className="text-xs font-medium text-slate-400 ml-1">원</span></span>
           </div>
         </div>
+        </>}
         {source?.renderTools({
-          documents, activeIndex: source.sheets.findIndex(sheet => sheet.id === activeSheet?.id), sheetRef: printRootRef,
+          documents, activeIndex: source.sheets.findIndex(sheet => sheet.id === activeSheet?.id),
+          selectSheet: setSelectedSiteId, setBillingVisible: setShowBillingColumns,
+          includeExpenses: !excludedExpenses[selectedSiteId],
+          setIncludeExpenses: include => setExcludedExpenses(previous => ({ ...previous, [selectedSiteId]: !include })),
           accountReady: () => ensurePagePrimaryAccountReady(pagePrimaryAccount), accountsLoaded: !pagePrimaryAccount.loading,
           dbPayType: useWorkerMasterPayType, appliedRate: appliedRates[draftKey] ?? 0,
           applyViewOptions: async options => {
@@ -1615,7 +1629,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
         )}
       </div>
 
-      <div className="labor-statement-shell flex-1 min-h-0 px-2 pb-2 pt-2 overflow-hidden">
+      {!source?.compact && <div className="labor-statement-shell flex-1 min-h-0 px-2 pb-2 pt-2 overflow-hidden">
         <div className="labor-statement-preview-frame h-full bg-white border border-slate-200 rounded-xl shadow-sm flex flex-col overflow-hidden">
           <div ref={previewViewportRef} className="labor-statement-preview-scroll overflow-auto custom-scrollbar flex-1">
             <div className="labor-statement-preview-capture min-h-full min-w-full bg-[#f6f4eb] p-2">
@@ -1843,12 +1857,19 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
                 )}
               </tfoot>
             </table>
+            {!!activeDocument.expenses?.length && (
+              <div className="mt-2 border border-teal-700 bg-teal-50 p-3 text-right text-sm tabular-nums" style={{ minWidth: previewSurfaceMinWidth }}>
+                <span>노무비 {statementSummary.totalAmount.toLocaleString()}원</span>
+                <span className="mx-6">후청구 경비 {activeDocument.expenses.length}건 · {activeExpenseTotal.toLocaleString()}원</span>
+                <strong>노무비 + 경비 {(statementSummary.totalAmount + activeExpenseTotal).toLocaleString()}원</strong>
+              </div>
+            )}
                 </div>
               </div>
             </div>
           </div>
         </div>
-      </div>
+      </div>}
     </div>
   );
 };

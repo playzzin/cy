@@ -34,7 +34,7 @@ import { DEFAULT_SUPPORT_UNIT_PRICE, normalizeSupportRateOverrides as normalizeR
 import { teamExpenseLedgerService } from '../../services/teamExpenseLedgerService';
 import type { TeamExpenseClaim } from '../../types/teamExpenseLedger';
 import { BANK_CODES } from './team-payment/types';
-import html2canvas from 'html2canvas';
+import { DEFAULT_TEAM_EXPENSE_CATEGORIES } from '../../services/teamExpenseCategoryService';
 import { db, storage } from '../../config/firebase';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { getDownloadURL, ref } from 'firebase/storage';
@@ -478,16 +478,16 @@ const matchesTeamReference = (
     rightId?: string | null,
     rightName?: string | null
 ): boolean => (
-    isSameIdentity(leftId, rightId) ||
-    (!!normalizeName(leftName) && normalizeName(leftName) === normalizeName(rightName))
+    normalize(leftId) && normalize(rightId) ? isSameIdentity(leftId, rightId) :
+        (!!normalizeName(leftName) && normalizeName(leftName) === normalizeName(rightName))
 );
 
 const matchesSiteReference = (
     claim: Pick<TeamExpenseClaim, 'siteId' | 'siteName'>,
     site: Pick<SupportSiteRow, 'siteId' | 'siteName'>
 ): boolean => (
-    isSameIdentity(claim.siteId, site.siteId) ||
-    (!!normalizeName(claim.siteName) && normalizeName(claim.siteName) === normalizeName(site.siteName))
+    normalize(claim.siteId) && normalize(site.siteId) ? isSameIdentity(claim.siteId, site.siteId) :
+        (!!normalizeName(claim.siteName) && normalizeName(claim.siteName) === normalizeName(site.siteName))
 );
 
 const matchesViewTeamIdentity = (aggregate: SupportCompanyAggregate, teamIdOrName: string): boolean =>
@@ -952,9 +952,10 @@ const claimMatchesAggregateSettlement = (claim: TeamExpenseClaim, aggregate: Sup
 
 const applyExpenseClaimsToAggregates = (
     rows: SupportCompanyAggregate[],
-    claims: TeamExpenseClaim[]
+    claims: TeamExpenseClaim[],
+    month: string
 ): SupportCompanyAggregate[] => {
-    const postedClaims = claims.filter(isPostedTeamChargeClaim);
+    const postedClaims = claims.filter(claim => claim.yearMonth === month && isPostedTeamChargeClaim(claim));
 
     return rows.map((aggregate) => {
         const nextSites = aggregate.sites.map((site) => {
@@ -1379,44 +1380,6 @@ const createExpenseClaimStatementImageBlob = async (
 };
 
 
-const captureElementToPngBlob = async (node: HTMLElement): Promise<Blob> => {
-    await waitForDocumentFonts();
-    const rect = node.getBoundingClientRect();
-    const width = Math.ceil(node.scrollWidth || rect.width);
-    const height = Math.ceil(node.scrollHeight || rect.height);
-
-    if (width <= 0 || height <= 0) {
-        throw new Error('Capture target has no size');
-    }
-
-    const canvas = await html2canvas(node, {
-        backgroundColor: '#ffffff',
-        scale: getCaptureScale(width, height),
-        useCORS: true,
-        allowTaint: false,
-        logging: false,
-        width,
-        windowWidth: Math.max(document.documentElement.clientWidth, width),
-        windowHeight: Math.max(document.documentElement.clientHeight, height),
-        scrollX: 0,
-        scrollY: 0,
-        onclone: (clonedDocument, target) => {
-            const font = clonedDocument.defaultView?.getComputedStyle(target).fontFamily;
-            clonedDocument.body.appendChild(target);
-            Object.assign(target.style, { position: 'absolute', top: '0', left: '0', width: `${width}px`,
-                height: 'auto', maxHeight: 'none', overflow: 'visible', background: 'white', fontFamily: font });
-            target.querySelectorAll('input').forEach(input => { input.placeholder = ''; });
-            target.querySelectorAll<HTMLElement>('.sticky').forEach(element => { element.style.position = 'static'; });
-            // html2canvas paints the second row over the centred text in cells spanning both rows.
-            target.querySelectorAll('tbody tr').forEach(row => { (row as HTMLElement).style.backgroundColor = 'transparent'; });
-        }
-    });
-
-    const blob: Blob | null = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-    if (!blob) throw new Error('PNG blob generation failed');
-    return blob;
-};
-
 const blobToDataUrl = (blob: Blob): Promise<string> =>
     new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -1498,14 +1461,6 @@ const waitForDocumentFonts = async (): Promise<void> => {
     } catch (error) {
         console.warn('[SupportTeamPaymentPage] font readiness check failed:', error);
     }
-};
-
-const getCaptureScale = (width: number, height: number): number => {
-    const baseScale = Math.max(2, window.devicePixelRatio || 1);
-    const maxCanvasArea = 18000000;
-    const area = Math.max(1, width * height);
-    if (area * baseScale * baseScale <= maxCanvasArea) return baseScale;
-    return Math.max(1, Math.sqrt(maxCanvasArea / area));
 };
 
 const useErpStatementLogoUrl = (): string => {
@@ -1599,7 +1554,13 @@ const SupportTeamPaymentPage: React.FC<SupportTeamPaymentPageProps> = ({ scope =
     const [selectedSiteId, setSelectedSiteId] = useState<string>('');
     const hideSidebarFilter = true;
     const activeSourceTeamId = hideSidebarFilter ? '' : selectedSourceTeamId;
-    const [monthReport, setMonthReport] = useState<{ month: string; rows: SupportCompanyAggregate[] } | null>(null);
+    const [monthReport, setMonthReport] = useState<{ month: string; rows: SupportCompanyAggregate[]; expenseError: boolean } | null>(null);
+    const refreshExpenses = async () => {
+        const claims = await teamExpenseLedgerService.getClaimsByMonth(selectedMonth);
+        setMonthReport(current => current?.month === selectedMonth ? {
+            ...current, rows: applyExpenseClaimsToAggregates(current.rows, claims, selectedMonth), expenseError: false,
+        } : current);
+    };
     const [teams, setTeams] = useState<Team[]>([]);
     const [companies, setCompanies] = useState<Company[]>([]);
     const [workers, setWorkers] = useState<Worker[]>([]);
@@ -2235,12 +2196,13 @@ const SupportTeamPaymentPage: React.FC<SupportTeamPaymentPageProps> = ({ scope =
                     dailyReportService.getReportsByRange(start, end),
                     teamExpenseLedgerService.getClaimsByMonth(selectedMonth).catch((error) => {
                         console.error('후청구 데이터를 불러오지 못했습니다.', error);
-                        return [] as TeamExpenseClaim[];
+                        return null;
                     })
                 ]);
                 if (!current) return;
                 const { aggregates: nextAggregates, errorMessages } = aggregateReports(reports);
-                setMonthReport({ month: selectedMonth, rows: applyExpenseClaimsToAggregates(nextAggregates, teamExpenseClaims) });
+                setMonthReport({ month: selectedMonth, rows: applyExpenseClaimsToAggregates(nextAggregates, teamExpenseClaims ?? [], selectedMonth),
+                    expenseError: teamExpenseClaims === null });
                 setErrors(errorMessages);
             } catch (error) {
                 if (!current) return;
@@ -2349,8 +2311,13 @@ const SupportTeamPaymentPage: React.FC<SupportTeamPaymentPageProps> = ({ scope =
                 label: `${aggregate.companyName} · ${site.siteName}`, companyName: aggregate.companyName,
                 counterpartyName: aggregate.counterpartyName, teamName: aggregate.viewTeamName, rows,
                 fallbackAccount: companies.find(company => company.name === aggregate.companyName),
-                expenseAmount: getSiteExpenseClaimAmount(site),
-                additionalAmount: getAggregateAdditionalAmount(aggregate, manualAdjustments),
+                expenses: getSiteExpenseClaims(site).map(claim => ({
+                    date: claim.date,
+                    category: DEFAULT_TEAM_EXPENSE_CATEGORIES.find(item => item.id === claim.category)?.label || claim.category || '기타',
+                    amount: getExpenseClaimAmount(claim),
+                })),
+                // The aggregate's additional total already includes every site's claims.
+                additionalAmount: getAdjustment(manualAdjustments, aggregate.aggregateId).additionalAmount,
                 remark: getAdjustment(manualAdjustments, aggregate.aggregateId).remark || getAggregateRemarkFallback(aggregate),
             };
         })
@@ -2674,7 +2641,7 @@ const SupportTeamPaymentPage: React.FC<SupportTeamPaymentPageProps> = ({ scope =
                         onMonthChange={setSelectedMonth} onClose={() => setLaborPanel(current => current === laborPanel ? null : current)}
                         autoDownload={laborPanel.kind === 'all' && laborPanel.download}
                         onDownloadSettled={() => setLaborPanel(current => current === laborPanel ? { kind: 'all', download: false } : current)}
-                        capture={captureElementToPngBlob} copy={copyPngBlobToClipboard} />
+                        copy={copyPngBlobToClipboard} expenseError={!!monthReport?.expenseError} refreshExpenses={refreshExpenses} />
                 </section>
             </td>
         </tr>

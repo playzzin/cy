@@ -1,7 +1,10 @@
 import React, { useMemo, useRef, useState, useEffect } from 'react';
 import { saveAs } from 'file-saver';
 import LaborCostStatementGeneratorPage, { type LaborEditorOutput, type LaborStatementSheet } from './LaborCostStatementGeneratorPage';
-import { downloadLaborStatementWorkbook, getMonthLastDay, sumDaysForMonth, type LaborStatementDocument } from './utils/laborStatementWorkbook';
+import { downloadLaborStatementWorkbook } from './utils/laborStatementWorkbook';
+import { createLaborStatementImages, summarizeSheet, type StatementImageFormat } from './utils/laborStatementOutput';
+import LaborStatementImagePreview, { type LaborPreview } from './LaborStatementImagePreview';
+import './SupportLaborStatementWorkspace.css';
 import type { Worker } from '../../services/manpowerService';
 import type { PrimaryAccountPage } from '../../services/primaryAccountService';
 import { statementOutputService } from '../../services/statementOutputService';
@@ -18,7 +21,6 @@ export interface SupportStatementSheet extends LaborStatementSheet {
     counterpartyName: string;
     siteId: string;
     teamName: string;
-    expenseAmount: number;
     additionalAmount: number;
     remark: string;
 }
@@ -33,19 +35,12 @@ interface Props {
     onMonthChange: (month: string) => void;
     autoDownload: boolean;
     onDownloadSettled: () => void;
-    capture: (node: HTMLElement) => Promise<Blob>;
+    expenseError: boolean;
+    refreshExpenses: () => Promise<void>;
     copy: (blob: Blob) => Promise<void>;
 }
 
 const toolButton = 'rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-indigo-300 disabled:opacity-50';
-
-function summarizeSheet(doc: LaborStatementDocument) {
-    const workers = doc.rows.filter(row => row.workerName.trim() || row.days.some(Boolean)).map(row => {
-        const days = sumDaysForMonth(row.days, getMonthLastDay(doc.month));
-        return { name: row.workerName, days, amount: Math.round(days * Number(row.unitPrice.replace(/,/g, '') || 0)) };
-    });
-    return { workers, totalManDay: workers.reduce((sum, row) => sum + row.days, 0), totalAmount: workers.reduce((sum, row) => sum + row.amount, 0) };
-}
 
 export default function SupportLaborStatementWorkspace(props: Props) {
     const { month, sheets, workers, title, accountScope, onClose, onMonthChange } = props;
@@ -54,6 +49,18 @@ export default function SupportLaborStatementWorkspace(props: Props) {
     const [message, setMessage] = useState('');
     const [busy, setBusy] = useState(false);
     const [showText, setShowText] = useState(false);
+    const [preview, setPreview] = useState<LaborPreview | null>(null);
+    const [mobile] = useState(() => !props.autoDownload && !!window.matchMedia?.('(max-width: 767px)').matches);
+    const [editing, setEditing] = useState(false);
+    const compact = mobile && !editing;
+    const hasSheets = sheets.length > 0;
+    const modal = useRef<HTMLDialogElement>(null);
+    useEffect(() => {
+        const element = modal.current;
+        if (!element) return;
+        element.showModal();
+        return () => element.close();
+    }, [mobile, hasSheets]);
     const run = async (action: () => Promise<void>) => {
         setBusy(true);
         setMessage('');
@@ -62,7 +69,7 @@ export default function SupportLaborStatementWorkspace(props: Props) {
             if ((error as DOMException)?.name !== 'AbortError') setMessage('작업을 완료하지 못했습니다. 다시 시도해 주세요.');
         } finally { setBusy(false); }
     };
-    if (!sheets.length) return <section className="space-y-3 p-6">
+    if (!hasSheets) return <section className="space-y-3 p-6">
         <h2 className="font-bold">{title}</h2><p>{month}에 표시할 노임명세서가 없습니다.</p>
         <input type="month" aria-label="선택 월" value={month} onChange={e => e.target.value && onMonthChange(e.target.value)} />
         <button type="button" onClick={onClose} aria-label="노임명세서 닫기">명세서 접기</button>
@@ -77,15 +84,22 @@ export default function SupportLaborStatementWorkspace(props: Props) {
             setMessage('전체 현장 엑셀 파일을 저장했습니다.');
             if (closeAfter) onClose();
         };
-        const image = async (action: 'copy' | 'save' | 'share') => {
-            if (!editor.accountReady() || !editor.sheetRef.current) return;
-            const blob = await props.capture(editor.sheetRef.current);
-            const file = new File([blob], `${doc.statementTitle}_${month}_${sheet.companyName}_${sheet.siteName}.png`, { type: 'image/png' });
-            if (action === 'copy') { await props.copy(blob); setMessage('현재 명세서 이미지를 복사했습니다.'); }
-            else if (action === 'share' && navigator.share && navigator.canShare?.({ files: [file] }) && navigator.userActivation?.isActive !== false) {
-                await navigator.share({ files: [file] }); setMessage('공유창을 열었습니다.');
-            } else { saveAs(file, file.name); setMessage('현재 명세서를 PNG로 저장했습니다.'); }
+        const summary = summarizeSheet(doc);
+        const expenses = sheet.expenses ?? [];
+        const image = async (action: 'copy' | 'save' | 'preview', format: StatementImageFormat = 'table') => {
+            if (format === 'table' && !editor.accountReady()) return;
+            const files = await createLaborStatementImages(doc, sheet.companyName, format);
+            if (action === 'preview' || files.length > 1) {
+                setPreview({ files, format });
+            } else if (action === 'copy') {
+                await props.copy(files[0]);
+                setMessage('현재 명세서 이미지를 복사했습니다.');
+            } else {
+                saveAs(files[0], files[0].name);
+                setMessage('현재 명세서를 PNG로 저장했습니다.');
+            }
         };
+        const openShare = () => void run(() => image('preview', mobile ? 'summary' : 'table'));
         const save = async () => {
             if (!editor.accountReady()) return;
             const previews = editor.documents.flatMap((item, i) => {
@@ -93,9 +107,11 @@ export default function SupportLaborStatementWorkspace(props: Props) {
                 if (target.aggregateId !== sheet.aggregateId) return [];
                 const summary = summarizeSheet(item);
                 return [{ aggregateId: target.aggregateId, siteId: target.siteId, siteName: target.siteName,
-                    workerCount: summary.workers.length, totalManDay: summary.totalManDay, totalAmount: summary.totalAmount }];
+                    workerCount: summary.workers.length, totalManDay: summary.totalManDay, totalAmount: summary.totalAmount,
+                    expenseAmount: summary.expenseAmount, expenseCount: summary.expenses.length }];
             });
             const total = previews.reduce((sum, item) => sum + item.totalAmount, 0);
+            const expenseTotal = previews.reduce((sum, item) => sum + item.expenseAmount, 0);
             const filledRows = doc.rows.filter(row => row.workerName.trim());
             const workerPayTypes = Object.fromEntries(filledRows.flatMap(row =>
                 getLaborStatementWorkerIdentityKeys(row).map(key => [key, row.payType])));
@@ -110,7 +126,7 @@ export default function SupportLaborStatementWorkspace(props: Props) {
                 clientCompanyName: sheet.counterpartyName, documentTitle: doc.statementTitle,
                 siteId: previews.length === 1 ? sheet.siteId : undefined, siteName: previews.map(item => item.siteName).join(', '),
                 amountSummary: { manDay: previews.reduce((sum, item) => sum + item.totalManDay, 0), supplyAmount: total, totalAmount: total },
-                snapshot: { previewCount: previews.length, workerCount: previews.reduce((sum, item) => sum + item.workerCount, 0), previews },
+                snapshot: { expenseTotal, laborWithExpenses: total + expenseTotal, previewCount: previews.length, workerCount: previews.reduce((sum, item) => sum + item.workerCount, 0), previews },
             });
             setMessage('옵션을 저장하고 현재 명세서를 문서대장에 반영했습니다.');
         };
@@ -125,11 +141,41 @@ export default function SupportLaborStatementWorkspace(props: Props) {
             const summary = summarizeSheet(item);
             return [`[${item.statementTitle}] ${month} · ${target.direction} · ${target.companyName} · ${target.siteName}`,
                 ...summary.workers.map(row => `${row.name} · ${row.days}공수${item.showBillingColumns ? ` · ${row.amount.toLocaleString()}원` : ''}`),
-                `공수합계 ${summary.totalManDay}`, ...(item.showBillingColumns ? [`청구합계 ${summary.totalAmount.toLocaleString()}원`,
-                    `후청구 경비 ${target.expenseAmount.toLocaleString()}원 · 팀 추가금액 ${target.additionalAmount.toLocaleString()}원`] : []),
-                target.remark, ''];
+                `공수합계 ${summary.totalManDay}`, ...(item.showBillingColumns ? [
+                    `노무비 ${summary.totalAmount.toLocaleString()}원`,
+                    ...summary.expenses.map(entry => `${entry.date} · ${entry.category} · ${entry.amount.toLocaleString()}원`),
+                    ...(summary.expenses.length ? [`후청구 경비 ${summary.expenseAmount.toLocaleString()}원`,
+                        `노무비 + 경비 ${summary.combinedAmount.toLocaleString()}원`] : []),
+                    ...(i === sheets.findIndex(s => s.aggregateId === target.aggregateId) && target.additionalAmount
+                        ? [`팀 별도 추가금액 ${target.additionalAmount.toLocaleString()}원`] : []),
+                ] : []), target.remark, ''];
         }).join('\n') : '';
-        return <div role="group" aria-label="지원비 출력 도구" className="flex flex-wrap items-center gap-2 border-t border-slate-200 bg-slate-50 px-6 py-2 text-sm">
+        return <section className="support-labor-tools">
+            {mobile && <div className="labor-mobile-head">
+                <button type="button" aria-label="명세서 닫기" onClick={onClose}>닫기</button>
+                <button type="button" onClick={() => { setEditing(!editing); modal.current?.scrollTo(0, 0); }}>
+                    {compact ? '표 편집' : '간편 보기'}
+                </button>
+                <button type="button" className="labor-primary" disabled={busy} onClick={openShare}>이미지 공유</button>
+            </div>}
+            {compact && <div className="labor-mobile-info">
+                <div className="flex items-center justify-between gap-2">
+                    <strong>{doc.statementTitle}</strong>
+                    <input type="month" aria-label="조회 월" value={month} onChange={e => e.target.value && onMonthChange(e.target.value)} />
+                </div>
+                {sheets.length > 1 && <select aria-label="명세서 현장 선택" value={sheet.id} onChange={e => editor.selectSheet(e.target.value)}>
+                    {sheets.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+                </select>}
+                <div className="labor-site-summary">
+                    <span>{sheet.direction} · {sheet.companyName}</span>
+                    <h2>{sheet.siteName}</h2>
+                    <div><strong>{summary.totalManDay}공수</strong>
+                        {doc.showBillingColumns && <strong>{summary.totalAmount.toLocaleString()}원</strong>}</div>
+                </div>
+                <label><input type="checkbox" checked={doc.showBillingColumns}
+                    onChange={e => editor.setBillingVisible(e.target.checked)} /> 청구단가/청구금액 표시</label>
+            </div>}
+            <div role="group" aria-label="지원비 출력 도구" className="labor-output-actions flex flex-wrap items-center gap-2 border-t border-slate-200 bg-slate-50 px-6 py-2 text-sm">
             <strong className="mr-2 text-slate-700">{title}</strong>
             <select className={toolButton} aria-label="발행 옵션" value={preset} disabled={busy} onChange={e => void run(() => applyPreset(e.target.value as StatementIssueOptionPreset))}>
                 {STATEMENT_ISSUE_OPTION_PRESETS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
@@ -137,17 +183,55 @@ export default function SupportLaborStatementWorkspace(props: Props) {
             <button className={toolButton} type="button" disabled={busy} onClick={() => void run(save)}>옵션 저장</button>
             <button className={toolButton} type="button" disabled={busy} onClick={() => void run(() => image('copy'))}>이미지 복사</button>
             <button className={toolButton} type="button" disabled={busy} onClick={() => void run(() => image('save'))}>PNG 저장</button>
-            <button className={toolButton} type="button" disabled={busy} onClick={() => void run(() => image('share'))}>보내기</button>
+            {!mobile && <button className="labor-primary" type="button" disabled={busy} onClick={openShare}>이미지 공유</button>}
             {sheets.length > 1 && <button className={toolButton} type="button" disabled={busy} onClick={() => void run(() => downloadAll())}>전체 현장 엑셀 저장</button>}
             <button className={toolButton} type="button" aria-expanded={showText} onClick={() => setShowText(!showText)}>공유 문구</button>
             {showText && <textarea readOnly aria-label="공유 문구" rows={5} value={text} className="w-full rounded-lg border p-2" />}
-            <span role="status" className="text-xs text-slate-600">{message}</span>
+            </div>
+            {(message || busy) && <p role="status" className="px-4 py-2 text-sm text-indigo-800">{busy ? '처리 중입니다…' : message}</p>}
+            <section className="labor-expense-box" aria-label="명세서 후청구 경비">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <strong>후청구 경비{!props.expenseError && ` · ${expenses.length}건`}</strong>
+                    <button type="button" className={toolButton} disabled={busy} onClick={() => void run(async () => {
+                        await props.refreshExpenses();
+                        setMessage('선택한 월의 후청구 경비를 다시 불러왔습니다.');
+                    })}>경비 새로고침</button>
+                </div>
+                {props.expenseError ? <p role="alert">경비를 불러오지 못했습니다. 경비 새로고침 후 금액을 확인하세요.</p>
+                    : expenses.length === 0 ? <p>선택한 월·팀·현장에 청구완료 또는 정산완료된 후청구가 없습니다.</p>
+                    : !doc.showBillingColumns ? <p>청구금액 표시를 켜면 경비도 확인할 수 있습니다.</p>
+                    : <>
+                        <label><input type="checkbox" checked={editor.includeExpenses} onChange={e => editor.setIncludeExpenses(e.target.checked)} />
+                            이 현장 경비 포함 · {expenses.reduce((total, expense) => total + expense.amount, 0).toLocaleString()}원</label>
+                        {editor.includeExpenses && <details>
+                            <summary>노무비 + 경비 <strong>{summary.combinedAmount.toLocaleString()}원</strong> · 상세</summary>
+                            {expenses.map((expense, i) => <div className="flex flex-wrap justify-between gap-1 py-1" key={i}>
+                                <span>{expense.date} · {expense.category}</span><strong>{expense.amount.toLocaleString()}원</strong>
+                            </div>)}
+                        </details>}
+                    </>}
+            </section>
+            {compact && <section className="labor-mobile-workers" aria-label="작업자별 공수">
+                <h3>작업자별 공수</h3>
+                {summary.workers.map(({ row, name, days, amount, rate, shifts }) => <article key={row.id}>
+                    <header><strong>{name || '이름 미입력'}{row.isRetired && ' (퇴사)'}</strong><b>{days}공수</b></header>
+                    {doc.showTeamUnderName && row.teamName && <span>{row.teamName}</span>}
+                    {doc.showBillingColumns && <div><span>단가 {rate.toLocaleString()}원</span><strong>{amount.toLocaleString()}원</strong></div>}
+                    <ul>{shifts.map(shift => <li key={shift}>{shift}</li>)}</ul>
+                </article>)}
+                {!summary.workers.length && <p>표시할 작업자가 없습니다.</p>}
+            </section>}
+            {preview && <LaborStatementImagePreview key={preview.format} {...preview} busy={busy} message={message}
+                onClose={() => setPreview(null)} onChangeFormat={format => void run(() => image('preview', format))} />}
             {props.autoDownload && <RequestedWorkbookDownload ready={editor.accountsLoaded}
                 download={() => run(() => downloadAll(true)).finally(props.onDownloadSettled)} />}
-        </div>;
+        </section>;
     };
-    return <LaborCostStatementGeneratorPage source={{ month, sheets, workers, primaryAccountScope: accountScope,
-        onClose, onMonthChange, renderTools, savedOptions }} />;
+    const editor = <LaborCostStatementGeneratorPage source={{ month, sheets, workers, primaryAccountScope: accountScope,
+        onClose, onMonthChange, renderTools, savedOptions, compact }} />;
+    return mobile ? <dialog aria-label="지원팀 노무내역서" className="labor-mobile-dialog" ref={modal} onCancel={onClose}>
+        {editor}
+    </dialog> : editor;
 }
 
 function RequestedWorkbookDownload({ ready, download }: { ready: boolean; download: () => Promise<void> }) {
