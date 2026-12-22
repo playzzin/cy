@@ -44,6 +44,32 @@ const setSearch = (label: string, value: string) => fireEvent.change(screen.getB
 const submit = () => fireEvent.click(screen.getByRole('button', { name: '조회' }));
 const resultCells = (value: string) => within(screen.getByRole('table')).queryAllByRole('cell', { name: value });
 
+it('keeps the suggested payment, amounts and actions together through DB editing and filtering', async () => {
+    window.sessionStorage.clear();
+    window.sessionStorage.setItem('workbook-ledger:cheongyeon:active-tab', 'database');
+    const invoice = { ...entries[0], supplyAmount: 1200000000, taxAmount: 120000000, totalAmount: 1320000000 };
+    const payment = {
+        ...invoice, id: 'payment', date: '2026-09-02', description: '계좌 입금',
+        supplyAmount: 0, taxAmount: 0, totalAmount: 0, paymentAmount: invoice.totalAmount,
+    };
+    mockGetEntries.mockReset().mockResolvedValue([invoice, payment]);
+    render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><WorkbookLedgerPage /></MemoryRouter>);
+    const db = within(screen.getByRole('region', { name: '매입매출 DB 목록' }));
+    const receipt = within(await db.findByRole('row', { name: /자동추천/ }));
+    expect(receipt.getByText('1,320,000,000')).toHaveAttribute('data-label', '입금금액');
+    expect(receipt.getByText('2026-09-02')).toBeVisible();
+    expect(receipt.getByRole('button', { name: '매핑' })).toBeEnabled();
+    expect(receipt.getByRole('button', { name: '삭제' })).toBeEnabled();
+    fireEvent.click(receipt.getByRole('button', { name: '수정' }));
+    expect(receipt.getByRole('button', { name: '저장' })).toBeEnabled();
+    fireEvent.click(receipt.getByRole('button', { name: '취소' }));
+    fireEvent.change(db.getByPlaceholderText('내용'), { target: { value: '계좌 입금' } });
+    await waitFor(() => expect(db.getAllByRole('checkbox')).toHaveLength(2));
+    fireEvent.click(db.getByRole('checkbox', { name: '현재 목록 전체 선택' }));
+    expect(db.getByRole('checkbox', { name: '1번 행 선택' })).toBeChecked();
+    expect(db.getByText('자동추천')).toBeVisible();
+});
+
 describe('sales and receivables payment history', () => {
     const withAdvance = makeInvoice('with-advance', '테스트건설 A', '선수금 보유 현장', '검증 팀');
     const withoutAdvance = makeInvoice('without-advance', '테스트건설 B', '선수금 없는 현장', '검증 팀');
