@@ -1,5 +1,5 @@
 import type { OrganizationCompany, OrganizationSite } from '../organizationModel';
-import { HUB, resolveArea, StreetLookup } from './geoIndex';
+import { HUB, inCapital, resolveArea, StreetLookup } from './geoIndex';
 import { locateSite, MatchSource, matchLabel } from './siteArea';
 export { HUB, resolveArea, createLookup, areaLabel, shortLabel, inCapital, coordinates } from './geoIndex';
 export type { StreetLookup } from './geoIndex';
@@ -108,4 +108,22 @@ export function collectFlows(
         needsStreets,
         pendingSites: pendingSites.sort((a, b) => priority(a.reason) - priority(b.reason)),
     };
+}
+
+// Present the busiest regions first. A tour travels inward from outside the capital
+// area, then out in the opposite order, without altering the ranking or map filter.
+export function tourStops(rows: FlowRow[], inbound: boolean, pass: number): FlowRow[] {
+    const near: FlowRow[] = [];
+    const far: FlowRow[] = [];
+    for (const row of rows) {
+        if (row.area === HUB || !row.count) continue;
+        (inCapital(row.area) ? near : far).push(row);
+    }
+    if (near.length && far.length) {
+        const pair = [near[pass % near.length], far[pass % far.length]];
+        return inbound ? pair.reverse() : pair;
+    }
+    const group = near.length ? near : far;
+    if (group.length < 2) return group;
+    return [group[(2 * pass) % group.length], group[(2 * pass + 1) % group.length]];
 }

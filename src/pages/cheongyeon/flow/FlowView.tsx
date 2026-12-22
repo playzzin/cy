@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
     ArrowDownLeft,
-    ArrowLeft,
     ArrowRight,
     ArrowUpRight,
     BarChart3,
@@ -14,13 +13,16 @@ import {
     Minimize2,
     Pause,
     Play,
+    Repeat2,
     RotateCcw,
     Users,
     X,
 } from 'lucide-react';
 import type { OrganizationCompany } from '../organizationModel';
-import { FlowMode, HUB, SiteFilter, StreetLookup, areaLabel, collectFlows, createLookup, inCapital } from './flowModel';
+import { FlowMode, HUB, SiteFilter, StreetLookup, areaLabel, collectFlows, createLookup, inCapital, tourStops } from './flowModel';
 import FlowAtlas from './FlowAtlas';
+import { useSceneClock } from '../useSceneClock';
+import type { useFlowView } from './useFlowView';
 import OutputView from './OutputView';
 import type { DirectorySite } from './outputModel';
 import { matchLabel } from './siteArea';
@@ -29,32 +31,40 @@ import './OutputView.css';
 
 type Props = {
     company: OrganizationCompany;
-    initialTeam: string;
+    teamId: string;
+    onTeamChange: (id: string) => void;
+    onOpenTeam: (button: HTMLButtonElement) => void;
+    onReady?: () => void;
+    revision: number;
     siteError: string;
-    error: string;
     loading: boolean;
     refresh: () => void;
     mode: FlowMode;
+    tour?: ReturnType<typeof useFlowView>;
     directory?: readonly DirectorySite[];
-    onClose: () => void;
 };
 const fmt = (v: number) => v.toLocaleString('ko-KR');
+
+// Establish the geography, follow two real routes, then pull back for the hand-off.
+const sceneDuration = 10000;
+const routeCues = [2200, 5200, 8200, sceneDuration];
 
 export default function FlowView({
     company,
     directory,
-    initialTeam,
+    teamId,
+    onTeamChange,
+    onOpenTeam,
+    onReady,
+    revision,
     siteError,
-    error,
     loading,
     refresh,
+    tour,
     mode,
-    onClose,
 }: Props) {
     const [includeEstimates, setEstimates] = useState(true);
-    const [revision, reload] = useState(0);
     const output = mode === 'output';
-    const [teamId, setTeam] = useState(initialTeam);
     const [status, setStatus] = useState<SiteFilter>('all');
     const [selection, select] = useState('');
     const [paused, setPaused] = useState(() => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
@@ -64,7 +74,10 @@ export default function FlowView({
     const [large, expand] = useState(false);
     const [roadLookup, setRoadLookup] = useState<StreetLookup>();
     const [roadError, setRoadError] = useState(false);
-    const title = useRef<HTMLHeadingElement>(null);
+    const board = useRef<HTMLDivElement>(null);
+    const [scene, setScene] = useState<HTMLElement | null>(null);
+    const [inView, setInView] = useState(true);
+    const playing = !paused && !background && inView;
     const inspector = useRef<HTMLDivElement>(null);
     const team = company.teams.find((t) => t.id === teamId);
     const inbound = mode === 'workers';
@@ -72,7 +85,16 @@ export default function FlowView({
         () => collectFlows(company, team?.id || '', mode, status, roadLookup, includeEstimates),
         [company, team, mode, status, roadLookup, includeEstimates],
     );
-    const needsIndex = output ? !roadLookup : summary.needsStreets;
+    const canTour = !!tour && !output && !siteError && company.teams.some(t => t.sites.length > 0);
+    const automatic = canTour && tour?.automatic;
+    const setAutomatic = tour?.setAutomatic;
+    const pinScene = () => setAutomatic?.(false);
+    // Prepare the street index during the opening leg so the next map opens with resolved sites.
+    const prepareSites = useMemo(
+        () => automatic && inbound && !roadLookup && collectFlows(company, team?.id || '', 'sites', status).needsStreets,
+        [automatic, inbound, roadLookup, company, team, status],
+    );
+    const needsIndex = output ? !roadLookup : summary.needsStreets || prepareSites;
     useEffect(() => {
         if (!needsIndex || roadError) return;
         let cancelled = false;
@@ -87,24 +109,45 @@ export default function FlowView({
             cancelled = true;
         };
     }, [needsIndex, roadError]);
+    const advancing = playing && !loading && !(needsIndex && !roadError);
     const { total, mapped, local, rows, missing, unclear, unlinked } = summary;
     const outside = mapped - local;
     const selected = rows.find((row) => row.area === selection);
     const unit = inbound ? '명' : '곳';
     const key = mode + '-' + teamId + '-' + status + '-' + replay;
+    const [pass, setPass] = useState(0);
+    useEffect(() => { setPass(0); }, [teamId, status, automatic, replay]);
+    const { step: cue, offset } = useSceneClock(automatic ? key : 'manual', !!automatic && advancing, routeCues, () => {
+        if (!inbound) setPass(value => value + 1);
+        tour?.advance();
+    });
+    const stops = useMemo(() => tourStops(rows, inbound, pass), [rows, inbound, pass]);
+    const focus = automatic && !selection && (cue === 1 || cue === 2) ? stops[cue - 1] : undefined;
     const chosen = output ? selection : selected?.area || '';
     const showError = siteError && !inbound;
     const max = rows[0]?.count || 1;
     const capitalCount = rows.filter((r) => inCapital(r.area)).reduce((sum, r) => sum + r.count, 0);
     const viewLabel = inbound ? '작업자 주소' : '팀 담당 현장';
     useEffect(() => {
-        title.current?.focus({ preventScroll: true });
-        title.current?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
-    }, []);
+        onReady?.();
+    }, [onReady]);
+    useEffect(() => {
+        // The output map only mounts after the monthly report load. Observe the actual
+        // scene, not the long list beneath it, including after retry or a month change.
+        if (!scene || typeof IntersectionObserver === 'undefined') return;
+        const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting), {
+            rootMargin: '-60px 0px 0px',
+        });
+        observer.observe(scene);
+        return () => observer.disconnect();
+    }, [scene]);
     useEffect(() => {
         const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)');
         const motion = () => {
-            if (reduce?.matches) setPaused(true);
+            if (reduce?.matches) {
+                setPaused(true);
+                setAutomatic?.(false);
+            }
         };
         const change = () => setBackground(document.hidden);
         reduce?.addEventListener?.('change', motion);
@@ -113,7 +156,7 @@ export default function FlowView({
             document.removeEventListener('visibilitychange', change);
             reduce?.removeEventListener?.('change', motion);
         };
-    }, []);
+    }, [setAutomatic]);
     useEffect(() => {
         const esc = (event: KeyboardEvent) => {
             if (
@@ -124,12 +167,11 @@ export default function FlowView({
             )
                 return;
             if (large) expand(false);
-            else if (chosen) select('');
-            else onClose();
+            else if (chosen && board.current?.contains(event.target as Node)) select('');
         };
         document.addEventListener('keydown', esc);
         return () => document.removeEventListener('keydown', esc);
-    }, [chosen, large, onClose]);
+    }, [chosen, large]);
     useEffect(() => {
         select('');
         zoom(false);
@@ -137,77 +179,14 @@ export default function FlowView({
     }, [teamId, mode, status, includeEstimates]);
 
     const toggle = (area: string) => {
+        pinScene();
         select(area === chosen ? '' : area);
         if (!inCapital(area)) zoom(false);
     };
-    const props = { rows, inbound, playing: !paused && !background, selected: chosen, onSelect: toggle };
+    const props = { rows, inbound, playing, selected: chosen, spotlight: focus?.area, onSelect: toggle };
     return (
-        <div className={'cy-org af-page' + (large ? ' af-expanded' : '')} data-direction={mode}>
+        <div className={'cy-org af-page' + (large ? ' af-expanded' : '')} data-direction={mode} data-motion={playing ? 'running' : 'paused'}>
             <div className="af-shell">
-                <header className="af-head">
-                    <div className="af-heading">
-                        <button type="button" className="af-back" onClick={onClose}>
-                            <ArrowLeft />
-                            조직도
-                        </button>
-                        <h1 ref={title} tabIndex={-1}>
-                            흐름 지도
-                        </h1>
-                        <span className="af-company">{company.name}</span>
-                    </div>
-                    <div className="af-filters">
-                        <label className="af-filter">
-                            <Users />
-                            <select
-                                aria-label="지도에서 볼 팀"
-                                value={team?.id || ''}
-                                onChange={(e) => setTeam(e.target.value)}
-                            >
-                                <option value="">전체 팀 ({company.teams.length})</option>
-                                {company.teams.map((t) => (
-                                    <option value={t.id} key={t.id}>
-                                        {t.name}
-                                    </option>
-                                ))}
-                            </select>
-                            <ChevronDown />
-                        </label>
-                        {mode === 'sites' && (
-                            <label className="af-filter">
-                                <Building2 />
-                                <select
-                                    aria-label="현장 진행 상태"
-                                    value={status}
-                                    onChange={(e) => setStatus(e.target.value as SiteFilter)}
-                                >
-                                    <option value="all">모든 현장</option>
-                                    <option value="active">진행 중</option>
-                                    <option value="planned">예정</option>
-                                    <option value="completed">완료</option>
-                                </select>
-                                <ChevronDown />
-                            </label>
-                        )}
-                        <button
-                            type="button"
-                            className="af-tool"
-                            onClick={() => {
-                                reload((i) => i + 1);
-                                refresh();
-                            }}
-                            disabled={loading}
-                            title="조직 정보 새로고침"
-                            aria-label="조직 정보 새로고침"
-                        >
-                            <RotateCcw />
-                        </button>
-                    </div>
-                </header>
-                {error && (
-                    <p role="alert" className="af-warning">
-                        {error}
-                    </p>
-                )}
                 {needsIndex && roadError && (
                     <p role="alert" className="af-warning">
                         도로명 자료를 불러오지 못해 일부 주소가 제외됐습니다.{' '}
@@ -216,23 +195,82 @@ export default function FlowView({
                         </button>
                     </p>
                 )}
-                <div className="af-board">
+                <div className="af-board" ref={board}>
                     <div className="af-toolbar">
                         <nav className="af-switch" aria-label="지도 종류">
-                            <a href="#flow-map" aria-current={inbound ? 'page' : undefined}>
+                            <a href="#flow-map" onClick={() => tour?.choose('workers')} aria-current={inbound ? 'page' : undefined}>
                                 <ArrowDownLeft />
                                 작업자 <ArrowRight /> 안산
                             </a>
-                            <a href="#flow-sites" aria-current={mode === 'sites' ? 'page' : undefined}>
+                            <a href="#flow-sites" onClick={() => tour?.choose('sites')} aria-current={mode === 'sites' ? 'page' : undefined}>
                                 <ArrowUpRight />
                                 안산 <ArrowRight /> 현장
                             </a>
-                            <a href="#flow-output" aria-current={output ? 'page' : undefined}>
+                            <a href="#flow-output" onClick={() => tour?.choose('output')} aria-current={output ? 'page' : undefined}>
                                 <BarChart3 />
                                 출력분포도
                             </a>
                         </nav>
+                        <div className="af-filters" onFocusCapture={pinScene} onPointerDown={pinScene}>
+                            <label className="af-filter">
+                                <Users />
+                                <select
+                                    aria-label="지도에서 볼 팀"
+                                    value={team?.id || ''}
+                                    onChange={(e) => { pinScene(); onTeamChange(e.target.value); }}
+                                >
+                                    <option value="">전체 팀 ({company.teams.length})</option>
+                                    {company.teams.map((t) => (
+                                        <option value={t.id} key={t.id}>
+                                            {t.name}
+                                        </option>
+                                    ))}
+                                </select>
+                                <ChevronDown />
+                            </label>
+                            {mode === 'sites' && (
+                                <label className="af-filter">
+                                    <Building2 />
+                                    <select
+                                        aria-label="현장 진행 상태"
+                                        value={status}
+                                        onChange={(e) => { pinScene(); setStatus(e.target.value as SiteFilter); }}
+                                    >
+                                        <option value="all">모든 현장</option>
+                                        <option value="active">진행 중</option>
+                                        <option value="planned">예정</option>
+                                        <option value="completed">완료</option>
+                                    </select>
+                                    <ChevronDown />
+                                </label>
+                            )}
+                            {team && (
+                                <button
+                                    className="af-back af-detail-link"
+                                    type="button"
+                                    onClick={(event) => {
+                                        expand(false);
+                                        onOpenTeam(event.currentTarget);
+                                    }}
+                                >
+                                    팀 상세 <ArrowRight />
+                                </button>
+                            )}
+                        </div>
                         <div className="af-tools">
+                            {canTour && (
+                                <button type="button" className="af-tool af-tour" aria-label="작업자와 현장 지도 자동 전환"
+                                    aria-pressed={!!automatic} title={automatic ? '현재 방향에 고정' : '두 지도를 차례로 재생'}
+                                    onClick={() => {
+                                        if (!automatic) {
+                                            setPaused(false);
+                                            select('');
+                                        }
+                                        setAutomatic?.(!automatic);
+                                    }}>
+                                    <Repeat2 /><span>자동</span>
+                                </button>
+                            )}
                             <button
                                 type="button"
                                 className="af-tool af-play"
@@ -264,6 +302,9 @@ export default function FlowView({
                                 {large ? <Minimize2 /> : <Maximize2 />}
                             </button>
                         </div>
+                        {automatic && <span key={key} className="af-scene-progress" aria-hidden="true"
+                            style={advancing ? { animationDuration: sceneDuration + 'ms', animationDelay: -offset + 'ms' }
+                                : { animationName: 'none', transform: 'scaleX(' + offset / sceneDuration + ')' }} />}
                     </div>
                     {showError ? (
                         <div className="af-state" role="status">
@@ -275,6 +316,7 @@ export default function FlowView({
                         </div>
                     ) : output ? (
                         <OutputView
+                            sceneRef={setScene}
                             company={company}
                             teamId={team?.id || ''}
                             directory={directory}
@@ -287,18 +329,21 @@ export default function FlowView({
                             select={select}
                             metro={metro}
                             zoom={zoom}
-                            playing={!paused && !background}
+                            playing={playing}
                             onPlay={() => setPaused(false)}
                             replay={replay}
                         />
                     ) : (
                         <div className="af-body">
                             <section
+                                ref={setScene}
                                 className={'af-scene' + (metro ? ' is-zoomed' : '')}
+                                style={automatic ? { '--af-scene-duration': sceneDuration + 'ms', '--af-clock': advancing ? 'running' : 'paused' } as React.CSSProperties : undefined}
+                                data-cue={automatic ? cue : undefined}
                                 aria-label={viewLabel + ' 지도'}
                             >
                                 <div className="af-overview">
-                                    <div className="af-lead">
+                                    <div key={key} className="af-lead">
                                         <p className="af-kicker">
                                             <i />
                                             {inbound ? '안산 집결' : '현장 이동'}
@@ -348,7 +393,7 @@ export default function FlowView({
                                         <FlowAtlas key={key + 'metro'} {...props} metro />
                                     </div>
                                 </div>
-                                <div className="af-area-toggle">
+                                <div className="af-area-toggle" onFocusCapture={pinScene} onPointerDown={pinScene}>
                                     <button type="button" aria-pressed={!metro} onClick={() => zoom(false)}>
                                         전국
                                     </button>
@@ -360,7 +405,14 @@ export default function FlowView({
                                     <FlowAtlas key={key + 'nation'} {...props} metro={false} />
                                 </div>
                                 <footer className="af-legend">
-                                    {selected ? (
+                                    {focus ? (
+                                        <div className="af-route-caption" key={focus.area}>
+                                            <b>{inbound ? areaLabel(focus.area) : '안산'}</b>
+                                            <i aria-hidden="true"><ArrowRight /></i>
+                                            <b>{inbound ? '안산' : areaLabel(focus.area)}</b>
+                                            <strong>{fmt(focus.count)}{unit}</strong>
+                                        </div>
+                                    ) : selected ? (
                                         <span className="af-key">
                                             {chosen === HUB
                                                 ? '안산 내'
@@ -386,7 +438,7 @@ export default function FlowView({
                                     <span>지역별 대표 지점</span>
                                 </footer>
                             </section>
-                            <aside className="af-panel" aria-label="지역별 상세">
+                            <aside className="af-panel" aria-label="지역별 상세" onFocusCapture={pinScene} onPointerDown={pinScene} onWheel={pinScene}>
                                 <div className="af-panel-top">
                                     <h2>
                                         {inbound ? <Users /> : <HardHat />}
@@ -433,12 +485,12 @@ export default function FlowView({
                                         )}
                                     </div>
                                 )}
-                                <div className="af-list" ref={inspector}>
+                                <div className="af-list" ref={inspector} key={mode}>
                                     {rows.map((row, index) => (
                                         <button
                                             key={row.area}
                                             type="button"
-                                            className={'af-row' + (row.area === HUB ? ' local' : '')}
+                                            className={'af-row' + (row.area === HUB ? ' local' : '') + (row.area === focus?.area ? ' is-touring' : '')}
                                             aria-pressed={row.area === chosen}
                                             onClick={() => toggle(row.area)}
                                         >
@@ -489,7 +541,7 @@ export default function FlowView({
                                                     <input
                                                         type="checkbox"
                                                         checked={includeEstimates}
-                                                        onChange={(e) => setEstimates(e.target.checked)}
+                                                        onChange={(e) => { pinScene(); setEstimates(e.target.checked); }}
                                                     />
                                                     추정 {summary.estimates}곳 포함
                                                 </label>
