@@ -4657,7 +4657,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
     );
 
     const renderDatabaseTab = () => (
-        <section className="workbook-sheet">
+        <section className="workbook-sheet workbook-db-sheet">
             <input
                 ref={dbUploadInputRef}
                 type="file"
@@ -4843,6 +4843,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                             <th className="workbook-filter-spacer">
                                 <input
                                     type="checkbox"
+                                        aria-label="현재 목록 전체 선택"
                                     checked={areAllVisibleDbEntriesSelected}
                                     onChange={handleToggleVisibleDbEntrySelection}
                                     disabled={visibleSelectableDbEntryIds.length === 0 || dbActionLoading}
@@ -4968,8 +4969,8 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                     placeholder="팀명"
                                 />
                             </th>
-                            <th className="workbook-filter-spacer" />
-                            <th className="workbook-filter-spacer" />
+                                <th scope="col" className="workbook-filter-spacer">내역</th>
+                                <th scope="col" className="workbook-filter-spacer">관리</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -5009,6 +5010,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                         {entryId ? (
                                             <input
                                                 type="checkbox"
+                                                aria-label={`${indexLabel}번 행 선택`}
                                                 checked={selectedDbEntryIdSet.has(entryId)}
                                                 onChange={() => handleToggleDbEntrySelection(entryId)}
                                                 disabled={dbActionLoading}
@@ -5040,7 +5042,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                             />
                                         ) : (entry.date || '-')}
                                     </td>
-                                    <td>
+                                    <td data-label="거래처명">
                                         {isEditing ? (
                                             <input
                                                 className="workbook-inline-cell-input"
@@ -5052,7 +5054,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                             />
                                         ) : (entry.partnerName || '-')}
                                     </td>
-                                    <td>
+                                    <td data-label="현장명">
                                         {isEditing ? (
                                             <input
                                                 className="workbook-inline-cell-input"
@@ -5064,7 +5066,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                             />
                                         ) : (entry.siteName || '-')}
                                     </td>
-                                    <td>
+                                    <td data-label="내용">
                                         {isEditing ? (
                                             <input
                                                 className="workbook-inline-cell-input"
@@ -5075,7 +5077,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                             />
                                         ) : (entry.description || '-')}
                                     </td>
-                                    <td className="align-right">
+                                    <td className="align-right" data-label="공급가액">
                                         {isEditing ? (
                                             <input
                                                 className="workbook-inline-cell-input workbook-inline-cell-number"
@@ -5086,17 +5088,17 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                             />
                                         ) : (entry.supplyAmount !== 0 ? formatNumber(entry.supplyAmount) : '-')}
                                     </td>
-                                    <td className="align-right">
+                                    <td className="align-right" data-label="부가세">
                                         {isEditing ? (
                                             <span className="workbook-inline-cell-value">{formatNumber(editTaxAmount)}</span>
                                         ) : (entry.taxAmount !== 0 ? formatNumber(entry.taxAmount) : '-')}
                                     </td>
-                                    <td className="align-right">
+                                    <td className="align-right" data-label="합계">
                                         {isEditing ? (
                                             <span className="workbook-inline-cell-value">{formatNumber(editTotalAmount)}</span>
                                         ) : (entry.totalAmount !== 0 ? formatNumber(entry.totalAmount) : '-')}
                                     </td>
-                                    <td className="align-right">
+                                    <td className="align-right" data-label="입금금액">
                                         {isEditing ? (
                                             <input
                                                 className="workbook-inline-cell-input workbook-inline-cell-number"
@@ -5108,7 +5110,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                             />
                                         ) : (entry.paymentAmount !== 0 ? formatNumber(entry.paymentAmount) : '-')}
                                     </td>
-                                    <td className="align-right">
+                                    <td className="align-right" data-label="연도">
                                         {isEditing ? (
                                             <input
                                                 className="workbook-inline-cell-input workbook-inline-cell-number"
@@ -5121,7 +5123,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                             />
                                         ) : (entry.appliedYear ?? '-')}
                                     </td>
-                                    <td className="align-right">
+                                    <td className="align-right" data-label="월">
                                         {isEditing ? (
                                             <input
                                                 className="workbook-inline-cell-input workbook-inline-cell-number"
@@ -5134,7 +5136,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                             />
                                         ) : (entry.appliedMonth ?? '-')}
                                     </td>
-                                    <td>
+                                    <td data-label="비고">
                                         {isEditing ? (
                                             <input
                                                 className="workbook-inline-cell-input"
@@ -5145,7 +5147,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                             />
                                         ) : (getVisibleWorkbookRemark(entry.note) || '-')}
                                     </td>
-                                    <td>
+                                    <td data-label="팀명">
                                         {isEditing ? (
                                             <input
                                                 className="workbook-inline-cell-input"
@@ -5161,7 +5163,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                                 : (entry.teamName || '-')
                                         )}
                                     </td>
-                                    <td>
+                                    <td className="workbook-db-details">
                                         {canToggleDetails && hasActiveDbFilter ? (
                                             visibleLinkedEntries.length > 0
                                                 ? <span className="workbook-linked-badge">필터 {visibleLinkedEntries.length}건</span>
@@ -5187,7 +5189,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                                     : '-'
                                         )}
                                     </td>
-                                    <td>
+                                    <td className="workbook-db-actions">
                                         <div className="workbook-inline-actions">
                                             {isEditing ? (
                                                 <>
