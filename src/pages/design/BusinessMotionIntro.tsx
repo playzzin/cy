@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faPause, faPlay, faRotateRight } from '@fortawesome/free-solid-svg-icons';
 import metallicLogo from '../../assets/cheongyeon-metallic-logo.png';
+import { FieldStill, skyline } from './BusinessPhotography';
 import './BusinessMotionIntro.css';
 
 type Props = {
@@ -52,6 +53,9 @@ const BusinessMotionIntro: React.FC<Props> = ({ children }) => {
     return (
         <section id="business-intro" ref={sectionRef} className="cy-motion-intro" aria-labelledby="business-title" data-paused={isPaused} data-reduced-motion={reducedMotion}>
             <div className="cy-motion-grid" aria-hidden="true" />
+            <div className="cy-intro-sky" key={`sky-${replay}`} aria-hidden="true">
+                <FieldStill shot={skyline} />
+            </div>
             <div className="cy-motion-topline">
                 <span><span className="cy-motion-status-dot" /> CHEONG YEON SYSTEM</span>
                 <div className="cy-motion-controls" role="group" aria-label="인트로 재생 제어">
@@ -89,7 +93,7 @@ const BusinessMotionIntro: React.FC<Props> = ({ children }) => {
 
             </div>
             {children?.({ paused: isPaused, reducedMotion })}
-            <p className="cy-motion-footnote">{reducedMotion ? '모션 감소 설정에 따라 정지 화면으로 표시합니다.' : '로고에서 이어지는 다섯 가지 전문성'}<span>사업 이미지는 이해를 돕기 위한 참고 이미지입니다.</span></p>
+            <p className="cy-motion-footnote">{reducedMotion ? '모션 감소 설정에 따라 정지 화면으로 표시합니다.' : '로고에서 이어지는 다섯 가지 전문성'}<span>현장 장면은 사업 이해를 돕기 위해 AI로 제작한 예시입니다.</span></p>
         </section>
     );
 };

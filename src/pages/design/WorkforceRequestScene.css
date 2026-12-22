@@ -2,10 +2,14 @@
 .cy-call-request { animation: cy-call-request var(--request-duration) ease-out both; }
 .cy-call-connection { animation: cy-call-connection var(--request-duration) linear both; }
 .cy-call-signal { animation: cy-call-signal var(--request-duration) linear both; }
-.cy-call-answer-arm { animation: cy-call-answer var(--request-duration) ease-in-out both; }
+.cy-call-pickup { animation: cy-call-pickup var(--request-duration) ease-out both; }
+.cy-wave-clip { opacity: 0; animation: cy-audio var(--request-duration) linear both; }
+.cy-audio-bar { transform-box: fill-box; transform-origin: center; animation: cy-wave .38s calc(.09s * var(--wave)) ease-in-out 17 alternate; }
 .cy-call-received { animation: cy-call-received var(--request-duration) ease-out both; }
 .cy-match-route { animation: cy-match-route var(--request-duration) ease-out both; }
 .cy-match-candidate { animation: cy-match-candidate var(--request-duration) ease-out both; }
+.cy-match-candidate .cy-match-card { animation: cy-match-scan .96s calc(2s + .78s*var(--candidate-order)) ease-in-out; }
+@keyframes cy-match-scan { 50% { stroke: #c4f7ff; stroke-width: 3px; fill: #255271; } }
 .cy-match-candidate.is-other { opacity: .45; animation-name: cy-match-other; }
 .cy-match-candidate.is-selected .cy-match-card { fill: #123f43; animation: cy-match-highlight var(--request-duration) linear both; }
 .cy-match-confirmed { animation: cy-match-confirmed var(--request-duration) ease-out both; }
@@ -13,7 +17,9 @@
 @keyframes cy-call-request { 0%,4% { opacity: 0; transform: translateY(10px); } 20%,100% { opacity: 1; transform: none; } }
 @keyframes cy-call-connection { 0%,12% { stroke-dashoffset: 1; } 43%,100% { stroke-dashoffset: 0; } }
 @keyframes cy-call-signal { 0%,14% { opacity: 0; } 21%,29%,37%,100% { opacity: 1; } 25%,33% { opacity: .25; } }
-@keyframes cy-call-answer { 0%,28% { transform: rotate(-135deg); } 48%,100% { transform: none; } }
+@keyframes cy-call-pickup { 0%,29% { opacity: 0; transform: translateY(10px); } 39%,100% { opacity: 1; transform: none; } }
+@keyframes cy-audio { 0%,27%,80%,100% { opacity: 0; } 35%,69% { opacity: 1; } }
+@keyframes cy-wave { from { transform: scaleY(.15); } to { transform: scaleY(1.35); } }
 @keyframes cy-call-received { 0%,53% { opacity: 0; transform: translateY(10px); } 72%,100% { opacity: 1; transform: none; } }
 @keyframes cy-match-route { 0%,31% { stroke-dashoffset: 1; opacity: .3; } 61%,100% { stroke-dashoffset: 0; opacity: 1; } }
 @keyframes cy-match-candidate { 0% { opacity: .25; } 25%,100% { opacity: 1; } }

@@ -1,6 +1,7 @@
 /* Final geometry is the resting state, including when reduced motion is enabled. */
 .cy-workforce-deployment *, .cy-workforce-payroll * { --wf-duration: var(--film-duration, 6500ms); }
-.cy-wf-request, .cy-wf-match, .cy-wf-team-ready, .cy-wf-safety { animation: cy-wf-ready var(--wf-duration) cubic-bezier(.22,.61,.36,1) both; animation-delay: calc(var(--team-index, 0) * .18s); }
+.cy-briefing-item { animation: cy-briefing-step .96s calc(.45s + 1.97s * var(--item)) cubic-bezier(.25,.65,.26,1) backwards; }
+@keyframes cy-briefing-step { from { opacity: 0; transform: translateX(32px); } to { opacity: 1; transform: none; } }
 .cy-wf-dispatch-route, .cy-wf-match-route { animation: cy-wf-route var(--wf-duration) ease-out both; }
 .cy-wf-team-travel { animation-duration: var(--wf-duration); animation-timing-function: cubic-bezier(.4,0,.2,1); animation-fill-mode: both; }
 .cy-wf-team-A { animation-name: cy-wf-deploy-a; }
@@ -30,7 +31,6 @@
 .cy-wf-payment-done-A { animation-name: cy-wf-paid-a; }
 .cy-wf-payment-done-B { animation-name: cy-wf-paid-b; }
 .cy-wf-payment-done-C { animation-name: cy-wf-paid-c; }
-@keyframes cy-wf-ready { 0% { opacity: .15; } 40%,100% { opacity: 1; } }
 @keyframes cy-wf-route { 0%,8% { stroke-dashoffset: 1; opacity: .2; } 38%,100% { stroke-dashoffset: 0; opacity: .8; } }
 @keyframes cy-wf-deploy-a { 0%,14% { transform: translate(174px,87px); } 30% { transform: translate(140px,65px); } 58%,100% { transform: none; } }
 @keyframes cy-wf-deploy-b { 0%,23% { transform: translateY(87px); } 68%,100% { transform: none; } }
