@@ -19,7 +19,8 @@ import { useSupportDetailRecovery } from './useSupportDetailRecovery';
 import { isSupportTransferDetail } from './supportTransferDetail';
 import type { SupportTransferDetail } from './types';
 import { isPayrollTransferDetail } from './payrollTransferDetail';
-import { toTransferBankAccount, updatePayrollTransferAccount } from './payrollTransferAccount';
+import { isWorkerTransfer, personalTransferAccount, switchWorkerAccount, workerAccountState, toTransferBankAccount, updatePayrollTransferAccount } from './payrollTransferAccount';
+import TransferMemoSettings from './TransferMemoSettings';
 import { usePayrollDetailRecovery } from './usePayrollDetailRecovery';
 import type { PayrollDetailRecoveryResult } from './payrollDetailRecovery';
 import { buildTransferReview } from './transferReview';
@@ -64,7 +65,8 @@ const dateTime = (value: string) => new Date(value).toLocaleString('ko-KR', { ti
 export default function BankTransferPage() {
     const { currentUser } = useAuth();
     const pagePrimaryAccount = usePagePrimaryAccount('monthly-wage');
-    const primaryAccount = pagePrimaryAccount.account ? toTransferBankAccount(pagePrimaryAccount.account) : null;
+    const primaryAccount = !pagePrimaryAccount.loading && !pagePrimaryAccount.error && pagePrimaryAccount.account
+        ? toTransferBankAccount(pagePrimaryAccount.account) : null;
     const primaryAccountErrors = primaryAccount ? validateTransferAccount(primaryAccount) : [];
     const userId = currentUser?.uid ?? '';
     const [draft, setDraft] = useState<TransferDraft>(makeDraft);
@@ -83,6 +85,7 @@ export default function BankTransferPage() {
     const [workerTeam, setWorkerTeam] = useState('all');
     const [teamAffiliation, setTeamAffiliation] = useState<AccountTeamAffiliation | 'all'>('all');
     const [workerEmployment, setWorkerEmployment] = useState<Record<string, WorkerEmployment>>({});
+    const [registeredWorkers, setRegisteredWorkers] = useState<ReadonlyMap<string, TransferCandidate>>(new Map());
     const [hideRetired, setHideRetired] = useState(false);
     const [candidateSelection, setCandidateSelection] = useState<Set<string>>(new Set());
     const [rowSelection, setRowSelection] = useState<Set<string>>(new Set());
@@ -132,7 +135,7 @@ export default function BankTransferPage() {
         setInitializedUser('');
         setDrafts([]); setStoredDraft(null); setAssignTarget(null); setDetailTarget(null); setPreview(false); setReviewMode(false); setListFilters(emptyListFilters); setNotice(''); setActionError('');
         setCandidates([]); setCandidateSelection(new Set()); setRowSelection(new Set());
-        setWorkerEmployment({}); setHideRetired(false);
+        setWorkerEmployment({}); setRegisteredWorkers(new Map()); setHideRetired(false);
         employmentRequest.current += 1;
         cache.current = {};
         if (!userId) { setDraft(makeDraft()); setDrafts([]); return; }
@@ -195,12 +198,18 @@ export default function BankTransferPage() {
                     : source === 'rent' ? loadRentTransferCandidates(draft.period) : loadSupportTransferCandidates(draft.period)
             );
             // Keep the directory lookup usable when the user moves straight to payroll while it loads.
-            if (source === 'account' && employmentSequence === employmentRequest.current) setWorkerEmployment(result.workerEmployment ?? {});
+            if (source === 'account' && employmentSequence === employmentRequest.current) {
+                setWorkerEmployment(result.workerEmployment ?? {});
+                setRegisteredWorkers(new Map(result.candidates.filter(isWorkerTransfer).map(worker => [worker.id, worker])));
+            }
             if (sequence !== requestSequence.current) return;
             cache.current[key] = result;
             setCandidates(result.candidates); setWarnings(result.warnings);
         } catch (error) {
-            if (source === 'account' && employmentSequence === employmentRequest.current) setWorkerEmployment({});
+            if (source === 'account' && employmentSequence === employmentRequest.current) {
+                setWorkerEmployment({});
+                setRegisteredWorkers(new Map());
+            }
             if (sequence === requestSequence.current) setLoadError(errorMessage(error));
         } finally { if (sequence === requestSequence.current) setLoading(false); }
     }, [source, draft.period, userId, initializedUser]);
@@ -282,8 +291,9 @@ export default function BankTransferPage() {
     const workflow = workflowState(draft);
     const visibleRows = useMemo(() => filterTransferList(draft.rows, listFilters, review.notes), [draft.rows, listFilters, review.notes]);
     const selectedRows = draft.rows.filter(row => rowSelection.has(row.rowId));
-    const selectedPayrollRows = selectedRows.filter(row => row.source === 'payroll');
-    const missingPersonalAccount = selectedPayrollRows.some(row => !row.payrollPersonalAccount);
+    const selectedWorkers = selectedRows.filter(isWorkerTransfer);
+    const missingPersonalAccount = selectedWorkers.some(row => !personalTransferAccount(row, registeredWorkers));
+    const primaryAvailable = !!primaryAccount && !primaryAccountErrors.length;
     useEffect(() => {
         if (!focusRow || preview) return;
         const element = document.getElementById(`bt-row-${focusRow}`);
@@ -296,19 +306,24 @@ export default function BankTransferPage() {
         ...previous,
         rows: previous.rows.map(row => {
             if (row.rowId !== id) return row;
-            return row.source === 'payroll' ? updatePayrollTransferAccount(row, account) : { ...row, ...account };
+            if (!isWorkerTransfer(row)) return { ...row, ...account };
+            return { ...updatePayrollTransferAccount(row, account), payrollPersonalAccount: personalTransferAccount(row, registeredWorkers) };
         }),
     }));
-    const updateSelectedPayrollAccounts = (account?: TransferBankAccount) => {
-        if (!selectedPayrollRows.length || missingPersonalAccount) return;
+    const changeWorkerAccounts = (targets: TransferRow[], mode: 'primary' | 'personal') => {
+        if (!targets.length || targets.some(row => !personalTransferAccount(row, registeredWorkers))) return;
+        if (mode === 'primary' && !primaryAvailable) return;
+        const ids = new Set(targets.map(row => row.rowId));
+        const account = mode === 'primary' ? primaryAccount ?? undefined : undefined;
         setDraft(previous => ({
             ...previous,
-            rows: previous.rows.map(row => row.source === 'payroll' && rowSelection.has(row.rowId) && row.payrollPersonalAccount
-                ? updatePayrollTransferAccount(row, account ?? row.payrollPersonalAccount, Boolean(account)) : row),
+            rows: previous.rows.map(row => ids.has(row.rowId)
+                ? switchWorkerAccount(row, personalTransferAccount(row, registeredWorkers), account) : row),
         }));
+        if (assignTarget && ids.has(assignTarget)) setAssignTarget(null);
         setNotice(account
-            ? `선택한 급여 ${selectedPayrollRows.length}건에 ${account.accountHolder} 대표계좌를 적용했습니다.`
-            : `선택한 급여 ${selectedPayrollRows.length}건을 원계좌로 복원했습니다.`);
+            ? `작업자 ${ids.size}건에 사장님 통장(${account.accountHolder} 대표계좌)을 적용했습니다.`
+            : `작업자 ${ids.size}건을 개인 통장으로 복원했습니다.`);
     };
     const add = (items: TransferCandidate[]) => {
         if (!items.length) return;
@@ -399,10 +414,16 @@ export default function BankTransferPage() {
         setNotice('급여에서 기존 항목과 같은 월·금액 기준으로 불러오세요. 일치하는 항목에 상세내역과 원계좌를 연결합니다.');
     };
     // @guide-sync 04: 선택 행 적용 범위와 이름 치환 변경 시 D/E열 설명 및 applyMemo 연습도 갱신한다.
-    const updateMemoForRows = () => {
+    const updateMemoForRows = (memoOnly: boolean) => {
         if (!selectedRows.length) return;
-        setDraft(previous => ({ ...previous, rows: previous.rows.map(row => rowSelection.has(row.rowId) ? { ...row, receiverDisplay: previous.receiverDisplay, senderMemo: applyMemoRule(previous.memoRule, row.name) } : row) }));
-        setNotice(`선택한 ${selectedRows.length}건에 통장 표시와 메모를 적용했습니다.`);
+        setDraft(previous => ({
+            ...previous, rows: previous.rows.map(row => rowSelection.has(row.rowId) ? {
+                ...row,
+                receiverDisplay: memoOnly ? row.receiverDisplay : previous.receiverDisplay,
+                senderMemo: applyMemoRule(previous.memoRule, row.name),
+            } : row),
+        }));
+        setNotice(`선택한 ${selectedRows.length}건에 ${memoOnly ? '보내는 통장 메모만' : '통장 표시와 메모를 함께'} 적용했습니다.`);
     };
     // @guide-sync 07: 결과 저장/실패 재처리 변경 시 원본 지급 상태 영향과 성공 건 재송금 방지 안내도 갱신한다.
     const applyResults = (id: string, results: TransferResult[], fileName?: string) => {
@@ -474,7 +495,7 @@ export default function BankTransferPage() {
             <SupportTransferDetails row={expandedRow} expanded loadState={supportRecovery.stateFor(expandedRow)} onLoadDetail={() => { void supportRecovery.recover(expandedRow); }} />
             <RentTransferDetails row={expandedRow} expanded />
         </section>}
-        {preview ? <TransferPreview workerEmployment={workerEmployment} rows={draft.rows} total={total} errorsByRow={errorsByRow} review={review} canExport={canExport} onBack={() => { setPreview(false); setReviewMode(true); }} onDetail={showDetail} onExport={exportExcel} reviewed={workflow.reviewed} onReview={() => { if (canExport) setDraft(previous => ({ ...previous, review: { signature: transferSignature(previous.rows), reviewedAt: new Date().toISOString() } })); }} onFix={fixRow} /> : <div className={`bt-workspace ${reviewMode ? 'bt-review-mode' : ''}`}>
+        {preview ? <TransferPreview workerEmployment={workerEmployment} accountState={row => workerAccountState(row, personalTransferAccount(row, registeredWorkers), primaryAccount)} rows={draft.rows} total={total} errorsByRow={errorsByRow} review={review} canExport={canExport} onBack={() => { setPreview(false); setReviewMode(true); }} onDetail={showDetail} onExport={exportExcel} reviewed={workflow.reviewed} onReview={() => { if (canExport) setDraft(previous => ({ ...previous, review: { signature: transferSignature(previous.rows), reviewedAt: new Date().toISOString() } })); }} onFix={fixRow} /> : <div className={`bt-workspace ${reviewMode ? 'bt-review-mode' : ''}`}>
             {!reviewMode && <section className="bt-picker" aria-label="송금 대상 찾기">
                 <div className="bt-section-heading"><div><h2>대상 불러오기</h2><p>자료를 선택하고 필요한 대상만 담으세요.</p></div><span className="bt-step">01</span></div>
                 <div className="bt-source-tabs" role="tablist" aria-label="송금 자료 종류">{SOURCES.map(value => <button key={value} role="tab" aria-selected={source === value} onClick={() => { setSource(value); setAssignTarget(null); }} className={source === value ? 'is-active' : ''}>{SOURCE_LABELS[value]}</button>)}</div>
@@ -515,23 +536,53 @@ export default function BankTransferPage() {
             <section className={`bt-basket ${dragOver ? 'is-drag-over' : ''}`} aria-label="송금 목록" onDragOver={event => { if (event.dataTransfer.types.includes(CANDIDATE_DRAG)) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setDragOver(true); } }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragOver(false); }} onDrop={event => { const id = event.dataTransfer.getData(CANDIDATE_DRAG); if (!id) return; event.preventDefault(); setDragOver(false); const candidate = candidates.find(row => row.id === id); if (candidate) choose(candidate); }}>
                 <div className="bt-section-heading"><div><h2>송금 목록 <span className="bt-count">{draft.rows.length}</span></h2><p>상세 내역과 계좌를 확인한 뒤 엑셀로 만드세요.</p></div><span className="bt-step">02</span></div>
                 {!!draft.rows.length && <TransferListReview rows={draft.rows} visible={visibleRows} selection={rowSelection} filters={listFilters} onChange={setListFilters} notes={review.notes} />}
-                <details className="bt-bulk-settings"><summary>통장 표시·메모 일괄 설정 · 선택 {selectedRows.length}건에 적용</summary><div className="bt-memo-settings"><label>받는분통장표시<input aria-label="받는분통장표시 일괄 설정" value={draft.receiverDisplay} onChange={event => setDraft({ ...draft, receiverDisplay: event.target.value })} /><small>D열에 표시할 문구</small></label><label>내통장메모 규칙<input aria-label="내통장메모 규칙" value={draft.memoRule} onChange={event => setDraft({ ...draft, memoRule: event.target.value })} /><small>{'{이름}'}은 각 대상 이름으로 바뀝니다.</small></label><button onClick={updateMemoForRows} disabled={!selectedRows.length}>선택 {selectedRows.length}건에 적용</button></div></details>
+                <TransferMemoSettings draft={draft} selected={selectedRows} exampleName={visibleRows[0]?.name}
+                    onChange={change => setDraft(previous => ({ ...previous, ...change }))} onApply={updateMemoForRows} />
                 <div className="bt-list-tools"><label><input type="checkbox" aria-label="송금 목록 전체 선택" disabled={!visibleRows.length} checked={visibleRows.length > 0 && visibleRows.every(row => rowSelection.has(row.rowId))} onChange={event => setRowSelection(previous => { const next = new Set(previous); visibleRows.forEach(row => event.target.checked ? next.add(row.rowId) : next.delete(row.rowId)); return next; })} /> 검색 결과 선택 · 총 {selectedRows.length}건 선택</label><button disabled={!selectedRows.length} onClick={() => { setDraft({ ...draft, rows: draft.rows.filter(row => !rowSelection.has(row.rowId)) }); setRowSelection(new Set()); setAssignTarget(null); }}>선택 제외</button><button disabled={!selectedRows.length} onClick={() => setRowSelection(new Set())}>선택 해제</button><span>선택 중인 숨겨진 항목 {selectedRows.filter(row => !visibleRows.some(visible => visible.rowId === row.rowId)).length}건 · 순서 변경은 전체 목록에서 가능합니다.</span></div>
-                {draft.rows.some(row => row.source === 'payroll') && <section className="bt-payroll-accounts" aria-label="작업자 입금계좌 변경">
+                <section className="bt-payroll-accounts" aria-label="작업자 입금계좌 변경">
+                    <div className="bt-worker-account-info">
+                        <strong>작업자 입금계좌</strong>
+                        <span>사장님 통장은 통합급여의 대표계좌입니다.</span>
+                    </div>
                     <PagePrimaryAccountCard state={pagePrimaryAccount} inline />
                     <div className="bt-payroll-account-actions">
-                        <span>{selectedPayrollRows.length ? `급여 ${selectedPayrollRows.length}건 선택` : '계좌를 바꿀 급여 항목을 선택하세요.'}</span>
-                        <button type="button" disabled={!selectedPayrollRows.length || missingPersonalAccount || !primaryAccount || !!primaryAccountErrors.length}
-                            onClick={() => { if (primaryAccount) updateSelectedPayrollAccounts(primaryAccount); }}>선택 → 대표계좌</button>
-                        <button type="button" disabled={!selectedPayrollRows.length || missingPersonalAccount} onClick={() => updateSelectedPayrollAccounts()}>원계좌 복원</button>
+                        <span>선택 작업자 {selectedWorkers.length}건 · 대표계좌 적용 {draft.rows.filter(row => isWorkerTransfer(row) && row.usesPrimaryAccount).length}건</span>
+                        <button type="button" disabled={!selectedWorkers.length || missingPersonalAccount || !primaryAvailable}
+                            onClick={() => changeWorkerAccounts(selectedWorkers, 'primary')}>사장님 통장 적용</button>
+                        <button type="button" disabled={!selectedWorkers.length || missingPersonalAccount}
+                            onClick={() => changeWorkerAccounts(selectedWorkers, 'personal')}>개인 통장 복원</button>
                     </div>
+                    {selectedWorkers.length < selectedRows.length && <p>작업자가 아닌 {selectedRows.length - selectedWorkers.length}건은 입금계좌를 변경하지 않습니다.</p>}
                     {!!primaryAccountErrors.length && <p className="bt-invalid">대표계좌의 정보를 확인해 주세요. {primaryAccountErrors.join(' ')}</p>}
-                    {missingPersonalAccount && <p>예전에 담은 급여는 같은 조회월·이체금액 기준으로 ‘급여 불러오기’를 눌러 원계좌를 연결하세요.</p>}
-                </section>}
+                    {missingPersonalAccount && <p>개인 통장이 확인되지 않은 작업자가 있습니다. 등록 계좌를 새로고침하거나 같은 조회월·이체금액 기준으로 급여를 다시 불러오세요.</p>}
+                </section>
                 <div className="bt-transfer-list">
-                    {!draft.rows.length ? <div className="bt-empty bt-drop-empty"><span className="bt-drop-icon"><Plus size={30} /></span><strong>송금할 계좌를 여기에 담으세요</strong><span>왼쪽에서 끌어 놓거나 ‘담기’를 누르세요.<br />급여·월세·지원비는 금액도 함께 가져옵니다.</span></div> : !visibleRows.length ? <div className="bt-empty">조건에 맞는 송금 항목이 없습니다.<button onClick={() => setListFilters(emptyListFilters)}>전체 목록 보기</button></div> : visibleRows.map(row => { const index = draft.rows.indexOf(row); return <article id={`bt-row-${row.rowId}`} tabIndex={-1} className={`bt-transfer-row ${errorsByRow.get(row.rowId)?.length ? 'has-error' : ''}`} key={row.rowId} onDragOver={event => { if (event.dataTransfer.types.includes(ROW_DRAG)) event.preventDefault(); }} onDrop={event => { const from = event.dataTransfer.getData(ROW_DRAG); if (from && visibleRows.length === draft.rows.length) { event.preventDefault(); event.stopPropagation(); reorder(from, row.rowId); } }}>
+                    {!draft.rows.length ? <div className="bt-empty bt-drop-empty"><span className="bt-drop-icon"><Plus size={30} /></span><strong>송금할 계좌를 여기에 담으세요</strong><span>왼쪽에서 끌어 놓거나 ‘담기’를 누르세요.<br />급여·월세·지원비는 금액도 함께 가져옵니다.</span></div> : !visibleRows.length ? <div className="bt-empty">조건에 맞는 송금 항목이 없습니다.<button onClick={() => setListFilters(emptyListFilters)}>전체 목록 보기</button></div> : visibleRows.map(row => {
+                        const index = draft.rows.indexOf(row);
+                        const personal = personalTransferAccount(row, registeredWorkers);
+                        const accountState = workerAccountState(row, personal, primaryAccount);
+                        return <article id={`bt-row-${row.rowId}`} tabIndex={-1} className={`bt-transfer-row ${errorsByRow.get(row.rowId)?.length ? 'has-error' : ''}`} key={row.rowId} onDragOver={event => { if (event.dataTransfer.types.includes(ROW_DRAG)) event.preventDefault(); }} onDrop={event => { const from = event.dataTransfer.getData(ROW_DRAG); if (from && visibleRows.length === draft.rows.length) { event.preventDefault(); event.stopPropagation(); reorder(from, row.rowId); } }}>
                         <div className="bt-row-heading"><input type="checkbox" aria-label={`${row.name} 송금 선택`} checked={rowSelection.has(row.rowId)} onChange={event => { const next = new Set(rowSelection); event.target.checked ? next.add(row.rowId) : next.delete(row.rowId); setRowSelection(next); }} /><button className="bt-grip" disabled={visibleRows.length !== draft.rows.length} draggable={visibleRows.length === draft.rows.length} onDragStart={event => { event.dataTransfer.setData(ROW_DRAG, row.rowId); event.dataTransfer.effectAllowed = 'move'; }} aria-label={`${row.name} 순서 이동`} title="끌어서 순서를 바꾸세요"><GripVertical size={15} /></button><span className="bt-source-badge">{SOURCE_LABELS[row.source]}</span><strong>{row.name}</strong><WorkerEmploymentBadge status={getWorkerEmployment(row, workerEmployment)} /><span className="bt-row-group">{row.groupName}{row.period ? ` · ${row.period}` : ''}</span><div className="bt-row-actions"><button aria-label={`${row.name} 위로`} disabled={index === 0 || visibleRows.length !== draft.rows.length} onClick={() => reorder(row.rowId, draft.rows[index - 1].rowId)}><ArrowUp size={14} /></button><button aria-label={`${row.name} 아래로`} disabled={index === draft.rows.length - 1 || visibleRows.length !== draft.rows.length} onClick={() => reorder(row.rowId, draft.rows[index + 1].rowId)}><ArrowDown size={14} /></button><button aria-label={`${row.name} 제외`} onClick={() => { setDraft({ ...draft, rows: draft.rows.filter(item => item.rowId !== row.rowId) }); setRowSelection(previous => { const next = new Set(previous); next.delete(row.rowId); return next; }); if (assignTarget === row.rowId) setAssignTarget(null); }}><X size={14} /></button></div></div>
-                        <div className="bt-row-fields"><div className="bt-row-account"><strong>{row.bankName || '은행 미등록'} <span className="bt-number">{row.accountNumber || '계좌 미등록'}</span></strong><small>예금주 {row.accountHolder || '미등록'}{row.usesPrimaryAccount && ' · 대표계좌 적용'}</small><button onClick={() => { setAssignTarget(row.rowId); setReviewMode(false); setSource('account'); setQuery(''); setCategory('all'); setGroup('all'); }}>계좌 변경</button></div><label>이체금액<input className="bt-money-input" type="number" min="1" step="1" aria-label={`${row.name} 이체금액`} value={Number.isFinite(row.amount) ? row.amount : ''} onChange={event => editRow(row.rowId, { amount: event.target.value === '' ? 0 : Number(event.target.value) })} /></label><label>받는분통장표시<input aria-label={`${row.name} 받는분통장표시`} value={row.receiverDisplay} onChange={event => editRow(row.rowId, { receiverDisplay: event.target.value })} /></label><label>내통장메모<input aria-label={`${row.name} 내통장메모`} value={row.senderMemo} onChange={event => editRow(row.rowId, { senderMemo: event.target.value })} /></label></div>
+                        <div className="bt-row-fields">
+                            <div className="bt-row-account">
+                                <strong>{row.bankName || '은행 미등록'} <span className="bt-number">{row.accountNumber || '계좌 미등록'}</span></strong>
+                                <small>예금주 {row.accountHolder || '미등록'}{row.usesPrimaryAccount && ' · 대표계좌 적용'}</small>
+                                {isWorkerTransfer(row) && <>
+                                    <div className="bt-worker-options" role="group" aria-label={`${row.name} 입금계좌 선택`}>
+                                        <button type="button" aria-pressed={accountState === 'personal'} disabled={!personal}
+                                            onClick={() => changeWorkerAccounts([row], 'personal')}>개인 통장</button>
+                                        <button type="button" aria-pressed={accountState === 'primary'} disabled={!personal || !primaryAvailable}
+                                            onClick={() => changeWorkerAccounts([row], 'primary')}>사장님 통장</button>
+                                    </div>
+                                    {!personal && <small>개인 통장 확인 필요</small>}
+                                    {accountState === 'previous' && !pagePrimaryAccount.loading && <small className="bt-invalid">저장된 대표계좌와 현재 설정을 확인하세요.</small>}
+                                </>}
+                                <button onClick={() => { setAssignTarget(row.rowId); setReviewMode(false); setSource('account'); setQuery(''); setCategory('all'); setGroup('all'); }}>계좌 변경</button>
+                            </div>
+                            <label>이체금액<input className="bt-money-input" type="number" min="1" step="1" aria-label={`${row.name} 이체금액`} value={Number.isFinite(row.amount) ? row.amount : ''} onChange={event => editRow(row.rowId, { amount: event.target.value === '' ? 0 : Number(event.target.value) })} /></label>
+                            <label>받는분통장표시<input aria-label={`${row.name} 받는분통장표시`} value={row.receiverDisplay} onChange={event => editRow(row.rowId, { receiverDisplay: event.target.value })} /></label>
+                            <label>보내는 통장 메모<input aria-label={`${row.name} 내통장메모`} value={row.senderMemo} onChange={event => editRow(row.rowId, { senderMemo: event.target.value })} /></label>
+                        </div>
                         <details className="bt-inline-account"><summary>이 송금 건의 계좌 직접 수정</summary><p>이 목록에만 적용됩니다. 등록 계좌 원본은 유지됩니다.</p><div className="bt-row-fields"><label>은행<select aria-label={`${row.name} 송금 은행`} value={row.bankCode} onChange={event => editRowAccount(row.rowId, { bankCode: event.target.value, bankName: BANK_CODES[event.target.value] || '' })}><option value="">은행 선택</option>{Object.entries(BANK_CODES).map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select></label><label>계좌번호<input aria-label={`${row.name} 송금 계좌번호`} inputMode="numeric" value={row.accountNumber} onChange={event => editRowAccount(row.rowId, { accountNumber: event.target.value })} /></label><label>예금주<input aria-label={`${row.name} 송금 예금주`} value={row.accountHolder} onChange={event => editRowAccount(row.rowId, { accountHolder: event.target.value })} /></label></div></details>
                         {((originalTransferAmount(row) !== undefined && originalTransferAmount(row) !== row.amount) || row.adjustmentReason) && <label className="bt-adjustment-reason">금액 변경 사유<input aria-label={`${row.name} 금액 변경 사유`} maxLength={500} value={row.adjustmentReason ?? ''} placeholder="예: 일부 선지급, 식대 추가 정산" onChange={event => editRow(row.rowId, { adjustmentReason: event.target.value })} /></label>}
                         {row.detail && <p className="bt-row-detail">{row.detail}</p>}{!!review.notes.get(row.rowId)?.length && <ul className="bt-row-notes">{review.notes.get(row.rowId)?.map((note, i) => <li key={i}>{note}</li>)}</ul>}{!!errorsByRow.get(row.rowId)?.length && <p className="bt-invalid">{errorsByRow.get(row.rowId)?.join(' · ')}</p>}

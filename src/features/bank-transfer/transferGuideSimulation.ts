@@ -1,4 +1,5 @@
 import { applyMemoRule, validateTransferRow } from './transferModel';
+import { switchWorkerAccount, toTransferBankAccount } from './payrollTransferAccount';
 import type { TransferRow, TransferSource } from './types';
 
 // Deliberately isolated from auth, services, browser storage and file writers.
@@ -27,9 +28,11 @@ export type DemoAction =
     | { type: 'hideRetired'; value: boolean }
     | { type: 'candidateSelect' | 'rowSelect' | 'add' | 'remove' | 'detail' | 'correctAccount'; id: string }
     | { type: 'editAmount'; id: string; value: number }
+    | { type: 'switchWorker'; id: string; primary: boolean }
+    | { type: 'applyMemo'; memoOnly?: boolean }
     | { type: 'editReason'; id: string; value: string }
     | { type: 'resultColumn'; key: ResultColumn; value: string }
-    | { type: 'loadPayroll' | 'addSelected' | 'applyMemo' | 'compare' | 'save' | 'restore' | 'confirmRestore' | 'cancelRestore' | 'backup' | 'restoreBackup' | 'review' | 'export' | 'loadResults' | 'matchResults' | 'selectResults' | 'applyResults' | 'retry' | 'noop' };
+    | { type: 'loadPayroll' | 'addSelected' | 'compare' | 'save' | 'restore' | 'confirmRestore' | 'cancelRestore' | 'backup' | 'restoreBackup' | 'review' | 'export' | 'loadResults' | 'matchResults' | 'selectResults' | 'applyResults' | 'retry' | 'noop' };
 
 const copyRows = (rows: DemoRow[]) => rows.map(row => ({ ...row }));
 const snapshot = (state: DemoState): Snapshot => ({ title: state.title, rows: copyRows(state.rows) });
@@ -108,15 +111,21 @@ export function reduceDemo(previous: DemoState, action: DemoAction): DemoState {
         case 'remove': return { ...updateRows(state, state.rows.filter(row => row.id !== action.id)), rowSelection: state.rowSelection.filter(id => id !== action.id), notice: '목록에서 제외했습니다. 원본 자료는 유지됩니다.' };
         case 'editAmount': return updateRows(state, state.rows.map(row => row.id === action.id ? { ...row, amount: action.value } : row));
         case 'editReason': return { ...state, rows: state.rows.map(row => row.id === action.id ? { ...row, adjustmentReason: action.value } : row) };
+        case 'switchWorker': {
+            const primary = { bankCode: '004', bankName: '국민은행', accountNumber: '000000000008', accountHolder: '연습 대표' };
+            return updateRows(state, state.rows.map(row => row.id === action.id
+                ? switchWorkerAccount(row, row.payrollPersonalAccount ?? toTransferBankAccount(row), action.primary ? primary : undefined)
+                : row));
+        }
         case 'correctAccount': {
-            const next = updateRows(state, state.rows.map(row => row.id === action.id ? { ...row, bankCode: '004', bankName: '국민은행', accountNumber: '000000000009' } : row));
+            const next = updateRows(state, state.rows.map(row => row.id === action.id ? { ...row, payrollPersonalAccount: row.payrollPersonalAccount ?? toTransferBankAccount(row), usesPrimaryAccount: false, bankCode: '004', bankName: '국민은행', accountNumber: '000000000009' } : row));
             return { ...next, notice: '연습용 대체 계좌로 변경했습니다. 등록 계좌 원본은 바뀌지 않습니다.', facts: mark(next, 'accountCorrected') };
         }
         case 'detail': return { ...state, detailId: state.detailId === action.id ? '' : action.id, facts: mark(state, `detail:${action.id.split('-')[0]}`) };
         case 'applyMemo': {
             if (!state.rowSelection.length) return { ...state, error: '메모를 적용할 송금 건을 먼저 선택하세요.' };
-            const next = updateRows(state, state.rows.map(row => state.rowSelection.includes(row.id) ? { ...row, receiverDisplay: state.receiver, senderMemo: applyMemoRule(state.memoRule, row.name) } : row));
-            return { ...next, facts: mark(next, 'memoApplied'), notice: `선택 ${state.rowSelection.length}건에만 통장 표시와 메모를 적용했습니다.` };
+            const next = updateRows(state, state.rows.map(row => state.rowSelection.includes(row.id) ? { ...row, receiverDisplay: action.memoOnly ? row.receiverDisplay : state.receiver, senderMemo: applyMemoRule(state.memoRule, row.name) } : row));
+            return { ...next, facts: mark(next, 'memoApplied'), notice: `선택 ${state.rowSelection.length}건에만 ${action.memoOnly ? '보내는 통장 메모만' : '통장 표시와 메모를'} 적용했습니다.` };
         }
         case 'compare': return { ...state, compared: true, notice: '원본과 비교했습니다. 차이만 표시하며 현재 송금액을 자동 변경하지 않습니다.' };
         case 'save': return { ...state, saved: snapshot(state), facts: mark(state, 'saved'), notice: '연습용 목록을 기억했습니다. 실제 브라우저 저장소에는 기록하지 않습니다.' };
@@ -164,6 +173,8 @@ export const DEMO_SCRIPTS: DemoStep[][] = [
     [
         step('0원인 행은 오류가 표시됩니다. 퇴사자도 이미 담겼다면 목록에 남습니다.', 'amount-payroll-b', { type: 'noop' }),
         step('이번에 지급하지 않을 퇴사자를 목록에서 제외합니다.', 'remove-payroll-b', { type: 'remove', id: 'payroll-b' }),
+        step('급여와 등록 계좌에서 담은 작업자는 사장님 통장으로 바꿀 수 있습니다.', 'primary-payroll-a', { type: 'switchWorker', id: 'payroll-a', primary: true }),
+        step('개인 통장을 누르면 작업자의 원래 계좌로 돌아갑니다.', 'personal-payroll-a', { type: 'switchWorker', id: 'payroll-a', primary: false }),
         step('실제 지급할 금액을 90,000원으로 조정합니다.', 'amount-payroll-a', { type: 'editAmount', id: 'payroll-a', value: 90000 }),
         step('원본과 다른 금액에는 사유를 남깁니다.', 'reason-payroll-a', { type: 'editReason', id: 'payroll-a', value: '10,000원 선지급분 제외' }),
         step('원본과 비교하면 100,000원과 현재 90,000원의 차이를 볼 수 있습니다.', 'compare', { type: 'compare' }),
@@ -171,7 +182,7 @@ export const DEMO_SCRIPTS: DemoStep[][] = [
     [
         step('일괄 메모는 적용할 행을 먼저 선택합니다.', 'select-payroll-a', { type: 'rowSelect', id: 'payroll-a' }),
         step('받는 사람에게 보일 D열 문구를 입력합니다.', 'receiver', { type: 'receiver', value: '연습 회사 급여' }),
-        step('내 통장의 E열에는 이름과 지급 목적을 넣습니다.', 'memo-rule', { type: 'memoRule', value: '{이름} 10월급여' }),
+        step('보내는 통장 메모에 이름과 월을 넣습니다. 메모만 적용하면 D열은 유지됩니다.', 'memo-rule', { type: 'memoRule', value: '{이름} 10월' }),
         step('선택한 A만 바뀌고 선택하지 않은 B의 문구는 유지됩니다.', 'apply-memo', { type: 'applyMemo' }),
         step('선택은 1건이어도 엑셀에는 목록 전체 2건이 들어갑니다.', 'stage-preview', { type: 'stage', value: 'preview' }),
     ],
@@ -213,7 +224,7 @@ export const demoGoals = (chapter: number, state: DemoState): Array<{ label: str
         [['팀 또는 이름으로 검색하기', state.team !== 'all' || !!state.query], ['대상을 목록에 담기', has('added')], ['1원 이상 금액 입력하기', state.rows.length > 0 && !demoErrors(state).length]],
         [['급여 불러오고 상세 열기', has('detail:payroll')], ['외부지원비 담고 상세 열기', has('detail:support')], ['월세 담고 상세 열기', has('detail:rent')]],
         [['0원 오류 해결 또는 지급 대상 제외', !demoErrors(state).length], ['변경한 금액에 사유 남기기', state.rows.some(row => !!row.adjustmentReason)], ['원본과 비교하기', state.compared]],
-        [['적용할 행 선택하기', state.rowSelection.length > 0], ['이름을 넣은 메모 적용하기', has('memoApplied') && state.rows.some(row => row.senderMemo.includes('10월급여'))], ['미리보기에서 전체 출력 범위 확인', state.stage === 'preview']],
+        [['적용할 행 선택하기', state.rowSelection.length > 0], ['이름을 넣은 메모 적용하기', has('memoApplied') && state.rows.some(row => row.senderMemo.includes(row.name) && row.senderMemo !== row.name)], ['미리보기에서 전체 출력 범위 확인', state.stage === 'preview']],
         [['목록 저장하기', has('saved')], ['수정 후 저장본 다시 불러오기', has('restored')], ['현재 목록 백업하기', has('backedUp')]],
         [['검토 후 파일 생성하기', has('exported')], ['수정하면 검토가 풀리는지 확인', has('reviewInvalidated')], ['다시 검토하고 새 파일 생성하기', state.history.length >= 2]],
         [['은행 결과 확인 후 반영하기', has('resultsApplied')], ['실패한 건만 새 목록 만들기', has('retried')], ['실패 사유에 맞게 계좌 변경', has('accountCorrected')]],
