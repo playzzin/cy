@@ -4,8 +4,6 @@ import {
     getDoc,
     getDocs,
     setDoc,
-    updateDoc,
-    deleteDoc,
     query,
     where,
     orderBy,
@@ -13,7 +11,6 @@ import {
     serverTimestamp,
     writeBatch,
     getCountFromServer,
-    runTransaction,
 } from 'firebase/firestore';
 import { format } from 'date-fns';
 import { db } from '../config/firebase';
@@ -25,7 +22,6 @@ import {
     DailyReportWorkerInputZod,
 } from '../types/zod/dailyReportSchema';
 import { createConverter } from '../utils/firestoreConverter';
-import { toast } from '../utils/swal';
 
 const COLLECTION_NAME = 'daily_reports';
 const reportConverter = createConverter(DailyReportSchema);
@@ -43,6 +39,7 @@ const normalizeWorker = (worker: Partial<DailyReportWorkerInputZod>): DailyRepor
     salaryModel: worker.salaryModel,
     siteType: worker.siteType,
     paymentType: worker.paymentType,
+    workerTeamId: worker.workerTeamId,
     workerTeamName: worker.workerTeamName,
 });
 
@@ -66,22 +63,6 @@ const normalizeReport = (
 }) as DailyReportZod;
 
 export const dailyReportFirestoreService = {
-    async transactReport<T>(
-        id: string,
-        mutate: (report: DailyReportZod) => Promise<{ data: Partial<DailyReportInputZod> | null; result: T }>,
-    ): Promise<T> {
-        const ref = doc(db, COLLECTION_NAME, id).withConverter(reportConverter);
-        const result = await runTransaction(db, async transaction => {
-            const snapshot = await transaction.get(ref);
-            if (!snapshot.exists()) throw new Error('Report not found');
-            const mutation = await mutate(normalizeReport(snapshot.data() as DailyReportInputZod));
-            if (mutation.data === null) transaction.delete(ref);
-            else transaction.set(ref, mutation.data as DailyReportInputZod, { merge: true });
-            return mutation.result;
-        });
-        return result;
-    },
-
     getCollection() {
         return collection(db, COLLECTION_NAME).withConverter(reportConverter);
     },
@@ -158,38 +139,23 @@ export const dailyReportFirestoreService = {
         return docRef.id;
     },
 
-    async updateReport(id: string, data: Partial<DailyReportInputZod>): Promise<void> {
-        const docRef = doc(db, COLLECTION_NAME, id).withConverter(reportConverter);
-        await updateDoc(docRef, {
-            ...data,
-            updatedAt: serverTimestamp(),
-        });
-        toast.updated('report');
+    // Keep these low-level callers on the same versioned server path as the list.
+    async updateReport(id: string, data: Partial<DailyReportInputZod>, original?: DailyReportZod): Promise<void> {
+        const { dailyReportService } = await import('./dailyReportService');
+        await dailyReportService.updateReport(id, data as Partial<DailyReportZod>, original);
     },
 
     async updateReportsBatch(reports: Array<{ id: string; data: Partial<DailyReportInputZod> }>): Promise<void> {
-        const validReports = reports.filter(report => report.id);
-        const chunkSize = 450;
-
-        for (let index = 0; index < validReports.length; index += chunkSize) {
-            const batch = writeBatch(db);
-            validReports.slice(index, index + chunkSize).forEach(({ id, data }) => {
-                const docRef = doc(db, COLLECTION_NAME, id).withConverter(reportConverter);
-                batch.update(docRef, {
-                    ...data,
-                    updatedAt: serverTimestamp(),
-                } as any);
-            });
-            await batch.commit();
-        }
-
-        if (validReports.length > 0) {
-            toast.updated('report');
-        }
+        const { dailyReportService } = await import('./dailyReportService');
+        await dailyReportService.applyReportEdits({
+            source: 'dailyReportBulkUpdate',
+            reportUpdates: reports.map(({ id, data }) => ({ reportId: id, updates: data as Partial<DailyReportZod> })),
+        });
     },
 
     async deleteReport(id: string): Promise<void> {
-        await deleteDoc(doc(db, COLLECTION_NAME, id));
+        const { dailyReportService } = await import('./dailyReportService');
+        await dailyReportService.deleteReport(id);
     },
 
     async saveReportsBatch(reports: Array<Omit<DailyReportInputZod, 'id' | 'createdAt' | 'updatedAt'>>): Promise<string[]> {
@@ -280,8 +246,7 @@ export const dailyReportFirestoreService = {
                 workers: updatedWorkers,
                 totalManDay,
                 totalAmount,
-                updatedAt: serverTimestamp() as any
-            });
+            }, { ...existingData, id: reportDoc.id });
             return;
         }
 

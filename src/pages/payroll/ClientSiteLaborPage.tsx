@@ -1504,6 +1504,7 @@ const ClientSiteLaborPage: React.FC = () => {
             const canLoadInternalMasters = companyAccessScope.mode === 'all';
             const [workerRows, workers, supportRates] = await Promise.all([
                 dailyReportService.getWorkerRows({
+                    includeOriginal: canLoadInternalMasters,
                     startDate,
                     endDate,
                     companyIds: companyAccessScope.mode === 'construction-company'
@@ -2012,7 +2013,7 @@ const ClientSiteLaborPage: React.FC = () => {
                     unitPrice,
                     status: editDraft.workStatus,
                 },
-                row.entry.workerIndex
+                row.entry.workerIndex, {}, row.entry.originalReport
             );
 
             const hasAdjustment = allowance > 0 || deduction > 0 || editDraft.processStatus !== 'draft' || Boolean(memo);
@@ -2065,7 +2066,9 @@ const ClientSiteLaborPage: React.FC = () => {
         setDeletingRowKey(row.key);
         setAdjustmentError('');
         try {
-            await dailyReportService.removeWorkerFromReport(row.entry.reportId, row.entry.workerId, row.entry.workerIndex);
+            await dailyReportService.removeWorkerFromReport(
+                row.entry.reportId, row.entry.workerId, row.entry.workerIndex, row.entry.originalReport
+            );
             if (row.adjustment) {
                 await clientSiteLaborAdjustmentService.deleteAdjustment(row.key);
                 setAdjustments((prev) => {

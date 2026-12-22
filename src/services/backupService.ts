@@ -1,6 +1,8 @@
 import { db } from '../config/firebase';
 import { collection, writeBatch, getDocs, limit, query } from 'firebase/firestore';
 import * as DC from './firestoreCrudCompat';
+import { dailyReportService } from './dailyReportService';
+import { deleteDailyReportBatches } from './deleteDailyReportBatches';
 import * as ExcelJS from 'exceljs';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
@@ -25,6 +27,8 @@ interface CollectionHandler {
     createFn?: (ctx: any, vars: any) => Promise<any>;
     updateFn?: (ctx: any, vars: any) => Promise<any>;
     deleteFn?: (ctx: any, vars: any) => Promise<any>;
+    restoreFn?: (item: Record<string, unknown>) => Promise<void>;
+    resetFn?: () => Promise<number>;
     useFirestoreFallback: boolean; // For List/Delete if SDK is missing/incomplete
 }
 
@@ -38,7 +42,15 @@ const HANDLERS: Record<string, CollectionHandler> = {
     'workers': { dataKey: 'workers', listFn: DC.listAllWorkers, listAllFn: (dcInstance: any, vars: any) => DC.listAllWorkers(dcInstance, vars), createFn: DC.createWorker, updateFn: DC.updateWorker, deleteFn: DC.deleteWorker, useFirestoreFallback: false },
     'sites': { dataKey: 'sites', listFn: DC.listAllSites, listAllFn: (dcInstance: any, vars: any) => DC.listAllSites(dcInstance, vars), createFn: DC.createSite, updateFn: DC.updateSite, deleteFn: DC.deleteSite, useFirestoreFallback: false },
     'positions': { dataKey: 'positions', listFn: DC.listAllPositions, listAllFn: (dcInstance: any, vars: any) => DC.listAllPositions(dcInstance, vars), createFn: DC.createPosition, updateFn: undefined, deleteFn: DC.deletePosition, useFirestoreFallback: false },
-    'daily_reports': { dataKey: 'dailyReports', listFn: DC.listAllDailyReports, listAllFn: (dcInstance: any, vars: any) => DC.listAllDailyReports(dcInstance, vars), createFn: DC.createDailyReport, deleteFn: DC.deleteDailyReport, useFirestoreFallback: false },
+    'daily_reports': {
+        dataKey: 'dailyReports',
+        // Compat slices in memory at 1,000 by default. Back up every row that reset can delete.
+        listFn: context => DC.listAllDailyReports(context, { limit: Number.MAX_SAFE_INTEGER, offset: 0 }),
+        listAllFn: DC.listAllDailyReports,
+        restoreFn: restoreDailyReport,
+        resetFn: async () => deleteDailyReportBatches(await dailyReportService.getAllReports()),
+        useFirestoreFallback: false,
+    },
     'daily_report_workers': { dataKey: 'dailyReportWorkers', listFn: undefined, listAllFn: undefined, createFn: DC.createDailyReportWorker, updateFn: DC.updateDailyReportWorker, deleteFn: DC.deleteDailyReportWorker, useFirestoreFallback: true },
     'app_users': { dataKey: 'appUsers', listFn: DC.listAllAppUsers, listAllFn: (dcInstance: any, vars: any) => DC.listAllAppUsers(dcInstance, vars), useFirestoreFallback: true },
     'menu_configs': { dataKey: 'menuConfigs', listFn: undefined, listAllFn: undefined, useFirestoreFallback: true },
@@ -388,6 +400,7 @@ export const exportCollectionToExcel = async (collectionId: string, data?: any[]
 
 export const resetCollection = async (collectionId: string): Promise<number> => {
     const handler = HANDLERS[collectionId];
+    if (handler?.resetFn) return handler.resetFn();
     let deletedCount = 0;
 
     // Strategy 1: handler delete
@@ -430,6 +443,32 @@ export const resetCollection = async (collectionId: string): Promise<number> => 
     return deletedCount;
 };
 
+async function restoreDailyReport(item: Record<string, unknown>): Promise<void> {
+    const { id, createdAt, updatedAt, ...updates } = item;
+    const reportId = typeof id === 'string' ? id.trim() : undefined;
+    if (id != null && (!reportId || reportId.includes('/') || reportId === '.' || reportId === '..')) {
+        throw new Error('복구할 일보 ID를 확인해 주세요.');
+    }
+
+    // The Excel export stores nested arrays as JSON. Missing columns are partial updates.
+    if (updates.workers !== undefined) {
+        const rows = typeof updates.workers === 'string' ? JSON.parse(updates.workers) : updates.workers;
+        if (!Array.isArray(rows) || rows.some(row => !isRecord(row) || Array.isArray(row))) {
+            throw new Error('복구할 일보의 작업자 목록을 확인해 주세요.');
+        }
+        updates.workers = rows;
+    }
+
+    if (reportId) {
+        const original = await dailyReportService.getReport(reportId);
+        if (original) {
+            await dailyReportService.updateReport(reportId, updates, original);
+            return;
+        }
+    }
+    await DC.createDailyReport(compatContext, { ...updates, id: reportId, createdAt, updatedAt });
+}
+
 export const restoreBatchData = async (
     collectionId: string,
     data: any[],
@@ -438,7 +477,9 @@ export const restoreBatchData = async (
     const handler = HANDLERS[collectionId];
     const result: BackupResult = { total: data.length, success: 0, failed: 0, errors: [] };
 
-    if (!handler || !handler.createFn) {
+    const create = handler?.createFn;
+    const restore = handler?.restoreFn ?? (create && ((item: Record<string, unknown>) => upsertHelper(item, create, handler.updateFn)));
+    if (!restore) {
         result.errors.push({ error: `No create handler configured for ${collectionId}` });
         result.failed = data.length;
         return result;
@@ -451,7 +492,7 @@ export const restoreBatchData = async (
         const variables = mapRowToVariables(row);
 
         try {
-            await upsertHelper(variables, handler.createFn, handler.updateFn);
+            await restore(variables);
             result.success++;
         } catch (error: any) {
             console.error(`Restore failed for ${collectionId} item:`, variables.id, error);
@@ -500,10 +541,10 @@ const upsertHelper = async (
 export const getCollectionCapabilities = (collectionId: string) => {
     const handler = HANDLERS[collectionId];
     return {
-        canRestore: !!handler && !!handler.createFn,
-        canUpsert: !!handler && !!handler.createFn && !!handler.updateFn,
-        canReset: !!handler && !!handler.deleteFn,
-        canResetViaFirestore: true
+        canRestore: !!(handler?.restoreFn || handler?.createFn),
+        canUpsert: !!(handler?.restoreFn || (handler?.createFn && handler?.updateFn)),
+        canReset: !!(handler?.resetFn || handler?.deleteFn),
+        canResetViaFirestore: !handler?.resetFn
     };
 };
 

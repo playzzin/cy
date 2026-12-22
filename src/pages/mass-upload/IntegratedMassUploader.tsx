@@ -2026,7 +2026,7 @@ const IntegratedMassUploader: React.FC = () => {
                                 workers: nextWorkers,
                                 totalManDay: nextWorkers.reduce((sum, w) => sum + (typeof w.manDay === 'number' ? w.manDay : 0), 0),
                                 totalAmount: nextWorkers.reduce((sum, w) => sum + ((w.manDay || 0) * (w.unitPrice || 0)), 0)
-                            });
+                            }, existingReport);
                             ok++;
                         }
                     } catch (e) {

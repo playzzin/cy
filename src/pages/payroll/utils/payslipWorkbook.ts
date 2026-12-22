@@ -72,13 +72,13 @@ const makeRightPanelRows = (data: PaymentData): RightPanelRow[] => {
             ? deductionLines.map<RightPanelRow>((line) => ({
                 kind: 'deduction',
                 label: line.label,
-                amount: -Math.abs(Number(line.amount || 0)),
+                amount: -Number(line.amount || 0),
             }))
             : [{ kind: 'deduction-empty' as const, label: '공제 내역이 없습니다.' }]),
         {
             kind: 'deduction-total',
             label: '공제 합계',
-            amount: -Math.abs(deductionTotal),
+            amount: -deductionTotal,
         },
         {
             kind: 'tax-section',
@@ -88,7 +88,7 @@ const makeRightPanelRows = (data: PaymentData): RightPanelRow[] => {
             ? taxLines.map<RightPanelRow>((line) => ({
                 kind: 'tax',
                 label: line.label,
-                amount: -Math.abs(Number(line.amount || 0)),
+                amount: -Number(line.amount || 0),
             }))
             : [{ kind: 'tax-empty' as const, label: '세금 내역이 없습니다.' }]),
         { kind: 'tax-summary', label: '세전 금액', amount: Number(data.grossAmount || 0) },
@@ -258,15 +258,15 @@ export const buildPayslipWorkbook = (
     }
 
     const workSummaryRow = pushRow([
-        '근무 합계', '', '', Number(totalWorkManDay.toFixed(1)), '', data.grossAmount,
-        '총 차감액', -Math.abs(Number(data.totalDeduction || 0)),
+        '근무 합계', '', '', Number(displayedManDay.toFixed(1)), '', data.grossAmount,
+        '총 차감액', -Number(data.totalDeduction || 0),
     ]);
     merge(workSummaryRow, 0, workSummaryRow, 2);
     const footerSpacerRow = pushRow([]);
     const footerLabelRow = pushRow(['총 공제금', '', '', '', '실 지급액']);
     merge(footerLabelRow, 0, footerLabelRow, 3);
     merge(footerLabelRow, 4, footerLabelRow, 7);
-    const footerValueRow = pushRow([Math.abs(Number(data.totalDeduction || 0)), '', '', '', data.totalAmount]);
+    const footerValueRow = pushRow([Number(data.totalDeduction || 0), '', '', '', data.totalAmount]);
     merge(footerValueRow, 0, footerValueRow, 3);
     merge(footerValueRow, 4, footerValueRow, 7);
     const footerNoteRow = pushRow(['공제 및 세금 합계', '', '', '', `지급전 ${Number(data.grossAmount || 0).toLocaleString('ko-KR')}원 - 차감 ${Number(data.totalDeduction || 0).toLocaleString('ko-KR')}원`]);
@@ -526,14 +526,17 @@ export const buildPayslipWorkbook = (
     ensureCell(sheet, footerValueRow, 4).z = WON_FORMAT;
 
     // 결과값은 즉시 보이고, 사용자가 세부 금액을 수정하면 Excel에서 다시 계산된다.
-    const excelDetailStart = detailStartRow + 1;
-    const excelDetailEnd = detailStartRow + detailRowCount;
-    setFormulaCell(sheet, workSummaryRow, 3, `SUM(D${excelDetailStart}:D${excelDetailEnd})`, Number(totalWorkManDay.toFixed(1)));
-    setFormulaCell(sheet, workSummaryRow, 5, `SUM(F${excelDetailStart}:F${excelDetailEnd})`, Number(data.grossAmount || 0));
+    // 상세가 없는 구형 명세서는 빈 셀의 합계가 저장된 급여를 덮어쓰지 않게 한다.
+    if (workEntries.length > 0) {
+        const excelDetailStart = detailStartRow + 1;
+        const excelDetailEnd = detailStartRow + detailRowCount;
+        setFormulaCell(sheet, workSummaryRow, 3, `SUM(D${excelDetailStart}:D${excelDetailEnd})`, Number(totalWorkManDay.toFixed(1)));
+        setFormulaCell(sheet, workSummaryRow, 5, `SUM(F${excelDetailStart}:F${excelDetailEnd})`, Number(data.grossAmount || 0));
+    }
     setFormulaCell(sheet, summaryValueRow, 0, `D${workSummaryRow + 1}`, Number(displayedManDay.toFixed(1)));
     setFormulaCell(sheet, summaryValueRow, 2, `F${workSummaryRow + 1}`, Number(data.grossAmount || 0));
     setFormulaCell(sheet, summaryValueRow, 5, `F${workSummaryRow + 1}+H${workSummaryRow + 1}`, Number(data.totalAmount || 0));
-    setFormulaCell(sheet, footerValueRow, 0, `-H${workSummaryRow + 1}`, Math.abs(Number(data.totalDeduction || 0)));
+    setFormulaCell(sheet, footerValueRow, 0, `-H${workSummaryRow + 1}`, Number(data.totalDeduction || 0));
     setFormulaCell(sheet, footerValueRow, 4, `F${workSummaryRow + 1}+H${workSummaryRow + 1}`, Number(data.totalAmount || 0));
     ensureCell(sheet, summaryValueRow, 0).z = '0.0';
     ensureCell(sheet, summaryValueRow, 2).z = WON_FORMAT;

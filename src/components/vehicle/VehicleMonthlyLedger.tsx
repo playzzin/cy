@@ -1896,6 +1896,14 @@ export const VehicleMonthlyLedger: React.FC<VehicleMonthlyLedgerProps> = ({
         }
     };
 
+    const handleFineFileRemoved = (id: string) => {
+        // Keep the next file open. Reloading the whole ledger here would unmount the dialog.
+        originalExpensesRef.current = originalExpensesRef.current.map(expense =>
+            expense.id === id && expense.fineNotice
+                ? { ...expense, fineNotice: { ...expense.fineNotice, attachmentRemoved: true } }
+                : expense);
+    };
+
     const getFineExpensesForRow = (
         row: VehicleLedgerRow,
         expenses: VehicleExpenseRecord[] = originalExpensesRef.current
@@ -1903,7 +1911,7 @@ export const VehicleMonthlyLedger: React.FC<VehicleMonthlyLedgerProps> = ({
         const start = parseYmdDate(row.segment.startDate);
         const end = parseYmdDate(row.segment.endDate);
         return expenses.filter((expense) => {
-            if (expense.status === 'CANCELLED') return false;
+            if (expense.status === 'CANCELLED' || expense.cancelledAt) return false;
             if (normalizeKey(expense.vehicleId) !== normalizeKey(row.vehicle.id)) return false;
             if (normalizeVehicleExpenseType(expense.type, expense.note, expense.id) !== 'FINE') return false;
             const date = parseYmdDate(expense.date);
@@ -1964,14 +1972,7 @@ export const VehicleMonthlyLedger: React.FC<VehicleMonthlyLedgerProps> = ({
 
             // This is a period-specific correction.  It never changes the
             // vehicle assignment or the default target used by other months.
-            await vehicleService.applyVehicleExpenseChanges({
-                operationId: `vehicle-fine-target-correction:${yearMonth}:${row.vehicle.id}`,
-                upserts: fineExpenses.map((expense) => ({
-                    ...expense,
-                    fineChargeTarget: 'DRIVER' as const,
-                    fineDriverBillingTarget: selectedTarget
-                }))
-            });
+            await vehicleService.correctFineDriver(fineExpenses, selectedTarget);
             targetStored = true;
 
             const correctedExpenses = storedExpenses.map((expense) => (
@@ -2368,7 +2369,7 @@ export const VehicleMonthlyLedger: React.FC<VehicleMonthlyLedgerProps> = ({
                                                     ${row.amounts[type] > 500000 ? 'text-red-500 font-extrabold' : ''}
                                                 `}
                                             >
-                                                {type === 'FINE' && <VehicleFinePhotos expenses={getFineExpensesForRow(row)} vehiclePlate={row.vehicle.licensePlate} removalDisabled={isDirty || saving} onRemoved={() => void loadData()} />}
+                                                {type === 'FINE' && <VehicleFinePhotos expenses={getFineExpensesForRow(row)} vehiclePlate={row.vehicle.licensePlate} removalDisabled={isDirty || saving} onRemoved={handleFineFileRemoved} />}
                                             </EditableCell>
                                         ))}
 

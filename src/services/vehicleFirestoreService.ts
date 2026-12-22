@@ -13,6 +13,7 @@ import {
     orderBy,
     serverTimestamp,
     writeBatch,
+    type DocumentReference,
     runTransaction,
     limit as firestoreLimit
 } from 'firebase/firestore';
@@ -52,6 +53,18 @@ export interface ProtectedVehicleBillingWriteParams {
 }
 
 const normalizeKey = (value: unknown): string => String(value ?? '').trim();
+
+const assertCurrentFine = (before: VehicleExpenseRecord, current?: Partial<VehicleExpenseRecord>) => {
+    // Attachment removal alone never changes the payable row or its links.
+    if (!current || current.status === 'CANCELLED' || current.cancelledAt ||
+        current.vehicleId !== before.vehicleId || current.date !== before.date ||
+        current.type !== before.type || current.amount !== before.amount ||
+        (current.fineChargeTarget || 'BILLING_TARGET') !== (before.fineChargeTarget || 'BILLING_TARGET') ||
+        current.fineDriverBillingTarget?.workerId !== before.fineDriverBillingTarget?.workerId ||
+        JSON.stringify(current.fineSourceExpenseIds) !== JSON.stringify(before.fineSourceExpenseIds)) {
+        throw new Error('과태료 내역이 변경되었습니다. 대장을 새로고침해 주세요.');
+    }
+};
 
 const toIsoTimestamp = (value: unknown): string | undefined => {
     if (!value) return undefined;
@@ -292,35 +305,73 @@ export const vehicleFirestoreService = {
         await batch.commit();
     },
 
+    // Do not copy a stale attachment, amount or cancellation flag back during a driver correction.
+    correctFineDriver: async (expenses: VehicleExpenseRecord[], target: NonNullable<VehicleExpenseRecord['fineDriverBillingTarget']>) => {
+        await runTransaction(db, async transaction => {
+            const refs = expenses.map(expense => doc(db, EXPENSE_COLLECTION, expense.id));
+            const snapshots = await Promise.all(refs.map(ref => transaction.get(ref)));
+            snapshots.forEach((snapshot, index) => assertCurrentFine(expenses[index], snapshot.data()));
+            expenses.forEach((expense, index) => transaction.update(refs[index], {
+                fineChargeTarget: 'DRIVER',
+                fineDriverBillingTarget: stripUndefinedFields({ ...target }),
+                lastOperationId: `vehicle-fine-target-correction:${expense.date.slice(0, 7)}:${expense.vehicleId}`,
+                updatedAt: serverTimestamp()
+            }));
+        });
+    },
+
     applyVehicleExpenseChanges: async (params: {
         upserts?: Array<Partial<VehicleExpenseRecord> & { id: string }>;
         cancelIds?: string[];
         operationId?: string;
+        expectedFines?: VehicleExpenseRecord[];
     }): Promise<void> => {
+        const stage = (batch: { set(ref: DocumentReference, data: Record<string, unknown>, options: { merge: true }): unknown }) => {
+            const now = serverTimestamp();
+
+            (params.upserts ?? []).forEach((expense) => {
+                if (!expense.id) return;
+                batch.set(doc(db, EXPENSE_COLLECTION, expense.id), stripUndefinedFields({
+                    ...expense,
+                    status: expense.status ?? 'ACTIVE',
+                    cancelledAt: null,
+                    lastOperationId: params.operationId,
+                    updatedAt: now
+                }), { merge: true });
+            });
+
+            (params.cancelIds ?? []).forEach((id) => {
+                if (!id) return;
+                batch.set(doc(db, EXPENSE_COLLECTION, id), stripUndefinedFields({
+                    status: 'CANCELLED',
+                    cancelledAt: now,
+                    lastOperationId: params.operationId,
+                    updatedAt: now
+                }), { merge: true });
+            });
+        };
+
+        const expected = new Map(params.expectedFines?.map(row => [row.id, row]));
+        const fineIds = new Set(expected.keys());
+        for (const row of params.upserts ?? []) if (row.type === 'FINE') fineIds.add(row.id);
+        if (fineIds.size && params.expectedFines) {
+            // Both the old and the replacement ID participate when changing drivers.
+            await runTransaction(db, async transaction => {
+                const snapshots = await Promise.all(Array.from(fineIds, id => transaction.get(doc(db, EXPENSE_COLLECTION, id))));
+                for (const snapshot of snapshots) {
+                    const before = expected.get(snapshot.id);
+                    const current = snapshot.data();
+                    if (before) assertCurrentFine(before, current);
+                    else if (current && current.status !== 'CANCELLED' && !current.cancelledAt) {
+                        throw new Error('새 과태료가 등록되었습니다. 대장을 새로고침해 주세요.');
+                    }
+                }
+                stage(transaction);
+            });
+            return;
+        }
         const batch = writeBatch(db);
-        const now = serverTimestamp();
-
-        (params.upserts ?? []).forEach((expense) => {
-            if (!expense.id) return;
-            batch.set(doc(db, EXPENSE_COLLECTION, expense.id), stripUndefinedFields({
-                ...expense,
-                status: expense.status ?? 'ACTIVE',
-                cancelledAt: null,
-                lastOperationId: params.operationId,
-                updatedAt: now
-            }), { merge: true });
-        });
-
-        (params.cancelIds ?? []).forEach((id) => {
-            if (!id) return;
-            batch.set(doc(db, EXPENSE_COLLECTION, id), stripUndefinedFields({
-                status: 'CANCELLED',
-                cancelledAt: now,
-                lastOperationId: params.operationId,
-                updatedAt: now
-            }), { merge: true });
-        });
-
+        stage(batch);
         await batch.commit();
     },
 

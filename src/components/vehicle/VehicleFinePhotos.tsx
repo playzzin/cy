@@ -8,41 +8,70 @@ import { vehicleFineImportService } from '../../services/vehicleFineImportServic
 
 const hasFineOriginal = (expense: VehicleFineNoticeDetail) => expense.originalAvailable !== false && /^[a-f0-9]{64}$/i.test(expense.fineNotice?.sourceSha256 || '');
 
-export default function VehicleFinePhotos({ expenses, vehiclePlate, onRemoved, removalDisabled, triggerLabel = '사진 보기', gallery = false }: { expenses: VehicleExpenseRecord[]; vehiclePlate: string; triggerLabel?: string; gallery?: boolean; onRemoved?: () => void; removalDisabled?: boolean }) {
+type PhotoProps = {
+    expenses: VehicleExpenseRecord[];
+    vehiclePlate: string;
+    triggerLabel?: string;
+    gallery?: boolean;
+    onRemoved?: (id: string) => void;
+    removalDisabled?: boolean;
+};
+const isAggregate = (expense: VehicleExpenseRecord) => !expense.fineNotice &&
+    (expense.id.startsWith('vehicle-ledger__') || !!expense.fineSourceExpenseIds?.length);
+type Details = Awaited<ReturnType<typeof vehicleFineImportService.getDetails>>;
+
+export default function VehicleFinePhotos(props: PhotoProps) {
+    const expenses = props.expenses.filter(expense => expense.status !== 'CANCELLED' && !expense.cancelledAt);
+    if (!expenses.length) return null;
+    // A correction or a new monthly save can replace links without changing the ledger ID.
+    const key = JSON.stringify(expenses.map(row => [row.id, row.vehicleId, row.date, row.fineSourceExpenseIds,
+        row.fineChargeTarget, row.lastOperationId, row.fineNotice?.sourceSha256]));
+    return <PhotoList key={key} {...props} expenses={expenses} />;
+}
+
+function PhotoList({ expenses, vehiclePlate, onRemoved, removalDisabled, triggerLabel = '사진 보기', gallery = false }: PhotoProps) {
     const [removedIds, setRemovedIds] = useState<string[]>([]);
-    const aggregateKey = JSON.stringify(expenses.filter(expense => !expense.fineNotice &&
-        (expense.id.startsWith('vehicle-ledger__') || expense.fineSourceExpenseIds?.length)).map(expense => expense.id));
-    const aggregateIds = useMemo<string[]>(() => JSON.parse(aggregateKey), [aggregateKey]);
-    const [details, setDetails] = useState<{ key: string; items: Array<{ expenseId: string; notices: VehicleFineNoticeDetail[] }> } | null>(null);
+    const [aggregateIds] = useState(() => Array.from(new Set(expenses.filter(isAggregate).map(row => row.id))));
+    const [details, setDetails] = useState<Details | null>(null);
     const [detailsError, setDetailsError] = useState('');
     const [detailsRetry, setDetailsRetry] = useState(0);
     useEffect(() => {
-        setDetails(null); setDetailsError('');
         if (!aggregateIds.length) return;
         let disposed = false;
+        setDetailsError('');
         void vehicleFineImportService.getDetails(aggregateIds).then(items => {
-            if (!disposed) setDetails({ key: aggregateKey, items });
+            if (!disposed) setDetails(items);
         }).catch(() => { if (!disposed) setDetailsError('고지서 상세내역을 불러오지 못했습니다.'); });
         return () => { disposed = true; };
-    }, [aggregateKey, aggregateIds, detailsRetry]);
-    const resolvedDetails = details?.key === aggregateKey ? details.items : [];
-    const displayExpenses: VehicleFineNoticeDetail[] = expenses.flatMap(expense => {
-        const notices = resolvedDetails.find(item => item.expenseId === expense.id)?.notices;
-        return notices?.length ? notices : [expense];
-    });
-    const visibleExpenses = displayExpenses.filter(expense => !expense.fineNotice?.attachmentRemoved && !removedIds.includes(expense.id));
+    }, [aggregateIds, detailsRetry]);
+    const loadingDetails = aggregateIds.length > 0 && !details && !detailsError;
+    const visibleExpenses = useMemo(() => {
+        const rows = new Map<string, VehicleFineNoticeDetail>();
+        for (const expense of expenses) {
+            const item = details?.find(entry => entry.expenseId === expense.id);
+            // The aggregate is an accounting row, never the original attachment.
+            const notices: VehicleFineNoticeDetail[] = item ? item.notices : isAggregate(expense) ? [] : [expense];
+            for (const notice of notices) {
+                if (notice.fineNotice?.attachmentRemoved || removedIds.includes(notice.id)) continue;
+                if (item && (!notice.fineNotice || notice.vehicleId !== expense.vehicleId ||
+                    (notice.attachmentExpenseId || notice.id) !== expense.id)) continue;
+                if (!rows.has(notice.id)) rows.set(notice.id, notice);
+            }
+        }
+        return Array.from(rows.values());
+    }, [expenses, details, removedIds]);
     const [confirmation, setConfirmation] = useState<VehicleFineNoticeDetail | null>(null);
     const [removing, setRemoving] = useState(false);
     const [removeError, setRemoveError] = useState('');
     const removingRef = useRef(false);
-    const originalExpenses = gallery ? visibleExpenses.filter(hasFineOriginal) : visibleExpenses;
+    const originalExpenses = visibleExpenses.filter(hasFineOriginal);
     const [open, setOpen] = useState(false);
     const [selectedId, setSelectedId] = useState('');
     const [loaded, setLoaded] = useState<{ id: string; url: string; mimeType: string; fileName: string } | null>(null);
     const [error, setError] = useState('');
     const [retry, setRetry] = useState(0);
     const returnFocus = useRef<HTMLElement | null>(null);
-    const selected = originalExpenses.find(expense => expense.id === selectedId) ?? originalExpenses[0] ?? visibleExpenses[0];
+    const selected = originalExpenses.find(expense => expense.id === selectedId) ?? originalExpenses[0];
     const activeId = selected?.id;
     const attachmentExpenseId = selected?.attachmentExpenseId;
     const activeIndex = originalExpenses.findIndex(expense => expense.id === activeId);
@@ -59,29 +88,40 @@ export default function VehicleFinePhotos({ expenses, vehiclePlate, onRemoved, r
             const bytes = Uint8Array.from(atob(file.base64), char => char.charCodeAt(0));
             objectUrl = URL.createObjectURL(new Blob([bytes], { type: file.mimeType }));
             setLoaded({ id: activeId, url: objectUrl, mimeType: file.mimeType, fileName: file.fileName });
-        }).catch(reason => {
-            if (!disposed) setError(reason instanceof Error ? reason.message : '사진을 불러오지 못했습니다. 다시 열어 주세요.');
+        }).catch(async reason => {
+            if (disposed) return;
+            setError(reason instanceof Error ? reason.message : '사진을 불러오지 못했습니다. 다시 열어 주세요.');
+            if (reason?.code !== 'functions/not-found') return;
+            // A different window may have removed the file since the list loaded.
+            const anchor = attachmentExpenseId || activeId;
+            const [fresh] = await vehicleFineImportService.getDetails([anchor]).catch(() => []);
+            if (disposed || fresh?.expenseId !== anchor) return;
+            setConfirmation(null);
+            setDetails(items => [...(items || []).filter(item => item.expenseId !== anchor), fresh]);
         });
         return () => { disposed = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
     }, [open, activeId, attachmentExpenseId, retry]);
     const remove = async () => {
-        if (!confirmation || removingRef.current || removalDisabled) return;
+        if (!confirmation || removingRef.current || removalDisabled || !selected ||
+            confirmation.id !== selected.id || confirmation.attachmentExpenseId !== selected.attachmentExpenseId ||
+            confirmation.fineNotice?.sourceSha256 !== selected.fineNotice?.sourceSha256) return;
         const { id, attachmentExpenseId: anchorId } = confirmation;
         removingRef.current = true; setRemoving(true); setRemoveError('');
         try {
-            await vehicleFineImportService.removeAttachment(id, anchorId);
+            await vehicleFineImportService.removeAttachment(id, anchorId, confirmation.fineNotice?.sourceSha256);
             setRemovedIds(ids => [...ids, id]);
             const next = originalExpenses.find(expense => expense.id !== id);
             setSelectedId(next?.id || ''); setConfirmation(null);
             if (!next) setOpen(false);
-            onRemoved?.();
+            onRemoved?.(id);
         } catch (cause) { setRemoveError(cause instanceof Error ? cause.message : '파일 삭제에 실패했습니다.'); }
         finally { removingRef.current = false; setRemoving(false); }
     };
-    if (!visibleExpenses.length) return null;
-    return <Dialog.Root open={open} onOpenChange={value => { if (removingRef.current) return; setOpen(value); setConfirmation(null); if (value) setSelectedId(originalExpenses[0]?.id || ''); }}>
-        {!gallery && <Dialog.Trigger asChild><button type="button" className="fine-original-trigger" disabled={!originalExpenses.length} aria-label={originalExpenses.length ? `${vehiclePlate} 과태료 ${triggerLabel}` : `${vehiclePlate} 등록된 고지서 없음`}><FileText size={17} />{originalExpenses.length ? `${triggerLabel} · ${originalExpenses.length}건` : '등록된 고지서 없음'}</button></Dialog.Trigger>}
-        {aggregateIds.length > 0 && !details && !detailsError && <p role="status">고지서 상세내역을 불러오는 중…</p>}
+    return <Dialog.Root open={open && !!selected} onOpenChange={value => { if (removingRef.current) return; setOpen(value); setConfirmation(null); if (value) setSelectedId(originalExpenses[0]?.id || ''); }}>
+        {!gallery && !!originalExpenses.length && <Dialog.Trigger asChild><button type="button" className="fine-original-trigger" aria-label={`${vehiclePlate} 과태료 ${triggerLabel}`}><FileText size={17} />{triggerLabel} · {originalExpenses.length}건</button></Dialog.Trigger>}
+        {!loadingDetails && !detailsError && !originalExpenses.length && (!gallery || !visibleExpenses.length) &&
+            <span className="text-xs text-slate-500">{visibleExpenses.some(row => row.fineNotice) ? '원본 파일 없음 · 상세정보 보존' : '등록된 고지서 없음'}</span>}
+        {loadingDetails && <p role="status">고지서 상세내역을 불러오는 중…</p>}
         {detailsError && <p role="alert">{detailsError} <button type="button" onClick={() => setDetailsRetry(value => value + 1)}>다시 시도</button></p>}
         {gallery && <div className="fine-photo-gallery" aria-label={`${vehiclePlate} 과태료 사진 목록`}>
             {visibleExpenses.map(expense => <button key={expense.id} type="button" className="fine-photo-card" disabled={!hasFineOriginal(expense)}
@@ -95,7 +135,7 @@ export default function VehicleFinePhotos({ expenses, vehiclePlate, onRemoved, r
                 {expense.fineNotice?.dueDate && <span className="fine-photo-card__meta fine-photo-card__due">납부기한 {expense.fineNotice.dueDate}</span>}
             </button>)}
         </div>}
-        <Dialog.Portal>
+        {selected && <Dialog.Portal>
             <Dialog.Overlay className="original-files-overlay" />
             <Dialog.Content className="original-files-dialog" onCloseAutoFocus={event => {
                 if (returnFocus.current?.isConnected) { event.preventDefault(); returnFocus.current.focus(); returnFocus.current = null; }
@@ -136,6 +176,6 @@ export default function VehicleFinePhotos({ expenses, vehiclePlate, onRemoved, r
                         kind={preview.mimeType === 'application/pdf' ? 'pdf' : preview.mimeType.startsWith('image/') ? 'image' : 'file'}
                         imageAlt="과태료 고지서 원본" pdfTitle="과태료 PDF 원본" downloadable />}
             </Dialog.Content>
-        </Dialog.Portal>
+        </Dialog.Portal>}
     </Dialog.Root>;
 }
