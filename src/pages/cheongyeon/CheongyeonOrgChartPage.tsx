@@ -11,6 +11,8 @@ import { ArrowUp, Building2, ChevronDown, MapPinned, Network, Orbit, Route, User
 import { OrganizationFlow, useFlowView } from './flow/useFlowView';
 import './OrganizationDashboard.css';
 
+const LeaderView = React.lazy(() => import('./leaders/LeaderView'));
+
 const scrollToSection = (id: string) => {
     const section = document.getElementById(id);
     section?.focus({ preventScroll: true });
@@ -30,7 +32,7 @@ const number = (value: number) => value.toLocaleString('ko-KR');
 const Avatar: React.FC<{ worker: Worker }> = ({ worker }) => {
     const [failed, setFailed] = useState(false);
     useEffect(() => setFailed(false), [worker.profileImageUrl]);
-    return worker.profileImageUrl && !failed
+    return worker.profileImageUrl && !/id_cards/i.test(worker.profileImageUrl) && !failed
         ? <img className="cy-org-avatar" src={worker.profileImageUrl} alt="" loading="lazy" onError={() => setFailed(true)} />
         : <span className="cy-org-avatar" aria-hidden="true">{worker.name.slice(0, 1)}</span>;
 };
@@ -42,7 +44,7 @@ const CheongyeonOrgChartPage: React.FC = () => {
     const [query, setQuery] = useState('');
     const [status, setStatus] = useState('all');
     const [attention, setAttention] = useState(false);
-    const [view, setView] = useState<'orbit' | 'chart' | 'list'>('orbit');
+    const [view, setView] = useState<'orbit' | 'leaders' | 'chart' | 'list'>('orbit');
     const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [detailTab, setDetailTab] = useState<'people' | 'sites'>('people');
@@ -212,6 +214,7 @@ const CheongyeonOrgChartPage: React.FC = () => {
                 <div className="cy-org-workspace-heading org-section-heading"><h2 id="org-chart-title" tabIndex={-1}><Users />팀 구성</h2>
                     <div className="cy-org-view-switch" role="group" aria-label="조직도 보기 방식">
                         <button aria-pressed={view === 'orbit'} onClick={() => setView('orbit')}><Orbit size={15} />오르빗</button>
+                        <button aria-pressed={view === 'leaders'} onClick={() => setView('leaders')}><FontAwesomeIcon icon={faUserTie} /> 팀장</button>
                         <button aria-pressed={view === 'chart'} onClick={() => setView('chart')}><FontAwesomeIcon icon={faSitemap} /> 계층도</button>
                         <button aria-pressed={view === 'list'} onClick={() => setView('list')}><FontAwesomeIcon icon={faList} /> 목록</button>
                     </div>
@@ -235,15 +238,19 @@ const CheongyeonOrgChartPage: React.FC = () => {
                     </>}</div>
                 </div>
                 <div className={'cy-org-explorer ' + (selected ? 'has-details' : '')}>
-                    <div className={'cy-org-map' + (view === 'orbit' && filtered.matched.length ? ' is-orbit' : '')}>
+                    <div className={'cy-org-map' + ((view === 'orbit' || view === 'leaders') && filtered.matched.length ? ' is-orbit' : '')}>
                         {!filtered.matched.length ? <div className="cy-org-empty"><FontAwesomeIcon icon={faSitemap} /><h3>{teams.length ? '조건에 맞는 팀이 없습니다' : '아직 연결된 팀이 없습니다'}</h3>
                             <p>{teams.length ? '다른 검색어나 팀 상태로 다시 찾아보세요.' : '회사와 팀의 소속 관계가 등록되면 여기에 표시됩니다.'}</p>{filtering && <button className="cy-org-button" onClick={resetFilters}>필터 초기화</button>}</div>
                             : view !== 'list' ? <>
                                 {view === 'orbit' && company && <TeamOrbit key={company.id} company={company}
                                     teams={filtered.matched} focusedId={mapTeam?.id} onFocus={focusTeam}
                                     onOpen={selectTeam} siteError={Boolean(siteError)} inspecting={filtering || !!selected} />}
-                                <div className="cy-org-root" hidden={view === 'orbit'}><FontAwesomeIcon icon={faBuilding} /><div><small>{company?.type}</small><strong>{company?.name}</strong></div><span>직속 팀 {(related.get(null) || []).length}개</span></div>
-                                <ul className="cy-org-forest" hidden={view === 'orbit'} aria-label="회사별 팀 관계">{(related.get(null) || []).map(branch)}</ul>
+                                {view === 'leaders' && company && <React.Suspense fallback={<div role="status" className="cy-org-empty">팀장 정보를 불러오는 중입니다</div>}>
+                                    <LeaderView key={company.id} company={company} teamIds={filtered.matchedIds}
+                                        focusedId={mapTeam?.id} onOpen={selectTeam} />
+                                </React.Suspense>}
+                                <div className="cy-org-root" hidden={view === 'orbit' || view === 'leaders'}><FontAwesomeIcon icon={faBuilding} /><div><small>{company?.type}</small><strong>{company?.name}</strong></div><span>직속 팀 {(related.get(null) || []).length}개</span></div>
+                                <ul className="cy-org-forest" hidden={view === 'orbit' || view === 'leaders'} aria-label="회사별 팀 관계">{(related.get(null) || []).map(branch)}</ul>
                             </> : <div className="cy-org-table-scroll"><table className="cy-org-table"><caption className="cy-org-sr">검색 조건에 맞는 팀 목록</caption><thead><tr><th scope="col">팀 / 팀장</th><th scope="col">상위 팀</th><th scope="col">상태</th><th scope="col">구성원</th><th scope="col">담당 현장</th><th scope="col"><span className="cy-org-sr">정보 상태</span></th></tr></thead>
                                 <tbody>{filtered.matched.map(team => <tr key={team.id} className={selected?.id === team.id ? 'is-selected' : ''}>
                                     <th scope="row"><button onClick={event => selectTeam(team, event.currentTarget)} aria-label={team.name + ' 팀 상세 보기'}>{team.name}<small>{team.leaderLabel}</small></button></th>

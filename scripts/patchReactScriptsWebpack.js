@@ -83,11 +83,14 @@ function patchReactScriptsWebpack({ verifiedTypecheck = false, timings = false }
     configureBuildCache(config, webpackEnv);
     configureTypeChecker(config, webpackEnv === 'production' && verifiedTypecheck);
     configureReadableType(config.module?.rules);
-    // PDF.js loads this module directly in a browser worker. Babel's absolute
-    // runtime helper imports are not valid URLs in that standalone asset.
+    // The browser loads both modules directly. Babel's absolute runtime
+    // helper imports are not valid URLs in these standalone assets.
     for (const rule of config.module?.rules || []) {
       if (rule.oneOf) rule.oneOf.unshift({
-        test: /[\\/]pdfjs-dist[\\/]legacy[\\/]build[\\/]pdf\.worker(?:\.min)?\.mjs$/,
+        test: [
+          /[\\/]pdfjs-dist[\\/]legacy[\\/]build[\\/]pdf\.worker(?:\.min)?\.mjs$/,
+          /[\\/]@vladmandic[\\/]face-api[\\/]dist[\\/]face-api\.esm\.js$/,
+        ],
         type: 'asset/resource',
         generator: { filename: 'static/media/[name].[contenthash:8][ext]' },
       });
