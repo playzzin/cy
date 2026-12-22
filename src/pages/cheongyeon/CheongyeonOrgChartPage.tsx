@@ -241,7 +241,7 @@ const CheongyeonOrgChartPage: React.FC = () => {
                             : view !== 'list' ? <>
                                 {view === 'orbit' && company && <TeamOrbit key={company.id} company={company}
                                     teams={filtered.matched} focusedId={mapTeam?.id} onFocus={focusTeam}
-                                    onOpen={selectTeam} siteError={Boolean(siteError)} />}
+                                    onOpen={selectTeam} siteError={Boolean(siteError)} inspecting={filtering || !!selected} />}
                                 <div className="cy-org-root" hidden={view === 'orbit'}><FontAwesomeIcon icon={faBuilding} /><div><small>{company?.type}</small><strong>{company?.name}</strong></div><span>직속 팀 {(related.get(null) || []).length}개</span></div>
                                 <ul className="cy-org-forest" hidden={view === 'orbit'} aria-label="회사별 팀 관계">{(related.get(null) || []).map(branch)}</ul>
                             </> : <div className="cy-org-table-scroll"><table className="cy-org-table"><caption className="cy-org-sr">검색 조건에 맞는 팀 목록</caption><thead><tr><th scope="col">팀 / 팀장</th><th scope="col">상위 팀</th><th scope="col">상태</th><th scope="col">구성원</th><th scope="col">담당 현장</th><th scope="col"><span className="cy-org-sr">정보 상태</span></th></tr></thead>

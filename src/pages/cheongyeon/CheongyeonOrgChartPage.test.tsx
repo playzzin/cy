@@ -273,3 +273,71 @@ it('allows sideways swipes while leaving vertical gestures and the search filter
     expect(screen.getByRole('button', { name: '전기팀 카드 뒤집기' })).toBeVisible();
     expect(screen.getByRole('button', { name: '이전 팀' })).toBeDisabled();
 });
+
+it('previews both card sides and the next team without changing map filters, and pauses on manual selection', async () => {
+    jest.useFakeTimers('modern');
+    try {
+        render(<CheongyeonOrgChartPage />);
+        const map = await screen.findByLabelText('지도에서 볼 팀');
+        const buttons = within(screen.getByRole('group', { name: '팀 바로 선택' })).getAllByRole('button');
+        const turn = () => screen.getByRole('button', { name: /카드 뒤집기/ });
+        const advance = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
+        advance(4100);
+        expect(turn()).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(screen.getByLabelText('팀 자동 재생 일시정지'));
+        advance(15000);
+        expect(turn()).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(screen.getByLabelText('팀 자동 재생 시작'));
+        advance(5100);
+        expect(buttons[1]).toHaveAttribute('aria-pressed', 'true');
+        expect(turn()).toHaveAttribute('aria-pressed', 'false');
+        expect(map).toHaveValue('');
+        fireEvent.click(buttons[2]);
+        advance(15000);
+        expect(buttons[2]).toHaveAttribute('aria-pressed', 'true');
+        expect(map).not.toHaveValue('');
+        expect(screen.getByLabelText('팀 자동 재생 시작')).toBeVisible();
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
+it('freezes the tour in a hidden tab and resumes at the remaining time', async () => {
+    jest.useFakeTimers('modern');
+    const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    try {
+        render(<CheongyeonOrgChartPage />);
+        await screen.findByLabelText('지도에서 볼 팀');
+        const advance = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
+        const visibility = (value: boolean) => {
+            hidden.mockReturnValue(value);
+            fireEvent(document, new Event('visibilitychange'));
+        };
+        const turn = screen.getByRole('button', { name: /카드 뒤집기/ });
+        advance(3000);
+        visibility(true);
+        advance(25000);
+        expect(turn).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByText(/안산 집결/)).toBeVisible();
+        visibility(false);
+        advance(1200);
+        expect(turn).toHaveAttribute('aria-pressed', 'true');
+    } finally {
+        hidden.mockRestore();
+        jest.useRealTimers();
+    }
+});
+
+it('starts with a stationary team card when reduced motion is enabled', async () => {
+    const media = window.matchMedia;
+    try {
+        window.matchMedia = jest.fn().mockReturnValue({ matches: true });
+        render(<CheongyeonOrgChartPage />);
+        await screen.findByLabelText('지도에서 볼 팀');
+        expect(screen.getByLabelText('팀 자동 재생 시작')).toBeVisible();
+        expect(screen.getByRole('button', { name: /카드 뒤집기/ })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByLabelText('흐름 재생')).toBeVisible();
+    } finally {
+        window.matchMedia = media;
+    }
+});

@@ -748,6 +748,80 @@ body.cy-organization-theme:has(.af-expanded) #main-content {
         font-size: 13px;
     }
 }
+
+/* The featured line and the route caption share the same pause state as the map. */
+.af-handoff-ring { opacity: 0; }
+.af-page .af-row.is-touring {
+    background: linear-gradient(96deg, rgba(var(--tint), .17), rgba(var(--tint), .035));
+    box-shadow: inset 2px 0 var(--signal);
+}
+.af-row.is-touring :is(.af-number, strong) { color: var(--signal-light); }
+.af-legend:has(.af-route-caption) {
+    border-top: 1px solid rgba(var(--tint), .2);
+    background: linear-gradient(to right, rgba(var(--tint), .08), transparent);
+}
+.af-route-caption {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: #f3fcff;
+    font-size: 14px;
+    line-height: 1.2;
+    letter-spacing: -.015em;
+    min-width: 0;
+}
+.af-route-caption b { font-weight: 650; overflow-wrap: anywhere; }
+.af-route-caption strong { color: var(--signal); white-space: nowrap; }
+.af-route-caption i {
+    width: 52px;
+    height: 1px;
+    position: relative;
+    background: rgba(var(--tint), .5);
+    flex-shrink: 0;
+}
+.af-route-caption i svg { position: absolute; height: 16px; width: 16px; right: -4px; top: -7.5px; color: var(--signal); }
+.af-route-caption i::before {
+    content: "";
+    position: absolute;
+    top: -2px;
+    width: 5px;
+    height: 5px;
+    border-radius: 100%;
+    background: #fff;
+    box-shadow: 0 0 6px 2px var(--signal);
+}
+@container af (max-width: 680px) {
+    .af-route-caption { gap: 8px; font-size: 12px; }
+    .af-route-caption i { width: 28px; }
+    .af-legend .af-route-caption + span { display: none; }
+}
+@keyframes af-travel { from { stroke-dashoffset: 16; } to { stroke-dashoffset: -84; } }
+@keyframes af-glint {
+    0% { left: 0; opacity: 0; }
+    16%, 78% { opacity: 1; }
+    100% { left: 92%; opacity: 0; }
+}
+@keyframes af-echo {
+    0% { transform: scale(.68); opacity: 0; }
+    28% { opacity: .88; }
+    100% { transform: scale(2.3); opacity: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .af-trace { animation: af-travel 1.5s ease-in-out infinite; }
+    .af-route-caption i::before { animation: af-glint 1.5s ease-in-out infinite; }
+    .af-ring, .af-scene[data-cue="3"] .af-handoff-ring {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: af-echo 1.5s ease-out infinite;
+    }
+    .af-route-caption { animation: af-metric-in .45s ease-out both; }
+    .af-scene :is(.af-trace,.af-ring,.af-handoff-ring,.af-route-caption), .af-route-caption i::before {
+        animation-play-state: var(--af-clock, paused);
+    }
+    .af-atlas .af-data-mark { transition: opacity .32s ease-in-out; }
+    .af-label rect { transition: fill .25s, stroke .25s; }
+    .af-atlas .af-line path { transition: stroke .35s, stroke-width .35s, stroke-opacity .35s; }
+}
 @container af (max-width: 904px) {
     .af-body,
     .af-expanded .af-body {
@@ -785,7 +859,7 @@ body.cy-organization-theme:has(.af-expanded) #main-content {
 @container af (max-width: 650px) {
     .af-body,
     .af-expanded .af-body {
-        grid-template-rows: clamp(370px, calc(100dvh - 274px), 640px) auto;
+        grid-template-rows: clamp(370px, calc(100dvh - 318px), 640px) auto;
     }
     .af-overview {
         display: contents;
@@ -793,7 +867,8 @@ body.cy-organization-theme:has(.af-expanded) #main-content {
     .af-scene {
         display: grid;
         grid-template-columns: minmax(0, 1fr) auto;
-        grid-template-rows: auto minmax(0, 1fr) 34px;
+        /* Keep the running route caption next to the totals, above the map on phones. */
+        grid-template-rows: auto 34px minmax(0, 1fr);
     }
     .af-lead {
         grid-column: 1/-1;
@@ -846,7 +921,7 @@ body.cy-organization-theme:has(.af-expanded) #main-content {
     }
     .af-national,
     .af-lens {
-        grid-area: 2/1/3/-1;
+        grid-area: 3/1/4/-1;
     }
     .af-lens {
         display: none;
@@ -863,6 +938,7 @@ body.cy-organization-theme:has(.af-expanded) #main-content {
         display: none;
     }
     .af-legend {
+        grid-row: 2;
         font-size: 11px;
         gap: 4px;
         padding: 0 12px;

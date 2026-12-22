@@ -113,6 +113,25 @@ it('runs both map directions without changing history and resumes the remaining 
     }
 });
 
+it('highlights a route without selecting a region and gives control back on click', () => {
+    jest.useFakeTimers('modern');
+    try {
+        render(<Tour />);
+        act(() => { jest.advanceTimersByTime(2300); });
+        expect(screen.getByText('서울 마포구', { selector: '.af-route-caption b' })).toBeVisible();
+        const row = screen.getByRole('button', { name: /마포구/ });
+        expect(row).toHaveAttribute('aria-pressed', 'false');
+        expect(row).toHaveClass('is-touring');
+        fireEvent.click(row);
+        expect(row).not.toHaveClass('is-touring');
+        expect(screen.getByRole('status')).toHaveTextContent('마포구');
+        act(() => { jest.advanceTimersByTime(12000); });
+        expect(screen.getByRole('status')).toHaveTextContent('마포구');
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
 it('honors explicit map links and reduced motion instead of automatically changing scenes', () => {
     const media = window.matchMedia;
     try {

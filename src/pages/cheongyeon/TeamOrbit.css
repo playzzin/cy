@@ -358,9 +358,9 @@
 @keyframes orbit-beam { 0% { transform: scale(.55); opacity: .92; } 90%, 100% { transform: scale(2); opacity: 0; } }
 @keyframes orbit-in { from { opacity: 0; translate: 0 12px; } }
 @media screen and (prefers-reduced-motion: no-preference) {
-    .orbit-stage[data-running="true"] .orbit-signal { animation: orbit-trail 14s linear infinite; }
-    .orbit-stage[data-running="true"] .orbit-signal:last-of-type { animation-duration: 20s; animation-direction: reverse; }
-    .orbit-stage[data-running="true"] .orbit-beacon {
+    .orbit-stage .orbit-signal { animation: orbit-trail 14s linear infinite; }
+    .orbit-stage .orbit-signal:last-of-type { animation-duration: 20s; animation-direction: reverse; }
+    .orbit-stage .orbit-beacon {
         transform-box: fill-box;
         transform-origin: center;
         animation: orbit-beam 2.5s infinite;
@@ -372,4 +372,100 @@
     .orbit-card { transition: border-color .25s, box-shadow .25s, transform .63s cubic-bezier(.35,0,.16,1); }
     .orbit-node:not([data-depth="0"]):hover .orbit-card { transform: translateY(-5px); }
 
+}
+
+.orbit-nav .orbit-play { position: relative; background: #102334; color: #c8f8f0; }
+.orbit-nav .orbit-progress {
+    width: 44px;
+    height: 44px;
+    position: absolute;
+    inset: -1px;
+    transform: rotate(-90deg);
+    pointer-events: none;
+    stroke: color-mix(in srgb, var(--orbit-focus) 60%, #e6ffff);
+    stroke-linecap: round;
+    stroke-width: 2;
+    stroke-dasharray: 100;
+    stroke-dashoffset: 100;
+}
+.orbit-caption, .orbit-upcoming {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    font-weight: 550;
+    font-size: 13px;
+    gap: 12px;
+    bottom: 24px;
+    min-height: 22px;
+    color: #97b2cb;
+    pointer-events: none;
+}
+.orbit-caption { left: 24px; }
+.orbit-caption span { display: flex; align-items: center; gap: 7px; }
+.orbit-caption span::before {
+    content: '';
+    border-radius: 50%;
+    width: 6px;
+    height: 6px;
+    background: #37546e;
+}
+.orbit-caption .active { color: #edfaff; }
+.orbit-caption .active::before { background: var(--org-accent); box-shadow: 0 0 9px var(--org-accent); }
+.orbit-upcoming { right: 24px; max-width: 27%; gap: 6px; white-space: nowrap; }
+.orbit-upcoming strong { color: #e5f6ff; overflow: hidden; text-overflow: ellipsis; }
+.orbit-upcoming svg { flex-shrink: 0; }
+.orbit-link {
+    position: absolute;
+    height: 20px;
+    width: 1px;
+    top: 160px;
+    background: linear-gradient(transparent, var(--org-accent));
+    pointer-events: none;
+    z-index: 1;
+}
+.orbit-link i {
+    display: block;
+    position: absolute;
+    width: 5px;
+    height: 5px;
+    left: -2px;
+    border-radius: 50%;
+    background: white;
+    box-shadow: 0 0 8px 2px var(--org-accent);
+}
+.orbit-stage .orbit-signal, .orbit-stage .orbit-beacon {
+    animation-play-state: var(--orbit-clock);
+}
+.orbit-node[data-depth="0"] .orbit-face { min-height: 195px; }
+@container orbit (max-width: 720px) {
+    .orbit-caption, .orbit-upcoming { display: none; }
+}
+@container orbit (max-width: 530px) {
+    .orbit-link { top: 130px; }
+    .orbit-nav { gap: 12px; }
+}
+@keyframes orbit-elapsed { to { stroke-dashoffset: 0; } }
+@keyframes orbit-packet {
+    0%, 42%, 95% { transform: translateY(0); opacity: 0; }
+    4%, 46%, 88% { opacity: 1; }
+    10%, 54%, 82%, 100% { transform: translateY(17px); opacity: 0; }
+}
+@keyframes orbit-arrive {
+    from { transform: scale(.88); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+}
+@keyframes orbit-orient {
+    0% { opacity: 0; transform: translateY(7px); }
+    100% { opacity: 1; transform: translateY(0); }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+    .orbit-progress circle { animation: orbit-elapsed var(--orbit-duration) linear both var(--orbit-clock); }
+    .orbit-link i { animation: orbit-packet var(--orbit-duration) ease-in-out both var(--orbit-clock); }
+    .orbit-node[data-depth="0"] .orbit-emblem { animation: orbit-arrive .55s .18s cubic-bezier(.2,.7,.25,1) both; }
+    .orbit-node[data-depth="0"] .orbit-totals { animation: orbit-orient .52s .3s ease-out both; }
+    .orbit-node[data-flipped="true"] .orbit-reverse > span { animation: orbit-orient .4s .29s ease-out both; }
+    .orbit-node[data-flipped="true"] .orbit-reverse > span + span { animation-delay: .4s; }
+    .orbit-caption span, .orbit-hub svg, .orbit-index button {
+        transition: color .4s, background-color .4s, border-color .4s;
+    }
 }

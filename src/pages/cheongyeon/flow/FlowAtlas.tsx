@@ -1,6 +1,6 @@
 import React, { memo, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import korea from './korea.json';
-import { FlowRow, HUB, areaLabel } from './flowModel';
+import { FlowRow, HUB, areaLabel, inCapital } from './flowModel';
 import { arrangeMap, cap, Caption, MapNode } from './geometry';
 
 type Props = {
@@ -9,6 +9,7 @@ type Props = {
     metro: boolean;
     playing: boolean;
     selected: string;
+    spotlight?: string;
     metricUnit?: string;
     scaleMax?: number;
     onSelect: (area: string) => void;
@@ -102,7 +103,7 @@ function OutputPoint({ node, max, selected, index }: { node: MapNode; max: numbe
     const active = selected === area;
     const ping = active || (!selected && index < 5);
     return (
-        <g transform={'translate(' + x + ' ' + y + ')'} opacity={selected && !active ? 0.35 : 1}>
+        <g className="af-data-mark" transform={'translate(' + x + ' ' + y + ')'} opacity={selected && !active ? 0.35 : 1}>
             {ping && (
                 <circle r={r + 4} stroke={color} strokeWidth={1.2} fill="none">
                     <animate
@@ -216,7 +217,7 @@ function Route({
     );
 }
 
-export default function FlowAtlas({ rows, inbound, metro, playing, selected, onSelect, metricUnit, scaleMax }: Props) {
+export default function FlowAtlas({ rows, inbound, metro, playing, selected, spotlight, onSelect, metricUnit, scaleMax }: Props) {
     const distribution = !!metricUnit;
     const frame = useRef<HTMLDivElement>(null);
     const svg = useRef<SVGSVGElement>(null);
@@ -224,6 +225,9 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, onS
     const id = 'af' + useId().replace(/[^a-z0-9]/gi, '');
     const { width, height } = useFrameSize(frame);
     const ready = width > 100 && height > 100;
+    // Automatic emphasis is visual only. Pins and the detail panel keep their actual selection.
+    const focus = spotlight && (!metro || inCapital(spotlight)) ? spotlight : '';
+    const emphasis = selected || focus;
     const { hub, hubLabel, nodes, transform, inset, max } = useMemo(
         () =>
             arrangeMap(
@@ -232,12 +236,13 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, onS
                 Math.max(height, 180),
                 metro,
                 inbound,
-                selected,
+                emphasis,
                 distribution,
                 scaleMax,
             ),
-        [width, height, metro, inbound, rows, selected, distribution, scaleMax],
+        [width, height, metro, inbound, rows, emphasis, distribution, scaleMax],
     );
+    const featured = focus && !selected ? nodes.find(node => node.area === focus) : undefined;
     useLayoutEffect(() => {
         const root = svg.current;
         if (!root) return;
@@ -351,10 +356,11 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, onS
                                         key={area}
                                         cx={x}
                                         cy={y}
+                                        className="af-data-mark"
                                         r={radius * 4.5}
                                         color={tone}
                                         fill={'url(#' + id + 'heat-' + tone.slice(1) + ')'}
-                                        opacity={selected && selected !== area ? 0.06 : 0.78}
+                                        opacity={emphasis && emphasis !== area ? 0.06 : 0.78}
                                     />
                                 );
                             })}
@@ -366,18 +372,27 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, onS
                                         node={node}
                                         index={index}
                                         max={max}
-                                        selected={selected}
+                                        selected={emphasis}
                                         id={id}
                                         intro={intro}
                                     />
                                 ))}
+                                {featured && (
+                                    <g className="af-feature" key={'route-' + featured.area} fill="none" strokeLinecap="round">
+                                        <path d={featured.route} stroke="var(--signal)" strokeOpacity=".27" strokeWidth="10" />
+                                        <path d={featured.route} className="af-trace" pathLength="100" strokeWidth="4"
+                                            strokeDasharray="16 84" stroke="var(--signal)" />
+                                        <circle cx={featured.x} cy={featured.y} r={featured.radius + 3}
+                                            className="af-ring" stroke="var(--signal-light)" strokeWidth="1.6" />
+                                    </g>
+                                )}
                             </g>
                         )}
                         {nodes.map(
                             (node) =>
                                 node.label && (
-                                    <g key={node.area} opacity={selected && node.area !== selected ? 0.52 : 1}>
-                                        <MarkerLabel box={node.label} point={node} active={node.area === selected} />
+                                    <g key={node.area} className="af-data-mark" opacity={emphasis && node.area !== emphasis ? 0.52 : 1}>
+                                        <MarkerLabel box={node.label} point={node} active={node.area === emphasis} />
                                     </g>
                                 ),
                         )}
@@ -387,7 +402,7 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, onS
                                       key={node.area}
                                       node={node}
                                       max={max}
-                                      selected={selected}
+                                      selected={emphasis}
                                       index={index}
                                   />
                               ))
@@ -395,12 +410,13 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, onS
                                   <g
                                       key={area}
                                       transform={'translate(' + x + ' ' + y + ')'}
-                                      opacity={selected && area !== selected ? 0.34 : 1}
+                                      className="af-data-mark"
+                                      opacity={emphasis && area !== emphasis ? 0.34 : 1}
                                   >
                                       <circle r={radius + 4} fill="var(--signal)" opacity=".17" />
                                       <circle r={radius} fill="#0a2339" stroke="var(--signal)" strokeWidth={1.5} />
                                       <circle r={radius * 0.53} fill="#fff" />
-                                      {selected === area && (
+                                      {emphasis === area && (
                                           <circle r={radius + 5} stroke="#fff" fill="none" strokeWidth={1.6} />
                                       )}
                                   </g>
@@ -410,6 +426,7 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, onS
                                 <MarkerLabel point={hub} box={hubLabel} active={selected === HUB} hub />
                                 <g transform={'translate(' + hub.x + ' ' + hub.y + ')'}>
                                     <circle r="29" fill={'url(#' + id + 'gold)'} />
+                                    <circle className="af-handoff-ring" r="12" stroke="#ffdb92" strokeWidth="1.4" fill="none" />
                                     {intro && (
                                         <circle r="10" fill="none" stroke="var(--signal-light)" opacity="0">
                                             <animate attributeName="r" values={inbound ? '74;10' : '10;74'}
