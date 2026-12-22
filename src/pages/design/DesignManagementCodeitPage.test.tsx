@@ -5,6 +5,7 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import DesignManagementCodeitPage from './DesignManagementCodeitPage';
 import { ACTION_DURATION, WORKFORCE_ACTION_DURATION, PARTNER_ACTION_DURATION } from './BusinessMotionStory';
 import { MODULES } from './businessContent';
+import { shots } from './BusinessPhotography';
 import { ERP_ACTION_DURATION, ERP_DOCUMENTS } from './erpMotionContent';
 import { PARTNER_CHAT_DURATION } from './partnerNetworkContent';
 
@@ -80,6 +81,7 @@ it('모션 감소 모드에서도 노임서류 종류를 바꾸고 스마트 알
         fireEvent.click(action('급여명세서'));
         expect(action('급여명세서')).toHaveAttribute('aria-pressed', 'true');
         expect(action('순서대로 재생')).toBeDisabled();
+        expect(action('전체 하이라이트 · 40초')).toBeDisabled();
         fireEvent.click(action('9단계 스마트 알림·협업'));
         const scene = screen.getByRole('img', { name: /스마트 알림·협업 모션 그래픽/ });
         expect(within(scene).getByText('현장과 사무실 동기화')).toBeInTheDocument();
@@ -405,5 +407,77 @@ it('수동 장면이 끝난 후 순차 재생하면 액션을 다시 시작하�
     act(() => { jest.advanceTimersByTime(ACTION_DURATION - 2001); });
     expect(action('3단계 출고 배차')).toHaveAttribute('aria-pressed', 'true');
     act(() => { jest.advanceTimersByTime(1); });
+    expect(action('4단계 반납 검수')).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('모든 단계와 사진 탭에 대응하는 현장 장면을 제공한다', () => {
+    MODULES.forEach(module => {
+        expect(shots[module.id]).toHaveLength(module.workflow.length);
+        module.gallery.forEach(item => expect(shots[module.id][item.step]).toBeDefined());
+    });
+});
+
+it('40초 하이라이트는 다섯 대표 장면을 이어 보고 닫을 때 원래 단계로 돌아온다', () => {
+    jest.useFakeTimers('modern');
+    open('?module=erp-site-management&source=home');
+    fireEvent.click(action('5단계 노임서류 작성'));
+    fireEvent.click(action('노임대장'));
+    fireEvent.click(action('전체 하이라이트 · 40초'));
+    const chapters = screen.getByRole('list', { name: '하이라이트 장면' });
+    expect(within(chapters).getAllByRole('button')).toHaveLength(5);
+    const next = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
+    expect(screen.getByRole('img', { name: /기준점 확인 모션 그래픽/ })).toBeInTheDocument();
+    next(6500);
+    expect(screen.getByRole('img', { name: /출고 배차 모션 그래픽/ })).toBeInTheDocument();
+    next(2700);
+    fireEvent.click(action('자동 재생 일시정지'));
+    next(10000);
+    expect(action('2단계 자재임대')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(action('순서대로 재생'));
+    next(3800);
+    expect(screen.getByRole('img', { name: /현장별 팀 배치 모션 그래픽/ })).toBeInTheDocument();
+    next(9000);
+    expect(screen.getByRole('img', { name: /스마트 현장 연결 모션 그래픽/ })).toBeInTheDocument();
+    next(9000);
+    expect(screen.getByRole('img', { name: /상호 지원 모션 그래픽/ })).toBeInTheDocument();
+    next(9000);
+    expect(action('처음부터 재생')).toBeInTheDocument();
+    fireEvent.click(action('하이라이트 닫기'));
+    expect(screen.getByTestId('location')).toHaveTextContent('?module=erp-site-management&source=home');
+    expect(action('5단계 노임서류 작성')).toHaveAttribute('aria-pressed', 'true');
+    expect(action('노임대장')).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('하이라이트에서 사업을 직접 선택하면 다음 장면으로 자동 이동하지 않는다', () => {
+    jest.useFakeTimers('modern');
+    open('?module=partner-network');
+    fireEvent.click(action('전체 하이라이트 · 40초'));
+    fireEvent.click(action('05 협력사 상세 보기'));
+    act(() => { jest.advanceTimersByTime(40000); });
+    expect(action('1단계 협력망 연결')).toHaveAttribute('aria-pressed', 'true');
+    expect(action('전체 하이라이트 · 40초')).toHaveAttribute('aria-pressed', 'false');
+});
+
+it('하이라이트에서 나가면 상세 정보 탭과 이전 액션을 함께 복원한다', () => {
+    open('?module=partner-network');
+    fireEvent.click(action('4단계 지원 받기'));
+    fireEvent.click(screen.getByRole('tab', { name: /사업 이미지/ }));
+    fireEvent.click(action('전체 하이라이트 · 40초'));
+    expect(screen.getByText('하부 레벨링')).toBeInTheDocument();
+    expect(screen.queryByRole('tablist', { name: '사업 상세 정보' })).not.toBeInTheDocument();
+    fireEvent.click(action('하이라이트 닫기'));
+    expect(screen.getByRole('tab', { name: /사업 이미지/ })).toHaveAttribute('aria-selected', 'true');
+    expect(action('4단계 지원 받기')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('하부 레벨링')).not.toBeInTheDocument();
+});
+
+it('하이라이트 마지막 장면에서 다시 재생해도 처음 보던 단계가 유지된다', () => {
+    open('?module=material-rental');
+    fireEvent.click(action('4단계 반납 검수'));
+    fireEvent.click(action('전체 하이라이트 · 40초'));
+    fireEvent.click(action('5단계 협력사'));
+    fireEvent.click(action('순서대로 재생'));
+    expect(action('1단계 시공')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(action('하이라이트 닫기'));
     expect(action('4단계 반납 검수')).toHaveAttribute('aria-pressed', 'true');
 });
