@@ -1,0 +1,54 @@
+/* Coordinated key poses: payload moves with the forks until it lands on the bed.
+   Reversing the same poses aligns the return with the outbound hand-off. */
+.cy-freight-truck { animation-name: cy-haul; }
+.cy-truck-wheel { animation-name: cy-haul-wheel; }
+.cy-freight-lift { animation-name: cy-lift; }
+.cy-freight-forks { animation-name: cy-mast; }
+.cy-freight-bundle { animation-name: cy-bundle; }
+.cy-truck-beam { animation-name: cy-headlights; }
+.cy-lift-wheel { animation-name: cy-lift-wheel; }
+.cy-lift-beacon { opacity: 0; animation: cy-beacon .86s ease-out 7; }
+
+.cy-freight-truck, .cy-truck-wheel, .cy-lift-wheel, .cy-freight-lift,
+.cy-freight-forks, .cy-freight-bundle, .cy-truck-beam {
+    animation-duration: var(--film-duration);
+    animation-timing-function: ease-in-out;
+    animation-fill-mode: both;
+}
+.cy-freight.is-returning * { animation-direction: reverse; }
+.cy-freight .cy-freight-complete { animation: cy-freight-complete var(--film-duration) ease-out both; }
+@keyframes cy-freight-complete { 0%,77% { opacity: 0; } 90%,100% { opacity: 1; } }
+@keyframes cy-beacon { 0% { opacity: .85; } 55%,100% { opacity: 0; } }
+@keyframes cy-haul { 0%,78% { transform: none; } 100% { transform: translateX(82px); } }
+@keyframes cy-haul-wheel { 0%,78% { transform: none; } 100% { transform: rotate(131deg); } }
+@keyframes cy-headlights { 0%,72% { opacity: 0; } 82%,100% { opacity: .62; } }
+@keyframes cy-lift {
+    0% { transform: translateX(-58px); }
+    19%,40% { transform: none; }
+    53%,63% { transform: translateX(120px); }
+    77%,100% { transform: translateX(-46px); }
+}
+@keyframes cy-lift-wheel {
+    0% { transform: rotate(-128deg); }
+    19%,40% { transform: none; }
+    53%,63% { transform: rotate(265deg); }
+    77%,100% { transform: rotate(-102deg); }
+}
+@keyframes cy-mast {
+    0%,19% { transform: none; }
+    40%,53% { transform: translateY(-103px); }
+    63%,77% { transform: translateY(-77px); }
+    93%,100% { transform: none; }
+}
+@keyframes cy-bundle {
+    0%,19% { transform: none; }
+    40% { transform: translate(0,-103px); }
+    53% { transform: translate(120px,-103px); }
+    63%,78% { transform: translate(120px,-77px); }
+    100% { transform: translate(202px,-77px); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .cy-freight:not(.is-returning) .cy-freight-truck { transform: translateX(82px); }
+    .cy-freight:not(.is-returning) .cy-freight-bundle { transform: translate(202px,-77px); }
+    .cy-freight-lift { transform: translateX(-58px); }
+}

@@ -1,0 +1,13 @@
+.cy-stock-laser { opacity: 0; animation: cy-stock-sweep var(--film-duration) linear; }
+.cy-stock-route { stroke-dasharray: 1; animation: cy-tick .8s calc(.6s + var(--stock)*1.36s) ease-in-out backwards; }
+.cy-stock-line { animation: cy-stock-enter .72s calc(1.15s + var(--stock)*1.36s) ease-out backwards; }
+.cy-order-sheet { animation: cy-stock-enter .92s ease-out; }
+.cy-stock-confirm { animation: cy-stock-enter .6s 4.95s ease-out backwards; }
+.cy-stock-pick { animation: cy-stock-pick var(--film-duration) ease-in-out both; }
+@keyframes cy-stock-sweep {
+    0% { opacity: 0; transform: translateY(-25px); }
+    10%, 59% { opacity: 1; }
+    73%, 100% { opacity: 0; transform: translateY(235px); }
+}
+@keyframes cy-stock-enter { from { transform: translateY(20px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes cy-stock-pick { 0%, 35% { opacity: 0; transform: translate(-78px,-35px); } 65%, 100% { opacity: 1; transform: none; } }

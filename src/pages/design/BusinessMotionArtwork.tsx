@@ -22,14 +22,12 @@ export const MotionSprite = ({ moduleId, tile, x, y, width, height, className, o
     const cropId = useId().replace(/:/g, '');
     const [left, top, regionWidth, regionHeight] = atlas.regions[tile];
     return <svg x={x} y={y} width={width} height={height} viewBox={atlas.regions[tile].join(' ')} overflow="hidden" className={className} data-motion-object={object} preserveAspectRatio="xMidYMid meet">
-        <defs><clipPath id={`cy-sprite-${cropId}`}><rect x={left} y={top} width={regionWidth} height={regionHeight} /></clipPath></defs>
+        <defs><clipPath id={`cy-sprite-${cropId}`}>
+            {/* The forklift tips and the bundled pipes share a corner in this sheet. */}
+            {moduleId === 'material-rental' && tile === 2
+                ? <path d="M42 710H603V1050H563V1178H42Z" />
+                : <rect x={left} y={top} width={regionWidth} height={regionHeight} />}
+        </clipPath></defs>
         <image href={atlas.src} width="1254" height="1254" clipPath={`url(#cy-sprite-${cropId})`} />
     </svg>;
-};
-export const BusinessVisualThumbnail = ({ moduleId }: { moduleId: string }) => {
-    if (!(moduleId in MOTION_ARTWORK)) return null;
-    const id = moduleId as ModuleId;
-    const main = id === 'system-dongbari-scaffolding' || id === 'erp-site-management' ? 1 : 0;
-    const secondary = id === 'material-rental' ? 1 : id === 'partner-network' ? 3 : id === 'manpower-supply' ? 1 : 2;
-    return <svg viewBox="0 0 320 170" className="cy-art-thumbnail" aria-hidden="true"><ellipse cx="164" cy="151" rx="137" ry="12" fill="#56c9e9" opacity=".09" /><MotionSprite moduleId={id} tile={main} x={25} y={6} width={190} height={152} /><MotionSprite moduleId={id} tile={secondary} x={184} y={63} width={113} height={98} /></svg>;
 };
