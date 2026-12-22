@@ -3,6 +3,21 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { SimplePayrollClosingTable } from './SimplePayrollClosingTable';
 
 describe('SimplePayrollClosingTable', () => {
+    it('음수 공제는 금액이 증가하는 부호로, 양수 공제는 차감 부호로 표시한다', () => {
+        render(<SimplePayrollClosingTable
+            rangeLabel="2026-07" runStatus="confirmed" onOpenDetailed={jest.fn()} onOpenLedger={jest.fn()}
+            onSaveDraft={jest.fn()} onMarkReviewed={jest.fn()} onConfirm={jest.fn()} onMarkPaid={jest.fn()}
+            rows={[{
+                id: 'fixture', month: '2026-07', workerName: '검증 작업자', teamName: '검증팀',
+                totalManDay: 1, grossAmount: 200000, personalDeduction: -10000, taxDeduction: 2000,
+                totalDeduction: -8000, netAmount: 208000, isValid: true,
+            }]}
+        />);
+        expect(screen.getAllByText('+10,000원')).toHaveLength(2);
+        expect(screen.getAllByText('-2,000원')).toHaveLength(2);
+        expect(screen.getAllByText('208,000원')).toHaveLength(2);
+    });
+
     it('summarizes existing payroll values and only exposes view-navigation actions', () => {
         const onOpenDetailed = jest.fn();
         const onOpenLedger = jest.fn();

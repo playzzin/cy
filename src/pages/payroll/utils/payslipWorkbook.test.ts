@@ -61,6 +61,40 @@ const paymentData: PaymentData = {
 };
 
 describe('buildPayslipWorkbook', () => {
+    it('근무 상세가 없는 기존 명세서는 빈 범위를 합산하지 않고 저장된 공수와 급여를 유지한다', () => {
+        const { workbook, sheetName, layout } = buildPayslipWorkbook({
+            ...paymentData, workEntries: [],
+        }, '검증 시공사');
+        const bytes = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' });
+        const sheet = XLSX.read(bytes, { type: 'array' }).Sheets[sheetName];
+        const row = layout.workSummaryRow + 1;
+        expect(sheet[`F${row}`].f).toBeUndefined();
+        expect(sheet[`D${row}`].f).toBeUndefined();
+        expect(sheet[`D${row}`].v).toBe(2.5);
+        expect(sheet[`F${row}`].v).toBe(500000);
+        expect(sheet[`F${row}`].v + sheet[`H${row}`].v).toBe(420000);
+    });
+
+    it.each([-40000, -30000, 10000])('공제 정정 %i원의 부호와 엑셀 수식을 저장 후 다시 읽어 검증한다', amount => {
+        const totalDeduction = amount + 30000;
+        const totalAmount = paymentData.grossAmount - totalDeduction;
+        const { workbook, sheetName, layout } = buildPayslipWorkbook({
+            ...paymentData,
+            deductionBreakdown: { standardLines: [{ label: '정정', amount }], additionalLines: [], total: amount, hasData: true },
+            totalDeduction, totalAmount,
+        }, '검증 시공사');
+        const bytes = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' });
+        const sheet = XLSX.read(bytes, { type: 'array' }).Sheets[sheetName];
+        const summary = layout.workSummaryRow + 1;
+        const footer = layout.footerValueRow + 1;
+        expect(sheet[`H${layout.detailStartRow + 1}`].v).toBe(-amount);
+        expect(sheet[`H${layout.detailStartRow + 2}`].v).toBe(-amount);
+        expect(sheet[`A${footer}`].v).toBe(totalDeduction);
+        expect(sheet[`E${footer}`].f).toBe(`F${summary}+H${summary}`);
+        expect(sheet[`F${summary}`].v + sheet[`H${summary}`].v).toBe(totalAmount);
+        expect(sheet[`E${footer}`].v).toBe(totalAmount);
+    });
+
     it.each([true, false])('계좌·세율 누락 여부와 관계없이 안내를 포함한 Excel 파일을 만든다 (누락: %s)', (missing) => {
         const data = {
             ...paymentData,

@@ -12,10 +12,9 @@ import {
     hashVehicleImportSource,
     normalizeVehicleImportSourceSha256,
     resolveVehicleImportDuplicateExpenseId,
-    isActiveVehicleImportExpense,
 } from './vehicleImportIdentity';
 import { saveVehicleFineSource, readVehicleFineSource, vehicleFineSourcePath } from './vehicleFineSource';
-import { loadFineNoticeLinks, publicFineNotice } from './vehicleFineLinks';
+import { claimedFineExpenseIds, loadFineNoticeLinks, publicFineNotice } from './vehicleFineLinks';
 
 declare const fetch: any;
 
@@ -74,6 +73,12 @@ export const getVehicleFineNoticeDetails = functions
         }
         // Re-read access and links after private storage calls, including account/assignment changes.
         const current = await readAuthorizedFineLinks(ids, context);
+        // Ledger saves resolve sources without file checks. An ambiguous legacy link
+        // must not be persisted as an explicit empty list, which releases the import.
+        if (data.includeFileAvailability === false && current.some(item => item.ambiguous)) {
+            throw new functions.https.HttpsError('failed-precondition',
+                '고지서에 해당하는 월대장이 여러 건입니다. 차량과 배정 기간을 확인한 뒤 저장해 주세요.');
+        }
         return { items: current.map(item => ({ expenseId: item.expenseId, notices: item.notices.map(source => ({
             ...publicFineNotice(source, item.expenseId),
             ...(data.includeFileAvailability !== false ? { originalAvailable: source.fineNotice?.attachmentRemoved !== true
@@ -106,12 +111,16 @@ export const getVehicleFineNoticeAttachment = functions
 export const deleteVehicleFineNoticeAttachment = functions
     .runWith({ timeoutSeconds: 60, memory: '256MB', maxInstances: 5 })
     .region('asia-northeast3')
-    .https.onCall(async (data: { expenseId?: unknown; attachmentExpenseId?: unknown }, context) => {
+    .https.onCall(async (data: { expenseId?: unknown; attachmentExpenseId?: unknown; expectedSourceSha256?: unknown }, context) => {
         const auth = await requireVehicleFineAccess(context);
         const profile = await admin.firestore().collection('users').doc(auth.uid).get();
         if (!profile.exists || (profile.data()?.status !== undefined && profile.data()?.status !== 'active')) throw new functions.https.HttpsError('permission-denied', '활성 사용자만 첨부파일을 삭제할 수 있습니다.');
         const expenseId = validateFineId(data?.expenseId);
         const anchorId = data?.attachmentExpenseId === undefined ? expenseId : validateFineId(data.attachmentExpenseId);
+        const expected = normalizeVehicleImportSourceSha256(data?.expectedSourceSha256);
+        if (data?.expectedSourceSha256 !== undefined && (typeof data.expectedSourceSha256 !== 'string' || !expected)) {
+            throw new functions.https.HttpsError('invalid-argument', '고지서 원본 확인 정보가 올바르지 않습니다.');
+        }
         const db = admin.firestore();
         const ref = db.collection(VEHICLE_EXPENSE_COLLECTION).doc(expenseId);
         return db.runTransaction(async transaction => {
@@ -119,6 +128,9 @@ export const deleteVehicleFineNoticeAttachment = functions
             const expense = item.notices.find(notice => notice.id === expenseId);
             if (!expense?.fineNotice?.sourceSha256) {
                 throw new functions.https.HttpsError('not-found', '연결된 고지서 파일을 찾을 수 없습니다.');
+            }
+            if (expected && normalizeVehicleImportSourceSha256(expense.fineNotice.sourceSha256) !== expected) {
+                throw new functions.https.HttpsError('failed-precondition', '고지서 원본이 변경되었습니다. 다시 조회해 주세요.');
             }
             if (expense.fineNotice.attachmentRemoved === true) return { ok: true, alreadyRemoved: true };
             transaction.update(ref, { 'fineNotice.attachmentRemoved': true,
@@ -185,6 +197,20 @@ const MAX_TOTAL_BASE64_LENGTH = 8_000_000;
 const VEHICLE_EXPENSE_COLLECTION = 'vehicleExpenses';
 const VEHICLE_IMPORT_IDENTITY_COLLECTION = 'vehicleExpenseImportIdentities';
 const SUPPORT_OPERATION_COLLECTION = 'support_write_operations';
+
+// Only cancelled import candidates need a ledger lookup. Restrict the existing
+// document ID index to one vehicle/month and reuse the read for both identity paths.
+async function findClaimedFineIds(snapshots: FirebaseFirestore.DocumentSnapshot[], transaction?: FirebaseFirestore.Transaction) {
+    const expenses = snapshots.filter(snapshot => snapshot.exists).map(snapshot => ({ ...snapshot.data(), id: snapshot.id }));
+    return claimedFineExpenseIds(expenses, async prefix => {
+        const key = admin.firestore.FieldPath.documentId();
+        const query = admin.firestore().collection(VEHICLE_EXPENSE_COLLECTION)
+            .where(key, '>=', prefix + '01').where(key, '<', prefix + '32').limit(2000);
+        const result = transaction ? await transaction.get(query) : await query.get();
+        if (result.size === 2000) throw new functions.https.HttpsError('resource-exhausted', '차량 월대장의 과태료 내역을 확인해 주세요.');
+        return result.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+    });
+}
 
 const ALLOWED_ROLES = new Set([
     'admin', 'administrator', 'superadmin', 'owner', 'dev', 'developer', 'systemadmin',
@@ -784,22 +810,20 @@ export const analyzeVehicleFineNotices = functions
             const existingIdentitySnaps = identityRefs.length > 0
                 ? await admin.firestore().getAll(...identityRefs)
                 : [];
-            const existingIds = new Set(existingSnaps.filter(isActiveVehicleImportExpense).map((snap) => snap.id));
+            const candidateIds = new Set(existingSnaps.map(snap => snap.id));
             const identityExpenseRefs = Array.from(new Set(existingIdentitySnaps
                 .filter((snap) => snap.exists)
                 .map((snap) => asString(snap.data()?.expenseId))
-                .filter(Boolean)))
+                .filter(id => id && !candidateIds.has(id))))
                 .map((id) => admin.firestore().collection(VEHICLE_EXPENSE_COLLECTION).doc(id));
             const identityExpenseSnaps = identityExpenseRefs.length > 0
                 ? await admin.firestore().getAll(...identityExpenseRefs)
                 : [];
-            const validIdentityExpenseIds = new Set(identityExpenseSnaps
-                .filter(isActiveVehicleImportExpense)
-                .map((snap) => snap.id));
+            const existingIds = await findClaimedFineIds([...existingSnaps, ...identityExpenseSnaps]);
             const existingIdentityExpenseIds = new Map<string, string>(existingIdentitySnaps
                 .filter((snap) => snap.exists)
                 .map((snap): [string, string] => [snap.id, asString(snap.data()?.expenseId)])
-                .filter(([, expenseId]) => validIdentityExpenseIds.has(expenseId)));
+                .filter(([, expenseId]) => existingIds.has(expenseId)));
             const danglingIdentityIds = existingIdentitySnaps
                 .filter((snap) => snap.exists && !existingIdentityExpenseIds.has(snap.id))
                 .map((snap) => snap.id);
@@ -925,10 +949,7 @@ export const commitVehicleFineImports = functions
                 const identityTargetSnaps = await Promise.all(identityTargetRefs.map((ref) => transaction.get(ref)));
                 const operationSnap = await transaction.get(operationRef);
                 const vehicleById = new Map(vehicleSnaps.map((snap) => [snap.id, snap]));
-                const existingExpenseIds = new Set([
-                    ...expenseSnaps.filter(isActiveVehicleImportExpense).map((snap) => snap.id),
-                    ...identityTargetSnaps.filter(isActiveVehicleImportExpense).map((snap) => snap.id),
-                ]);
+                const existingExpenseIds = await findClaimedFineIds([...expenseSnaps, ...identityTargetSnaps], transaction);
                 const identityRefById = new Map(identityRefs.map((ref) => [ref.id, ref]));
                 const existingIdentityExpenseIds = new Map<string, string>(identitySnaps
                     .filter((snap) => snap.exists)

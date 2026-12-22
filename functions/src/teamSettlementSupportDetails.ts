@@ -69,6 +69,8 @@ const isSameTeamIdentity = (
   rightTeamId?: string | null,
   rightTeamName?: string | null
 ): boolean => {
+  // 이미 구형 키를 현재 팀 ID로 변환했으므로, 동명 팀을 같은 팀으로 합치지 않는다.
+  if (leftTeamId?.trim() && rightTeamId?.trim()) return leftTeamId.trim() === rightTeamId.trim();
   const leftKeys = [normalizeSupportIdentity(leftTeamId), normalizeSupportIdentity(leftTeamName)].filter(Boolean);
   const rightKeys = [normalizeSupportIdentity(rightTeamId), normalizeSupportIdentity(rightTeamName)].filter(Boolean);
   return leftKeys.length > 0 && rightKeys.length > 0 && leftKeys.some((key) => rightKeys.includes(key));

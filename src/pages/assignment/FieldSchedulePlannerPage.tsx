@@ -43,6 +43,7 @@ import { fieldScheduleRequestService, FieldScheduleRequest, isOffDutyOnlyFieldSc
 import './FieldSchedulePlannerPage.css';
 import { scheduleConfirmationBoardService } from '../../services/scheduleConfirmationBoardService';
 import { dailyReportService, DailyReport } from '../../services/dailyReportService';
+import { useDailyReportEditor } from '../report/useDailyReportEditor';
 import { AnalyzedDailyReport, geminiService, KakaoAnalyzeContext } from '../../services/geminiService';
 import { manpowerService, Worker } from '../../services/manpowerService';
 import { siteService, Site } from '../../services/siteService';
@@ -107,9 +108,10 @@ interface ScheduleItem {
     status: ScheduleStatus;
     memo: string;
     workerManDays?: Record<string, number>;
-    workerUnitPrices?: Record<string, number>;
+    workerUnitPrices?: Record<string, number | null>;
     workerPayTypes?: Record<string, string>;
     workerWorkContents?: Record<string, string>;
+    workerRoles?: Record<string, string>;
     workerTeamIds?: Record<string, string>;
     workerTeamNames?: Record<string, string>;
     requestId?: string;
@@ -128,7 +130,7 @@ interface ScheduleSupportTeam {
     color: string;
     role?: string;
     manDay?: number;
-    unitPrice?: number;
+    unitPrice?: number | null;
     payType?: string;
     workContent?: string;
     workerId?: string;
@@ -321,7 +323,7 @@ const getSupportTeamPayType = (team?: Partial<Team> | null, fallback?: unknown) 
 
 const getSupportTeamUnitPrice = (team?: Partial<Team> | null, fallback?: unknown) => {
     const saved = Number(fallback);
-    if (Number.isFinite(saved) && saved > 0) return saved;
+    if (fallback != null && Number.isFinite(saved)) return saved;
     const supportRate = Number(team?.supportRate);
     if (Number.isFinite(supportRate) && supportRate > 0) return supportRate;
     const serviceRate = Number(team?.serviceRate);
@@ -411,6 +413,10 @@ const mergeScheduleEntries = (base: ScheduleItem, incoming: ScheduleItem): Sched
             ...(base.workerWorkContents || {}),
             ...(incoming.workerWorkContents || {}),
         },
+        workerRoles: {
+            ...base.workerRoles,
+            ...incoming.workerRoles,
+        },
         workerTeamIds: {
             ...(base.workerTeamIds || {}),
             ...(incoming.workerTeamIds || {}),
@@ -434,6 +440,31 @@ const mergeSchedulesBySite = (items: ScheduleItem[]) => {
         rows.push(item);
     });
     return rows;
+};
+
+// 일정과 카톡 분석은 새 행만 추가한다. 기존 작업자의 입력값은 배치 정보로 덮어쓰지 않는다.
+const newDailyRows = (current: ScheduleItem[], additions: ScheduleItem[]) => {
+    const bySite = new Map(current.map(row => [makeSiteKey(row), row]));
+    return additions.flatMap(row => {
+        const site = bySite.get(makeSiteKey(row));
+        if (!site) return [row];
+        const workerIds = row.workerIds.filter(id => !site.workerIds.includes(id));
+        const supportTeams = row.supportTeams.filter(team =>
+            !site.supportTeams.some(previous => (previous.id || previous.name) === (team.id || team.name)));
+        if (!workerIds.length && !supportTeams.length) return [];
+        const pick = <T,>(values?: Record<string, T>) => values &&
+            Object.fromEntries(workerIds.filter(id => id in values).map(id => [id, values[id]]));
+        return [{
+            ...row, workerIds, supportTeams,
+            workerManDays: pick(row.workerManDays),
+            workerUnitPrices: pick(row.workerUnitPrices),
+            workerPayTypes: pick(row.workerPayTypes),
+            workerWorkContents: pick(row.workerWorkContents),
+            workerTeamIds: pick(row.workerTeamIds),
+            workerTeamNames: pick(row.workerTeamNames),
+            workerRoles: pick(row.workerRoles),
+        }];
+    });
 };
 
 const normalizeColor = (color?: string | null) => {
@@ -554,7 +585,7 @@ const normalizeDailyPayType = (value: unknown, fallback = ''): string => {
 };
 
 const getBoardPayTypeStyle = (payType: unknown) => {
-    const normalized = normalizeDailyPayType(payType, '일급제');
+    const normalized = normalizeSalaryType(toTrimmedText(payType)) || '일급제';
 
     if (normalized === '월급제') {
         return {
@@ -577,7 +608,7 @@ const getBoardPayTypeStyle = (payType: unknown) => {
     }
 
     return {
-        label: '일급제',
+        label: normalized,
         background: '#facc15',
         borderColor: '#ca8a04',
         color: '#1f2937',
@@ -613,13 +644,8 @@ const resolveReportWorkerSalaryType = (
     reportWorker?: { payType?: string | null; salaryModel?: string | null } | null,
     worker?: Partial<Worker> | null
 ): string => {
-    const payType = normalizeDailyPayType(reportWorker?.payType);
-    if (payType) return payType;
-
-    const salaryModel = normalizeDailyPayType(reportWorker?.salaryModel);
-    if (salaryModel) return salaryModel;
-
-    return resolveScheduleWorkerSalaryType(worker);
+    return normalizeSalaryType(reportWorker?.salaryModel) || normalizeSalaryType(reportWorker?.payType)
+        || resolveScheduleWorkerSalaryType(worker);
 };
 
 const findSiteInRows = (sites: Site[], siteId?: unknown, siteName?: unknown) => {
@@ -684,12 +710,14 @@ const mapDailyReportsToSchedules = (
     teamsById: Map<string, Team>,
     sites: Site[],
     teams: Team[],
-    companies: Company[] = []
+    companies: Company[] = [],
+    representedIds?: string[]
 ) => {
     const rows: ScheduleItem[] = [];
 
     reports.forEach((report, index) => {
-        const site = findSiteInRows(sites, report.siteId, report.siteName);
+        const site = findSiteInRows(sites, report.siteId, representedIds ? undefined : report.siteName);
+        if (representedIds && (!site || !teamsById.has(toTrimmedText(report.teamId)))) return;
         const siteSnapshot = buildDailyReportSiteSnapshot({
             site,
             siteId: report.siteId,
@@ -703,11 +731,19 @@ const mapDailyReportsToSchedules = (
         if (!siteId && !siteName) return;
 
         const reportWorkers = Array.isArray(report.workers) ? report.workers : [];
+        // 출근·양수 공수로 복원할 수 없는 기록은 원본 단위로 보존한다.
+        if (representedIds && (!report.id || reportWorkers.some(worker => {
+            const id = toTrimmedText(worker.workerId);
+            const support = worker.role === '팀' || id.startsWith('unknown_support_');
+            return !id || (!workersById.has(id) && !support) ||
+                (worker.status && worker.status !== 'attendance') || !(worker.manDay > 0);
+        }))) return;
         const workerIds: string[] = [];
         const workerManDays: Record<string, number> = {};
-        const workerUnitPrices: Record<string, number> = {};
+        const workerUnitPrices: Record<string, number | null> = {};
         const workerPayTypes: Record<string, string> = {};
         const workerWorkContents: Record<string, string> = {};
+        const workerRoles: Record<string, string> = {};
         const workerTeamIds: Record<string, string> = {};
         const workerTeamNames: Record<string, string> = {};
         const supportTeams: ScheduleSupportTeam[] = [];
@@ -715,11 +751,13 @@ const mapDailyReportsToSchedules = (
         reportWorkers.forEach((reportWorker) => {
             const workerId = toTrimmedText(reportWorker.workerId);
             const workerName = toTrimmedText(reportWorker.name);
-            const worker = workersById.get(workerId) || Array.from(workersById.values()).find((row) => sameText(row.name, workerName));
+            const worker = workersById.get(workerId) || (representedIds ? undefined :
+                Array.from(workersById.values()).find((row) => sameText(row.name, workerName)));
             const payType = resolveReportWorkerSalaryType(reportWorker as any, worker);
             const manDay = toPositiveNumber(reportWorker.manDay, 1);
-            const unitPrice = toFiniteNumber(reportWorker.unitPrice, worker?.unitPrice || 0);
-            const workContent = toTrimmedText(reportWorker.workContent) || toTrimmedText(report.workContent);
+            // 미지정 단가와 명시적으로 입력한 0원은 급여 산정에서 다르게 처리된다.
+            const unitPrice = reportWorker.unitPrice ?? null;
+            const workContent = toTrimmedText(reportWorker.workContent);
 
             if (worker?.id) {
                 const resolvedWorkerId = toTrimmedText(worker.id) || workerId;
@@ -728,9 +766,10 @@ const mapDailyReportsToSchedules = (
                 workerUnitPrices[resolvedWorkerId] = unitPrice;
                 workerPayTypes[resolvedWorkerId] = payType;
                 workerWorkContents[resolvedWorkerId] = workContent;
+                workerRoles[resolvedWorkerId] = toTrimmedText(reportWorker.role);
                 workerTeamIds[resolvedWorkerId] =
+                    toTrimmedText(reportWorker.teamId) ||
                     toTrimmedText((reportWorker as any).workerTeamId) ||
-                    toTrimmedText((reportWorker as any).teamId) ||
                     toTrimmedText(report.teamId) ||
                     toTrimmedText(worker.teamId);
                 workerTeamNames[resolvedWorkerId] =
@@ -748,7 +787,7 @@ const mapDailyReportsToSchedules = (
                 color: getTeamColor(supportTeam),
                 role: toTrimmedText(reportWorker.role) || '팀',
                 manDay,
-                unitPrice: getSupportTeamUnitPrice(supportTeam, unitPrice),
+                unitPrice,
                 payType: payType || getSupportTeamPayType(supportTeam),
                 workContent,
                 workerId: workerId || `unknown_support_${supportTeamId}`,
@@ -791,6 +830,7 @@ const mapDailyReportsToSchedules = (
             workerUnitPrices,
             workerPayTypes,
             workerWorkContents,
+            workerRoles,
             workerTeamIds,
             workerTeamNames,
             supportTeams: cleanSupportTeams,
@@ -801,6 +841,7 @@ const mapDailyReportsToSchedules = (
             status: 'confirmed',
             memo: toTrimmedText(report.workContent),
         });
+        if (report.id) representedIds?.push(report.id);
     });
 
     return mergeSchedulesBySite(rows);
@@ -1773,8 +1814,9 @@ const ScheduleCard: React.FC<{
                                 if (!worker) return null;
                                 const teamColor = workerTeamColorById.get(workerId) || schedule.teamColor;
                                 const manDay = toPositiveNumber(schedule.workerManDays?.[workerId], 1);
-                                const unitPrice = toFiniteNumber(schedule.workerUnitPrices?.[workerId], worker.unitPrice || 0);
-                                const payType = normalizeDailyPayType(schedule.workerPayTypes?.[workerId]) || resolveScheduleWorkerSalaryType(worker);
+                                const unitPrice = schedule.workerUnitPrices?.[workerId] === null ? '' :
+                                    toFiniteNumber(schedule.workerUnitPrices?.[workerId], worker.unitPrice || 0);
+                                const payType = normalizeSalaryType(schedule.workerPayTypes?.[workerId]) || resolveScheduleWorkerSalaryType(worker);
                                 return (
                                     <div
                                         key={workerId}
@@ -1792,6 +1834,7 @@ const ScheduleCard: React.FC<{
                                                 className="h-8 w-[74px] shrink-0 rounded-md border border-slate-200 bg-slate-50 px-1 text-[11px] font-black text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
                                                 aria-label="급여구분"
                                             >
+                                                {!DAILY_PAY_TYPE_SET.has(payType) && <option value={payType}>{payType}</option>}
                                                 {DAILY_PAY_TYPE_OPTIONS.map((option) => (
                                                     <option key={option} value={option}>{option}</option>
                                                 ))}
@@ -1806,7 +1849,7 @@ const ScheduleCard: React.FC<{
                                                 onClick={(event) => event.stopPropagation()}
                                                 onChange={(event) => onWorkerUnitPriceChange?.(workerId, toFiniteNumber(event.target.value, 0))}
                                                 className="h-8 w-[82px] shrink-0 rounded-md border border-slate-200 bg-slate-50 px-1.5 text-right text-[11px] font-black text-slate-900 outline-none focus:border-blue-400 focus:bg-white"
-                                                title={`단가 ${formatWon(unitPrice)}`}
+                                                title={unitPrice === '' ? '단가 미지정' : `단가 ${formatWon(unitPrice)}`}
                                             />
                                             <label className="sr-only" htmlFor={`man-day-${schedule.id}-${workerId}`}>공수</label>
                                             <input
@@ -1885,8 +1928,8 @@ const ScheduleCard: React.FC<{
                         {schedule.supportTeams.map((team) => {
                             const teamKey = team.id || team.name;
                             const manDay = toPositiveNumber(team.manDay, 1);
-                            const unitPrice = toFiniteNumber(team.unitPrice, 0);
-                            const payType = normalizeDailyPayType(team.payType, '지원팀');
+                            const unitPrice = team.unitPrice === null ? '' : toFiniteNumber(team.unitPrice, 0);
+                            const payType = normalizeSalaryType(team.payType) || '지원팀';
                             return (
                                 <div key={teamKey} className="rounded-md border border-orange-100 bg-white px-2 py-1.5">
                                     <div className="flex min-w-0 items-center gap-1.5">
@@ -1901,6 +1944,7 @@ const ScheduleCard: React.FC<{
                                             className="h-8 w-[74px] shrink-0 rounded-md border border-orange-100 bg-orange-50 px-1 text-[11px] font-black text-slate-700 outline-none focus:border-orange-300 focus:bg-white"
                                             aria-label="지원팀 급여구분"
                                         >
+                                            {!DAILY_PAY_TYPE_SET.has(payType) && <option value={payType}>{payType}</option>}
                                             {DAILY_PAY_TYPE_OPTIONS.map((option) => (
                                                 <option key={option} value={option}>{option}</option>
                                             ))}
@@ -2116,7 +2160,7 @@ const BoardViewScheduleCard: React.FC<{
                 normalizeColor(worker.color) ||
                 normalizeColor(schedule.teamColor) ||
                 siteColor;
-            const payType = normalizeDailyPayType(schedule.workerPayTypes?.[workerId]) || resolveScheduleWorkerSalaryType(worker);
+            const payType = normalizeSalaryType(schedule.workerPayTypes?.[workerId]) || resolveScheduleWorkerSalaryType(worker);
             return { workerId, worker, teamColor, teamName, teamId, payType };
         })
         .filter((row): row is { workerId: string; worker: Worker; teamColor: string; teamName: string; teamId: string; payType: string } => Boolean(row));
@@ -2142,7 +2186,7 @@ const BoardViewScheduleCard: React.FC<{
         label: isDailyReportCard
             ? `${team.name} ${toPositiveNumber(team.manDay, 1).toFixed(1)}`
             : team.name,
-        payType: normalizeDailyPayType(team.payType, '지원팀'),
+        payType: normalizeSalaryType(team.payType) || '지원팀',
         teamColor: normalizeColor(team.color) || '#22c55e',
     }));
 
@@ -2387,6 +2431,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
     const urlDate = normalizeDateInputParam(searchParams.get('date'));
     const syncedUrlDateRef = useRef(urlDate);
     const [date, setDateState] = useState(() => urlDate ?? localDayKey());
+    const { beginLoad, replace, canSave, editorVersion, isCurrentEditor, readOnlyReason, preservedCount } = useDailyReportEditor(date, currentUser?.uid);
     const [copySourceDate, setCopySourceDate] = useState(() => localDayKey(-1));
     const [teams, setTeams] = useState<Team[]>([]);
     const [workers, setWorkers] = useState<Worker[]>([]);
@@ -2404,6 +2449,8 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
     const [companies, setCompanies] = useState<Company[]>([]);
     const [vehicles, setVehicles] = useState<Vehicle[]>([]);
     const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
+    const latestSchedules = useRef(schedules);
+    React.useLayoutEffect(() => { latestSchedules.current = schedules; }, [schedules]);
     const [selectedTeamId, setSelectedTeamId] = useState('');
     const [selectedSiteId, setSelectedSiteId] = useState('');
     const [selectedWorkerIds, setSelectedWorkerIds] = useState<string[]>([]);
@@ -2421,9 +2468,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
     const [saving, setSaving] = useState(false);
     const boardKey = JSON.stringify([currentUser?.uid, mode, date]);
     const [loadedBoardKey, setLoadedBoardKey] = useState('');
-    const loadSequence = useRef(0);
     const boardReady = !loading && loadedBoardKey === boardKey;
-    const saveLocked = !boardReady || saving;
     const [message, setMessage] = useState('');
     const [activePayload, setActivePayload] = useState<DragPayload | null>(null);
     const [deletedSchedule, setDeletedSchedule] = useState<ScheduleItem | null>(null);
@@ -2478,9 +2523,10 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
         if (!isDailyReportInput) return;
         if (urlDate === syncedUrlDateRef.current) return;
 
+        if (saving) return;
         syncedUrlDateRef.current = urlDate;
         const nextDate = urlDate ?? localDayKey();
-        if (nextDate !== date && !saving) {
+        if (nextDate !== date) {
             setDateState(nextDate);
         }
     }, [date, isDailyReportInput, saving, urlDate]);
@@ -3220,7 +3266,6 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
         let skippedWorkerCount = 0;
         let supportTeamCount = 0;
         let totalWorkerCount = 0;
-        const involvedTeamIds = new Set<string>();
 
         const appendReportWorker = (
             schedule: ScheduleItem,
@@ -3250,8 +3295,10 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                 responsibleTeamName: reportTeamName,
             };
 
-            if (reportTeamId) involvedTeamIds.add(reportTeamId);
-            if (toTrimmedText(workerRow.teamId)) involvedTeamIds.add(toTrimmedText(workerRow.teamId));
+            if (!teamsById.has(reportTeamId) || !teamsById.has(resolvedTeamId)) {
+                skippedWorkerCount += 1;
+                return;
+            }
 
             if (!reportGroups.has(groupKey)) {
                 reportGroups.set(groupKey, {
@@ -3314,21 +3361,22 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                 }
 
                 const team = findTeamInRows(teams, resolvedTeamId, mappedWorkerTeamName || schedule.teamName);
-                const salaryType = normalizeDailyPayType(schedule.workerPayTypes?.[workerId]) || resolveScheduleWorkerSalaryType(worker);
+                const salaryType = normalizeSalaryType(schedule.workerPayTypes?.[workerId]) || resolveScheduleWorkerSalaryType(worker);
                 const defaultUnitPrice = toFiniteNumber(worker.unitPrice, 0) || (salaryType === '지원팀' ? getSupportTeamUnitPrice(team) : 0);
-                const unitPrice = toFiniteNumber(schedule.workerUnitPrices?.[workerId], defaultUnitPrice);
+                const unitPrice = schedule.workerUnitPrices?.[workerId] === null ? null :
+                    toFiniteNumber(schedule.workerUnitPrices?.[workerId], defaultUnitPrice);
                 const manDay = toPositiveNumber(schedule.workerManDays?.[workerId], 1);
                 appendReportWorker(schedule, site, resolvedTeamId, mappedWorkerTeamName || toTrimmedText(schedule.teamName), {
                     salaryModel: salaryType,
                     payType: salaryType,
                     workerId: toTrimmedText(worker.id) || workerId,
                     name: worker.name,
-                    role: worker.role || '작업자',
+                    role: schedule.workerRoles?.[workerId] || worker.role || '작업자',
                     status: 'attendance' as const,
                     manDay,
-                    workContent: scheduleWorkContent,
+                    workContent: schedule.workerWorkContents?.[workerId] || scheduleWorkContent,
                     teamId: resolvedTeamId,
-                    unitPrice,
+                    ...(unitPrice != null && { unitPrice }),
                     workerTeamId: mappedWorkerTeamId || resolvedTeamId,
                     workerTeamName: toTrimmedText(team?.name) || mappedWorkerTeamName || toTrimmedText(schedule.teamName),
                 });
@@ -3349,7 +3397,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
 
                 const team = findTeamInRows(teams, resolvedTeamId, supportTeam.name);
                 const salaryType = getSupportTeamPayType(team, supportTeam.payType);
-                const unitPrice = getSupportTeamUnitPrice(team, supportTeam.unitPrice);
+                const unitPrice = supportTeam.unitPrice === null ? null : getSupportTeamUnitPrice(team, supportTeam.unitPrice);
                 const manDay = toPositiveNumber(supportTeam.manDay, 1);
                 const workerId = toTrimmedText(supportTeam.workerId) || `unknown_support_${resolvedTeamId}`;
                 const teamName = toTrimmedText(team?.name) || toTrimmedText(supportTeam.name);
@@ -3365,9 +3413,9 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                     role: unknownAnalyzedWorker ? supportTeam.role || '작업자' : supportTeam.role || '팀',
                     status: 'attendance' as const,
                     manDay,
-                    workContent: scheduleWorkContent,
+                    workContent: supportTeam.workContent || scheduleWorkContent,
                     teamId: resolvedTeamId,
-                    unitPrice,
+                    ...(unitPrice != null && { unitPrice }),
                     workerTeamId: resolvedTeamId,
                     workerTeamName: teamName,
                 });
@@ -3407,7 +3455,6 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
 
         return {
             reports,
-            involvedTeamIds: Array.from(involvedTeamIds),
             skippedScheduleCount,
             skippedWorkerCount,
             supportTeamCount,
@@ -3416,8 +3463,8 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
     }, [companies, currentUser?.uid, date, sites, teams, teamsById, workersById]);
 
     const loadData = useCallback(async () => {
-        const requestId = ++loadSequence.current;
-        const isCurrent = () => requestId === loadSequence.current;
+        const request = beginLoad();
+        setDeletedSchedule(null);
         setLoading(true);
         setMessage('');
 
@@ -3430,8 +3477,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                 vehicleService.getVehicles(),
                 isScheduleConfirmationInput ? scheduleConfirmationBoardService.getBoardByDate(date) : Promise.resolve(null),
             ]);
-            if (!isCurrent()) return;
-
+            if (!request.isCurrent()) return;
             setTeams(teamRows);
             setWorkers(workerRows);
             const visibleSiteRows = getOpenSites(siteRows);
@@ -3472,12 +3518,17 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
             const requestRows: FieldScheduleRequest[] = !isDailyReportInput && !isScheduleConfirmationInput
                 ? await fieldScheduleRequestService.listByDate(date)
                 : [];
-            if (!isCurrent()) return;
+            if (!request.isCurrent()) return;
 
             if (isDailyReportInput) {
-                const reports = await dailyReportService.getReports(date);
-                if (!isCurrent()) return;
-                const dailySchedules = mapDailyReportsToSchedules(reports, date, workerMap, teamMap, siteRows, teamRows, companyRows);
+                const session = await dailyReportService.openEditor(date);
+                if (!request.isCurrent()) return;
+                const representedIds: string[] = [];
+                const dailySchedules = mapDailyReportsToSchedules(session.reports, date, workerMap, teamMap, siteRows, teamRows, companyRows, representedIds);
+                const represented = new Set(representedIds);
+                const sourceCount = session.reports.reduce((sum, row) => sum + (row.id && represented.has(row.id) ? row.workers.length : 0), 0);
+                const displayedCount = dailySchedules.reduce((sum, row) => sum + row.workerIds.length + row.supportTeams.length, 0);
+                request.accept(session, representedIds, sourceCount === displayedCount ? '' : '같은 현장에 중복된 작업자 또는 팀이 있어 보드에서는 조회만 가능합니다.');
                 setSchedules(dailySchedules);
                 setLoadedBoardKey(boardKey);
                 setSelectedTeamId((prev) => prev || teamRows[0]?.id || UNASSIGNED_TEAM_ID);
@@ -3489,7 +3540,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
             const savedDispatch = isScheduleConfirmationInput
                 ? null
                 : await dispatchService.getDispatchByDate(date, { throwOnError: true });
-            if (!isCurrent()) return;
+            if (!request.isCurrent()) return;
             const savedAssignments = isScheduleConfirmationInput
                 ? confirmedBoard?.assignments || []
                 : savedDispatch?.assignments || [];
@@ -3657,21 +3708,20 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
             setSelectedSiteId((prev) => (prev && visibleSiteRows.some((site) => site.id === prev) ? prev : ''));
             setDirty(false);
         } catch (error) {
-            if (!isCurrent()) return;
+            if (!request.isCurrent()) return;
+            if (isDailyReportInput) setSchedules([]);
             console.error('[FieldSchedulePlanner] Failed to load data', error);
             setMessage('데이터를 불러오지 못했습니다. 권한과 네트워크를 확인해주세요.');
         } finally {
-            if (isCurrent()) setLoading(false);
+            if (request.isCurrent()) setLoading(false);
         }
-    }, [boardKey, date, isDailyReportInput, isPersonnelInputMode, isScheduleConfirmationInput]);
+    }, [beginLoad, boardKey, date, isDailyReportInput, isPersonnelInputMode, isScheduleConfirmationInput]);
 
     useEffect(() => {
         // Never expose the previous day's rows or undo action under a new date.
         setSchedules([]);
-        setDeletedSchedule(null);
         setLoadedBoardKey('');
         loadData();
-        return () => { loadSequence.current += 1; };
     }, [loadData]);
 
     useEffect(() => {
@@ -4646,6 +4696,9 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
         };
     }, []);
 
+    const saveLocked = !boardReady || saving || (isDailyReportInput && (
+        !canSave || urlDate !== date || workerAccessScope.loading || displaySchedules.length !== schedules.length
+    ));
     const handleSave = async () => {
         if (saveLocked || !dirty) return;
         setSaving(true);
@@ -4656,17 +4709,20 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
 
             if (isDailyReportInput) {
                 const result = buildDailyReportsFromSchedules(normalizedSchedules);
+                if (result.skippedScheduleCount || result.skippedWorkerCount) {
+                    setMessage('확인되지 않은 현장·작업자·팀이 있어 저장하지 않았습니다. 배치를 확인하세요.');
+                    return;
+                }
                 if (result.reports.length === 0) {
                     setMessage('일보로 저장할 작업자 또는 지원팀이 없습니다. 현장 카드에 배치한 뒤 저장하세요.');
                     return;
                 }
 
-                const existingReports = await dailyReportService.getReports(date);
-                const teamIdsToCheck = Array.from(new Set([
-                    ...existingReports.map((report) => toTrimmedText(report.teamId)).filter(Boolean),
-                    ...result.involvedTeamIds,
-                ]));
-                await dailyReportService.overwriteReports(date, result.reports as any, teamIdsToCheck);
+                if (!await replace(result.reports)) return;
+                if (schedules !== latestSchedules.current) {
+                    setMessage('저장 중 추가로 변경한 내용이 있습니다. 다시 저장하세요.');
+                    return;
+                }
                 setSchedules(normalizedSchedules);
                 setDirty(false);
                 if (typeof window !== 'undefined') {
@@ -4676,8 +4732,6 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
 
                 const warnings = [
                     result.supportTeamCount > 0 ? `지원팀/용역팀 ${result.supportTeamCount}건 포함` : '',
-                    result.skippedScheduleCount > 0 ? `현장 미확인 ${result.skippedScheduleCount}건 제외` : '',
-                    result.skippedWorkerCount > 0 ? `작업자/팀 미확인 ${result.skippedWorkerCount}건 제외` : '',
                 ].filter(Boolean);
                 notice.success(`일보 ${result.reports.length}건 · 입력줄 ${result.totalWorkerCount}건 저장 완료`);
                 if (warnings.length) setMessage(warnings.join(' · '));
@@ -4713,7 +4767,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
             notice.success('일정이 저장되었습니다.');
         } catch (error) {
             console.error('[FieldSchedulePlanner] Failed to save', error);
-            setMessage('저장에 실패했습니다. 잠시 후 다시 시도해주세요.');
+            setMessage(isDailyReportInput && error instanceof Error ? error.message : '저장에 실패했습니다. 잠시 후 다시 시도해주세요.');
         } finally {
             setSaving(false);
         }
@@ -4738,6 +4792,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
         setMessage('');
         try {
             const dispatch = await dispatchService.getDispatchByDate(date);
+            if (isDailyReportInput && !isCurrentEditor()) return;
             const assignments = Array.isArray(dispatch?.assignments) ? dispatch.assignments : [];
             if (assignments.length === 0) {
                 setMessage(`${date}에 저장된 현장 일정이 없습니다.`);
@@ -4768,7 +4823,12 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                 return;
             }
 
-            const nextSchedules = mergeSchedulesBySite(analyzedSchedules);
+            const merged = mergeSchedulesBySite(analyzedSchedules);
+            const nextSchedules = isDailyReportInput ? newDailyRows(latestSchedules.current, merged) : merged;
+            if (!nextSchedules.length) {
+                setMessage('이미 보드에 배정된 작업자입니다. 기존 입력을 유지했습니다.');
+                return;
+            }
             appendAnalyzedSchedulesToBoard(nextSchedules);
             const totalWorkers = nextSchedules.reduce(
                 (sum, schedule) => sum + schedule.workerIds.length,
@@ -4787,6 +4847,8 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
         appendAnalyzedSchedulesToBoard,
         date,
         hasScopedPersonnelAccess,
+        isCurrentEditor,
+        isDailyReportInput,
         isPersonnelInputMode,
         loading,
         mapAssignmentToSchedule,
@@ -4839,20 +4901,27 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
             const analyzedReports = file
                 ? await geminiService.analyzeKakaoImage(file, buildKakaoAnalyzeContext())
                 : await geminiService.analyzeKakaoText(text, buildKakaoAnalyzeContext());
+            if (isDailyReportInput && !isCurrentEditor()) return;
             const result = buildSchedulesFromAnalyzedReports(analyzedReports, 'kakao');
             if (result.schedules.length === 0) {
                 setMessage('카톡에서 보드로 만들 일보 데이터를 찾지 못했습니다.');
                 return;
             }
 
-            appendAnalyzedSchedulesToBoard(result.schedules);
+            const additions = isDailyReportInput ? newDailyRows(latestSchedules.current, result.schedules) : result.schedules;
+            if (!additions.length) {
+                setMessage('이미 보드에 배정된 작업자 또는 지원팀입니다. 기존 입력을 유지했습니다.');
+                return;
+            }
+            appendAnalyzedSchedulesToBoard(additions);
             setIsKakaoModalOpen(false);
             resetKakaoModal();
             const warnings = [
                 result.unknownWorkerCount > 0 ? `미등록 작업자 ${result.unknownWorkerCount}명은 임시 입력줄로 추가` : '',
                 result.skippedReportCount > 0 ? `분석 제외 ${result.skippedReportCount}건` : '',
             ].filter(Boolean);
-            setMessage(`카톡 분석으로 ${result.schedules.length}개 현장, ${result.totalWorkerCount}개 입력줄을 보드에 추가했습니다.${warnings.length ? ` ${warnings.join(' · ')}` : ''}`);
+            const addedCount = additions.reduce((count, row) => count + getAssignedHeadcount(row), 0);
+            setMessage(`카톡 분석으로 ${additions.length}개 현장, ${addedCount}개 입력줄을 보드에 추가했습니다.${warnings.length ? ` ${warnings.join(' · ')}` : ''}`);
         } catch (error) {
             console.error('[FieldSchedulePlanner] Failed to analyze Kakao report', error);
             const errorMessage = error instanceof Error ? error.message : '카톡 분석에 실패했습니다.';
@@ -4864,6 +4933,8 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
         appendAnalyzedSchedulesToBoard,
         buildKakaoAnalyzeContext,
         buildSchedulesFromAnalyzedReports,
+        isCurrentEditor,
+        isDailyReportInput,
         kakaoFile,
         kakaoText,
         resetKakaoModal,
@@ -4876,6 +4947,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
         const payload = {
             version: 1,
             date,
+            ...(isDailyReportInput && { editorVersion, actorId: currentUser?.uid }),
             savedAt: new Date().toISOString(),
             selectedSiteId,
             offDutyWorkerIds,
@@ -4900,12 +4972,22 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
 
         try {
             const parsed = JSON.parse(raw) as {
+                date?: string;
+                editorVersion?: string;
+                actorId?: string;
                 schedules?: ScheduleItem[];
                 selectedSiteId?: string;
                 offDutyWorkerIds?: string[];
                 offDutyExcludedWorkerIds?: string[];
             };
             const draftSchedules = Array.isArray(parsed.schedules) ? parsed.schedules : [];
+            if (isDailyReportInput && (parsed.date !== date || draftSchedules.some(row => row.date !== date)
+                || (parsed.actorId && parsed.actorId !== currentUser?.uid)
+                || (parsed.editorVersion ? parsed.editorVersion !== editorVersion : schedules.length > 0))) {
+                setMessage('임시저장 당시와 원본 일보 또는 계정이 다릅니다. 현재 일보를 유지했습니다.');
+                return;
+            }
+            setDeletedSchedule(null);
             setSchedules(mergeSchedulesBySite(draftSchedules));
             setSelectedSiteId(parsed.selectedSiteId || '');
             const excludedIds = cleanIds(Array.isArray(parsed.offDutyExcludedWorkerIds) ? parsed.offDutyExcludedWorkerIds : []);
@@ -5404,6 +5486,13 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                             </div>
                         </div>
                     </header>
+                    {isDailyReportInput && (readOnlyReason || preservedCount > 0 || displaySchedules.length !== schedules.length) && (
+                        <div role="status" className="bg-amber-50 px-4 py-2 text-sm text-amber-800">
+                            {readOnlyReason || (displaySchedules.length !== schedules.length
+                                ? '표시되지 않은 현장 카드가 있어 저장할 수 없습니다.'
+                                : `보드에 표시할 수 없는 원본 일보 ${preservedCount}건은 변경하지 않습니다.`)}
+                        </div>
+                    )}
 
                     <div className={`grid min-h-0 flex-none overflow-visible lg:h-0 lg:flex-1 lg:overflow-hidden ${boardViewMode ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-[360px_minmax(0,1fr)]'}`}>
                         {!boardViewMode ? (

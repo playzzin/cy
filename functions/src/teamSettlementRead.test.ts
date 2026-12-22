@@ -132,6 +132,24 @@ test('팀장 callable은 담당 현장의 선택 월 지원 공수만 반환하�
     }
 });
 
+test('동명 팀도 양쪽 식별자가 다르면 내부 지원을 반영하고 같은 팀의 이전 ID는 제외한다', () => {
+    const params = {
+        teamIds: ['a'], sites: [], companies: [], supportRates: [],
+        supportRateOverrides: { supportTeamRates: {}, supportAggregateRates: {}, supportSiteRates: {} },
+        teams: [
+            { id: 'a', legacyId: 'old-a', name: '같은 이름', companyName: '청연' },
+            { id: 'b', legacyId: 'old-b', name: '같은 이름', companyName: '청연', supportRate: 230000 },
+        ],
+        reports: [{ ...report, constructorCompanyName: '청연', responsibleTeamId: 'old-a',
+            workers: [{ ...incoming, teamId: 'old-b', workerTeamName: '같은 이름', manDay: 1.5 },
+                { ...incoming, teamId: 'old-a', workerTeamName: '같은 이름' }] }],
+    };
+    for (const [teamId, direction, counter] of [['a', '내부지원온곳', 'b'], ['b', '내부지원간곳', 'a']]) {
+        const rows = buildTeamSettlementSupportDetails({ ...params, teamIds: [teamId] });
+        assert.deepEqual(rows.map(row => [row.direction, row.counterTeamId, row.amount]), [[direction, counter, 345000]]);
+    }
+});
+
 test('기존 작업자별 지원 상세는 내부/외부 교류와 월별 지원단가를 구분하고 급여를 사용하지 않는다', () => {
     const teams = [{ id: 'a', legacyId: 'old-a', name: 'A팀', companyName: '청연' },
         { id: 'b', legacyId: 'old-b', name: 'B팀', companyName: '청연', supportRate: 250000 },

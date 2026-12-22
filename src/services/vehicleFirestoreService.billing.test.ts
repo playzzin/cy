@@ -1,6 +1,7 @@
-import { doc, runTransaction } from 'firebase/firestore';
+import { doc, runTransaction, serverTimestamp } from 'firebase/firestore';
 import { vehicleFirestoreService } from './vehicleFirestoreService';
 import type { VehicleBillingDocument } from '../types/vehicleBilling';
+import type { VehicleExpenseRecord } from '../types/vehicle';
 
 jest.mock('../config/firebase', () => ({ db: { name: 'test-db' } }));
 
@@ -85,6 +86,9 @@ const installTransactionStore = (initialDocuments: Record<string, Record<string,
       set: jest.fn((ref: FakeRef, data: Record<string, unknown>) => {
         setCalls.push({ ref, data });
       }),
+      update: jest.fn((ref: FakeRef, data: Record<string, unknown>) => {
+        setCalls.push({ ref, data: { ...store.get(ref.path), ...data } });
+      }),
       delete: jest.fn((ref: FakeRef) => {
         deleteCalls.push(ref);
       })
@@ -99,6 +103,54 @@ const installTransactionStore = (initialDocuments: Record<string, Record<string,
 
   return { store, setCalls, deleteCalls };
 };
+
+describe('vehicleFirestoreService.correctFineDriver', () => {
+  beforeEach(() => {
+    mockedDoc.mockImplementation(((_db: unknown, name: string, id: string) => ({ id, path: name + '/' + id })) as never);
+    jest.mocked(serverTimestamp).mockReturnValue({ type: 'server-timestamp' } as never);
+  });
+
+  const fine: VehicleExpenseRecord = { id: 'fine', vehicleId: 'v1', vehiclePlate: 'TEST', date: '2026-12-02',
+    type: 'FINE', amount: 50000, payer: 'COMPANY', status: 'ACTIVE' };
+  const target = { workerId: 'driver-1', workerName: '가상 운전자' };
+
+  it('정정 전 다른 창에서 삭제한 첨부와 월대장의 연결 정보를 덮어쓰지 않는다', async () => {
+    const current = { ...fine, fineNotice: { attachmentRemoved: true }, operationId: 'vehicle-monthly-ledger:2026-12' };
+    const state = installTransactionStore({ 'vehicleExpenses/fine': current });
+    await vehicleFirestoreService.correctFineDriver([{ ...fine, fineNotice: { attachmentRemoved: false } as VehicleExpenseRecord['fineNotice'] }], target);
+    expect(state.store.get('vehicleExpenses/fine')).toEqual({ ...current, fineChargeTarget: 'DRIVER',
+      fineDriverBillingTarget: target, lastOperationId: 'vehicle-fine-target-correction:2026-12:v1',
+      updatedAt: { type: 'server-timestamp' } });
+  });
+
+  it('다른 창에서 운전자를 정정한 뒤 이전 월대장으로 취소하거나 덮어쓰지 않는다', async () => {
+    const corrected = { ...fine, fineChargeTarget: 'DRIVER', fineDriverBillingTarget: target };
+    const state = installTransactionStore({ 'vehicleExpenses/fine': corrected });
+    await expect(vehicleFirestoreService.applyVehicleExpenseChanges({
+      expectedFines: [fine], upserts: [{ ...fine, id: 'new' }], cancelIds: [fine.id],
+    })).rejects.toThrow('새로고침');
+    expect(state.setCalls).toEqual([]);
+    expect(state.store.get('vehicleExpenses/fine')).toEqual(corrected);
+  });
+
+  it('같은 월대장의 새 연결은 거부하고 현재 연결은 저장한다', async () => {
+    const existing = { ...fine, fineSourceExpenseIds: ['source'] };
+    const state = installTransactionStore({ 'vehicleExpenses/fine': existing });
+    await expect(vehicleFirestoreService.applyVehicleExpenseChanges({ expectedFines: [fine], upserts: [fine] }))
+      .rejects.toThrow('새로고침');
+    await expect(vehicleFirestoreService.applyVehicleExpenseChanges({ expectedFines: [], upserts: [fine] }))
+      .rejects.toThrow('새로고침');
+    await vehicleFirestoreService.applyVehicleExpenseChanges({ expectedFines: [existing], upserts: [existing] });
+    expect(state.setCalls).toHaveLength(1);
+  });
+
+  it.each([{ status: 'CANCELLED' }, { amount: 30000 }, { fineDriverBillingTarget: { workerId: 'other' } }])(
+    '정정 중 하나라도 변경되면 일괄 저장하지 않는다 %j', async change => {
+      const state = installTransactionStore({ 'vehicleExpenses/fine': { ...fine }, 'vehicleExpenses/second': { ...fine, ...change } });
+      await expect(vehicleFirestoreService.correctFineDriver([fine, { ...fine, id: 'second' }], target)).rejects.toThrow('새로고침');
+      expect(state.setCalls).toEqual([]);
+    });
+});
 
 describe('vehicleFirestoreService.replaceVehicleBillingDrafts', () => {
   beforeEach(() => {

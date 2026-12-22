@@ -259,24 +259,11 @@ const parseAdvancePaymentCompositeId = (
 };
 
 const listEveryAdvancePaymentRow = async (): Promise<any[]> => {
-    const limit = 1000;
-    let offset = 0;
-    const rows: any[] = [];
-
-    while (true) {
-        const res = await listAllAdvancePayments({ limit, offset } as any);
-        const pageRows = (res as any)?.data?.advancePayments ?? [];
-        if (Array.isArray(pageRows)) rows.push(...pageRows);
-        if (!Array.isArray(pageRows) || pageRows.length < limit) break;
-        offset += limit;
-    }
-
-    if (rows.length === 0) {
-        const fallbackRes = await listAllAdvancePayments();
-        const fallbackRows = (fallbackRes as any)?.data?.advancePayments ?? [];
-        if (Array.isArray(fallbackRows)) rows.push(...fallbackRows);
-    }
-
+    // firestoreCrudCompat reads the permitted rows first, then slices in memory.
+    // Paging here would read the same collection again for each 1,000 rows.
+    const result = await listAllAdvancePayments({ limit: Number.MAX_SAFE_INTEGER, offset: 0 });
+    const rows = result?.data?.advancePayments;
+    if (!Array.isArray(rows)) throw new Error('가불 자료를 확인하지 못했습니다. 다시 조회해 주세요.');
     return rows;
 };
 
@@ -358,6 +345,15 @@ const mapAdvancePaymentRow = (row: any): AdvancePayment => {
     } as AdvancePayment;
 };
 
+const getAdvancePaymentsByMonths = async (months: readonly string[]): Promise<AdvancePayment[]> => {
+    const selected = new Set(months);
+    if (selected.size === 0) return [];
+    const rows = await listEveryAdvancePaymentRow();
+    return rows
+        .filter(row => selected.has(String(row?.yearMonth ?? parseAdvancePaymentCompositeId(String(row?.id ?? ''))?.yearMonth ?? '')))
+        .map(mapAdvancePaymentRow);
+};
+
 export const advancePaymentService = {
     getAdvancePayments: async (year: number, month: number, teamId: string): Promise<AdvancePayment[]> => {
         try {
@@ -393,22 +389,10 @@ export const advancePaymentService = {
         }
     },
 
-    getAdvancePaymentsByYearMonth: async (year: number, month: number): Promise<AdvancePayment[]> => {
-        try {
-            const yearMonth = `${year}-${String(month).padStart(2, '0')}`;
-            const rows = await listEveryAdvancePaymentRow();
-
-            return rows
-                .filter((row: any) => {
-                    const parsed = parseAdvancePaymentCompositeId(String(row?.id ?? ''));
-                    return String(row?.yearMonth ?? (parsed?.yearMonth ?? '')) === String(yearMonth);
-                })
-                .map(mapAdvancePaymentRow);
-        } catch (error) {
-            console.error("Error fetching advance payments by yearMonth:", error);
-            throw error;
-        }
-    },
+    getAdvancePaymentsByMonths,
+    getAdvancePaymentsByYearMonth: (year: number, month: number) => (
+        getAdvancePaymentsByMonths([`${year}-${String(month).padStart(2, '0')}`])
+    ),
 
     saveAdvancePayment: async (data: AdvancePayment) => {
         try {

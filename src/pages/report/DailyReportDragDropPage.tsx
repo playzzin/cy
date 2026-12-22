@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { isActiveWorker } from '../../utils/workerStatus';
 import { isClosedSite } from '../../utils/siteStatus';
+import { resolveReportPayType, resolveWorkerPayType } from '../../utils/payType';
 import {
     DndContext,
     DragOverlay,
@@ -39,6 +40,7 @@ import { teamService, Team } from '../../services/teamService';
 import { siteService, Site } from '../../services/siteService';
 import { manpowerService, Worker as WorkerModel } from '../../services/manpowerService';
 import { dailyReportService, DailyReport } from '../../services/dailyReportService';
+import { editorWeather, useDailyReportEditor } from './useDailyReportEditor';
 import { authService } from '../../services/authService';
 import { companyService, Company } from '../../services/companyService';
 import { geminiService } from '../../services/geminiService'; // Import Gemini Service
@@ -51,6 +53,7 @@ interface WorkerItem extends WorkerModel {
     workContent: string;
     status: 'attendance' | 'absent' | 'half';
     isConfirmed: boolean; // True if in Top Layer
+    savedPayType?: string;
     teamColor?: string; // Team Color for Background
 }
 
@@ -614,7 +617,14 @@ const DailyReportDragDropPage = () => {
 
     // State
     const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
-    const [selectedCompany, setSelectedCompany] = useState<string>(''); // Auto-selected after companies load
+    const actor = authService.getCurrentUser()?.uid;
+    const { beginLoad, replace, canSave, readOnlyReason, preservedCount } = useDailyReportEditor(date, actor);
+    const [masterReady, setMasterReady] = useState(false);
+    const [loadError, setLoadError] = useState('');
+    const [sourceSites, setSourceSites] = useState<string[]>([]);
+    const [selectedCompanyId, setSelectedCompanyId] = useState('');
+    const selectedCompanyObj = companies.find(company => company.id === selectedCompanyId);
+    const selectedCompany = selectedCompanyObj?.name || '';
     const [weather, setWeather] = useState<string>('맑음'); // Default Weather
 
     // Confirmed Sites (Top Layer)
@@ -634,6 +644,10 @@ const DailyReportDragDropPage = () => {
     });
     // New: Site Level Work Content Map
     const [siteWorkContentMap, setSiteWorkContentMap] = useState<Map<string, string>>(new Map());
+    const latestInput = useRef({ workerItems, weather, siteWorkContentMap });
+    React.useLayoutEffect(() => {
+        latestInput.current = { workerItems, weather, siteWorkContentMap };
+    }, [workerItems, weather, siteWorkContentMap]);
     const [isColumnsInitialized, setIsColumnsInitialized] = useState(false);
 
     // Enhanced Features State
@@ -663,38 +677,22 @@ const DailyReportDragDropPage = () => {
     // Derived State for Teams
     // constructorTeams: 내부 시공 팀 (DB type '일반', '새끼팀' 등 — 협력사 제외)
     const constructorTeams = React.useMemo(() => teams.filter(t => !['협력사', '지원팀'].includes(t.type)), [teams]);
-    // supportTeams: 협력사(Company type='협력사')를 Team 형태로 변환하여 지원팀 탭에 표시
-    const supportTeams: Team[] = React.useMemo(() =>
-        companies
-            .filter(c => c.type === '협력사')
-            .map(c => ({
-                id: c.id,
-                name: c.name,
-                type: '협력사',
-                leaderId: '',
-                leaderName: '',
-                companyId: c.id,
-                companyName: c.name,
-                color: undefined,
-            } as Team)),
-        [companies]
-    );
+    // A company is not itself a team. Both entry points require an explicit registered team.
+    const partnerTeams = React.useMemo(() => {
+        const partners = new Map(companies.filter(c => c.id && c.type === '협력사').map(c => [c.id, c.name]));
+        return teams.filter(team => team.id && team.companyId && partners.has(team.companyId))
+            .map(team => ({ ...team, companyName: partners.get(team.companyId) }));
+    }, [companies, teams]);
 
     const visibleTeams = React.useMemo(() => {
-        if (!selectedCompany) return [];
-        const companyObj = companies.find(c => c.name === selectedCompany);
-        if (companyObj?.type === '협력사') {
-            // 회사 드롭다운에서 협력사 직접 선택한 경우 → 해당 협력사 소속 팀
-            return teams.filter(t => t.companyId === companyObj.id);
+        if (!selectedCompanyObj) return [];
+        if (selectedCompanyObj.type === '협력사') {
+            return partnerTeams.filter(team => team.companyId === selectedCompanyObj.id);
         }
-        // 시공사 선택 상태
-        if (inputMode === 'support') {
-            return supportTeams; // 지원팀 탭 → 협력사 목록
-        }
-        // 시공팀 탭 → 내부 시공 팀
+        if (inputMode === 'support') return partnerTeams;
         if (visibleTeamIds.length === 0) return constructorTeams;
         return constructorTeams.filter(t => visibleTeamIds.includes(t.id || ''));
-    }, [teams, visibleTeamIds, selectedCompany, companies, inputMode, constructorTeams, supportTeams]);
+    }, [visibleTeamIds, selectedCompanyObj, inputMode, constructorTeams, partnerTeams]);
 
     const unassignedWorkers = React.useMemo(() => {
         if (inputMode === 'support') return []; // No workers in support mode source
@@ -709,15 +707,24 @@ const DailyReportDragDropPage = () => {
     );
 
     useEffect(() => {
-        fetchInitialData();
+        let cancelled = false;
+        Promise.all([
+            teamService.getTeams(),
+            siteService.getSites(),
+            manpowerService.getWorkers(),
+            companyService.getCompanies(),
+        ]).then(([teamRows, siteRows, workerRows, companyRows]) => {
+            if (cancelled) return;
+            setTeams(teamRows);
+            setSites(siteRows);
+            setAllWorkers(workerRows);
+            setCompanies(companyRows);
+            setMasterReady(true);
+        }).catch(() => {
+            if (!cancelled) setLoadError('현장·팀·작업자 정보를 불러오지 못했습니다. 다시 불러오세요.');
+        });
+        return () => { cancelled = true; };
     }, []);
-
-    // Load Daily Reports when Date Changes
-    useEffect(() => {
-        if (date) {
-            loadDailyReports(date);
-        }
-    }, [date, allWorkers, teams]); // Added teams dependency
 
     // Init Visibility Filters (Restored)
     useEffect(() => {
@@ -731,23 +738,28 @@ const DailyReportDragDropPage = () => {
 
     // Auto-select first 시공사 company when companies load
     useEffect(() => {
-        if (companies.length > 0 && !selectedCompany) {
-            const defaultCompany = companies.find(c => c.type === '시공사') || companies[0];
-            if (defaultCompany) setSelectedCompany(defaultCompany.name);
+        if (companies.length > 0 && !selectedCompanyId) {
+            const first = companies.find(c => c.type === '시공사') || companies[0];
+            if (first?.id) setSelectedCompanyId(first.id);
         }
-    }, [companies, selectedCompany]);
+    }, [companies, selectedCompanyId]);
 
-    const loadDailyReports = async (targetDate: string) => {
+    const loadDailyReports = React.useCallback(async () => {
+        const request = beginLoad();
+        setLoadError('');
+        setWorkerItems([]);
+        setSelectedWorkerIds(new Set());
         try {
-            // 1. Fetch Reports
-            // We need to fetch ALL reports for the date (all teams) to visualize the full board.
-            // dailyReportService.getReports(date) returns all reports if teamId is not provided.
-            // But getReports definition (viewed earlier) takes (date, teamId?).
-            // Let's verify if I can pass undefined for teamId to get all.
-            // Checked dailyReportService.ts: getReports(date, teamId?) -> query(where date), if teamId q=query(q, where teamId).
-            // So passing undefined gets all.
-            const reports = await dailyReportService.getReports(targetDate);
-            console.log(`[LoadReports] Loaded ${reports.length} reports for date ${targetDate}`);
+            const session = await dailyReportService.openEditor(date);
+            if (!request.isCurrent()) return;
+            const representedIds: string[] = [];
+            const reports = session.reports.filter(report => report.id && report.workers?.length &&
+                sites.some(site => site.id === report.siteId) &&
+                teams.some(team => team.id && (team.id === report.teamId || team.legacyId === report.teamId)) &&
+                report.workers.every(worker => worker.name?.trim() && (worker.workerId?.trim() ||
+                    (worker.workerId === '' && worker.role === '팀' && worker.teamId === report.teamId &&
+                        partnerTeams.some(team => team.id === report.teamId))))
+            );
 
             const teamIdToUuid = new Map<string, string>();
             teams.forEach((t) => {
@@ -772,20 +784,19 @@ const DailyReportDragDropPage = () => {
             const usedWorkerIds = new Set<string>();
             const confirmedSites = new Set<string>();
 
-            if (reports.length > 0) {
-                if (reports[0].weather) setWeather(reports[0].weather);
-            }
+            setWeather(editorWeather(reports, '맑음'));
 
             // A. Process Assigned Workers (from Daily Report)
             const loadedWorkContent = new Map<string, string>(); // Temp map for work content
 
             reports.forEach(report => {
+                if (report.id) representedIds.push(report.id);
                 confirmedSites.add(report.siteId);
                 // Load Work Content for the site
                 if (report.workContent) {
                     loadedWorkContent.set(report.siteId, report.workContent);
                 }
-                report.workers.forEach(rw => {
+                report.workers.forEach((rw, index) => {
                     // Try to match with DB worker
                     const rawWorkerId = rw.workerId ? String(rw.workerId) : '';
                     const resolvedWorkerId = rawWorkerId ? (workerIdToUuid.get(rawWorkerId) ?? rawWorkerId) : '';
@@ -793,24 +804,14 @@ const DailyReportDragDropPage = () => {
 
                     const resolvedTeamIdRaw = (rw as any)?.teamId ? String((rw as any).teamId) : (report as any)?.teamId ? String((report as any).teamId) : '';
                     const resolvedTeamId = resolvedTeamIdRaw ? (teamIdToUuid.get(resolvedTeamIdRaw) ?? resolvedTeamIdRaw) : '';
-                    const salaryModelSnapshot =
-                        (typeof rw.salaryModel === 'string' && rw.salaryModel.trim().length > 0
-                            ? rw.salaryModel
-                            : typeof rw.payType === 'string' && rw.payType.trim().length > 0
-                                ? rw.payType
-                                : dbWorker?.teamType === '지원팀'
-                                    ? '지원팀'
-                                    : dbWorker?.teamType === '용역팀'
-                                        ? '용역팀'
-                                        : '일급제');
                     if (dbWorker && dbWorker.id) usedWorkerIds.add(dbWorker.id);
 
                     loadedWorkerItems.push({
                         ...(dbWorker ?? {}),
-                        id: resolvedWorkerId || `manual_${Math.random().toString(36).substr(2, 9)}`,
-                        tempId: resolvedWorkerId || `manual_${Math.random().toString(36).substr(2, 9)}`,
+                        id: resolvedWorkerId,
+                        tempId: `report:${report.id}:${index}`,
                         name: rw.name,
-                        role: dbWorker?.role || rw.role || '작업자',
+                        role: rw.role || dbWorker?.role || '작업자',
                         companyName: dbWorker?.companyName || '',
                         teamId: resolvedTeamId || undefined,
                         teamName: resolvedTeamId ? (teams.find(t => t.id === resolvedTeamId)?.name || '') : report.teamName,
@@ -818,7 +819,7 @@ const DailyReportDragDropPage = () => {
                         currentSiteId: report.siteId,
                         manDay: rw.manDay,
                         workContent: rw.workContent || '',
-                        unitPrice: rw.unitPrice || dbWorker?.unitPrice || 0,
+                        unitPrice: rw.unitPrice,
                         status: rw.status as 'attendance' | 'absent' | 'half',
                         isConfirmed: true,
                         // Defaults
@@ -829,7 +830,7 @@ const DailyReportDragDropPage = () => {
                         address: dbWorker?.address || '',
                         accountNumber: dbWorker?.accountNumber || '',
                         bankName: dbWorker?.bankName || '',
-                        salaryModel: salaryModelSnapshot,
+                        savedPayType: resolveReportPayType(rw),
                         employmentType: dbWorker?.employmentType || ''
                     } as WorkerItem);
                 });
@@ -867,19 +868,21 @@ const DailyReportDragDropPage = () => {
                     isConfirmed: false
                 }));
 
-            // 3. Update Worker Items
+            request.accept(session, representedIds);
+            setSourceSites(Array.from(confirmedSites));
             setWorkerItems([...loadedWorkerItems, ...unassignedItems]);
             setConfirmedSiteIds(confirmedSites);
             setSiteWorkContentMap(loadedWorkContent);
-            console.log(`[LoadReports] Merged: ${loadedWorkerItems.length} assigned + ${unassignedItems.length} unassigned.`);
-
-            setConfirmedSiteIds(confirmedSites);
-            // console.log("Loaded Reports:", reports.length);
-
         } catch (error) {
+            if (!request.isCurrent()) return;
+            setLoadError('일보를 불러오지 못했습니다. 다시 불러오세요.');
             console.error("Failed to load daily reports:", error);
         }
-    };
+    }, [allWorkers, beginLoad, date, sites, teams, partnerTeams]);
+
+    useEffect(() => {
+        if (date && masterReady) loadDailyReports();
+    }, [actor, date, loadDailyReports, masterReady]);
 
     // Initialize Columns with Sites (Round Robin)
     useEffect(() => {
@@ -904,35 +907,6 @@ const DailyReportDragDropPage = () => {
         }
     }, [teams]);
 
-    const fetchInitialData = async () => {
-        try {
-            const [teamsRes, sitesRes, workersRes, companiesRes] = await Promise.allSettled([
-                teamService.getTeams(),
-                siteService.getSites(),
-                manpowerService.getWorkers(),
-                companyService.getCompanies()
-            ]);
-
-            if (teamsRes.status === 'fulfilled') setTeams(teamsRes.value);
-            else console.error('Failed to fetch teams:', teamsRes.reason);
-
-            if (sitesRes.status === 'fulfilled') setSites(sitesRes.value);
-            else console.error('Failed to fetch sites:', sitesRes.reason);
-
-            if (workersRes.status === 'fulfilled') setAllWorkers(workersRes.value);
-            else console.error('Failed to fetch workers:', workersRes.reason);
-
-            if (companiesRes.status === 'fulfilled') setCompanies(companiesRes.value);
-            else console.error('Failed to fetch companies:', companiesRes.reason);
-        } catch (error) {
-            console.error("Failed to fetch data:", error);
-        }
-    };
-
-    // const loadTeamWorkers = (teamIds: string[]) => { ... } // REMOVED: We now keep all workers in state
-
-
-    // --- Selection Logic ---
     // --- Selection Logic ---
     const handleToggleSelect = (id: string) => {
         const targetWorker = workerItems.find(w => w.tempId === id);
@@ -1011,7 +985,7 @@ const DailyReportDragDropPage = () => {
 
         setWorkerItems(prev => prev.map(w => {
             if (selectedWorkerIds.has(w.tempId)) {
-                return { ...w, currentSiteId: targetSiteId };
+                return { ...w, currentSiteId: targetSiteId, isConfirmed: true };
             }
             return w;
         }));
@@ -1020,6 +994,7 @@ const DailyReportDragDropPage = () => {
     };
 
     const handleCopyPreviousDay = async () => {
+        if (!canSave || saving || copying) return;
         if (selectedTeamIds.length === 0) {
             alert("팀을 먼저 선택해주세요.");
             return;
@@ -1113,7 +1088,7 @@ const DailyReportDragDropPage = () => {
         if (targetWorker.currentSiteId !== null) {
             setWorkerItems(prev => prev.map(w => {
                 if (w.tempId === workerId) {
-                    return { ...w, currentSiteId: null };
+                    return { ...w, currentSiteId: null, isConfirmed: false };
                 }
                 return w;
             }));
@@ -1277,13 +1252,9 @@ const DailyReportDragDropPage = () => {
         // 2. Identify Items to Move (or Create)
         const isTeamDrag = activeId.startsWith('team-source-');
 
-        // Look up company object for type check
-        const selectedCompanyObj = companies.find(c => c.name === selectedCompany);
-
         if (isTeamDrag && newSiteId) {
-            // CASE: Dragging a Team from Source -> Create New Worker Item (Team Entry)
-            const teamId = activeId.replace('team-source-', '');
-            const team = teams.find(t => t.id === teamId) || supportTeams.find(t => t.id === teamId);
+            const teamId = activeId.slice('team-source-'.length);
+            const team = partnerTeams.find(t => t.id === teamId);
 
             if (team) {
                 // Determine if Support Team or Subcontractor
@@ -1291,7 +1262,8 @@ const DailyReportDragDropPage = () => {
                 const isSubcontractor = team.type === '협력사';
 
                 const newWorkerItem: WorkerItem = {
-                    id: '', // Will be generated or ignored on save? Better generate temp ID
+                    // Team-only entries carry the registered team ID and no personal worker ID.
+                    id: '',
                     tempId: `new-team-${team.id}-${Date.now()}`,
                     name: team.name, // Team Name
                     role: '팀', // Marker for Team Entry
@@ -1306,7 +1278,7 @@ const DailyReportDragDropPage = () => {
                     teamType: isSupportTeam ? '지원팀' : (isSubcontractor ? '용역팀' : '일반'),
                     salaryModel: isSupportTeam ? '지원팀' : '일급제',
                     teamColor: team.color,
-                    companyName: selectedCompany, // Assign selected company name
+                    companyName: team.companyName || '',
                     idNumber: '-' // Added missing prop
                 };
 
@@ -1343,48 +1315,48 @@ const DailyReportDragDropPage = () => {
     };
 
     // --- Save Logic ---
+    const saveBlocked = saving || copying || !canSave;
     const handleSave = async () => {
-        // Filter ONLY Confirmed Workers (and Assigned)
-        // If unassigned but confirmed? User might want to save unassigned status? 
-        // Typically Daily Report is for Site. 
-        // Let's strictly require Site for now.
-        const assignedWorkers = workerItems.filter(w => w.isConfirmed && w.currentSiteId !== null);
+        if (saveBlocked || actor !== authService.getCurrentUser()?.uid) return;
+        const assignedWorkers = workerItems.filter(w => w.currentSiteId !== null);
+        if (visibleSiteIds.length && (sourceSites.some(id => !visibleSiteIds.includes(id)) ||
+            assignedWorkers.some(w => !visibleSiteIds.includes(w.currentSiteId || '')))) {
+            alert('숨겨진 배정이 있습니다. 해당 현장을 모두 표시한 뒤 저장하세요.');
+            return;
+        }
+        if (assignedWorkers.some(w => !w.isConfirmed || !w.teamId ||
+            (!w.id && !(w.role === '팀' && partnerTeams.some(team => team.id === w.teamId))))) {
+            alert('확인되지 않은 작업자 또는 팀이 있어 저장하지 않았습니다.');
+            return;
+        }
 
         if (assignedWorkers.length === 0) {
-            // Allow saving empty state (to clear DB)
-            // But confirm if user wants to save "Empty"
-            if (!window.confirm("배정된 인원이 없습니다. 저장하면 기존 일보가 삭제됩니다. 계속하시겠습니까?")) {
+            if (!window.confirm("배정된 인원이 없습니다. 저장하면 이 화면에 불러온 일보가 삭제됩니다. 계속하시겠습니까?")) {
                 return;
             }
         }
 
         setSaving(true);
         try {
-            // Group by Site AND Team (Since we have multiple teams now)
-            // Key: `${siteId}_${teamId} `
+            const savedInput = latestInput.current;
             const reportsMap = new Map<string, WorkerItem[]>();
 
             assignedWorkers.forEach(w => {
-                if (!w.teamId) return; // Should have teamId
-                const key = `${w.currentSiteId}_${w.teamId}`; // Fixed: Removed trailing space
+                const key = JSON.stringify([w.currentSiteId, w.teamId]);
                 const existing = reportsMap.get(key) || [];
                 existing.push(w);
                 reportsMap.set(key, existing);
             });
 
             const reportsToSave: Omit<DailyReport, 'id'>[] = [];
-            const currentUser = authService.getCurrentUser();
-
-            const entries = Array.from(reportsMap.entries());
-
-            for (const [key, workers] of entries) {
-                const [siteId, teamId] = key.split('_');
+            for (const workers of Array.from(reportsMap.values())) {
+                const { currentSiteId: siteId, teamId } = workers[0];
                 const site = sites.find(s => s.id === siteId);
                 const team = teams.find(t => t.id === teamId);
 
-                if (!site || !team) {
-                    console.warn(`[HandleSave] Missing Site/Team for key ${key}. Site: ${site}, Team: ${team}`);
-                    continue;
+                if (!siteId || !site || !team) {
+                    alert('현장 또는 팀을 확인할 수 없어 저장하지 않았습니다.');
+                    return;
                 }
 
                 const totalManDay = workers.reduce((sum: number, w: WorkerItem) => sum + w.manDay, 0);
@@ -1410,7 +1382,7 @@ const DailyReportDragDropPage = () => {
                     partnerId: site.partnerId || '',
                     partnerName: site.partnerName != null ? String(site.partnerName) : '',
 
-                    writerId: currentUser?.uid || 'unknown',
+                    writerId: actor || 'unknown',
                     workers: workers.map((w: WorkerItem) => ({
                         workerId: w.id || '',
                         name: w.name,
@@ -1419,25 +1391,22 @@ const DailyReportDragDropPage = () => {
                         manDay: w.manDay,
                         workContent: w.workContent || '',
                         teamId: w.teamId || '',
-                        unitPrice: w.unitPrice || 0,
-                        salaryModel:
-                            w.teamType === '지원팀'
-                                ? '지원팀'
-                                : w.teamType === '용역팀'
-                                    ? '용역팀'
-                                    : w.salaryModel || '일급제'
+                        ...(w.unitPrice != null && { unitPrice: w.unitPrice }),
+                        salaryModel: w.savedPayType || resolveWorkerPayType(w) || '일급제'
                     })),
                     totalManDay,
                     totalAmount,
-                    weather: weather || '', // Include selected weather
+                    ...(weather && { weather }),
                     workContent: siteWorkContentMap.get(siteId) || '' // Save Site Work Content
                 });
             }
 
-            // Use Overwrite Reports
-            // Pass ALL teams ID to ensure we clear reports for all managed teams on this page
-            const allTeamIds = teams.map(t => t.id || '');
-            await dailyReportService.overwriteReports(date, reportsToSave, allTeamIds);
+            if (!await replace(reportsToSave)) return;
+            setSourceSites(reportsToSave.map(report => report.siteId));
+            if (latestInput.current !== savedInput) {
+                alert('저장 중 추가로 변경한 내용이 있습니다. 다시 저장하세요.');
+                return;
+            }
             alert("일보가 저장되었습니다.");
         } catch (error: any) {
             console.error("Save failed:", error);
@@ -1499,7 +1468,9 @@ const DailyReportDragDropPage = () => {
                         <input
                             type="date"
                             value={date}
-                            onChange={(e) => setDate(e.target.value)}
+                            aria-label="일보작성 기준 날짜"
+                            onChange={(e) => { if (e.target.value) setDate(e.target.value); }}
+                            disabled={saving || copying}
                             className="bg-transparent border-none text-sm font-bold text-slate-700 focus:ring-0 p-0 w-[110px]"
                         />
                     </div>
@@ -1507,10 +1478,13 @@ const DailyReportDragDropPage = () => {
                     <div className="flex items-center gap-2 bg-slate-50 px-3 py-1 rounded-lg border border-slate-200">
                         <span className="text-sm text-slate-400">날씨</span>
                         <select
+                            aria-label="일보 날씨"
+                            disabled={saveBlocked}
                             value={weather}
                             onChange={(e) => setWeather(e.target.value)}
                             className="bg-transparent border-none text-sm font-bold text-slate-700 focus:ring-0 p-0"
                         >
+                            {!weather && <option value="">미지정·원본 유지</option>}
                             <option value="맑음">맑음 ☀️</option>
                             <option value="흐림">흐림 ☁️</option>
                             <option value="비">비 ☔</option>
@@ -1524,21 +1498,20 @@ const DailyReportDragDropPage = () => {
                 <div className="flex flex-wrap items-center gap-2 md:mx-4 flex-1 justify-center relative">
                     {/* Company Selector */}
                     <select
-                        value={selectedCompany || ''}
-                        onChange={(e) => setSelectedCompany(e.target.value)}
+                        aria-label="배정 업체"
+                        value={selectedCompanyId}
+                        onChange={(e) => setSelectedCompanyId(e.target.value)}
                         className="px-3 py-1.5 rounded-lg text-sm font-bold border border-slate-300 bg-white text-slate-700 focus:ring-2 focus:ring-blue-100 outline-none"
                     >
                         {companies.map(c => (
-                            <option key={c.id} value={c.name}>{c.name}</option>
+                            <option key={c.id} value={c.id}>{c.name}</option>
                         ))}
                     </select>
 
                     <div className="w-px h-4 bg-slate-300 mx-1"></div>
 
                     {/* Team Filter - Only for Internal Companies */}
-                    {(companies.find(c => c.name === selectedCompany)?.type === '시공사' ||
-                        companies.find(c => c.name === selectedCompany)?.type === '건설사' ||
-                        !companies.find(c => c.name === selectedCompany)) && (
+                    {(selectedCompanyObj?.type === '시공사' || selectedCompanyObj?.type === '건설사' || !selectedCompanyObj) && (
                             <button
                                 onClick={() => setShowTeamFilter(true)}
                                 className={`
@@ -1663,7 +1636,7 @@ const DailyReportDragDropPage = () => {
 
                     <button
                         onClick={handleCopyPreviousDay}
-                        disabled={copying || !activeTeamId}
+                        disabled={saveBlocked || !activeTeamId}
                         className="bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 px-3 py-1.5 rounded-lg text-sm font-bold transition-colors flex items-center gap-2"
                     >
                         <FontAwesomeIcon icon={faCopy} />
@@ -1671,7 +1644,7 @@ const DailyReportDragDropPage = () => {
                     </button>
                     <button
                         onClick={handleSave}
-                        disabled={saving}
+                        disabled={saveBlocked}
                         className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-1.5 rounded-lg text-sm font-bold shadow-sm transition-colors flex items-center gap-2"
                     >
                         <FontAwesomeIcon icon={faSave} />
@@ -1681,6 +1654,11 @@ const DailyReportDragDropPage = () => {
             </div>
 
 
+            {(loadError || readOnlyReason || preservedCount > 0) && (
+                <div role="status" className="bg-amber-50 px-4 py-2 text-sm text-amber-800">
+                    {loadError || readOnlyReason || `배차판에 표시할 수 없는 원본 일보 ${preservedCount}건은 변경하지 않습니다.`}
+                </div>
+            )}
             {/* Main 2-Pane Content */}
             <DndContext
                 sensors={sensors}
@@ -1723,7 +1701,7 @@ const DailyReportDragDropPage = () => {
                         </div>
 
                         {/* Team Tabs (Quick Switch) - Only for Internal */}
-                        {companies.find(c => c.name === selectedCompany)?.type !== '협력사' && (
+                        {selectedCompanyObj?.type !== '협력사' && (
                             <div className="bg-slate-50 border-b border-slate-200">
                                 {/* Mode Tabs */}
                                 <div className="flex border-b border-slate-200">
@@ -1776,7 +1754,7 @@ const DailyReportDragDropPage = () => {
                         {/* Unassigned Worker List OR External/Support Team Table */}
                         <div className="flex-1 flex flex-col overflow-hidden bg-slate-100/50">
                             <div className="flex-1 p-2 overflow-y-auto">
-                                {(companies.find(c => c.name === selectedCompany)?.type === '협력사' || inputMode === 'support') ? (
+                                {(selectedCompanyObj?.type === '협력사' || inputMode === 'support') ? (
                                     /* External/Support Team Table View */
                                     <SortableContext
                                         items={visibleTeams.map(t => `team-source-${t.id}`)}
@@ -1784,6 +1762,7 @@ const DailyReportDragDropPage = () => {
                                     >
                                         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden shadow-sm">
                                             {/* Header */}
+                                            <p className="p-2 text-xs text-slate-600">협력사에 등록된 팀을 현장으로 끌어 배정하세요.</p>
                                             <div className="flex bg-slate-50 border-b border-slate-200 p-2 text-xs font-bold text-slate-500 sticky top-0 z-10">
                                                 <div className="flex-1 pl-1">팀명</div>
                                                 <div className="w-10 text-center">색상</div>
@@ -1794,7 +1773,7 @@ const DailyReportDragDropPage = () => {
                                             ))}
                                             {visibleTeams.length === 0 && (
                                                 <div className="p-8 text-center text-xs text-slate-400">
-                                                    {inputMode === 'support' ? '등록된 협력사가 없습니다.' : '등록된 협력사 팀이 없습니다.'}
+                                                    등록된 협력사 팀이 없습니다. 업체와 팀 연결을 확인하세요.
                                                 </div>
                                             )}
                                         </div>
@@ -1994,7 +1973,7 @@ const DraggableTeamRow = ({ team }: DraggableTeamRowProps) => {
         >
             <div className="flex-1 font-bold text-slate-700 truncate flex items-center gap-2">
                 <FontAwesomeIcon icon={faUsers} className="text-slate-400 text-[10px]" />
-                {team.name}
+                {team.companyName} · {team.name}
             </div>
             <div className="w-10 flex justify-center">
                 <div className="w-3 h-3 rounded-full border border-slate-300" style={{ backgroundColor: team.color }}></div>

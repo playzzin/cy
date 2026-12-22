@@ -20,6 +20,17 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
+test('문서 키와 팀이 다르면 다른 팀의 수기 내역을 불러와 자동 정산에 섞지 않는다', async () => {
+  const wrong = { ...autoDocument, teamId: 'other', summary: { prevCarryover: 0, deposit: 500000 } };
+  jest.mocked(listSystemConfigs).mockResolvedValue({ data: { systemConfigs: [
+    { id: 'team_settlement_2026-10__team', data: JSON.stringify(wrong) }
+  ] } } as never);
+  const calculate = jest.spyOn(teamSettlementService, 'calculateAutoSettlement').mockResolvedValue(autoDocument);
+  await expect(teamSettlementService.getTeamSettlement({ ...autoDocument, refreshDraft: true })).rejects.toThrow();
+  expect(calculate).not.toHaveBeenCalled();
+  expect(runTransaction).not.toHaveBeenCalled();
+});
+
 test('두 창에서 같은 정산을 연 뒤 한 창이 확정하면 이전 초안 저장을 거부한다', async () => {
   const id = 'team_settlement_2026-10__team';
   const original: TeamSettlementDocument = { ...autoDocument, transactionMemo: '원본',
@@ -34,6 +45,7 @@ test('두 창에서 같은 정산을 연 뒤 한 창이 확정하면 이전 초�
     const result = await action({
       get: async () => ({ exists: () => true, data: () => ({ data }) }),
       set: (_ref: unknown, payload: { data: string }) => { pending = payload.data; },
+      delete: jest.fn(),
     } as never);
     if (pending) data = pending;
     return result;
@@ -50,6 +62,69 @@ test('두 창에서 같은 정산을 연 뒤 한 창이 확정하면 이전 초�
   expect(await teamSettlementService.getTeamSettlement(original)).toMatchObject({
     revision: 1, confirmedAt: confirmed.confirmedAt, transactionMemo: 'A창 확정 메모',
   });
+});
+
+test('공제 변경은 재검토가 필요하며 확정·재집계·취소 시 사무실비를 정산과 같은 트랜잭션에서 반영한다', async () => {
+  const draft = (amount: number): TeamSettlementDocument => ({
+    ...autoDocument,
+    deductions: [{ id: 'office', source: 'auto', origin: 'office_expense', category: '사무실비', amount }]
+  });
+  const store = new Map<string, { data?: string; amount?: number }>();
+  const configId = 'team_settlement_2026-10__team';
+  const configPath = 'system_configs/' + configId;
+  const feePath = 'office_transactions/SETTLEMENT_FEE_team_202610';
+  jest.mocked(doc).mockImplementation(((_db: unknown, collection: string, id: string) => ({ path: collection + '/' + id })) as never);
+  jest.mocked(listSystemConfigs).mockImplementation(async () => ({ data: { systemConfigs: store.has(configPath) ? [
+    { id: configId, data: store.get(configPath)?.data }
+  ] : [] } } as never));
+  let rejectFee = false;
+  jest.mocked(runTransaction).mockImplementation(async (_db, action) => {
+    const pending = new Map(store);
+    const result = await action({
+      get: async ({ path }: { path: string }) => ({ exists: () => store.has(path), data: () => store.get(path) }),
+      set: ({ path }: { path: string }, payload: object) => {
+        if (path === feePath && rejectFee) throw new Error('fee-failed');
+        pending.set(path, payload);
+      },
+      delete: ({ path }: { path: string }) => pending.delete(path)
+    } as never);
+    store.clear();
+    pending.forEach((value, key) => store.set(key, value));
+    return result;
+  });
+  const calculate = jest.spyOn(teamSettlementService, 'calculateAutoSettlement').mockResolvedValue(draft(20000));
+  const review = jest.fn().mockResolvedValue(false);
+  await expect(teamSettlementService.saveAndConfirmTeamSettlement(draft(10000))).rejects.toThrow('재검토');
+  await expect(teamSettlementService.saveAndConfirmTeamSettlement(draft(10000), review)).rejects.toThrow('재검토');
+  expect(review).toHaveBeenCalledWith([expect.stringMatching(/사무실비.*10,000.*20,000/)]);
+  expect(runTransaction).not.toHaveBeenCalled();
+  review.mockResolvedValue(true);
+  rejectFee = true;
+  await expect(teamSettlementService.saveAndConfirmTeamSettlement(draft(10000), review)).rejects.toThrow('fee-failed');
+  expect(store.size).toBe(0);
+  rejectFee = false;
+  const confirmed = await teamSettlementService.saveAndConfirmTeamSettlement(draft(10000), review);
+  expect(confirmed.deductions[0].amount).toBe(20000);
+  expect(store.get(feePath)?.amount).toBe(20000);
+  calculate.mockResolvedValue(draft(30000));
+  const recalculate = { ...confirmed, keepConfirmed: true, expectedRevision: confirmed.revision };
+  await expect(teamSettlementService.recalculateAndSaveTeamSettlement(recalculate)).rejects.toThrow('재검토');
+  review.mockResolvedValueOnce(false);
+  await expect(teamSettlementService.recalculateAndSaveTeamSettlement(recalculate, review)).rejects.toThrow('재검토');
+  expect(review).toHaveBeenLastCalledWith([expect.stringMatching(/사무실비.*20,000.*30,000/)]);
+  expect(store.get(feePath)?.amount).toBe(20000);
+  expect(JSON.parse(store.get(configPath)?.data ?? '{}').revision).toBe(confirmed.revision);
+  await teamSettlementService.recalculateAndSaveTeamSettlement(recalculate, review);
+  expect(store.get(feePath)?.amount).toBe(30000);
+  calculate.mockResolvedValue({ ...draft(30000), sales: [
+    { id: 'new', source: 'auto', origin: 'daily_report', kind: '직영', siteName: '미입력', manDay: 2, amount: 0 }
+  ] });
+  await expect(teamSettlementService.recalculateAndSaveTeamSettlement({ ...confirmed, keepConfirmed: true }, review))
+    .rejects.toThrow('sales-amount:new');
+  await teamSettlementService.unconfirmTeamSettlement(confirmed);
+  expect(store.has(feePath)).toBe(false);
+  expect(JSON.parse(store.get(configPath)?.data ?? '{}').confirmedAt).toBeNull();
+  expect(runTransaction).toHaveBeenCalledTimes(4);
 });
 
 test.each([false, true])('신규·구형 정산 조회는 기본적으로 저장하지 않는다 (구형=%s)', async legacy => {

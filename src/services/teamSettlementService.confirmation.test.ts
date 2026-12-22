@@ -144,6 +144,43 @@ describe('teamSettlementService confirmation freshness', () => {
     expect(allocations).not.toHaveBeenCalled();
   });
 
+  it('이름이 같은 두 팀의 내부지원은 각 팀 ID로 한 번씩 집계하고 동일 팀의 구형 ID는 제외한다', async () => {
+    const teams = ['from', 'to', 'unrelated'].map(id => ({
+      id, legacyId: 'old-' + id, name: '동명 검증팀', companyName: '청연이엔지', supportRate: 230000
+    }));
+    jest.spyOn(teamService, 'getTeams').mockResolvedValue(teams as never);
+    jest.spyOn(siteService, 'getSites').mockResolvedValue([]);
+    jest.spyOn(companyService, 'getCompanies').mockResolvedValue([]);
+    jest.spyOn(manpowerService, 'getWorkers').mockResolvedValue([]);
+    jest.spyOn(dailyReportService, 'getReportsByRange').mockResolvedValue([{
+      id: 'support', date: '2026-09-05', siteId: 'site', siteName: '가상 현장', siteType: '지원',
+      teamId: 'to', responsibleTeamId: 'to', responsibleTeamName: '동명 검증팀', companyName: '청연이엔지',
+      workers: ['old-from', 'old-to'].map(teamId => ({
+        workerId: 'worker-' + teamId, name: '가상 작업자', teamId, workerTeamName: '동명 검증팀',
+        salaryModel: '월급제', unitPrice: 200000, manDay: 1.5
+      }))
+    }] as never);
+    jest.spyOn(supportRateService, 'getAllSiteRates').mockResolvedValue([]);
+    jest.spyOn(teamSettlementService, 'getSupportRateOverrides').mockResolvedValue({
+      supportTeamRates: {}, supportAggregateRates: {}, supportSiteRates: {}, teamRates: {}, aggregateRates: {}, siteRates: {}
+    });
+    jest.spyOn(accommodationBillingService, 'getBillingDocuments').mockResolvedValue([]);
+    jest.spyOn(vehicleBillingService, 'getBillingsByMonth').mockResolvedValue([]);
+    jest.spyOn(cardBillingService, 'getBillingsByMonth').mockResolvedValue([]);
+    jest.spyOn(teamExpenseLedgerService, 'getClaimsByMonth').mockResolvedValue([]);
+    for (const team of teams) {
+      const scope = { yearMonth: '2026-09', teamId: team.id };
+      const result = await teamSettlementService.calculateAutoSettlement({
+        ...scope, teamName: team.name, teamIdVariants: new Set([team.id, team.legacyId, team.name])
+      });
+      const details = await teamSettlementService.getSupportSettlementDetailRows(scope);
+      expect(result.sales.map(item => item.amount)).toEqual(team.id === 'from' ? [345000] : []);
+      expect(result.purchases.map(item => item.amount)).toEqual(team.id === 'to' ? [345000] : []);
+      expect(details.map(row => row.amount)).toEqual(team.id === 'unrelated' ? [] : [345000]);
+      expect(result.sourceSnapshot?.dailyReports).toHaveLength(team.id === 'unrelated' ? 0 : 1);
+    }
+  });
+
   it('직접 입력한 도급·직영 매출을 확정할 때 0원 원천과 비교해 막거나 덮어쓰지 않는다', async () => {
     const fresh = buildDocument(0);
     fresh.sales = [{ id: 'direct', source: 'auto', origin: 'daily_report', kind: '직영', siteName: '검증 현장', manDay: 3, amount: 0 }];
@@ -178,7 +215,10 @@ describe('teamSettlementService confirmation freshness', () => {
     jest.spyOn(teamSettlementService, 'calculateAutoSettlement').mockResolvedValue(freshAuto);
     const saveSpy = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockImplementation(async next => next);
 
-    const confirmed = await teamSettlementService.saveAndConfirmTeamSettlement(staleDraft);
+    const confirmed = await teamSettlementService.saveAndConfirmTeamSettlement(staleDraft, async changes => {
+      expect(changes).toEqual(expect.arrayContaining([expect.stringMatching(/차량비.*100,000.*50,000/)]));
+      return true;
+    });
 
     expect(teamSettlementService.calculateAutoSettlement).toHaveBeenCalledWith(expect.objectContaining({
       yearMonth: '2026-08',
@@ -191,6 +231,18 @@ describe('teamSettlementService confirmation freshness', () => {
     expect(confirmed.confirmedAt).toEqual(expect.any(String));
     expect(confirmed.transactionMemo).toBe(staleDraft.transactionMemo);
     expect(saveSpy).toHaveBeenCalledWith(confirmed);
+  });
+
+  it('재검토를 승인하는 사이 원천이 다시 변경되면 이전에 표시한 금액으로 확정하지 않는다', async () => {
+    jest.spyOn(teamService, 'getTeams').mockResolvedValue([{ id: 'team-1', name: '테스트팀' } as never]);
+    const calculate = jest.spyOn(teamSettlementService, 'calculateAutoSettlement').mockResolvedValue(buildDocument(50000));
+    const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockImplementation(async next => next);
+    await expect(teamSettlementService.saveAndConfirmTeamSettlement(buildDocument(100000), async changes => {
+      expect(changes).toEqual([expect.stringMatching(/차량비.*100,000.*50,000/)]);
+      calculate.mockResolvedValue(buildDocument(30000));
+      return true;
+    })).rejects.toThrow('다시 조회');
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('fails closed when the vehicle billing source cannot be read', async () => {

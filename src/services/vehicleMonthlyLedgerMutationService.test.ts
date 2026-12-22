@@ -67,6 +67,36 @@ test('월대장 저장은 원본을 합계에 연결하고 재저장·금액 수
   expect(dependencies.applyExpenseChanges.mock.calls[1][0].cancelIds).toEqual([]);
 });
 
+test('배정 기간별 고지서 200건은 저장하고 기존 연결에 1건을 추가하면 원본과 금액을 유지한다', async () => {
+  const dependencies = buildDependencies();
+  const notices = Array.from({ length: 200 }, (_, index) => buildExpense({
+    id: `notice-${index}`, type: 'FINE', amount: 1000,
+    fineNotice: { sourceFileName: `test-${index}.png` } as NonNullable<VehicleExpenseRecord['fineNotice']>
+  }));
+  const input = {
+    yearMonth: '2026-07', visibleRows: [{ row: buildRow({ amounts: { FINE: 200000 } }) }],
+    originalExpenses: notices, expenseTypes: ['FINE'] as VehicleExpenseType[], dependencies
+  };
+  await saveVehicleMonthlyLedgerMutation(input);
+  const { upserts, cancelIds } = dependencies.applyExpenseChanges.mock.calls[0][0];
+  const ids = notices.map(notice => notice.id);
+  expect(upserts).toEqual([expect.objectContaining({ amount: 200000, fineSourceExpenseIds: ids })]);
+  expect(cancelIds).toEqual(ids);
+
+  const aggregate = upserts[0] as VehicleExpenseRecord;
+  const extra = buildExpense({ id: 'notice-extra', type: 'FINE', amount: 5000,
+    fineNotice: { sourceFileName: 'extra.png' } as NonNullable<VehicleExpenseRecord['fineNotice']> });
+  const originalExpenses = [aggregate, extra];
+  const before = JSON.stringify({ originalExpenses, notices });
+  dependencies.resolveFineSources.mockResolvedValue([{ expenseId: aggregate.id, notices }]);
+  dependencies.applyExpenseChanges.mockClear();
+  await expect(saveVehicleMonthlyLedgerMutation({
+    ...input, originalExpenses, visibleRows: [{ row: buildRow({ amounts: { FINE: 205000 } }) }]
+  })).rejects.toThrow('최대 200건');
+  expect(dependencies.applyExpenseChanges).not.toHaveBeenCalled();
+  expect(JSON.stringify({ originalExpenses, notices })).toEqual(before);
+});
+
 test('기존 원본 연결을 확인할 수 없으면 금융 내역을 변경하기 전에 저장을 중단한다', async () => {
   const dependencies = buildDependencies();
   const aggregate = buildExpense({ id: 'vehicle-ledger__2026-07__vehicle-1__2026-07-01__2026-07-31__FINE__BILLING_TARGET', type: 'FINE', fineSourceExpenseIds: ['lost-source'] });
