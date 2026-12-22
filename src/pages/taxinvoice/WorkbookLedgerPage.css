@@ -1712,69 +1712,263 @@
     font-weight: 700;
 }
 
-.workbook-db-col-selection {
-    width: 40px;
+.workbook-db-sheet {
+    container-type: inline-size;
 }
 
-.workbook-db-col-number {
-    width: 48px;
+.workbook-shell:has(> .workbook-db-sheet) .workbook-tabs,
+.workbook-db-sheet .workbook-pagination {
+    flex-wrap: wrap;
 }
 
-.workbook-db-col-type {
-    width: 84px;
+.workbook-db-sheet .workbook-frozen-table-wrapper {
+    scrollbar-gutter: stable;
 }
 
-.workbook-db-col-date {
-    width: 152px;
+/* Keep the numeric columns as wide as their values. The five text columns share the balance. */
+.workbook-db-table {
+    table-layout: auto;
 }
 
-.workbook-db-col-partner {
-    width: 176px;
-}
+.workbook-db-col-selection { width: 26px; }
+.workbook-db-col-number { width: 36px; }
+.workbook-db-col-type { width: 54px; }
+.workbook-db-col-date { width: clamp(80px, 7.5cqi, 118px); }
+.workbook-db-col-amount { width: clamp(72px, 7.2cqi, 128px); }
+.workbook-db-col-year { width: 42px; }
+.workbook-db-col-month { width: 28px; }
+.workbook-db-col-details { width: 68px; }
+.workbook-db-col-actions { width: 114px; }
 
-.workbook-db-col-site {
-    width: 192px;
-}
-
-.workbook-db-col-description {
-    width: 220px;
-}
-
-.workbook-db-col-amount {
-    width: 164px;
-}
-
-.workbook-db-col-year {
-    width: 92px;
-}
-
-.workbook-db-col-month {
-    width: 76px;
-}
-
-.workbook-db-col-note {
-    width: 160px;
-}
-
-.workbook-db-col-team,
-.workbook-db-col-details {
-    width: 128px;
-}
-
-.workbook-db-col-actions {
-    width: 192px;
-}
-
-.workbook-db-table tbody td {
+.workbook-db-table :is(thead th, tbody td) {
+    padding: 3px clamp(3px, .36cqi, 7px);
+    font-size: clamp(12px, .94cqi, 14px);
+    line-height: 1.3;
+    vertical-align: middle;
     overflow-wrap: anywhere;
-}
-
-.workbook-db-table .workbook-db-date-cell {
-    white-space: nowrap;
 }
 
 .workbook-db-table :is(.workbook-db-date-cell, .align-right) {
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.workbook-db-table :is(th, td):is(:nth-child(-n+4), :nth-last-child(-n+2)) {
+    text-align: center;
+    padding-inline: 2px;
+}
+
+.workbook-db-table :is(.workbook-filter-input, .workbook-inline-cell-input, .workbook-inline-cell-select, .workbook-inline-cell-value) {
+    min-width: 0;
+    height: 28px;
+    min-height: 0;
+    padding: 2px;
+    border-radius: 5px;
+    font-size: 12px;
+}
+
+.workbook-db-table .workbook-inline-cell-input[type="date"] {
+    min-width: 122px;
+}
+
+.workbook-db-table .workbook-inline-cell-number {
+    appearance: textfield;
+    min-width: calc(10ch + 8px);
+    font-variant-numeric: tabular-nums;
+}
+
+.workbook-db-table td:nth-child(12) .workbook-inline-cell-number { min-width: calc(4ch + 8px); }
+.workbook-db-table td:nth-child(13) .workbook-inline-cell-number { min-width: calc(2ch + 8px); }
+
+.workbook-db-table .workbook-inline-cell-number::-webkit-inner-spin-button {
+    appearance: none;
+}
+
+.workbook-db-table .workbook-inline-actions {
+    flex-flow: row wrap;
+    justify-content: center;
+    gap: 3px;
+}
+
+.workbook-db-table .workbook-inline-button {
+    width: auto;
+    min-height: 26px;
+    padding: 3px 4px;
+    gap: 3px;
+    font-size: 12px;
+    border-radius: 5px;
+    box-shadow: none;
+    white-space: normal;
+    word-break: keep-all;
+    overflow: visible;
+}
+
+.workbook-db-table .workbook-inline-actions .workbook-inline-button {
+    flex: 1 0 auto;
+}
+
+.workbook-db-table .workbook-inline-actions svg:not(.fa-spinner) {
+    display: none;
+}
+
+.workbook-db-table :is(.workbook-mapping-status-badge, .workbook-linked-badge, .workbook-linked-cell) {
+    min-height: 22px;
+    padding: 2px 4px;
+    max-width: 100%;
+}
+
+@container (max-width: 1240px) {
+    .workbook-db-col-selection { width: 22px; }
+    .workbook-db-col-number { width: 30px; }
+    .workbook-db-col-type { width: 48px; }
+    .workbook-db-col-year { width: 36px; }
+    .workbook-db-col-month { width: 24px; }
+    .workbook-db-col-details { width: 60px; }
+    .workbook-db-col-actions { width: 106px; }
+
+    .workbook-db-table :is(thead th, tbody td) {
+        padding-inline: 2px;
+        letter-spacing: -.025em;
+    }
+
+    .workbook-db-table :is(.align-right, .workbook-db-date-cell) {
+        letter-spacing: -.05em;
+    }
+
+    .workbook-db-table :is(.workbook-filter-input, .workbook-inline-cell-select, .workbook-inline-cell-input) {
+        padding-inline: 1px;
+        font-size: 11px;
+    }
+
+    .workbook-db-table .workbook-inline-cell-input[type="date"] {
+        min-width: 112px;
+    }
+
+    .workbook-db-table :is(.workbook-inline-button, .workbook-mapping-status-badge) {
+        padding-inline: 2px;
+    }
+}
+
+@container (max-width: 1120px) {
+    .workbook-db-sheet :is(.query-sheet-table, .query-sheet-table tbody) {
+        display: block;
+    }
+
+    .workbook-db-sheet .query-sheet-table tr {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: stretch;
+    }
+
+    .workbook-db-sheet .query-sheet-table :is(th, td) {
+        align-content: center;
+        padding: 4px;
+        font-size: 12px;
+    }
+
+    .workbook-db-sheet .sheet-title-dark { width: 100%; }
+    .workbook-db-sheet .workbook-db-sort-cell { flex: 1 1 201px; }
+    .workbook-db-sheet .sheet-button-wrap { flex: 1 1 110px; }
+    .workbook-db-sheet .workbook-db-sort-button { padding-inline: 8px; }
+    .workbook-db-sheet .workbook-db-sort-actions { justify-content: center; }
+    .workbook-db-sheet .workbook-db-mapping-summary { flex-wrap: wrap; }
+    .workbook-db-sheet .workbook-help-text { display: block; padding: 6px 10px; }
+}
+
+/* Below laptop width, reflow each record with its labels instead of squeezing 17 cells. */
+@container (max-width: 960px) {
+    .workbook-db-table,
+    .workbook-db-table :is(thead, tbody) {
+        display: block;
+    }
+
+    .workbook-db-table colgroup,
+    .workbook-db-table .workbook-filter-spacer:not(:first-child) {
+        display: none;
+    }
+
+    .workbook-db-table thead {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+    }
+
+    .workbook-db-table tr {
+        display: grid;
+        grid-template-columns: 28px 38px 50px 130px repeat(4, minmax(0, 1fr));
+    }
+
+    .workbook-db-table .workbook-filter-row {
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+    }
+
+    .workbook-db-table :is(thead th, tbody td) {
+        min-width: 0;
+        padding: 4px;
+        white-space: normal;
+        align-content: center;
+        border-width: 0 1px 1px 0;
+    }
+
+    .workbook-db-table tbody tr {
+        border-bottom: 2px solid #a8b6cc;
+    }
+
+    .workbook-db-table [data-label]::before {
+        display: block;
+        content: attr(data-label);
+        margin-bottom: 2px;
+        font-size: 11px;
+        color: #52627a;
+        letter-spacing: normal;
+    }
+
+    .workbook-db-table tbody :is(td:nth-child(5), td:nth-child(6), td:nth-child(12), .workbook-db-actions) {
+        grid-column: span 2;
+    }
+
+    .workbook-db-table tbody td:nth-child(7) {
+        grid-column: span 4;
+    }
+
+    .workbook-db-table .sheet-empty-state {
+        grid-column: 1 / -1;
+    }
+
+    .workbook-db-table .workbook-inline-button {
+        min-height: 32px;
+    }
+    .workbook-db-table .workbook-inline-actions .workbook-inline-button {
+        flex-grow: 0;
+        min-width: 48px;
+        padding-inline: 8px;
+    }
+}
+
+@container (max-width: 700px) {
+    .workbook-db-table .workbook-filter-row {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .workbook-db-table tbody tr {
+        grid-template-columns: 28px 38px calc(50% - 66px) minmax(0, 1fr);
+    }
+
+    .workbook-db-table tbody :is(td:nth-child(5), td:nth-child(8), td:nth-child(10), td:nth-child(15)) {
+        grid-column: span 3;
+    }
+
+    .workbook-db-table tbody td:nth-child(6) {
+        grid-column: auto;
+    }
+
+    .workbook-db-table tbody :is(td:nth-child(7), .workbook-db-actions) {
+        grid-column: 1 / -1;
+    }
+
+    .workbook-db-table .workbook-inline-button {
+        min-height: 36px;
+    }
 }
 
 .workbook-ledger-table {
