@@ -172,7 +172,9 @@ test('개별 일보 편집·일괄 삭제 클라이언트와 편집 함수 통�
       throw Object.assign(new Error(error.message), { code: 'functions/' + error.code });
     }
   };
+  const updateNotices = [];
   const imports = {
+    '../utils/swal': { toast: { updated: target => updateNotices.push(target) } },
     '../config/firebase': { functions: {} },
     'firebase/firestore': {},
     'firebase/functions': { httpsCallable: (_, name) => { assert.equal(name, 'dailyReportEditor'); return send; } },
@@ -243,6 +245,7 @@ test('개별 일보 편집·일괄 삭제 클라이언트와 편집 함수 통�
   await t.test('현장·날짜 이동은 양쪽 날짜 버전과 두 현장만 갱신하고 이전 버전 편집을 차단한다', async () => {
     const before = await Promise.all([day, tomorrow].map(date => direct({ action: 'open', date })));
     await service.updateReport(id + 'a', { date: tomorrow, siteId: site + '2', siteName: '이동 현장' });
+    assert.deepEqual(updateNotices, ['일보']);
     const after = await Promise.all([day, tomorrow].map(date => direct({ action: 'open', date })));
     assert.ok(after.every((session, index) => session.version !== before[index].version));
     assert.deepEqual(await totals(), [1.5, 2, 3.5, 0, 3.5]);
@@ -356,9 +359,11 @@ test('개별 일보 편집·일괄 삭제 클라이언트와 편집 함수 통�
     assert.deepEqual(await totals(), [1, 2, 3, 3, 0]);
     await effects('parallel', 2);
     const origin = await read('parallel');
+    const noticeCount = updateNotices.length;
     const results = await Promise.allSettled([3, 4].map(manDay =>
       service.updateWorkerInReport(doc.id, worker, { manDay }, 0, {}, origin)));
     assert.equal(results.filter(row => row.status === 'fulfilled').length, 1);
+    assert.deepEqual(updateNotices.slice(noticeCount), ['일보']);
     const final = await read('parallel');
     assert.equal(final.totalManDay, final.workers[0].manDay + 2);
     assert.deepEqual(await totals(), [final.workers[0].manDay, 2, final.totalManDay, final.totalManDay, 0]);
