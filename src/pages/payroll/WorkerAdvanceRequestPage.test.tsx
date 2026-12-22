@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import WorkerAdvanceRequestPage from './WorkerAdvanceRequestPage';
+import { useRestrictedTeamWorkflow } from '../../routes/TeamWorkflowGate';
 import { manpowerService } from '../../services/manpowerService';
 import { dailyReportService } from '../../services/dailyReportService';
 import { advancePaymentService } from '../../services/advancePaymentService';
@@ -11,6 +12,7 @@ import { getTeamScopedRows } from '../../services/teamScopedReadService';
 jest.mock('../../services/teamScopedReadService', () => ({ getTeamScopedRows: jest.fn() }));
 
 jest.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ currentUser: { uid: 'leader' } }) }));
+jest.mock('../../routes/TeamWorkflowGate', () => ({ useRestrictedTeamWorkflow: jest.fn() }));
 jest.mock('../../services/manpowerService', () => ({ manpowerService: { getWorkers: jest.fn() } }));
 jest.mock('../../services/userService', () => ({ userService: { getUser: async () => ({ linkedWorkerIds: ['worker-a'] }) } }));
 jest.mock('../../services/dailyReportService', () => ({ dailyReportService: { getWorkerRows: jest.fn() } }));
@@ -18,7 +20,7 @@ jest.mock('../../services/advancePaymentService', () => ({ advancePaymentService
 jest.mock('../../services/advanceRequestService', () => ({ advanceRequestService: { listForWorkerIds: jest.fn(), createRequest: jest.fn(), cancelRequest: jest.fn(), deleteRequest: jest.fn(), setCategory: jest.fn() } }));
 jest.mock('../../services/payrollConfigService', () => ({ ADVANCE_ITEM_LABEL_KEYS: ['advance1'] }));
 
-const worker = { id: 'worker-a', legacyId: 'legacy-a', uid: 'leader', name: '테스트 팀장', teamId: 'team-a', status: '재직' };
+const worker = { id: 'worker-a', legacyId: 'legacy-a', uid: 'leader', name: '테스트 팀장', teamId: 'team-a', status: '재직', payType: '월급제' };
 const month = () => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -26,6 +28,7 @@ const month = () => {
 beforeEach(() => {
     jest.clearAllMocks();
     Object.defineProperty(globalThis, 'crypto', { configurable: true, value: { randomUUID: () => 'delegation-request-id' } });
+    jest.mocked(useRestrictedTeamWorkflow).mockReturnValue(false);
     (getTeamScopedRows as jest.Mock).mockResolvedValue(null);
     (manpowerService.getWorkers as jest.Mock).mockResolvedValue([worker]);
     (dailyReportService.getWorkerRows as jest.Mock).mockResolvedValue([
@@ -39,6 +42,54 @@ beforeEach(() => {
     ]);
     (advanceRequestService.cancelRequest as jest.Mock).mockResolvedValue(undefined);
     (advanceRequestService.deleteRequest as jest.Mock).mockResolvedValue(undefined);
+});
+
+it.each([false, true])('팀장 메뉴에서 월급제 작업자만 표시하고 검색한다 (모바일: %s)', async mobile => {
+    const original = window.matchMedia;
+    Object.defineProperty(window, 'matchMedia', { configurable: true, writable: true,
+        value: () => ({ matches: mobile, addEventListener: jest.fn(), removeEventListener: jest.fn() }) });
+    jest.mocked(useRestrictedTeamWorkflow).mockReturnValue(!mobile);
+    const member = { teamId: worker.teamId, status: '재직' };
+    jest.mocked(getTeamScopedRows).mockResolvedValue([
+        { ...worker, payType: '일급제' },
+        { ...member, id: 'monthly', name: '월급 작업자', payType: '월급제' },
+        { ...member, id: 'legacy-monthly', name: '이전 급여형태 작업자', salaryModel: ' 월급 ' },
+        { ...member, id: 'weekly', name: '주급 작업자', payType: '주급제' },
+        { ...member, id: 'unknown', name: '급여형태 미지정 작업자' },
+        { ...member, id: 'retired', name: '퇴사한 월급 작업자', payType: '월급제', status: '퇴사' },
+    ]);
+    const view = render(<TeamMobileProvider enabled={mobile}><WorkerAdvanceRequestPage /></TeamMobileProvider>);
+    try {
+        await screen.findByRole('button', { name: /월급 작업자/ });
+        expect(screen.getByRole('button', { name: /이전 급여형태 작업자/ })).toBeInTheDocument();
+        for (const name of [/테스트 팀장/, /주급 작업자/, /급여형태 미지정 작업자/, /퇴사한 월급 작업자/]) {
+            expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+        }
+        const search = screen.getByPlaceholderText(mobile ? '이름 검색' : '이름, 팀 검색');
+        fireEvent.change(search, { target: { value: worker.name } });
+        expect(screen.getByText('작업자 없음')).toBeInTheDocument();
+        expect(dailyReportService.getWorkerRows).not.toHaveBeenCalled();
+    } finally { view.unmount(); window.matchMedia = original; }
+});
+
+it('팀장 메뉴 새로고침에서 일급제로 바뀐 작업자의 선택을 해제한다', async () => {
+    jest.mocked(useRestrictedTeamWorkflow).mockReturnValue(true);
+    jest.mocked(getTeamScopedRows).mockResolvedValueOnce([worker]).mockResolvedValue([{ ...worker, payType: '일급제' }]);
+    render(<WorkerAdvanceRequestPage />);
+    const history = screen.getByRole('button', { name: '신청 내역·취소' });
+    await screen.findByRole('article');
+    expect(history).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: '새로고침' }));
+    await screen.findByText('작업자 없음');
+    expect(history).toBeDisabled();
+    expect(screen.queryByRole('article')).not.toBeInTheDocument();
+});
+
+it('일급제 작업자는 일반 작업자 메뉴에서 본인의 신청 내역을 조회한다', async () => {
+    jest.mocked(getTeamScopedRows).mockResolvedValue([{ ...worker, payType: '일급제' }]);
+    render(<WorkerAdvanceRequestPage />);
+    await screen.findByRole('article');
+    expect(screen.getByRole('heading', { name: worker.name })).toBeInTheDocument();
 });
 
 it('모바일은 작업자를 선택하면 가능액과 회차별 신청 금액을 표시한다', async () => {

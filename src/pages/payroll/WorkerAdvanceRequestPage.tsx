@@ -1,4 +1,4 @@
-import { TeamRequestTabs, TeamMobileDisclosure, useTeamRequestTabs } from '../../components/team-mobile/TeamMobileUI';
+import { TeamRequestTabs, TeamMobileDisclosure, useTeamPresentation, useTeamRequestTabs } from '../../components/team-mobile/TeamMobileUI';
 import { getRequestWorkers } from '../../services/requestWorkerService';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -14,6 +14,7 @@ import {
     WalletCards,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { useRestrictedTeamWorkflow } from '../../routes/TeamWorkflowGate';
 import { manpowerService, Worker } from '../../services/manpowerService';
 import { userService, UserData } from '../../services/userService';
 import { dailyReportService, DailyReportWorkerRow } from '../../services/dailyReportService';
@@ -25,6 +26,7 @@ import {
 } from '../../services/advanceRequestService';
 import { ADVANCE_ITEM_LABEL_KEYS } from '../../services/payrollConfigService';
 import { ADVANCE_REQUEST_CATEGORIES, ADVANCE_REQUEST_ROUNDS, ADVANCE_REQUEST_CATEGORY_LABELS, normalizeAdvanceRequestCategory, getAdvanceRequestCategory, type AdvanceRequestCategory } from '../../types/advanceRequestCategory';
+import { resolveWorkerPayType } from '../../utils/payType';
 import AdvanceRequestMobileInput from './components/AdvanceRequestMobileInput';
 import AdvanceRequestActions, { confirmAdvanceRequestAction, type AdvanceRequestAction } from './components/AdvanceRequestActions';
 import './WorkerAdvanceRequestPage.css';
@@ -220,6 +222,9 @@ const emptySummary: EarnedSummary = {
 
 export default function WorkerAdvanceRequestPage() {
     const { currentUser } = useAuth();
+    const restrictedTeam = useRestrictedTeamWorkflow();
+    const teamPresentation = useTeamPresentation();
+    const monthlyWorkersOnly = restrictedTeam || teamPresentation;
     const [workers, setWorkers] = useState<Worker[]>([]);
     const [canRequestForTeam, setCanRequestForTeam] = useState(false);
     const tabs = useTeamRequestTabs('advance-request-history', true, currentUser?.uid);
@@ -261,29 +266,30 @@ export default function WorkerAdvanceRequestPage() {
     const periodStart = useMemo(() => getMonthStart(previousYearMonth), [previousYearMonth]);
     const periodEnd = useMemo(() => getMonthEnd(selectedYearMonth), [selectedYearMonth]);
 
-    const activeWorkers = useMemo(
+    const eligibleWorkers = useMemo(
         () =>
             workers
-                .filter((worker) => worker.id && !isInactiveWorker(worker))
+                .filter((worker) => worker.id && !isInactiveWorker(worker)
+                    && (!monthlyWorkersOnly || resolveWorkerPayType(worker) === '월급제'))
                 .sort((left, right) => {
                     const teamDiff = normalizeText(left.teamName).localeCompare(normalizeText(right.teamName), 'ko');
                     return teamDiff || normalizeText(left.name).localeCompare(normalizeText(right.name), 'ko');
                 }),
-        [workers]
+        [workers, monthlyWorkersOnly]
     );
 
     const linkedWorkerCandidates = useMemo(
         () => getLinkedWorkerCandidates(
-            activeWorkers,
+            eligibleWorkers,
             currentUser?.uid,
             currentUser?.email,
             currentUser?.displayName,
             profile
         ),
-        [activeWorkers, currentUser?.displayName, currentUser?.email, currentUser?.uid, profile]
+        [eligibleWorkers, currentUser?.displayName, currentUser?.email, currentUser?.uid, profile]
     );
 
-    const workerPool = canRequestForTeam ? activeWorkers : linkedWorkerCandidates.length > 0 ? linkedWorkerCandidates : activeWorkers;
+    const workerPool = canRequestForTeam ? eligibleWorkers : linkedWorkerCandidates.length > 0 ? linkedWorkerCandidates : eligibleWorkers;
 
     const filteredWorkers = useMemo(() => {
         const term = normalizeKey(workerSearch);
@@ -296,8 +302,8 @@ export default function WorkerAdvanceRequestPage() {
     }, [workerPool, workerSearch]);
 
     const selectedWorker = useMemo(
-        () => activeWorkers.find((worker) => worker.id === selectedWorkerId) || null,
-        [activeWorkers, selectedWorkerId]
+        () => eligibleWorkers.find((worker) => worker.id === selectedWorkerId) || null,
+        [eligibleWorkers, selectedWorkerId]
     );
 
     const selectedWorkerRequests = useMemo(() => {
@@ -350,12 +356,10 @@ export default function WorkerAdvanceRequestPage() {
     }, [loadBaseData]);
 
     useEffect(() => {
-        if (selectedWorkerId || isMobile) return;
-        const firstLinked = linkedWorkerCandidates.find((worker) => worker.id);
-        if (firstLinked?.id) {
-            setSelectedWorkerId(firstLinked.id);
-        }
-    }, [linkedWorkerCandidates, selectedWorkerId, isMobile]);
+        if (loading || selectedWorker) return;
+        const nextWorkerId = isMobile ? '' : linkedWorkerCandidates[0]?.id || '';
+        if (nextWorkerId !== selectedWorkerId) setSelectedWorkerId(nextWorkerId);
+    }, [loading, selectedWorker, linkedWorkerCandidates, selectedWorkerId, isMobile]);
 
     const loadWorkerSummary = useCallback(async () => {
         const requestId = ++summaryRequestId.current;
@@ -590,7 +594,7 @@ export default function WorkerAdvanceRequestPage() {
 
                     <div className="flex flex-wrap items-center gap-2">
                         <button type="button" onClick={() => openRequestHistory(selectedWorkerId)}
-                            disabled={saving || loading || !selectedWorkerId}
+                            disabled={saving || loading || !selectedWorker}
                             className="flex h-10 items-center justify-center gap-2 rounded-lg border border-rose-200 bg-white px-3 text-sm font-bold text-rose-700 disabled:opacity-50">
                             <ClipboardList size={16} />신청 내역·취소
                         </button>
