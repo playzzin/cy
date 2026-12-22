@@ -1,4 +1,5 @@
 import React from 'react';
+import { DocumentInput } from './DocumentInput';
 import { useDocumentStamp } from '../../hooks/useDocumentStamp';
 import './EstimateDocument.css';
 import { 
@@ -33,7 +34,7 @@ export const InfoTableComponent = React.memo(({ draft, isEdit, updateDraft }: an
     const stampUrl = useDocumentStamp(draft.documentType === 'transaction' ? 'transaction' : 'estimate', draft.supplierCompany);
     const inputStyle: React.CSSProperties = { width: '100%', border: 'none', outline: 'none', background: 'transparent', fontFamily: EXCEL_FONT, fontSize: 'calc(10pt + var(--estimate-font-size-offset, 0pt))', padding: '0 2px' };
     const wrapInput = (field: keyof EstimateDraft, placeholder = '') =>
-        isEdit ? <input value={(draft[field] as string) || ''} onChange={e => updateDraft(field, e.target.value)} style={inputStyle} placeholder={placeholder} />
+        isEdit ? <DocumentInput value={(draft[field] as string) || ''} onChange={e => updateDraft(field, e.target.value)} style={inputStyle} placeholder={placeholder} />
             : <span>{(draft[field] as string) || placeholder || ''}</span>;
 
     const isTransaction = draft.documentType === 'transaction';
@@ -53,7 +54,7 @@ export const InfoTableComponent = React.memo(({ draft, isEdit, updateDraft }: an
                             <td style={{ ...labelCellStyle(), height: rowHeight }}>업 체 명</td>
                             <td style={{ ...cellStyle(), fontWeight: 700 }}>
                                 {isEdit ? (
-                                    <input value={draft.clientCompany} onChange={e => updateDraft('clientCompany', e.target.value)} style={{ ...inputStyle, fontWeight: 700 }} />
+                                    <DocumentInput value={draft.clientCompany} onChange={e => updateDraft('clientCompany', e.target.value)} style={{ ...inputStyle, fontWeight: 700 }} />
                                 ) : (draft.clientCompany || '')}
                             </td>
                         </tr>
@@ -136,16 +137,15 @@ export const InfoTableComponent = React.memo(({ draft, isEdit, updateDraft }: an
                                     <td style={{ ...cellStyle(), paddingInline: '4px' }}>{bank}</td>
                                     <td style={{ ...labelCellStyle(), fontSize: 'calc(9pt + var(--estimate-font-size-offset, 0pt))', padding: '0 2px' }}>계좌번호</td>
                                     <td style={{ ...cellStyle(), paddingInline: '4px', overflowWrap: 'anywhere' }}>
-                                        {isEdit && (
-                                            <input
+                                        {isEdit ? (
+                                            <DocumentInput
                                                 aria-label="공급자 계좌번호"
-                                                className="min-h-11 print:hidden focus-visible:ring-1 focus-visible:ring-blue-500 lg:min-h-0"
+                                                className="min-h-11 focus-visible:ring-1 focus-visible:ring-blue-500 lg:min-h-0"
                                                 value={account}
                                                 onChange={e => updateDraft('supplierAccount', [bank, e.target.value].filter(Boolean).join(' '))}
                                                 style={inputStyle}
                                             />
-                                        )}
-                                        <span className={isEdit ? 'hidden print:inline' : undefined} style={{ whiteSpace: 'pre-wrap' }}>{account}</span>
+                                        ) : <span style={{ whiteSpace: 'pre-wrap' }}>{account}</span>}
                                     </td>
                                 </tr>
                                 <tr>
@@ -189,7 +189,7 @@ export const AmountBarComponent = React.memo(({ subtotal, totalAmt, taxAmt, labe
                     <tr style={{ height: 'calc(36px + var(--estimate-table-row-offset, 0px))' }}>
                         <td style={labelCellStyle()}>{label || (isTransaction ? '합계금액' : '금      액')}</td>
                         <td style={{ ...labelCellStyle(), paddingInline: '2px', whiteSpace: 'nowrap' }}>일 금</td>
-                        <td style={{ ...cellStyle(), fontWeight: 700, fontSize: 'calc(9.5pt + var(--estimate-font-size-offset, 0pt))', textAlign: 'center' }}>일금 {numberToKorean(totalAmt)}원 정</td>
+                        <td style={{ ...cellStyle(), fontWeight: 700, fontSize: 'calc(9.5pt + var(--estimate-font-size-offset, 0pt))', textAlign: 'center' }}><span className="print:hidden">일금 </span>{numberToKorean(totalAmt)}원 정</td>
                         <td style={{ ...cellStyle(), fontSize: 'calc(9pt + var(--estimate-font-size-offset, 0pt))', textAlign: 'right', paddingRight: '8px' }}>공급가액: {formatCurrency(subtotal)}</td>
                         <td style={{ ...cellStyle(), fontSize: 'calc(9pt + var(--estimate-font-size-offset, 0pt))', textAlign: 'right', paddingRight: '8px' }}>부가세: {formatCurrency(currentTaxAmt)}</td>
                         <td style={labelCellStyle()}>총액</td>

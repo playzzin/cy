@@ -1,4 +1,5 @@
 import React from 'react';
+import { DocumentInput } from './DocumentInput';
 import './EstimateDocument.css';
 import { calculateRentalLineTax } from '../../utils/rentalTransactionGenerator';
 import {
@@ -49,7 +50,7 @@ export const RentalTransactionTable = React.memo(({ draft, itemsWithCalc, isEdit
 
     return (
         <div className="estimate-form-frame estimate-items w-full">
-            <table style={{ width: '100%', minWidth: isEdit ? '1320px' : '1265px', margin: '0 auto', tableLayout: 'fixed', whiteSpace: 'nowrap' }}>
+            <table className={isEdit ? 'estimate-edit-table' : undefined} style={{ width: '100%', minWidth: isEdit ? '1320px' : '1265px', margin: '0 auto', tableLayout: 'fixed', whiteSpace: 'nowrap' }}>
                 <colgroup>
                     <col style={{ width: '110px' }} />
                     <col style={{ width: showSpec ? '125px' : '230px' }} />
@@ -91,32 +92,32 @@ export const RentalTransactionTable = React.memo(({ draft, itemsWithCalc, isEdit
 
                         return (
                             <tr key={item.id} style={{ height: 'calc(28px + var(--estimate-table-row-offset, 0px))' }}>
-                                <td style={cellStyle({ textAlign: 'center', padding: '4px' })}>
+                                <td className="estimate-item-date" style={cellStyle({ textAlign: 'center', padding: '4px' })}>
                                     {isEdit ? (
-                                        <input value={item.itemDate || ''} onChange={e => updateItem(item.id, 'itemDate', e.target.value)} style={inputStyle} placeholder="날짜" />
+                                        <DocumentInput value={item.itemDate || ''} onChange={e => updateItem(item.id, 'itemDate', e.target.value)} style={inputStyle} placeholder="날짜" />
                                     ) : (item.itemDate || '')}
                                 </td>
                                 <td style={cellStyle({ textAlign: 'left', padding: '4px 6px' })}>
                                     {isEdit ? (
-                                        <input value={item.section || item.label || ''} onChange={e => updateItem(item.id, 'section', e.target.value)} style={{ ...inputStyle, textAlign: 'left' }} placeholder={showSpec ? '품목' : '품목/규격'} />
+                                        <DocumentInput value={item.section || item.label || ''} onChange={e => updateItem(item.id, 'section', e.target.value)} style={{ ...inputStyle, textAlign: 'left' }} placeholder={showSpec ? '품목' : '품목/규격'} />
                                     ) : [item.section || item.label, !showSpec && item.rentalSpec].filter(Boolean).join(' ')}
                                 </td>
                                 {showSpec && (
                                     <td style={cellStyle({ padding: '4px' })}>
-                                        {isEdit ? <input value={item.rentalSpec || ''} onChange={e => updateItem(item.id, 'rentalSpec', e.target.value)} style={inputStyle} placeholder="규격" /> : item.rentalSpec}
+                                        {isEdit ? <DocumentInput value={item.rentalSpec || ''} onChange={e => updateItem(item.id, 'rentalSpec', e.target.value)} style={inputStyle} placeholder="규격" /> : item.rentalSpec}
                                     </td>
                                 )}
                                 <td style={cellStyle({ padding: '4px' })}>
                                     {isEdit ? (
                                         <>
-                                            <input value={item.unit || ''} list="rental-units-list" onChange={e => updateItem(item.id, 'unit', e.target.value)} style={inputStyle} />
+                                            <DocumentInput value={item.unit || ''} list="rental-units-list" onChange={e => updateItem(item.id, 'unit', e.target.value)} style={inputStyle} />
                                             <datalist id="rental-units-list">{RENTAL_UNITS.map(u => <option key={u} value={u} />)}</datalist>
                                         </>
                                     ) : item.unit}
                                 </td>
                                 <td style={cellStyle({ textAlign: 'right', padding: '4px 6px' })}>
                                     {isEdit ? (
-                                        <input
+                                        <DocumentInput
                                             type="text"
                                             inputMode="decimal"
                                             value={formatEditableDecimal(item.quantity)}
@@ -127,7 +128,7 @@ export const RentalTransactionTable = React.memo(({ draft, itemsWithCalc, isEdit
                                 </td>
                                 <td style={cellStyle({ textAlign: 'right', padding: '4px 6px' })}>
                                     {isEdit ? (
-                                        <input
+                                        <DocumentInput
                                             type="text"
                                             inputMode="numeric"
                                             value={formatEditableCurrency(item.finalUnitPrice)}
@@ -138,7 +139,7 @@ export const RentalTransactionTable = React.memo(({ draft, itemsWithCalc, isEdit
                                 </td>
                                 <td style={cellStyle({ textAlign: 'right', padding: '4px 6px' })}>
                                     {isEdit ? (
-                                        <input
+                                        <DocumentInput
                                             type="text"
                                             inputMode="decimal"
                                             value={formatEditableDecimal(item.period)}
@@ -149,7 +150,7 @@ export const RentalTransactionTable = React.memo(({ draft, itemsWithCalc, isEdit
                                 </td>
                                 <td style={cellStyle({ textAlign: 'right', padding: '4px 6px' })}>
                                     {isEdit ? (
-                                        <input
+                                        <DocumentInput
                                             type="text"
                                             inputMode="numeric"
                                             value={formatEditableCurrency(item.rentalUnitPrice)}
@@ -162,7 +163,7 @@ export const RentalTransactionTable = React.memo(({ draft, itemsWithCalc, isEdit
                                 <td style={cellStyle({ textAlign: 'right', padding: '4px 6px' })}>{vatAmt ? formatCurrency(vatAmt) : ''}</td>
                                 <td style={cellStyle({ textAlign: 'right', padding: '4px 6px', fontWeight: 900 })}>{lineTotal ? formatCurrency(lineTotal) : ''}</td>
                                 <td style={cellStyle({ padding: '4px 6px', overflow: 'hidden', ...noteColumnStyle })}>
-                                    {isEdit ? <input value={item.note || ''} onChange={e => updateItem(item.id, 'note', e.target.value)} style={{ ...inputStyle, textAlign: 'center' }} /> : item.note}
+                                    {isEdit ? <DocumentInput value={item.note || ''} onChange={e => updateItem(item.id, 'note', e.target.value)} style={{ ...inputStyle, textAlign: 'center' }} /> : item.note}
                                 </td>
                                 {isEdit && (
                                     <td style={cellStyle({ padding: '0', ...deleteColumnStyle })}>
@@ -180,7 +181,7 @@ export const RentalTransactionTable = React.memo(({ draft, itemsWithCalc, isEdit
                         </tr>
                     ))}
                     {isEdit && (
-                        <tr style={{ height: 'calc(34px + var(--estimate-table-row-offset, 0px))', backgroundColor: '#f8fafc' }}>
+                        <tr className="print:hidden" style={{ height: 'calc(34px + var(--estimate-table-row-offset, 0px))', backgroundColor: '#f8fafc' }}>
                             <td colSpan={showSpec ? 12 : 11} style={cellStyle({ padding: '0' })}>
                                 <button
                                     onClick={() => setDraft((d: any) => ({ ...d, items: [...d.items, createItem({ category: '임대자재', section: '', unit: 'EA', period: draft.items?.[0]?.period || 26 })] }))}
