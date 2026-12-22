@@ -572,8 +572,9 @@ test('다른 월 경비를 등록하면 해당 월을 배경 조회하면서 다
   fireEvent.change(screen.getByLabelText('사용일'), { target: { value: '2025-02-15' } });
   confirmRequest();
   await screen.findByText('경비 신청을 접수했습니다. 사무실 승인 대기 중입니다.');
+  // The toast is published before the new month effect starts its background request.
+  await waitFor(() => expect(service.list).toHaveBeenLastCalledWith('2025-02', undefined, { forceReload: true }));
   expect(screen.getByLabelText('조회 월')).toHaveValue('2025-02');
-  expect(service.list).toHaveBeenLastCalledWith('2025-02', undefined, { forceReload: true });
   expect(screen.getByLabelText('금액 (원)')).toBeEnabled();
   fireEvent.change(screen.getByLabelText('사용 내용'), { target: { value: '다음 경비' } });
   await act(async () => { refresh.resolve(data); });
@@ -610,6 +611,7 @@ test('다른 월 제출 후 조회가 실패해도 이전 월 내역을 새 월 
   fireEvent.change(screen.getByLabelText('사용일'), { target: { value: '2025-02-15' } });
   confirmRequest();
   await screen.findByText('경비 신청을 접수했습니다. 사무실 승인 대기 중입니다.');
+  await waitFor(() => expect(service.list).toHaveBeenLastCalledWith('2025-02', undefined, { forceReload: true }));
   expect(screen.getByLabelText('조회 월')).toHaveValue('2025-02');
   expect(screen.queryByText('이전 조회 월 경비')).not.toBeInTheDocument();
   await act(async () => { refresh.reject(new Error('다른 월 조회 실패')); });
