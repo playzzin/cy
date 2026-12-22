@@ -3,6 +3,8 @@ import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
+import { teamExpenseLedgerService } from '../../services/teamExpenseLedgerService';
+import type { TeamExpenseClaim } from '../../types/teamExpenseLedger';
 import { statementOutputService } from '../../services/statementOutputService';
 import { MemoryRouter } from 'react-router-dom';
 import SupportTeamPaymentPage from './SupportTeamPaymentPage';
@@ -13,7 +15,7 @@ jest.mock('../../services/companyService', () => ({ companyService: { getCompani
 jest.mock('../../services/siteService', () => ({ siteService: { getSites: async () => mockSites } }));
 jest.mock('../../services/dailyReportService', () => ({ dailyReportService: { getReportsByRange: async () => mockReports } }));
 jest.mock('../../services/manpowerService', () => ({ manpowerService: { getWorkers: async () => [] } }));
-jest.mock('../../services/teamExpenseLedgerService', () => ({ teamExpenseLedgerService: { getClaimsByMonth: async () => [] } }));
+jest.mock('../../services/teamExpenseLedgerService', () => ({ teamExpenseLedgerService: { getClaimsByMonth: jest.fn(async () => []) } }));
 jest.mock('../../services/statementOutputService', () => ({ statementOutputService: { upsertOutput: jest.fn() } }));
 jest.mock('../../components/accounts/PagePrimaryAccountManager', () => ({ PagePrimaryAccountSettings: () => null }));
 jest.mock('../../components/accounts/PagePrimaryAccountCard', () => () => null);
@@ -30,7 +32,10 @@ const rowFor = (button: HTMLElement) => within(screen.getAllByRole('row').revers
     within(row).queryByRole('button', { name: button.getAttribute('aria-label')! }) === button
 )!);
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+    localStorage.clear();
+    (teamExpenseLedgerService.getClaimsByMonth as jest.Mock).mockResolvedValue([]);
+});
 
 it('팀·현장 명세서는 선택한 행 바로 아래에서 열리고 전체 미리보기는 정산표의 첫 행에서 열린다', async () => {
     renderScope('external');
@@ -284,3 +289,75 @@ it('외부지원 현장 필터가 기존 정산 대상 팀과 합계를 갱신�
     expect(rowFor(primary).getByText('1.5')).toBeInTheDocument();
     expect(rowFor(primary).getAllByRole('cell')[4]).toHaveTextContent('345,000');
 });
+
+it('노무비에 선택 월·정산팀·현장의 후청구만 한 번 연결하고, 새로고침과 현장 전환 뒤에도 편집 내용과 선택을 보존한다', async () => {
+    const load = teamExpenseLedgerService.getClaimsByMonth as jest.Mock;
+    load.mockImplementation(async (month: string) => {
+        const claim: TeamExpenseClaim = { id: 'meal', yearMonth: month, date: month + '-02', status: 'charged',
+            claimType: 'teamCharge', payerTeamId: 'a', payerTeamName: '가상지원팀', chargeToTeamId: 'external',
+            chargeToTeamName: '가상외부팀', siteId: 'outside', siteName: '가상 외부현장',
+            amount: 28000, category: 'meal', description: '출력하지 않는 설명', memo: '비공개 메모' };
+        return [claim, claim, { ...claim, id: 'parking', amount: 2000, status: 'settled', category: 'parking' },
+            { ...claim, id: 'pending', status: 'draft' }, { ...claim, id: 'other', claimType: 'otherExpense' },
+            { ...claim, id: 'office', claimType: 'officeExpense' }, { ...claim, id: 'month', yearMonth: '2000-01' },
+            { ...claim, id: 'team', chargeToTeamId: 'same-name-team' },
+            { ...claim, id: 'site', siteId: 'same-name-site' },
+            { ...claim, id: 'another', siteId: 'outside-two', siteName: '가상 외부2현장', amount: 1000 }];
+    });
+    renderScope('external');
+    fireEvent.click(await screen.findByRole('button', { name: '가상외부팀 노임명세서' }));
+    const changeSite = (name: string) => {
+        fireEvent.click(screen.getByRole('button', { name: /^가상외부팀 ·/ }));
+        fireEvent.click(screen.getByRole('option', { name }));
+    };
+    changeSite('가상외부팀 · 가상 외부현장');
+    const box = screen.getByRole('region', { name: '명세서 후청구 경비' });
+    expect(box).toHaveTextContent('후청구 경비 · 2건');
+    expect(box).toHaveTextContent('30,000원');
+    expect(box).toHaveTextContent('375,000원');
+    expect(box).not.toHaveTextContent('비공개');
+    fireEvent.change(screen.getByLabelText('가상작업자5 1일 공수'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: '경비 새로고침' }));
+    await screen.findByText(/후청구 경비를 다시 불러왔습니다/);
+    expect(box).toHaveTextContent('605,000원');
+    expect(screen.getByLabelText('가상작업자5 1일 공수')).toHaveValue('2');
+    fireEvent.click(screen.getByRole('button', { name: '공유 문구' }));
+    const text = () => (screen.getByRole('textbox', { name: '공유 문구' }) as HTMLTextAreaElement).value;
+    expect(text()).toContain('노무비 + 경비 605,000원');
+    expect(text()).not.toMatch(/비공개|출력하지 않는|팀 별도 추가금액/);
+    fireEvent.click(within(box).getByRole('checkbox'));
+    expect(text()).not.toContain('30,000원');
+    changeSite('가상외부팀 · 가상 외부2현장');
+    expect(box).toHaveTextContent('461,000원');
+    expect(within(box).getByRole('checkbox')).toBeChecked();
+    changeSite('가상외부팀 · 가상 외부현장');
+    expect(within(box).getByRole('checkbox')).not.toBeChecked();
+    fireEvent.click(within(box).getByRole('checkbox'));
+    const billing = screen.getByRole('checkbox', { name: '청구단가/청구금액 표시' });
+    fireEvent.click(billing);
+    expect(text()).not.toMatch(/후청구|[0-9]원/);
+    expect(box).not.toHaveTextContent('30,000원');
+    fireEvent.click(billing);
+    (saveAs as unknown as jest.Mock).mockClear();
+    fireEvent.click(screen.getByRole('button', { name: '전체 현장 엑셀 저장' }));
+    await waitFor(() => expect(saveAs).toHaveBeenCalled());
+    const blob = (saveAs as unknown as jest.Mock).mock.calls[0][0];
+    const bytes = await new Promise<ArrayBuffer>((resolve, reject) => {
+        const reader = new FileReader(); reader.onload = () => resolve(reader.result as ArrayBuffer);
+        reader.onerror = reject; reader.readAsArrayBuffer(blob);
+    });
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(bytes);
+    const combined = (site: string) => {
+        const sheet = workbook.worksheets.find(item => item.name.endsWith(site))!;
+        expect(sheet.lastRow!.getCell(1).value).toBe('노무비 + 후청구 경비');
+        return sheet.lastRow!.getCell(sheet.lastRow!.cellCount).value;
+    };
+    expect(combined('가상 외부현장')).toEqual(expect.objectContaining({ result: 605000, formula: expect.stringContaining('+') }));
+    expect(combined('가상 외부2현장')).toEqual(expect.objectContaining({ result: 461000 }));
+    fireEvent.click(screen.getByRole('button', { name: '옵션 저장' }));
+    await waitFor(() => expect(statementOutputService.upsertOutput).toHaveBeenCalledWith(expect.objectContaining({
+        amountSummary: { manDay: 4.5, supplyAmount: 1035000, totalAmount: 1035000 },
+        snapshot: expect.objectContaining({ expenseTotal: 31000, laborWithExpenses: 1066000 }),
+    })));
+}, 30000);

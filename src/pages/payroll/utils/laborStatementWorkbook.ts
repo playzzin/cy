@@ -110,7 +110,14 @@ const getDayOfWeek = (month: string, day: number): string => {
 
 
 
+export interface LaborStatementExpense {
+  date: string;
+  category: string;
+  amount: number;
+}
+
 export interface LaborStatementDocument {
+  expenses?: LaborStatementExpense[];
   rows: LaborStatementRow[];
   month: string;
   siteNameInput: string;
@@ -652,6 +659,39 @@ export async function downloadLaborStatementWorkbook(documents: LaborStatementDo
     for (let row = tableStartRow; row <= tableEndRow; row++) {
       setBorderEdge(ws.getCell(row, 1), 'left', 'thick');
       setBorderEdge(ws.getCell(row, totalColumns), 'right', 'thick');
+    }
+
+    // Keep expenses outside the labor table so its day and wage formulas remain unchanged.
+    if (document.showBillingColumns && document.expenses?.length) {
+      const amountCol = summaryStartCol + 2;
+      const amountLetter = toExcelColumnName(amountCol);
+      const addLine = (label: string, value: ExcelJS.CellValue, bold = false) => {
+        const n = ws.rowCount + 1;
+        ws.mergeCells(n, 1, n, amountCol - 1);
+        const row = ws.getRow(n);
+        row.height = 21;
+        row.getCell(1).value = label;
+        row.getCell(amountCol).value = value;
+        row.getCell(amountCol).numFmt = moneyNumberFormat;
+        for (const cell of [row.getCell(1), row.getCell(amountCol)]) {
+          cell.font = { size: 11, bold };
+          cell.alignment = { horizontal: 'right', vertical: 'middle', indent: 1, shrinkToFit: true };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bold ? 'FFCCFBF1' : 'FFF0FDFA' } };
+        }
+        return n;
+      };
+      const first = ws.rowCount + 1;
+      let expenses = 0;
+      for (const item of document.expenses) {
+        addLine(`후청구 경비  ·  ${item.date}  ·  ${item.category}`, item.amount);
+        expenses += item.amount;
+      }
+      const subtotal = addLine('후청구 경비 합계', {
+        formula: `SUM(${amountLetter}${first}:${amountLetter}${ws.rowCount})`, result: expenses,
+      }, true);
+      addLine('노무비 + 후청구 경비', {
+        formula: `${amountLetter}${footerStartRow}+${amountLetter}${subtotal}`, result: grandTotalAmount + expenses,
+      }, true);
     }
   });
   const buffer = await workbook.xlsx.writeBuffer();
