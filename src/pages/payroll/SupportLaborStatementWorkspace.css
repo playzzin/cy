@@ -1,0 +1,146 @@
+@media screen {
+  .support-labor-tools {
+    --labor-accent: #115e59;
+    color: #162a43;
+    text-align: left;
+    font-size: 14px;
+    line-height: 1.5;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .labor-expense-box {
+    margin: 10px 16px;
+    padding: 10px 14px;
+    background: #f0fdfa;
+    border: 1px solid #99e3d8;
+    border-radius: 12px;
+    color: #134e4a;
+  }
+  .labor-expense-box p, .labor-expense-box details { margin-top: 5px; }
+  .labor-expense-box summary { cursor: pointer; }
+  .labor-mobile-info label, .labor-expense-box label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .labor-mobile-info input[type="checkbox"], .labor-expense-box input { width: 17px; height: 17px; accent-color: var(--labor-accent); }
+  .labor-mobile-dialog, .labor-image-preview {
+    box-sizing: border-box;
+    margin: auto;
+    border: 0;
+    padding: 0;
+    background: #f4f7fb;
+    color: #162a43;
+    font: 500 15px/1.45 var(--cy-font-family, sans-serif);
+    overscroll-behavior: contain;
+    text-align: left;
+    white-space: normal;
+  }
+  .labor-mobile-dialog::backdrop, .labor-image-preview::backdrop { background: rgb(15 23 42 / 66%); }
+  .labor-mobile-dialog {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    max-width: none;
+    overflow: auto;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .labor-mobile-dialog .labor-statement-page { min-height: 100%; height: auto; }
+  .labor-mobile-dialog .labor-statement-toolbar { display: flex; flex-direction: column; }
+  .labor-mobile-dialog .labor-statement-toolbar > div { padding: 10px 12px; gap: 8px; }
+  .labor-mobile-dialog .labor-statement-toolbar :is(input:not([type="checkbox"]), select, div) { min-width: 0; max-width: 100%; }
+  .labor-mobile-dialog .labor-statement-toolbar > div > div { flex-wrap: wrap; gap: 8px; }
+  .labor-mobile-dialog .labor-statement-shell { flex: none; height: 70dvh; min-height: 360px; }
+  .labor-mobile-dialog .support-labor-tools { order: -1; }
+  .labor-mobile-dialog .labor-statement-reading .labor-output-actions { display: none; }
+  .labor-mobile-dialog .labor-output-actions { padding: 10px; }
+  .labor-mobile-head, .labor-image-preview :is(header, footer, nav), .labor-formats {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 14px;
+  }
+  .labor-mobile-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: white;
+    border-bottom: 1px solid #dbe4ef;
+    padding-top: max(env(safe-area-inset-top), 10px);
+  }
+  .labor-mobile-head button, .labor-image-preview :is(header, footer, nav, .labor-formats) button {
+    border-radius: 10px;
+    border: 1px solid #ced8e4;
+    font-size: 14px;
+    font-weight: 700;
+    min-height: 44px;
+    padding: 6px 12px;
+    color: #294461;
+    background: white;
+  }
+  .support-labor-tools button.labor-primary, .labor-image-preview .labor-formats [aria-pressed="true"] {
+    background: var(--labor-accent);
+    border: 1px solid var(--labor-accent);
+    border-radius: 9px;
+    font-weight: 700;
+    padding: 7px 14px;
+    color: white;
+  }
+  .labor-mobile-head .labor-primary, .labor-image-preview footer button, .labor-formats button { flex: 1; }
+  .labor-mobile-info { padding: 12px 16px 0; background: #f4f7fb; }
+  .labor-mobile-info :is(input[type="month"], select) {
+    border-radius: 9px;
+    border: 1px solid #cdd7e5;
+    background: white;
+    min-height: 44px;
+    padding: 6px;
+    font-size: 16px;
+  }
+  .labor-mobile-info input[type="month"] { width: 52%; }
+  .labor-mobile-info select { width: 100%; margin-top: 10px; }
+  .labor-site-summary {
+    margin-top: 12px;
+    padding: 16px;
+    color: #fff;
+    background: linear-gradient(110deg,#142f4c,#0f555a);
+    border-radius: 16px;
+  }
+  .labor-site-summary span { font-size: 13px; color: #c7f4ed; }
+  .labor-site-summary h2 { font-size: 20px; font-weight: 750; }
+  .labor-site-summary div, .labor-mobile-workers article :is(header, div) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+  .labor-site-summary div { border-top: 1px solid #ffffff40; margin-top: 10px; padding-top: 10px; font-size: 18px; }
+  .labor-mobile-workers { background: #f4f7fb; padding: 10px 16px 18px; }
+  .labor-mobile-workers h3, .labor-mobile-workers article header { font-weight: 700; font-size: 16px; }
+  .labor-mobile-workers article { margin-top: 9px; padding: 14px; border: 1px solid #dbe4ef; border-radius: 12px; background: white; }
+  .labor-mobile-workers article b { color: var(--labor-accent); }
+  .labor-mobile-workers article div { margin-top: 7px; color: #41546c; }
+  .labor-mobile-workers ul { margin-top: 9px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .labor-mobile-workers li { padding: 4px 8px; border-radius: 6px; background: #edf3fa; color: #244569; font-variant-numeric: tabular-nums; }
+  .labor-image-preview[open] {
+    display: flex;
+    flex-direction: column;
+    width: min(96vw, 940px);
+    max-width: 96vw;
+    height: 94dvh;
+    max-height: 94dvh;
+    border-radius: 16px;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .labor-image-preview header { padding-bottom: 0; }
+  .labor-image-preview header strong { font-size: 18px; }
+  .labor-image-preview button:disabled, .support-labor-tools button:disabled { opacity: .55; }
+  .labor-image-scroll { flex: 1; min-height: 130px; overflow: auto; background: #dce5ed; padding: 8px; }
+  .labor-image-scroll button { display: block; width: 100%; cursor: zoom-in; }
+  .labor-image-scroll img { max-width: none; margin: auto; }
+  .labor-image-scroll button[aria-pressed="true"] { cursor: zoom-out; }
+}
