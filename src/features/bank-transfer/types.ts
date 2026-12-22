@@ -59,6 +59,7 @@ export interface TransferCandidate extends TransferBankAccount {
     accountTeamLabel?: string;
     teamAffiliation?: AccountTeamAffiliation;
     payrollDetail?: PayrollTransferDetail;
+    /** Original worker account from payroll or the worker directory. Retain the existing draft key. */
     payrollPersonalAccount?: TransferBankAccount;
     usesPrimaryAccount?: boolean;
     supportDetail?: SupportTransferDetail;
