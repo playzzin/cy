@@ -1,4 +1,5 @@
 import React, { useMemo, useEffect, useState, useRef, useCallback } from 'react';
+import { notice } from '../../utils/toast';
 import styled from 'styled-components';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -116,6 +117,8 @@ const TaxInvoiceLedgerPage: React.FC = () => {
     const [teams, setTeams] = useState<Team[]>([]);
 
     const [records, setRecords] = useState<TaxAffairsRecord[]>([]);
+    const [failedFields, setFailedFields] = useState<Set<string>>(new Set());
+    const edits = useRef(new Map<string, { saved?: string; version: number }>());
     const [loading, setLoading] = useState<boolean>(false);
     const [exporting, setExporting] = useState(false);
     const [transactionType, setTransactionType] = useState<'전체' | '매출' | '매입'>('전체'); // For filter bar compatibility
@@ -126,6 +129,8 @@ const TaxInvoiceLedgerPage: React.FC = () => {
     // Fetch from Firestore
     const fetchLedgerData = useCallback(async () => {
         const currentRequest = ++requestId.current;
+        edits.current.clear();
+        setFailedFields(new Set());
         setRecords([]);
         setSelectedIds([]);
         try {
@@ -209,24 +214,31 @@ const TaxInvoiceLedgerPage: React.FC = () => {
     }, [filteredRecords]);
 
     const handleUpdateRecord = async (id: string, field: keyof TaxAffairsRecord, value: string) => {
-        const previous = records.find(record => record.id === id)?.[field];
-        // Optimistic Update
+        const key = id + ':' + field;
+        const edit = edits.current.get(key) ?? { saved: String(records.find(record => record.id === id)?.[field] ?? ''), version: 0 };
+        const version = ++edit.version;
+        edits.current.set(key, edit);
         setRecords(prev => prev.map(r => r.id === id ? { ...r, [field]: value } : r));
 
-        // Background Save
+        // A text cell saves on each change. Only the latest edit controls the error marker.
         try {
             await taxLedgerService.updateField(id, field as string, value);
-        } catch (error) {
-            setRecords(current => current.map(record => record.id === id && record[field] === value
-                ? { ...record, [field]: previous } : record));
-            console.error('Update failed:', error);
-            const Toast = Swal.mixin({
-                toast: true,
-                position: 'top-end',
-                showConfirmButton: false,
-                timer: 2000
+            edit.saved = value;
+            if (edits.current.get(key) !== edit || version !== edit.version) return;
+            edits.current.delete(key);
+            setFailedFields(prev => {
+                if (!prev.has(key)) return prev;
+                const next = new Set(prev);
+                next.delete(key);
+                return next;
             });
-            Toast.fire({ icon: 'error', title: '저장 실패' });
+        } catch (error) {
+            if (edits.current.get(key) !== edit || version !== edit.version) return;
+            edits.current.delete(key);
+            setRecords(current => current.map(record => record.id === id && record[field] === value
+                ? { ...record, [field]: edit.saved } : record));
+            setFailedFields(prev => new Set(prev).add(key));
+            notice.error('원장 수정에 실패해 이전 값으로 되돌렸습니다. 표시된 칸을 다시 확인해 주세요.');
         }
     };
 
@@ -273,13 +285,7 @@ const TaxInvoiceLedgerPage: React.FC = () => {
                 // Use static import
                 await receivableService.registerReceivables(salesOnly);
 
-                Swal.fire({
-                    title: '완료',
-                    text: '성공적으로 등록되었습니다.',
-                    icon: 'success',
-                    timer: 1500,
-                    showConfirmButton: false
-                });
+                notice.success(`미수금 등록 처리를 마쳤습니다. 선택 ${salesOnly.length}건 · 기존 등록분 제외`);
 
                 // Clear selection
                 setSelectedIds([]);
@@ -368,6 +374,7 @@ const TaxInvoiceLedgerPage: React.FC = () => {
                 loading={loading}
                 editable={true}
                 onUpdate={handleUpdateRecord}
+                failedFields={failedFields}
                 selectable={true}
                 selectedIds={selectedIds}
                 onSelectionChange={setSelectedIds}

@@ -1,3 +1,4 @@
+import { notice } from '../../utils/toast';
 import React, { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { manpowerService, Worker } from '../../services/manpowerService';
@@ -26,7 +27,7 @@ export default function WorkerAccountRegistrationModal({ worker, purpose, onSave
     const [viewedPhoto, setViewedPhoto] = useState<File | null>(null);
     const analysisVersion = useRef(0);
     const [error, setError] = useState('');
-    const [notice, setNotice] = useState('');
+    const [photoNotice, setNotice] = useState('');
     const [invalidPhoto, setInvalidPhoto] = useState(false);
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [confirmPhotoDelete, setConfirmPhotoDelete] = useState(false);
@@ -136,13 +137,14 @@ export default function WorkerAccountRegistrationModal({ worker, purpose, onSave
         }
         if (!worker.id) return;
         running.current = true; setBusy(true); setError('');
+        const task = notice.begin('계좌 정보를 저장하고 있습니다.', 400);
         let accountSaved = savedAccount.current !== null;
         try {
             const updates = workerAccountPatch(normalizeBankAccountFields(fields), purpose);
             const serialized = JSON.stringify(updates);
             if (savedAccount.current !== serialized) {
                 accountSaved = false;
-                await manpowerService.updateWorker(worker.id, updates);
+                await manpowerService.updateWorker(worker.id, updates, 'silent');
                 savedAccount.current = serialized;
                 persistedWorker.current = { ...persistedWorker.current, ...updates };
                 accountSaved = true;
@@ -154,8 +156,10 @@ export default function WorkerAccountRegistrationModal({ worker, purpose, onSave
                 persistedWorker.current = { ...persistedWorker.current, [photoField]: id };
                 onSaved({ [photoField]: id });
             }
+            task.finish('success', photo ? '계좌와 통장사진을 저장했습니다.' : '계좌를 저장했습니다.');
             onClose();
         } catch (failure) {
+            task.finish('error', accountSaved ? '계좌는 저장했지만 통장사진을 저장하지 못했습니다.' : '계좌를 저장하지 못했습니다.');
             setError(`${accountSaved ? '계좌정보는 저장됐지만 사진은 저장하지 못했습니다. 다시 저장을 눌러 주세요. ' : ''}${failure instanceof Error ? failure.message : '저장하지 못했습니다.'}`);
         } finally { running.current = false; setBusy(false); }
     };
@@ -170,8 +174,10 @@ export default function WorkerAccountRegistrationModal({ worker, purpose, onSave
         try {
             const updates = await deleteWorkerDirectPayAccount(persistedWorker.current);
             onSaved(updates);
+            notice.warning('직불용 계좌를 삭제했습니다.');
             onClose();
         } catch (failure) {
+            notice.error('직불용 계좌를 삭제하지 못했습니다.');
             setError(failure instanceof Error ? failure.message : '직불용 계좌를 삭제하지 못했습니다. 다시 시도해 주세요.');
         } finally { running.current = false; setBusy(false); }
     };
@@ -219,7 +225,7 @@ export default function WorkerAccountRegistrationModal({ worker, purpose, onSave
                     {draft && (photo || expectedPhotoId.current) && <button type="button" disabled={analyzing} onClick={() => { setConfirmPhotoDelete(true); setConfirmDelete(false); }} className="mt-3 text-sm text-red-700 underline">통장사본만 삭제</button>}
                 </div>
             </fieldset>
-            {(analyzing || notice) && <p role="status" className="mt-3 text-sm text-indigo-700">{analyzing ? 'Gemini가 사진에서 계좌정보를 읽고 있습니다…' : notice}</p>}
+            {(analyzing || photoNotice) && <p role="status" className="mt-3 text-sm text-indigo-700">{analyzing ? 'Gemini가 사진에서 계좌정보를 읽고 있습니다…' : photoNotice}</p>}
             {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
             {confirmPhotoDelete && draft && <div role="group" aria-label="통장사본 삭제 확인" className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3">
                 <p className="text-sm text-red-800">계좌정보는 유지하고 통장사본만 삭제합니다. 작업자 저장 시 반영됩니다.</p>

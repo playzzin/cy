@@ -1,4 +1,5 @@
 import './MaterialWorkspace.css';
+import { notice } from '../../utils/toast';
 /* Force Re-build: 2025-12-26 11:45 - Fixed Split Layout */
 import React, { useState, useEffect } from 'react';
 import { createInboundCertificateImageFile, createInboundPhotosPdfFile, downloadInboundFile as downloadGeneratedFile, MAX_INBOUND_CERTIFICATE_PHOTOS } from './materialInboundCertificateExport';
@@ -367,6 +368,7 @@ const MaterialInboundPage: React.FC = () => {
         if (savingRef.current) return;
         savingRef.current = true;
         setSaving(true);
+        const job = notice.begin(photoAttachments.length ? '자재 사진 업로드 중' : '입고 등록 중', photoAttachments.length ? 0 : 350);
         let uploadedPhotos: MaterialPhotoUpload[] = [];
         try {
             setPhotoUploadProgress(photoAttachments.length > 0 ? 0 : null);
@@ -375,7 +377,10 @@ const MaterialInboundPage: React.FC = () => {
                 transactionType: 'inbound',
                 transactionDate,
                 siteId,
-                onProgress: setPhotoUploadProgress,
+                onProgress: percent => {
+                    setPhotoUploadProgress(percent);
+                    job.update('자재 사진 업로드 중', percent);
+                },
             });
             const photoBatchId = uploadedPhotos.length > 0 ? createMaterialPhotoBatchId('inbound') : undefined;
             const photoBatch = photoBatchId
@@ -398,19 +403,20 @@ const MaterialInboundPage: React.FC = () => {
                 ...(photoBatch ? { photoBatchId: photoBatch.id, photoCount: photoBatch.photoCount } : {}),
             }));
 
+            job.update('입고 내역 저장 중');
             await materialService.addInboundTransactionsBatch(payload, photoBatch);
-            alert(uploadedPhotos.length > 0
-                ? `${transactions.length}건의 입고와 사진 ${uploadedPhotos.length}장이 등록되었습니다.\n자재관리 > 입출고 내역에서 사진을 확인할 수 있습니다.`
-                : `${transactions.length}건의 입고가 등록되었습니다.`);
+            job.finish('success', `입고 ${transactions.length}건${uploadedPhotos.length ? ' · 사진 ' + uploadedPhotos.length + '장' : ''} 등록 완료`, {
+                action: { label: '입출고 내역', run: () => navigate('/materials/transactions') }
+            });
             // 저장 성공 후 임시저장 데이터 삭제
             clearTempData();
             handleReset();
         } catch (error) {
             console.error('Failed to save inbound transactions:', error);
+            job.finish('error', '입고 등록에 실패했습니다. 입력한 내역과 사진을 확인해 주세요.');
             if (uploadedPhotos.length > 0) {
                 await deleteUploadedMaterialPhotos(uploadedPhotos);
             }
-            alert('입고 등록에 실패했습니다.');
         } finally {
             savingRef.current = false;
             setSaving(false);

@@ -302,6 +302,30 @@ it('previews both card sides and the next team without changing map filters, and
     }
 });
 
+it('opens the optional leader view without changing the map team or fetching ID photos', async () => {
+    const state = ready();
+    state.data.teams[1].leaderId = 'w2';
+    state.data.workers[1].profileImageUrl = '/id_cards/blocked.png';
+    mockHook.mockReturnValue(state);
+    render(<CheongyeonOrgChartPage />);
+    const map = await screen.findByRole('combobox', { name: '지도에서 볼 팀' });
+    expect(screen.queryByRole('region', { name: '팀장 캐릭터' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '팀장' }));
+    const stage = await screen.findByRole('region', { name: '팀장 캐릭터' });
+    expect(within(stage).getByText('김민수')).toBeVisible();
+    fireEvent.click(within(stage).getByRole('button', { name: '다음 팀장' }));
+    expect(within(stage).getByText('이하나')).toBeVisible();
+    expect(map).toHaveValue('');
+    fireEvent.click(within(stage).getByRole('button', { name: '전기팀 구성원 보기' }));
+    expect(map).toHaveValue('t2');
+    expect(screen.queryAllByRole('presentation', { hidden: true }).some(item => item.getAttribute('src')?.includes('id_cards'))).toBe(false);
+    fireEvent.change(screen.getByRole('searchbox', { name: '팀, 구성원, 직무 또는 현장 검색' }), { target: { value: '종료팀' } });
+    expect(screen.getByText('선택한 팀에 연결된 팀장이 없습니다.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '검색어 지우기' }));
+    fireEvent.click(screen.getByRole('button', { name: '오르빗' }));
+    expect(screen.getByRole('region', { name: '팀 오르빗' })).toBeVisible();
+});
+
 it('freezes the tour in a hidden tab and resumes at the remaining time', async () => {
     jest.useFakeTimers('modern');
     const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);

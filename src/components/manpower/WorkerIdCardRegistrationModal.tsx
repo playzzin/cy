@@ -1,3 +1,4 @@
+import { notice } from '../../utils/toast';
 import React, { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { ref, uploadBytes } from 'firebase/storage';
@@ -55,10 +56,12 @@ export default function WorkerIdCardRegistrationModal({ worker, onSaved, onClose
                 uploadedPath.current = path;
             }
             // Attach the photo to the selected existing worker; never replace their other fields.
-            await manpowerService.updateWorker(worker.id, { fileNameSaved: uploadedPath.current });
+            await manpowerService.updateWorker(worker.id, { fileNameSaved: uploadedPath.current }, 'silent');
+            notice.success('신분증 사진을 저장했습니다.');
             onSaved(uploadedPath.current);
             onClose();
         } catch (failure) {
+            notice.error('신분증 사진을 저장하지 못했습니다.');
             const code = (failure as { code?: string })?.code;
             setError(code === 'storage/unauthorized' || code === 'permission-denied' || code === 'firestore/permission-denied'
                 ? '신분증을 저장할 권한이 없습니다. 로그인 계정과 권한을 확인해 주세요.'

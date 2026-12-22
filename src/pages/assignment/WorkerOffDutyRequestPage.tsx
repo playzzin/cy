@@ -1,4 +1,5 @@
 import { getRequestWorkers } from '../../services/requestWorkerService';
+import { notice } from '../../utils/toast';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -307,7 +308,7 @@ export default function WorkerOffDutyRequestPage() {
                 profile?.displayName ||
                 selectedWorker.name;
 
-            await Promise.all(datesToSave.map((date) =>
+            const results = await Promise.allSettled(datesToSave.map((date) =>
                 fieldScheduleRequestService.addOffDutyWorkers({
                     date,
                     workers: [{ id: selectedWorker.id!, name: selectedWorker.name }],
@@ -318,9 +319,14 @@ export default function WorkerOffDutyRequestPage() {
             ));
 
             await loadRequests();
-            setSelectedDates([]);
-            setReason('');
-            setMessage(`휴무 신청 ${datesToSave.length}건을 등록했습니다.`);
+            const failed = datesToSave.filter((_, index) => results[index].status === 'rejected');
+            setSelectedDates(failed);
+            if (failed.length) {
+                notice.error(`휴무 신청 ${datesToSave.length - failed.length}건 접수 · 실패 ${failed.length}건. 선택된 날짜를 확인해 주세요.`);
+            } else {
+                setReason('');
+                notice.success(`휴무 신청 ${datesToSave.length}건을 접수했습니다.`);
+            }
         } catch (error) {
             console.error('[WorkerOffDutyRequestPage] Failed to save off-duty request', error);
             setMessage('휴무 신청 저장에 실패했습니다.');
@@ -343,7 +349,7 @@ export default function WorkerOffDutyRequestPage() {
                 workerName: selectedWorker.name,
             });
             await loadRequests();
-            setMessage(`${formatDate(request.date)} 휴무 신청을 취소했습니다.`);
+            notice.info(`${formatDate(request.date)} 휴무 신청을 취소했습니다.`);
         } catch (error) {
             console.error('[WorkerOffDutyRequestPage] Failed to cancel off-duty request', error);
             setMessage('휴무 신청 취소에 실패했습니다.');

@@ -515,7 +515,7 @@ export const CardBillingTargetManager: React.FC<CardBillingTargetManagerProps> =
                     upserts,
                     snapshot: nextTargetRecord
                 });
-                toast.success(editingTargetRecordId ? '카드 청구대상 기간이 수정되었습니다.' : '카드 청구대상 기간이 추가되었습니다.');
+                toast.success(`카드 청구 기간을 ${editingTargetRecordId ? '수정' : '추가'}했습니다. 적용 시작일 ${startDate}`);
                 setEditingTargetRecordId(null);
             }
             await loadTargetRecords();

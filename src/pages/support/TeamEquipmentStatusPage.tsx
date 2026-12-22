@@ -1,5 +1,6 @@
 import { TeamPageActions, TeamMobileDisclosure } from '../../components/team-mobile/TeamMobileUI';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { notice } from '../../utils/toast';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -445,21 +446,6 @@ const TeamEquipmentStatusPage: React.FC = () => {
     const [newForemanNames, setNewForemanNames] = useState<Record<string, string>>({});
     const [changedIds, setChangedIds] = useState<Set<string>>(() => new Set());
     const [saving, setSaving] = useState(false);
-    const [toastMessage, setToastMessage] = useState('');
-    const [toastVisible, setToastVisible] = useState(false);
-    const toastTimerRef = useRef<number | null>(null);
-
-    const showToast = (message: string) => {
-        setToastMessage(message);
-        setToastVisible(true);
-        if (toastTimerRef.current) {
-            window.clearTimeout(toastTimerRef.current);
-        }
-        toastTimerRef.current = window.setTimeout(() => {
-            setToastVisible(false);
-        }, 1800);
-    };
-
     const loadTeamRecords = async () => {
         setLoading(true);
         setLoadError(null);
@@ -532,7 +518,7 @@ const TeamEquipmentStatusPage: React.FC = () => {
             setLoadError(loadWarning);
             setChangedIds(new Set());
             if (migratedLocalData) {
-                showToast('기존 장비 기록을 공용 DB로 이전했습니다.');
+                notice.success('기존 장비 기록을 공용 DB로 이전했습니다.');
             }
         } catch (error) {
             console.error('[TeamEquipmentStatusPage] Failed to load teams:', error);
@@ -546,15 +532,9 @@ const TeamEquipmentStatusPage: React.FC = () => {
         loadTeamRecords();
     }, [refreshKey]);
 
-    useEffect(() => () => {
-        if (toastTimerRef.current) {
-            window.clearTimeout(toastTimerRef.current);
-        }
-    }, []);
-
     const persistSharedState = async (items: EquipmentItem[], nextRecords: TeamEquipmentRecord[]): Promise<boolean> => {
         if (loadError) {
-            showToast('공용 DB를 정상적으로 불러오지 못한 상태에서는 데이터 보호를 위해 저장할 수 없습니다. 새로고침 후 다시 시도해 주세요.');
+            notice.error('공용 DB를 정상적으로 불러오지 못한 상태에서는 데이터 보호를 위해 저장할 수 없습니다. 새로고침 후 다시 시도해 주세요.');
             return false;
         }
         setSaving(true);
@@ -565,7 +545,7 @@ const TeamEquipmentStatusPage: React.FC = () => {
             return true;
         } catch (error) {
             console.error('[TeamEquipmentStatusPage] Failed to save shared equipment inventory:', error);
-            showToast('공용 DB 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+            notice.error('공용 DB 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.');
             return false;
         } finally {
             setSaving(false);
@@ -657,7 +637,7 @@ const TeamEquipmentStatusPage: React.FC = () => {
 
     const saveRecord = async (id: string) => {
         if (loadError) {
-            showToast('공용 DB를 정상적으로 불러오지 못한 상태에서는 데이터 보호를 위해 저장할 수 없습니다. 새로고침 후 다시 시도해 주세요.');
+            notice.error('공용 DB를 정상적으로 불러오지 못한 상태에서는 데이터 보호를 위해 저장할 수 없습니다. 새로고침 후 다시 시도해 주세요.');
             return;
         }
         const targetRecord = records.find((r) => r.id === id);
@@ -689,10 +669,10 @@ const TeamEquipmentStatusPage: React.FC = () => {
                 next.delete(id);
                 return next;
             });
-            showToast('저장되었습니다.');
+            notice.success('장비 수량을 저장했습니다.');
         } catch (error) {
             console.error('[TeamEquipmentStatusPage] Failed to save team equipment record:', error);
-            showToast('공용 DB 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+            notice.error('공용 DB 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.');
         } finally {
             setSaving(false);
         }
@@ -700,25 +680,25 @@ const TeamEquipmentStatusPage: React.FC = () => {
 
     const saveAll = async () => {
         if (loadError) {
-            showToast('공용 DB를 정상적으로 불러오지 못한 상태에서는 데이터 보호를 위해 저장할 수 없습니다. 새로고침 후 다시 시도해 주세요.');
+            notice.error('공용 DB를 정상적으로 불러오지 못한 상태에서는 데이터 보호를 위해 저장할 수 없습니다. 새로고침 후 다시 시도해 주세요.');
             return;
         }
         const saved = await persistSharedState(equipmentItems, records);
         if (!saved) return;
         setChangedIds(new Set());
-        showToast('장비 수량을 저장했습니다.');
+        notice.success('장비 수량을 저장했습니다.');
     };
 
     const addEquipmentItem = async () => {
         const name = normalizeKey(newEquipmentName);
         if (!name) {
-            showToast('추가할 장비명을 입력하세요.');
+            notice.warning('추가할 장비명을 입력하세요.');
             return;
         }
 
         const duplicate = equipmentItems.some((item) => item.name.localeCompare(name, 'ko-KR', { sensitivity: 'accent' }) === 0);
         if (duplicate) {
-            showToast('이미 등록된 장비 항목입니다.');
+            notice.warning('이미 등록된 장비 항목입니다.');
             return;
         }
 
@@ -747,15 +727,15 @@ const TeamEquipmentStatusPage: React.FC = () => {
         setEquipmentItems(nextItems);
         setRecords(nextRecords);
         setNewEquipmentName('');
-        showToast(`${name} 항목을 추가했습니다.`);
+        notice.success('장비 항목을 추가했습니다.');
     };
 
     const renameEquipmentItem = async () => {
         if (!editingEquipmentId || saving || loadError) return;
         const name = normalizeKey(equipmentNameDraft);
-        if (!name) { showToast('장비명을 입력하세요.'); return; }
+        if (!name) { notice.warning('장비명을 입력하세요.'); return; }
         if (equipmentItems.some(item => item.id !== editingEquipmentId && normalizeComparableText(item.name) === normalizeComparableText(name))) {
-            showToast('이미 등록된 장비 이름입니다.');
+            notice.warning('이미 등록된 장비 이름입니다.');
             return;
         }
         setSaving(true);
@@ -766,7 +746,7 @@ const TeamEquipmentStatusPage: React.FC = () => {
             const sourceItems = base?.items ?? equipmentItems;
             if (!sourceItems.some(item => item.id === editingEquipmentId)) throw new Error('Item no longer exists');
             if (sourceItems.some(item => item.id !== editingEquipmentId && normalizeComparableText(item.name) === normalizeComparableText(name))) {
-                showToast('이미 등록된 장비 이름입니다.');
+                notice.warning('이미 등록된 장비 이름입니다.');
                 return;
             }
             const nextItems = sourceItems.map(item => item.id === editingEquipmentId ? { ...item, name } : item);
@@ -777,17 +757,17 @@ const TeamEquipmentStatusPage: React.FC = () => {
             });
             setEquipmentItems(nextItems);
             setEditingEquipmentId(null);
-            showToast('장비 이름을 변경했습니다. 기존 수량은 유지됩니다.');
+            notice.success('장비 이름을 변경했습니다. 기존 수량은 유지됩니다.');
         } catch (error) {
             console.error('[TeamEquipmentStatusPage] Failed to rename equipment:', error);
-            showToast('장비 이름을 저장하지 못했습니다. 목록을 확인하고 다시 시도해 주세요.');
+            notice.error('장비 이름을 저장하지 못했습니다. 목록을 확인하고 다시 시도해 주세요.');
         } finally { setSaving(false); }
     };
 
     const addForeman = async (teamId: string) => {
         const name = normalizeKey(newForemanNames[teamId]);
         if (!name) {
-            showToast('추가할 반장명을 입력하세요.');
+            notice.warning('추가할 반장명을 입력하세요.');
             return;
         }
 
@@ -798,7 +778,7 @@ const TeamEquipmentStatusPage: React.FC = () => {
             normalizeComparableText(foreman.name) === normalizeComparableText(name)
         ));
         if (duplicate) {
-            showToast('이미 등록된 반장입니다.');
+            notice.warning('이미 등록된 반장입니다.');
             return;
         }
 
@@ -831,7 +811,7 @@ const TeamEquipmentStatusPage: React.FC = () => {
         if (!saved) return;
         setRecords(nextRecords);
         setNewForemanNames((prev) => ({ ...prev, [teamId]: '' }));
-        showToast(`${name} 반장 메뉴를 추가했습니다.`);
+        notice.success('반장 메뉴를 추가했습니다.');
     };
 
     const removeForeman = async (teamId: string, foreman: ForemanEquipmentMetric) => {
@@ -851,7 +831,7 @@ const TeamEquipmentStatusPage: React.FC = () => {
         const saved = await persistSharedState(equipmentItems, nextRecords);
         if (!saved) return;
         setRecords(nextRecords);
-        showToast(`${foreman.name} 반장 메뉴를 삭제했습니다.`);
+        notice.warning('반장 메뉴를 삭제했습니다.');
     };
 
     const removeEquipmentItem = async (item: EquipmentItem) => {
@@ -879,7 +859,7 @@ const TeamEquipmentStatusPage: React.FC = () => {
         if (!saved) return;
         setEquipmentItems(nextItems);
         setRecords(nextRecords);
-        showToast(`${item.name} 항목을 삭제했습니다.`);
+        notice.warning('장비 항목을 삭제했습니다.');
     };
 
     const resetEquipmentData = async () => {
@@ -899,7 +879,7 @@ const TeamEquipmentStatusPage: React.FC = () => {
         if (!saved) return;
         setRecords(nextRecords);
         setChangedIds(new Set());
-        showToast('장비 수량과 비고를 초기화했습니다.');
+        notice.warning('장비 수량과 비고를 초기화했습니다.');
     };
 
     const tableMinWidth = 222 + equipmentItems.length * 46;
@@ -1065,7 +1045,6 @@ const TeamEquipmentStatusPage: React.FC = () => {
                     </section>
                 </div>
             </div>
-            {toastVisible && <div className="equipment-toast" role="status">{toastMessage}</div>}
         </div>
     );
 };

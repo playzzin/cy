@@ -79,7 +79,6 @@ export const dailyReportFirestoreService = {
             else transaction.set(ref, mutation.data as DailyReportInputZod, { merge: true });
             return mutation.result;
         });
-        toast.updated('report');
         return result;
     },
 
@@ -156,7 +155,6 @@ export const dailyReportFirestoreService = {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
         } as any);
-        toast.saved('report', 1);
         return docRef.id;
     },
 
@@ -192,7 +190,6 @@ export const dailyReportFirestoreService = {
 
     async deleteReport(id: string): Promise<void> {
         await deleteDoc(doc(db, COLLECTION_NAME, id));
-        toast.deleted('report', 1);
     },
 
     async saveReportsBatch(reports: Array<Omit<DailyReportInputZod, 'id' | 'createdAt' | 'updatedAt'>>): Promise<string[]> {
@@ -208,7 +205,6 @@ export const dailyReportFirestoreService = {
             } as any);
         });
         await batch.commit();
-        toast.saved('report', reports.length);
         return ids;
     },
 

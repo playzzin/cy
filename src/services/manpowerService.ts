@@ -1,3 +1,4 @@
+import { toast } from '../utils/swal';
 import { getTeamScopedRows } from './teamScopedReadService';
 import { workerFirestoreService } from './workerFirestoreService';
 import { databaseLogService } from './databaseLogService';
@@ -15,6 +16,8 @@ import {
     writeBatch,
     doc,
     getDoc,
+    deleteField,
+    runTransaction,
     orderBy,
     limit,
     startAfter
@@ -225,24 +228,26 @@ export const manpowerService = {
     },
 
     // Add a new worker
-    addWorker: async (worker: any, _silent?: boolean): Promise<string> => {
+    addWorker: async (worker: any, silent?: boolean): Promise<string> => {
         assertWorkerDirectPayAccount(null, worker);
         const data = withEmploymentDates(null, syncWorkerSalaryFields(worker)) as Record<string, unknown>;
         const id = await workerFirestoreService.addWorker(data as any);
         cachedWorkers = null;
         await recordWorkerIdentityChange(null, snapshotWorker(id, data));
         await logWorkerChange('created', null, snapshotWorker(id, data), 'manpowerService.addWorker');
+        if (!silent) toast.saved('근로자');
         return id;
     },
 
     // Update a worker
-    updateWorker: async (id: string, updates: Partial<Worker>): Promise<void> => {
+    updateWorker: async (id: string, updates: Partial<Worker>, feedback: 'auto' | 'silent' = 'auto'): Promise<void> => {
         if (isDevAdminSessionEnabled()) {
             const before = devWorkers.find((worker) => worker.id === id);
             assertWorkerDirectPayAccount(before, updates);
             const snapshot = before ? { ...before } : null;
             updateDevWorker(id, updates);
             if (snapshot) await recordWorkerIdentityChange(snapshot, { ...snapshot, ...updates });
+            if (feedback === 'auto') toast.updated('근로자');
             return;
         }
 
@@ -264,10 +269,50 @@ export const manpowerService = {
             snapshotWorker(id, { ...(before ? before as Record<string, unknown> : {}), ...normalizedUpdates }),
             'manpowerService.updateWorker'
         );
+        if (feedback === 'auto') toast.updated('근로자');
+    },
+
+    // Only the inline assignment has a reversible, fixed set of fields. Never restore a whole worker.
+    changeWorkerTeam: async (id: string, expectedTeamId: string, changes: Partial<Worker>) => {
+        const updates = syncWorkerSalaryFields(changes);
+        const keys = (['teamId', 'teamName', 'teamType', 'companyId', 'companyName', 'salaryModel', 'payType', 'color'] as const)
+            .filter(key => updates[key] !== undefined);
+        const patch = Object.fromEntries(keys.map(key => [key, updates[key]]));
+        if (isDevAdminSessionEnabled()) {
+            await manpowerService.updateWorker(id, patch, 'silent');
+            return undefined;
+        }
+        const ref = doc(db, 'workers', id);
+        const changedAt = Timestamp.now();
+        const before = await runTransaction(db, async tx => {
+            const row = (await tx.get(ref)).data();
+            if (!row || (row.teamId || '') !== expectedTeamId) return null;
+            tx.update(ref, { ...patch, updatedAt: changedAt });
+            return row;
+        });
+        cachedWorkers = null;
+        if (!before) return null;
+        await logWorkerChange('updated', snapshotWorker(id, before), snapshotWorker(id, { ...before, ...patch }), 'manpowerService.changeWorkerTeam');
+        const previous = Object.fromEntries(keys.map(key => [key, before[key]]));
+        return async () => {
+            const current = await runTransaction(db, async tx => {
+                const row = (await tx.get(ref)).data();
+                if (!row || !(row.updatedAt instanceof Timestamp) || !row.updatedAt.isEqual(changedAt)
+                    || keys.some(key => row[key] !== patch[key])) return null;
+                if (expectedTeamId && !(await tx.get(doc(db, 'teams', expectedTeamId))).exists()) return null;
+                const restore = Object.fromEntries(keys.map(key => [key, previous[key] === undefined ? deleteField() : previous[key]]));
+                tx.update(ref, { ...restore, updatedAt: Timestamp.now() });
+                return row;
+            });
+            cachedWorkers = null;
+            if (!current) return false;
+            await logWorkerChange('updated', snapshotWorker(id, current), snapshotWorker(id, { ...current, ...previous }), 'manpowerService.undoWorkerTeam');
+            return true;
+        };
     },
 
     // Delete a worker
-    deleteWorker: async (id: string): Promise<void> => {
+    deleteWorker: async (id: string, feedback: 'auto' | 'silent' = 'auto'): Promise<void> => {
         const workerSnap = await getDoc(doc(db, 'workers', id));
         const before = workerSnap.exists() ? snapshotWorker(id, workerSnap.data()) : null;
         if (workerSnap.exists()) {
@@ -285,6 +330,7 @@ export const manpowerService = {
         cachedWorkers = null;
         await recordWorkerIdentityChange(before, null);
         await logWorkerChange('deleted', before, null, 'manpowerService.deleteWorker');
+        if (feedback === 'auto') toast.deleted('근로자');
     },
 
     // Delete multiple workers

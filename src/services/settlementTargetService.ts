@@ -116,6 +116,6 @@ export const settlementTargetService = {
             updatedAt: serverTimestamp(),
         });
         cachedTargets = null;
-        toast.success('정산 대상자를 사용 중지했습니다. 기존 정산 내역은 유지됩니다.');
+        toast.warning('정산 대상자를 사용 중지했습니다. 기존 정산 내역은 유지됩니다.');
     },
 };

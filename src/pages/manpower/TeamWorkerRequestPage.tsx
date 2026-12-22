@@ -1,4 +1,5 @@
 import { TeamPageActions, TeamMobileDisclosure, TeamRequestTabs, useTeamMobile, useTeamRequestTabs } from '../../components/team-mobile/TeamMobileUI';
+import { notice as feedback } from '../../utils/toast';
 import RequestDraftNotice from '../../components/RequestDraftNotice';
 import { readRequestDraft, saveRequestDraft, deleteRequestDraft } from '../../utils/requestDraftStore';
 import { useUnsavedRequestGuard } from '../../hooks/useUnsavedRequestGuard';
@@ -185,27 +186,38 @@ export default function TeamWorkerRequestPage() {
     if (lock.current) return; lock.current = true; const uid = activeUid.current;
     const check = () => { if (!uid || activeUid.current !== uid) throw new Error('로그인 계정이 변경되었습니다.'); };
     setError(''); setBusy('서류 업로드 중…');
+    let job: ReturnType<typeof feedback.begin> | undefined;
     try {
       validate(); check();
       const key = JSON.stringify([uid, teamId, requestId]);
       if (uploaded.current.key !== key) uploaded.current = { key, ids: new Set() };
       const completed = uploaded.current.ids;
       const pending = documents.filter(doc => !completed.has(doc.id));
+      job = feedback.begin('작업자 서류 업로드 중');
+      const reportUpload = () => job?.update(`서류 업로드 ${completed.size}/${documents.length}`, completed.size * 100 / Math.max(1, documents.length));
+      reportUpload();
       if (pending.length === 2 && pending[0].file.size + pending[1].file.size <= (data?.maxUploadBatchBytes ?? 0)) {
         await service.uploadPair(requestId, teamId, pending);
         check(); pending.forEach(doc => completed.add(doc.id));
+        reportUpload();
       } else {
         for (const doc of pending) {
           await service.upload(requestId, teamId, doc.kind, doc.id, doc.file);
           check(); completed.add(doc.id);
+          reportUpload();
         }
       }
+      job.update('작업자 등록 요청 중');
       setBusy('승인 요청 중…'); await service.submit(requestId, teamId, fields, documents.find(doc => doc.kind === 'identity')!.id, documents.find(doc => doc.kind === 'bank')?.id); check();
-      documents.forEach(doc => URL.revokeObjectURL(doc.preview)); setDocuments([]); setFields(empty()); setWarnings({}); setRequestId(createId()); setConfirm(false); setNotice('승인을 요청했습니다. 사무실 승인 후 통합DB에 작업자가 등록됩니다.');
+      documents.forEach(doc => URL.revokeObjectURL(doc.preview)); setDocuments([]); setFields(empty()); setWarnings({}); setRequestId(createId()); setConfirm(false);
+      job.finish('success', '작업자 등록 요청을 접수했습니다. 사무실 승인 대기 중입니다.');
       setBankOpen(false);
       setSubmittedId(requestId); setFilter('all'); tabs.showHistory();
       if (yearMonth !== workerFormMonth()) setYearMonth(workerFormMonth()); else void load(true, false, true);
-    } catch (cause) { if (uid === activeUid.current) setError(errorText(cause)); }
+    } catch (cause) {
+        job?.dismiss();
+        if (uid === activeUid.current) setError(errorText(cause));
+    }
     finally { lock.current = false; setBusy(''); }
   };
   const applyReview = async (decision: 'approved' | 'rejected') => {
@@ -213,7 +225,14 @@ export default function TeamWorkerRequestPage() {
     if (decision === 'rejected' && !reason.trim()) { setError('반려 사유를 입력해 주세요.'); return; }
     if (decision === 'approved' && (!payroll.payType || !Number.isSafeInteger(Number(payroll.unitPrice)) || Number(payroll.unitPrice) <= 0 || Number(payroll.unitPrice) > 1_000_000_000)) { setError('승인 전에 급여 구분과 올바른 단가를 입력해 주세요.'); return; }
     lock.current = true; const uid = activeUid.current; setBusy('처리 중…'); setError('');
-    try { await service.review(review.id, decision, reason, decision === 'approved' ? { payType: payroll.payType, unitPrice: Number(payroll.unitPrice) } : undefined); if (uid !== activeUid.current) return; setReview(null); setNotice(decision === 'approved' ? '승인하여 통합DB에 작업자를 등록했습니다.' : '신청을 반려했습니다.'); await load(true); }
+    try {
+        await service.review(review.id, decision, reason, decision === 'approved' ? { payType: payroll.payType, unitPrice: Number(payroll.unitPrice) } : undefined);
+        if (uid !== activeUid.current) return;
+        setReview(null);
+        if (decision === 'approved') feedback.success('요청을 승인해 통합DB에 작업자를 등록했습니다.');
+        else feedback.info('작업자 등록 신청을 반려했습니다.');
+        await load(true);
+    }
     catch (cause) { if (uid === activeUid.current) setError(errorText(cause)); }
     finally { lock.current = false; setBusy(''); }
   };

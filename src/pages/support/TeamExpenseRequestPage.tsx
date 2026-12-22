@@ -1,4 +1,5 @@
 import { TeamPageActions, TeamMobileDisclosure, TeamRequestTabs, useTeamMobile, useTeamRequestTabs } from '../../components/team-mobile/TeamMobileUI';
+import { notice as feedback } from '../../utils/toast';
 import SecureExpenseReceipt from '../../components/SecureExpenseReceipt';
 import RequestDraftNotice from '../../components/RequestDraftNotice';
 import { readRequestDraft, saveRequestDraft, deleteRequestDraft } from '../../utils/requestDraftStore';
@@ -248,6 +249,7 @@ export default function TeamExpenseRequestPage() {
     const uid = activeUid.current;
     const checkAccount = () => { if (!uid || activeUid.current !== uid) throw new Error('로그인 계정이 변경되었습니다. 다시 조회해 주세요.'); };
     setError(''); setNotice('');
+    let job: ReturnType<typeof feedback.begin> | undefined;
     try {
       validateRequestReceiptFiles(receipts.map(receipt => receipt.file));
       if (!form.teamId || !form.chargeToTeamId || !form.category) throw new Error('사용팀, 청구팀과 경비 구분을 확인해 주세요.');
@@ -259,27 +261,34 @@ export default function TeamExpenseRequestPage() {
       if (uploadedReceipts.current.key !== uploadKey) uploadedReceipts.current = { key: uploadKey, ids: new Set() };
       const uploaded = uploadedReceipts.current.ids;
       const remaining = receipts.filter(receipt => !uploaded.has(receipt.id));
-      setProgress(`영수증 업로드 ${uploaded.size}/${receipts.length}`);
+      job = feedback.begin('영수증 업로드 중');
+      const reportUpload = () => {
+          const label = `영수증 업로드 ${uploaded.size}/${receipts.length}`;
+          setProgress(label);
+          job?.update(label, uploaded.size * 100 / Math.max(receipts.length, 1));
+      };
+      reportUpload();
       for (let index = 0; index < remaining.length; index += 2) {
         // Wait for every in-flight upload before unlocking a failed attempt.
         const results = await Promise.allSettled(remaining.slice(index, index + 2).map(async receipt => {
           await teamExpenseRequestService.upload(requestId, form.teamId, receipt.id, receipt.file);
           checkAccount();
           uploaded.add(receipt.id);
-          setProgress(`영수증 업로드 ${uploaded.size}/${receipts.length}`);
+          reportUpload();
         }));
         const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
         if (failure) throw failure.reason;
       }
       checkAccount();
       setProgress('승인 요청 중');
+      job.update('경비 승인 요청 중');
       await teamExpenseRequestService.submit({ ...form, requestId, amount: Number(form.amount), receiptIds: receipts.map(receipt => receipt.id) });
       checkAccount();
       receipts.forEach(receipt => URL.revokeObjectURL(receipt.preview));
       setReceipts([]); setRequestId(createId()); setConfirmOpen(false); setDetailsOpen(false);
       uploadedReceipts.current = { key: '', ids: new Set() };
       setForm(previous => ({ ...previous, description: '', amount: '', memo: '' }));
-      setNotice('승인을 요청했습니다. 사무실 승인 후 경비내역과 팀 정산에 반영됩니다.');
+      job.finish('success', '경비 신청을 접수했습니다. 사무실 승인 대기 중입니다.');
       setSubmittedId(requestId); setFilter('all'); setTeamFilter('all'); setHistoryTeamSearch(''); tabs.showHistory();
       // List refresh is independent of submission so the next entry is immediately usable.
       const submittedMonth = form.date.slice(0, 7);
@@ -289,7 +298,10 @@ export default function TeamExpenseRequestPage() {
         setData(previous => previous ? { ...previous, requests: [], nextCursor: null } : previous);
         refreshAfterSaveMonth.current = submittedMonth; setYearMonth(submittedMonth);
       }
-    } catch (cause) { if (activeUid.current === uid) setError(cause instanceof Error ? cause.message : '제출하지 못했습니다. 다시 시도해 주세요.'); }
+    } catch (cause) {
+        job?.dismiss();
+        if (activeUid.current === uid) setError(cause instanceof Error ? cause.message : '제출하지 못했습니다. 다시 시도해 주세요.');
+    }
     finally { saveLock.current = false; setSaving(false); setProgress(''); }
   };
   const applyReview = async () => {
@@ -301,7 +313,8 @@ export default function TeamExpenseRequestPage() {
     try {
       await teamExpenseRequestService.review(review.row.id, review.decision, reason);
       if (activeUid.current !== uid) return;
-      setNotice(review.decision === 'approved' ? '승인했고 경비내역과 팀 정산에 반영했습니다.' : '반려했습니다. 팀장에게 반려 사유가 표시됩니다.');
+      if (review.decision === 'approved') feedback.success('경비를 승인해 경비내역과 팀 정산에 반영했습니다.');
+      else feedback.info('경비 신청을 반려했습니다.');
       setReview(null); setReason(''); await load();
     } catch (cause) { if (activeUid.current === uid) setError(cause instanceof Error ? cause.message : '처리에 실패했습니다.'); }
     finally { saveLock.current = false; setSaving(false); }

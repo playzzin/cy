@@ -1,3 +1,4 @@
+import { notice } from '../../utils/toast';
 import React from 'react';
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -92,7 +93,7 @@ it('선택한 직원의 기본 계좌정보와 사진을 함께 갱신하고 신
     expect(manpowerService.updateWorker).not.toHaveBeenCalled();
     await savePhoto();
     expect(manpowerService.updateWorker).toHaveBeenCalledTimes(1);
-    expect(manpowerService.updateWorker).toHaveBeenCalledWith('worker-a', fields);
+    expect(manpowerService.updateWorker).toHaveBeenCalledWith('worker-a', fields, 'silent');
     const row = screen.getByRole('row', { name: /검증작업자/ });
     expect(within(row).getByText(fields.accountNumber)).toBeInTheDocument();
     expect(workers[0].name).toBe('검증작업자');
@@ -128,7 +129,7 @@ it('supports changing the recipient and clears the list selection when reopening
     await openRowPhoto();
     fireEvent.change(screen.getByLabelText('1번 등록할 사람·대상'), { target: { value: 'worker-b' } });
     await savePhoto();
-    expect(manpowerService.updateWorker).toHaveBeenCalledWith('worker-b', fields);
+    expect(manpowerService.updateWorker).toHaveBeenCalledWith('worker-b', fields, 'silent');
     expect(workers[0].accountNumber).toBe('009876543210');
     fireEvent.click(screen.getByRole('button', { name: '계좌번호 등록 (사진 분석)' }));
     fireEvent.change(screen.getByLabelText('계좌 사진 선택'), {
@@ -172,7 +173,7 @@ it('목록에서 동일 계좌와 사진을 직불용으로 복사해 저장하�
     expect(row.getByRole('cell', { name: '직불용 은행' })).toHaveTextContent('기본은행');
     expect(row.getByRole('cell', { name: '직불용 계좌번호' })).toHaveTextContent('009876543210');
     expect(row.getByRole('button', { name: '검증작업자 직불용 계좌·사진 등록/수정' })).toHaveAttribute('title', '직불용 계좌: 계좌 등록됨 · 사진 등록됨');
-    expect(manpowerService.updateWorker).toHaveBeenCalledWith('worker-a', { directPayBankName: '기본은행', directPayAccountNumber: '009876543210', directPayAccountHolder: '검증작업자' });
+    expect(manpowerService.updateWorker).toHaveBeenCalledWith('worker-a', { directPayBankName: '기본은행', directPayAccountNumber: '009876543210', directPayAccountHolder: '검증작업자' }, 'silent');
     expect(workers[0].bankPhotoId).toBe('a'.repeat(32)); expect(workers[1].directPayAccountNumber).toBeUndefined();
     view.unmount(); render(<WorkerDatabase hideHeader />);
     await screen.findByRole('button', { name: '검증작업자 직불용 계좌·사진 등록/수정' });
@@ -207,14 +208,14 @@ it('직불용 계좌번호를 목록에서 수정하면 기본 계좌번호는 �
     fireEvent.click(within(row.getByRole('cell', { name: '직불용 계좌번호' })).getByText('001111222233'));
     fireEvent.change(screen.getByPlaceholderText('직불용 계좌번호'), { target: { value: '000123456789' } });
     fireEvent.click(screen.getByRole('button', { name: '확인' }));
-    await waitFor(() => expect(manpowerService.updateWorker).toHaveBeenCalledWith('worker-a', { directPayAccountNumber: '000123456789' }));
+    await waitFor(() => expect(manpowerService.updateWorker).toHaveBeenCalledWith('worker-a', { directPayAccountNumber: '000123456789' }, 'silent'));
     expect(workers[0].accountNumber).toBe('009876543210');
     expect(row.getByRole('cell', { name: '기본 계좌번호' })).toHaveTextContent('009876543210');
     expect(row.getByRole('cell', { name: '직불용 계좌번호' })).toHaveTextContent('000123456789');
 });
 
 it('목록에서 잘못된 계좌번호를 입력하면 저장하지 않고 기존 번호로 복구한다', async () => {
-    const alert = jest.spyOn(window, 'alert').mockImplementation(() => undefined);
+    const warning = jest.spyOn(notice, 'warning').mockImplementation(() => undefined);
     try {
         workers[0].directPayAccountNumber = '001111222233';
     workers[0].directPayAccountHolder = '검증작업자';
@@ -225,12 +226,12 @@ it('목록에서 잘못된 계좌번호를 입력하면 저장하지 않고 기�
         fireEvent.click(screen.getByRole('button', { name: '확인' }));
         await screen.findByText('001111222233');
         expect(manpowerService.updateWorker).not.toHaveBeenCalled();
-        expect(alert).toHaveBeenCalledWith(expect.stringContaining('숫자 6~20자리'));
-    } finally { alert.mockRestore(); }
+        expect(warning).toHaveBeenCalledWith(expect.stringContaining('숫자 6~20자리'));
+    } finally { warning.mockRestore(); }
 });
 
 it('목록에서 다른 직불 예금주를 입력하면 저장을 막고 기본 예금주는 허용한다', async () => {
-    const alert = jest.spyOn(window, 'alert').mockImplementation(() => undefined);
+    const warning = jest.spyOn(notice, 'warning').mockImplementation(() => undefined);
     try {
         workers[0] = { ...workers[0], directPayAccountHolder: '검증작업자', accountHolder: '기존예금주' };
         render(<WorkerDatabase hideHeader />);
@@ -239,11 +240,11 @@ it('목록에서 다른 직불 예금주를 입력하면 저장을 막고 기본
         fireEvent.click(within(row.getByRole('cell', { name: '직불용 예금주' })).getByText('검증작업자'));
         fireEvent.change(screen.getByPlaceholderText('직불용 예금주'), { target: { value: '다른예금주' } });
         fireEvent.click(screen.getByRole('button', { name: '확인' }));
-        await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining('예금주는 작업자 이름과 같아야')));
+        await waitFor(() => expect(warning).toHaveBeenCalledWith(expect.stringContaining('예금주는 작업자 이름과 같아야')));
         expect(manpowerService.updateWorker).not.toHaveBeenCalled();
         fireEvent.click(within(row.getByRole('cell', { name: '기본 예금주' })).getByText('기존예금주'));
         fireEvent.change(screen.getByPlaceholderText('기본 예금주'), { target: { value: '다른예금주' } });
         fireEvent.click(screen.getByRole('button', { name: '확인' }));
-        await waitFor(() => expect(manpowerService.updateWorker).toHaveBeenCalledWith('worker-a', { accountHolder: '다른예금주' }));
-    } finally { alert.mockRestore(); }
+        await waitFor(() => expect(manpowerService.updateWorker).toHaveBeenCalledWith('worker-a', { accountHolder: '다른예금주' }, 'silent'));
+    } finally { warning.mockRestore(); }
 });

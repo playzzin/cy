@@ -1,3 +1,4 @@
+import { notice } from '../../utils/toast';
 import React, { useMemo, useState, useEffect } from 'react';
 import { Team, teamService } from '../../services/teamService';
 import { Worker, manpowerService } from '../../services/manpowerService';
@@ -94,7 +95,7 @@ const TeamForm: React.FC<TeamFormProps> = ({ initialData, teams, workers, compan
     const handleInlinePartnerSave = async () => {
         const trimmedName = partnerDraft.name.trim();
         if (!trimmedName) {
-            alert('협력사명을 입력해주세요.');
+            notice.warning('협력사명을 입력해주세요.');
             return;
         }
 
@@ -102,7 +103,7 @@ const TeamForm: React.FC<TeamFormProps> = ({ initialData, teams, workers, compan
             (c) => c.name.trim().toLowerCase() === trimmedName.toLowerCase()
         );
         if (duplicate?.id) {
-            alert('이미 등록된 협력사입니다. 기존 협력사를 선택합니다.');
+            notice.warning('이미 등록된 협력사입니다. 기존 협력사를 선택합니다.');
             setCurrentTeam((prev) => ({ ...prev, companyId: duplicate.id, companyName: duplicate.name }));
             setShowInlinePartnerForm(false);
             return;
@@ -137,10 +138,10 @@ const TeamForm: React.FC<TeamFormProps> = ({ initialData, teams, workers, compan
             setCurrentTeam((prev) => ({ ...prev, companyId: newId, companyName: created.name }));
             setShowInlinePartnerForm(false);
             setPartnerDraft({ name: '', code: '', ceoName: '', phone: '', address: '' });
-            alert(`협력사 [${created.name}] 등록 후 자동 선택되었습니다.`);
+
         } catch (error) {
             console.error('Failed to create partner company:', error);
-            alert('협력사 등록에 실패했습니다.');
+            notice.error('협력사 등록에 실패했습니다.');
         } finally {
             setIsPartnerSaving(false);
         }
@@ -151,7 +152,7 @@ const TeamForm: React.FC<TeamFormProps> = ({ initialData, teams, workers, compan
         try {
             const trimmedName = String(currentTeam.name ?? '').trim();
             if (!trimmedName) {
-                alert('팀명을 입력해주세요.');
+                notice.warning('팀명을 입력해주세요.');
                 return;
             }
 
@@ -161,7 +162,7 @@ const TeamForm: React.FC<TeamFormProps> = ({ initialData, teams, workers, compan
             if (isConstructorTeam) {
                 const isAllowedConstructor = constructorCompanyOptions.some((c) => String(c.id ?? '') === selectedCompanyId);
                 if (!selectedCompany || !isAllowedConstructor) {
-                    alert('시공팀은 청연 소속 시공사만 소속 회사로 선택할 수 있습니다.');
+                    notice.warning('시공팀은 청연 소속 시공사만 소속 회사로 선택할 수 있습니다.');
                     return;
                 }
             }
@@ -169,7 +170,7 @@ const TeamForm: React.FC<TeamFormProps> = ({ initialData, teams, workers, compan
             if (isSupportTeam) {
                 const isAllowedPartner = partnerCompanies.some((c) => String(c.id ?? '') === selectedCompanyId);
                 if (!isExternalSupportTeamCompany && (!selectedCompany || !isAllowedPartner)) {
-                    alert('지원팀은 외부팀 또는 협력사를 소속으로 선택해주세요.');
+                    notice.warning('지원팀은 외부팀 또는 협력사를 소속으로 선택해주세요.');
                     return;
                 }
             }
@@ -190,24 +191,31 @@ const TeamForm: React.FC<TeamFormProps> = ({ initialData, teams, workers, compan
             };
 
             if (currentTeam.id) {
-                await teamService.updateTeam(currentTeam.id, teamData);
+                await teamService.updateTeam(currentTeam.id, teamData, 'silent');
 
                 const prevDefaultSalaryModel = initialData?.defaultSalaryModel ?? '';
                 const nextDefaultSalaryModel = currentTeam.defaultSalaryModel ?? '';
                 if (prevDefaultSalaryModel !== nextDefaultSalaryModel && nextDefaultSalaryModel) {
                     const ok = window.confirm('팀 기본 지급구분이 변경되었습니다. 이 팀의 모든 작업자 지급구분도 일괄 변경할까요?');
                     if (ok) {
-                        await manpowerService.updateWorkersSalaryModelByTeam(currentTeam.id, nextDefaultSalaryModel);
+                        try {
+                            await manpowerService.updateWorkersSalaryModelByTeam(currentTeam.id, nextDefaultSalaryModel);
+                        } catch {
+                            notice.error('팀은 저장했지만 작업자 지급구분을 변경하지 못했습니다.');
+                            onSave();
+                            return;
+                        }
                     }
                 }
+                notice.info('팀 정보를 변경했습니다.');
             } else {
                 await teamService.addTeam(teamData as Team);
             }
             onSave();
         } catch (error) {
             console.error("Failed to save team", error);
-            const message = error instanceof Error ? error.message : String(error);
-            alert(`저장에 실패했습니다: ${message}`);
+
+            notice.error('저장하지 못했습니다. 입력 내용과 권한을 확인해 주세요.');
         } finally {
             setIsSaving(false);
         }

@@ -16,7 +16,6 @@ import {
 import { db } from '../config/firebase';
 import { SiteSchema, SiteZod } from '../types/zod/siteSchema';
 import { createConverter } from '../utils/firestoreConverter';
-import { toast } from '../utils/swal';
 
 const COLLECTION_NAME = 'sites';
 const siteConverter = createConverter(SiteSchema);
@@ -63,7 +62,6 @@ export const siteFirestoreService = {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
         } as any);
-        toast.saved('현장', 1);
         return docRef.id;
     },
 
@@ -73,12 +71,10 @@ export const siteFirestoreService = {
             ...data,
             updatedAt: serverTimestamp(),
         });
-        toast.updated('현장');
     },
 
     async deleteSite(id: string): Promise<void> {
         await deleteDoc(doc(db, COLLECTION_NAME, id));
-        toast.deleted('현장', 1);
     },
 
     async getSiteByCode(code: string): Promise<SiteZod | null> {

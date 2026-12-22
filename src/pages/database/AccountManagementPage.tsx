@@ -1,3 +1,4 @@
+import { notice } from '../../utils/toast';
 import PagePrimaryAccountManager from '../../components/accounts/PagePrimaryAccountManager';
 import AccountPhotoRegistrationModal from '../../components/accounts/AccountPhotoRegistrationModal';
 import WorkerAccountRegistrationModal from '../../components/accounts/WorkerAccountRegistrationModal';
@@ -169,11 +170,12 @@ const AccountNumberCopyButton: React.FC<{ value: unknown }> = ({ value }) => {
                 if (!copiedWithFallback) throw new Error('Clipboard fallback failed');
             }
 
+            notice.success('계좌번호를 복사했습니다.');
             setCopied(true);
             window.setTimeout(() => setCopied(false), 1500);
         } catch (error) {
             console.error('Failed to copy account number:', error);
-            alert('계좌번호를 복사하지 못했습니다.');
+            notice.error('계좌번호를 복사하지 못했습니다.');
         }
     };
 
@@ -561,7 +563,7 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
     ) => {
         const normalizedAccountNumber = normalizeText(accountNumber);
         if (!normalizedAccountNumber) {
-            alert('대표계좌로 설정하려면 계좌번호를 먼저 입력해 주세요.');
+            notice.warning('대표계좌로 설정하려면 계좌번호를 먼저 입력해 주세요.');
             return;
         }
 
@@ -584,9 +586,10 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
                 delegateAccountHolder: nextPrimaryAccount.accountHolder,
                 delegateAccountNumber: nextPrimaryAccount.accountNumber,
             });
+            notice.info('대표계좌를 변경했습니다.');
         } catch (error) {
             console.error('Failed to set primary account:', error);
-            alert('대표계좌 설정 중 오류가 발생했습니다.');
+            notice.error('대표계좌 설정 중 오류가 발생했습니다.');
         } finally {
             setSaving(key, false);
         }
@@ -1003,16 +1006,16 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
         if (kind === 'worker' || kind === 'workerDirectPay') {
             const updates = workerAccountPatch(fields, kind === 'workerDirectPay' ? 'directPay' : 'default');
             assertWorkerDirectPayAccount(workers.find(worker => worker.id === id), updates);
-            await manpowerService.updateWorker(id, updates);
+            await manpowerService.updateWorker(id, updates, 'silent');
             setWorkers(previous => previous.map(item => item.id === id ? { ...item, ...updates } : item));
         } else if (kind === 'team') {
-            await teamService.updateTeam(id, fields);
+            await teamService.updateTeam(id, fields, 'silent');
             setTeams(previous => previous.map(item => item.id === id ? { ...item, ...fields } : item));
         } else if (kind === 'company') {
-            await companyService.updateCompany(id, fields);
+            await companyService.updateCompany(id, fields, 'silent');
             setCompanies(previous => previous.map(item => item.id === id ? { ...item, ...fields } : item));
         } else if (kind === 'custom') {
-            await accountDirectoryService.updateEntry(id, fields);
+            await accountDirectoryService.updateEntry(id, fields, 'silent');
             setCustomAccounts(previous => previous.map(item => item.id === id ? { ...item, ...fields } : item));
         }
         clearRowControl(targetId);
@@ -1023,19 +1026,20 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
         if (!target) return;
         const fields = { bankName: target.bankName || '', accountNumber: target.accountNumber || '', accountHolder: target.accountHolder || '' };
         if (!isCompleteBankAccount(fields)) {
-            alert('기본 은행·계좌번호(숫자 6~20자리)·예금주를 모두 입력해 주세요. 계좌 삭제는 삭제 버튼을 이용해 주세요.');
+            notice.warning('기본 은행·계좌번호(숫자 6~20자리)·예금주를 모두 입력해 주세요. 계좌 삭제는 삭제 버튼을 이용해 주세요.');
             return;
         }
 
         const key = `worker:${workerId}`;
         setSaving(key, true);
         try {
-            await manpowerService.updateWorker(workerId, normalizeBankAccountFields(fields));
+            await manpowerService.updateWorker(workerId, normalizeBankAccountFields(fields), 'silent');
             clearRowControl(key);
+            notice.success('작업자 계좌를 저장했습니다.');
             await loadData();
         } catch (error) {
             console.error('Failed to update worker account:', error);
-            alert('작업자 계좌 저장 중 오류가 발생했습니다.');
+            notice.error('작업자 계좌 저장 중 오류가 발생했습니다.');
         } finally {
             setSaving(key, false);
         }
@@ -1053,13 +1057,14 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
                 bankName: '',
                 accountNumber: '',
                 accountHolder: '',
-            });
+            }, 'silent');
             setWorkers((prev) => prev.map((worker) => (worker.id === workerId ? { ...worker, ...EMPTY_ACCOUNT_FIELDS } : worker)));
             clearRowControl(key);
+            notice.warning('작업자 계좌를 삭제했습니다.');
             await loadData();
         } catch (error) {
             console.error('Failed to clear worker account:', error);
-            alert('작업자 계좌 삭제 중 오류가 발생했습니다.');
+            notice.error('작업자 계좌 삭제 중 오류가 발생했습니다.');
         } finally {
             setSaving(key, false);
         }
@@ -1081,12 +1086,13 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
                 bankName: toNullableText(target.bankName),
                 accountNumber: toNullableText(target.accountNumber),
                 accountHolder: toNullableText(target.accountHolder),
-            });
+            }, 'silent');
             clearRowControl(key);
+            notice.success('팀 계좌를 저장했습니다.');
             await loadData();
         } catch (error) {
             console.error('Failed to update team account:', error);
-            alert('팀 계좌 저장 중 오류가 발생했습니다.');
+            notice.error('팀 계좌 저장 중 오류가 발생했습니다.');
         } finally {
             setSaving(key, false);
         }
@@ -1104,13 +1110,14 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
                 bankName: '',
                 accountNumber: '',
                 accountHolder: '',
-            });
+            }, 'silent');
             setTeams((prev) => prev.map((team) => (team.id === teamId ? { ...team, ...EMPTY_ACCOUNT_FIELDS } : team)));
             clearRowControl(key);
+            notice.warning('팀 계좌를 삭제했습니다.');
             await loadData();
         } catch (error) {
             console.error('Failed to clear team account:', error);
-            alert('팀 계좌 삭제 중 오류가 발생했습니다.');
+            notice.error('팀 계좌 삭제 중 오류가 발생했습니다.');
         } finally {
             setSaving(key, false);
         }
@@ -1132,12 +1139,13 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
                 bankName: toNullableText(target.bankName),
                 accountNumber: toNullableText(target.accountNumber),
                 accountHolder: toNullableText(target.accountHolder),
-            });
+            }, 'silent');
             clearRowControl(key);
+            notice.success('회사 계좌를 저장했습니다.');
             await loadData();
         } catch (error) {
             console.error('Failed to update company account:', error);
-            alert('회사 계좌 저장 중 오류가 발생했습니다.');
+            notice.error('회사 계좌 저장 중 오류가 발생했습니다.');
         } finally {
             setSaving(key, false);
         }
@@ -1155,13 +1163,14 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
                 bankName: '',
                 accountNumber: '',
                 accountHolder: '',
-            });
+            }, 'silent');
             setCompanies((prev) => prev.map((company) => (company.id === companyId ? { ...company, ...EMPTY_ACCOUNT_FIELDS } : company)));
             clearRowControl(key);
+            notice.warning('회사 계좌를 삭제했습니다.');
             await loadData();
         } catch (error) {
             console.error('Failed to clear company account:', error);
-            alert('회사 계좌 삭제 중 오류가 발생했습니다.');
+            notice.error('회사 계좌 삭제 중 오류가 발생했습니다.');
         } finally {
             setSaving(key, false);
         }
@@ -1184,7 +1193,7 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
         const target = customAccounts.find((entry) => entry.id === entryId);
         if (!target || !target.id) return;
         if (!normalizeText(target.name)) {
-            alert('계좌명은 필수입니다.');
+            notice.warning('계좌명은 필수입니다.');
             return;
         }
 
@@ -1198,12 +1207,13 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
                 accountHolder: toNullableText(target.accountHolder),
                 note: toNullableText(target.note),
                 status: target.status === 'inactive' ? 'inactive' : 'active',
-            });
+            }, 'silent');
+            notice.info('계좌를 수정했습니다.');
             clearRowControl(key);
             await loadData();
         } catch (error) {
             console.error('Failed to update custom account entry:', error);
-            alert('계좌 저장 중 오류가 발생했습니다.');
+            notice.error('계좌 저장 중 오류가 발생했습니다.');
         } finally {
             setSaving(key, false);
         }
@@ -1223,7 +1233,7 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
             await loadData();
         } catch (error) {
             console.error('Failed to delete custom account entry:', error);
-            alert('계좌 삭제 중 오류가 발생했습니다.');
+            notice.error('계좌 삭제 중 오류가 발생했습니다.');
         } finally {
             setSaving(key, false);
         }
@@ -1243,7 +1253,7 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
         const draft = customDrafts[category];
         const name = normalizeText(draft.name);
         if (!name) {
-            alert('계좌명은 필수입니다.');
+            notice.warning('계좌명은 필수입니다.');
             return;
         }
 
@@ -1261,13 +1271,14 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
                 sortOrder: customAccounts.filter((entry) => entry.category === category).length,
             };
 
-            const id = await accountDirectoryService.addEntry(payload);
+            const id = await accountDirectoryService.addEntry(payload, 'silent');
+            notice.success('계좌를 등록했습니다.');
             setCustomAccounts((prev) => sortCustomAccounts([...prev, { ...payload, id }]));
             setCustomDrafts((prev) => ({ ...prev, [category]: createEmptyCustomDraft(category) }));
             await loadData();
         } catch (error) {
             console.error('Failed to add custom account entry:', error);
-            alert('계좌 추가 중 오류가 발생했습니다.');
+            notice.error('계좌 추가 중 오류가 발생했습니다.');
         } finally {
             setSaving(key, false);
         }
@@ -1579,6 +1590,7 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
 
         const today = new Date().toISOString().slice(0, 10);
         XLSX.writeFile(workbook, `계좌번호관리_샘플양식_${today}.xlsx`);
+        notice.success('엑셀 파일을 만들었습니다.');
     };
 
     const handleDownloadTemplate = () => {
@@ -1656,6 +1668,7 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
         const workbook = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
         XLSX.writeFile(workbook, `${fileName}_${today}.xlsx`);
+        notice.success('엑셀 파일을 만들었습니다.');
     };
 
     const handleUploadClick = () => {
@@ -1694,7 +1707,7 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
             }
 
             if (nextSections.length === 0) {
-                alert('인식 가능한 업로드 시트가 없습니다. 샘플(전체) 양식을 사용해 주세요.');
+                notice.warning('인식 가능한 업로드 시트가 없습니다. 샘플(전체) 양식을 사용해 주세요.');
                 return;
             }
 
@@ -1702,7 +1715,7 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
             setUploadPreviewSections(nextSections);
         } catch (error) {
             console.error('Failed to upload account workbook:', error);
-            alert('엑셀 업로드 중 오류가 발생했습니다. 양식과 컬럼명을 확인해주세요.');
+            notice.error('엑셀 업로드 중 오류가 발생했습니다. 양식과 컬럼명을 확인해주세요.');
         } finally {
             event.target.value = '';
         }
@@ -1713,6 +1726,13 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
 
         setApplyingUpload(true);
         setLoading(true);
+        const task = notice.begin('계좌 업로드 반영 중');
+        const total = uploadPreviewSections.reduce((sum, section) => sum + section.rows.length, 0);
+        let applied = 0;
+        const advance = (count = 1) => {
+            applied += count;
+            task.update('계좌 반영 ' + applied + ' / ' + total + '건', total ? applied * 100 / total : 0);
+        };
         try {
             let workerUpdated = 0;
             let teamUpdated = 0;
@@ -1729,6 +1749,7 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
                     if (updates.length > 0) {
                         await manpowerService.updateWorkersBatch(updates);
                         workerUpdated += updates.length;
+                        advance(updates.length);
                     }
                     continue;
                 }
@@ -1744,8 +1765,9 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
                             bankName: toNullableText(getImportedCellText(row, ['은행', 'bankName'])),
                             accountNumber: toNullableText(getImportedCellText(row, ['계좌번호', 'accountNumber'])),
                             accountHolder: toNullableText(getImportedCellText(row, ['예금주', 'accountHolder'])),
-                        });
+                        }, 'silent');
                         teamUpdated += 1;
+                        advance();
                     }
                     continue;
                 }
@@ -1763,8 +1785,9 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
                             bankName: toNullableText(getImportedCellText(row, ['은행', 'bankName'])),
                             accountNumber: toNullableText(getImportedCellText(row, ['계좌번호', 'accountNumber'])),
                             accountHolder: toNullableText(getImportedCellText(row, ['예금주', 'accountHolder'])),
-                        });
+                        }, 'silent');
                         companyUpdated += 1;
+                        advance();
                     }
                     continue;
                 }
@@ -1793,8 +1816,9 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
                         };
 
                         if (target?.id) {
-                            await accountDirectoryService.updateEntry(target.id, payload);
+                            await accountDirectoryService.updateEntry(target.id, payload, 'silent');
                             customUpdated += 1;
+                            advance();
                         } else {
                             await accountDirectoryService.addEntry({
                                 category: importedCategory,
@@ -1807,9 +1831,10 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
                                 sortOrder:
                                     customAccounts.filter((entry) => entry.category === importedCategory).length +
                                     createdCountByCategory[importedCategory],
-                            });
+                            }, 'silent');
                             createdCountByCategory[importedCategory] += 1;
                             customCreated += 1;
+                            advance();
                         }
                     }
                 }
@@ -1818,9 +1843,8 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
             await loadData();
             clearUploadPreview();
 
-            alert(
-                [
-                    `업로드 반영 완료`,
+            task.finish(applied < total ? 'warning' : 'success', [
+                    '계좌 ' + applied + '건 반영 · 제외 ' + (total - applied) + '건',
                     `- 작업자: ${workerUpdated}건`,
                     `- 팀: ${teamUpdated}건`,
                     `- 회사: ${companyUpdated}건`,
@@ -1830,7 +1854,8 @@ const AccountManagementPage: React.FC<AccountManagementPageProps> = ({ embedded 
             );
         } catch (error) {
             console.error('Failed to apply upload preview:', error);
-            alert('업로드 반영 중 오류가 발생했습니다.');
+            task.finish('error', '계좌 ' + applied + '건 반영 후 중단됐습니다. 목록에서 반영 결과를 확인해 주세요.');
+            await loadData();
         } finally {
             setApplyingUpload(false);
             setLoading(false);

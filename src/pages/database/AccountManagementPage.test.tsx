@@ -218,7 +218,7 @@ it.each(['worker', 'workerDirectPay', 'team', 'company', 'custom'] as const)('re
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(writers[kind]).toHaveBeenCalledWith(id, kind === 'workerDirectPay' ? {
         directPayBankName: fields.bankName, directPayAccountNumber: fields.accountNumber, directPayAccountHolder: fields.accountHolder,
-    } : fields);
+    } : fields, 'silent');
     Object.values(writers).filter(writer => writer !== writers[kind]).forEach(writer => expect(writer).not.toHaveBeenCalled());
     expect(screen.getByRole('row', { name: /검증-recipient/ })).toBeVisible();
 });

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { notice } from '../../utils/toast';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
     faPlus, faSave, faSpinner, faTrash, faMagnifyingGlass, faClipboardList,
@@ -80,12 +81,7 @@ const TransactionManagePage: React.FC = () => {
     const handleExcelDownload = async () => {
         try {
             await downloadEstimateExcel(draft, itemsWithCalc, subtotal, tax, total, 'transaction', { freezePanes: false });
-            Swal.fire({
-                icon: 'success',
-                title: '엑셀 변환 완료',
-                text: '거래명세표 서식이 적용된 엑셀 파일이 생성되었습니다.',
-                toast: true, position: 'top-end', showConfirmButton: false, timer: 3000
-            });
+            notice.success('거래명세표 엑셀 파일을 만들었습니다.');
         } catch (e) {
             console.error(e);
             Swal.fire('오류', '엑셀 생성 중 문제가 발생했습니다.', 'error');
@@ -243,11 +239,11 @@ const TransactionManagePage: React.FC = () => {
             const payload = { ...draft, documentType: 'transaction' as DocumentType, items: itemsWithCalc, subtotal, tax, total };
             if (draft.id) {
                 await estimateService.updateEstimate(draft.id, payload);
-                Swal.fire('성공', '거래명세표가 수정되었습니다.', 'success');
+                notice.info('거래명세표를 수정했습니다.');
             } else {
                 const newId = await estimateService.addEstimate(payload);
                 setDraft(prev => ({ ...prev, id: newId }));
-                Swal.fire('성공', '새 거래명세표가 저장되었습니다.', 'success');
+                notice.success('거래명세표를 저장했습니다.');
             }
             loadData();
         } catch (e) {
@@ -271,7 +267,7 @@ const TransactionManagePage: React.FC = () => {
         if (result.isConfirmed) {
             try {
                 await estimateService.deleteEstimate(id);
-                Swal.fire('삭제됨', '거래명세표가 삭제되었습니다.', 'success');
+                notice.warning('거래명세표를 삭제했습니다.');
                 loadData();
                 if (draft.id === id) {
                     resetPage();
@@ -366,15 +362,7 @@ const TransactionManagePage: React.FC = () => {
         }));
         setLastRentalGeneration(result);
 
-        await Swal.fire({
-            icon: 'success',
-            title: '임대 거래명세표 적용',
-            text: `${RENTAL_WORK_TYPE_LABELS[rentalWorkType]} 자재 ${result.items.length}개가 공급가 ${formatCurrency(result.subtotal)}원 기준으로 생성되었습니다.`,
-            toast: true,
-            position: 'top-end',
-            showConfirmButton: false,
-            timer: 2600,
-        });
+        notice.info(`임대 양식에 ${RENTAL_WORK_TYPE_LABELS[rentalWorkType]} 자재 ${result.items.length}개를 적용했습니다. 확인 후 저장하세요.`);
     };
 
     return (

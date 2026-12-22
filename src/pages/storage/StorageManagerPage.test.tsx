@@ -1,3 +1,5 @@
+import ToastViewport from '../../components/common/ToastViewport';
+import { toastStore } from '../../utils/toast';
 import React from 'react';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -92,4 +94,21 @@ test('the action menu button opens actions without opening the file', async () =
     fireEvent.click(await screen.findByRole('button', { name: 'example.pdf 작업 메뉴' }));
     expect(screen.getByRole('button', { name: 'Open / Download' })).toBeInTheDocument();
     expect(storageService.getDownloadUrl).not.toHaveBeenCalled();
+});
+
+test('한 파일이 실패해도 나머지를 처리하고 실패 파일명은 본문에만 남긴다', async () => {
+    toastStore.reset();
+    (storageService.listFiles as jest.Mock).mockResolvedValue([]);
+    (storageService.uploadFile as jest.Mock).mockResolvedValueOnce('a').mockRejectedValueOnce({ code: 'storage/unauthorized' }).mockResolvedValueOnce('b');
+    render(<><StorageManagerPage /><ToastViewport /></>);
+    await screen.findByText('이 폴더는 비어 있습니다');
+    const files = ['first.pdf', 'private.pdf', 'last.pdf'].map(name => new File(['sample'], name));
+    fireEvent.drop(screen.getByText('이 폴더는 비어 있습니다'), { dataTransfer: { files } });
+    const error = await screen.findByRole('alert');
+    expect(error).toHaveTextContent('파일 업로드 2개 · 실패 1개');
+    expect(error).not.toHaveTextContent('private.pdf');
+    expect(await screen.findByLabelText('최근 업로드 실패')).toHaveTextContent('private.pdf');
+    expect(storageService.uploadFile).toHaveBeenCalledTimes(3);
+    expect(toastStore.get()).toHaveLength(1);
+    expect(Swal.fire).not.toHaveBeenCalled();
 });

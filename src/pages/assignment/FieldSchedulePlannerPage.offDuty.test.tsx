@@ -1,3 +1,5 @@
+import ToastViewport from '../../components/common/ToastViewport';
+import { toastStore } from '../../utils/toast';
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
@@ -30,6 +32,7 @@ jest.mock('../../services/vehicleService', () => ({ vehicleService: { getVehicle
 
 let stored: Record<string, any>;
 beforeEach(() => {
+    toastStore.reset();
     jest.clearAllMocks();
     window.localStorage.clear();
     stored = {};
@@ -54,6 +57,7 @@ async function save() {
 }
 
 test('휴무자만 선택해도 저장할 수 있고 메뉴 재진입·새로고침 후 복원된다', async () => {
+    render(<ToastViewport />);
     const view = await mountBoard();
     fireEvent.click(screen.getByRole('button', { name: '휴무자 선택' }));
     fireEvent.click(screen.getByRole('button', { name: '검증 작업자 A' }));
@@ -70,6 +74,7 @@ test('휴무자만 선택해도 저장할 수 있고 메뉴 재진입·새로고
 });
 
 test('요청에서 가져온 휴무자 전체 해제를 저장하면 재등장하지 않고 새 요청은 반영된다', async () => {
+    render(<ToastViewport />);
     const requests = [{ status: 'requested', offDutyWorkerIds: ['worker-a'] }];
     (fieldScheduleRequestService.listByDate as jest.Mock).mockImplementation(async () => requests);
     const view = await mountBoard();
@@ -91,6 +96,7 @@ test('요청에서 가져온 휴무자 전체 해제를 저장하면 재등장�
 });
 
 test('개별 제외를 저장하고 날짜를 왕복해도 날짜별 휴무자가 섞이지 않는다', async () => {
+    render(<ToastViewport />);
     stored['2026-11-08'] = { assignments: [], offDutyWorkerIds: ['worker-a', 'worker-b'] };
     await mountBoard();
     fireEvent.click(screen.getAllByTitle('휴무자에서 제외')[0]);
@@ -104,6 +110,7 @@ test('개별 제외를 저장하고 날짜를 왕복해도 날짜별 휴무자�
 });
 
 test('저장 실패 시 저장 완료로 바뀌지 않고 선택을 유지해 재시도한다', async () => {
+    render(<ToastViewport />);
     stored['2026-11-08'] = { assignments: [], offDutyWorkerIds: ['worker-a'] };
     await mountBoard();
     fireEvent.click(screen.getByRole('button', { name: '전체 해제' }));

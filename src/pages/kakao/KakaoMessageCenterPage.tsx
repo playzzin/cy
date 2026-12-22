@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
+import { notice } from '../../utils/toast';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faComments, faPaperPlane, faEnvelope, faBell, faBullhorn, faLink, faPlus, faTrash, faSpinner, faCheckCircle, faExclamationCircle, faUpload, faMagic, faImages, faSave, faCheck, faTimes } from '@fortawesome/free-solid-svg-icons';
 import Swal from 'sweetalert2';
@@ -263,13 +264,7 @@ const KakaoMessageCenterPage: React.FC = () => {
             const url = await getDownloadURL(snapshot.ref);
 
             setFtImage(prev => ({ ...prev, imgUrl: url }));
-            Swal.fire({
-                icon: 'success',
-                title: '업로드 성공',
-                text: '이미지가 성공적으로 등록되었습니다.',
-                timer: 1500,
-                showConfirmButton: false
-            });
+            notice.success('메시지 이미지를 업로드했습니다.');
         } catch (error) {
             console.error('Image Upload Error:', error);
             Swal.fire('오류', '이미지 업로드에 실패했습니다.', 'error');
@@ -312,7 +307,7 @@ const KakaoMessageCenterPage: React.FC = () => {
             const result = await saveGeneratedImage(aiPreviewBase64, aiPreviewMime, aiSpec, aiPrompt);
             if (result.success && result.url) {
                 setFtImage(prev => ({ ...prev, imgUrl: result.url! }));
-                Swal.fire({ icon: 'success', title: '저장 완료', text: '이미지가 저장되고 자동 적용되었습니다.', timer: 1500, showConfirmButton: false });
+                notice.success('이미지를 저장하고 적용했습니다.');
                 setAiPreviewBase64(null);
                 setAiPrompt('');
                 // Refresh gallery
@@ -332,7 +327,7 @@ const KakaoMessageCenterPage: React.FC = () => {
         if (!aiPreviewBase64) return;
         const dataUrl = `data:${aiPreviewMime};base64,${aiPreviewBase64}`;
         setFtImage(prev => ({ ...prev, imgUrl: dataUrl }));
-        Swal.fire({ icon: 'info', title: '임시 적용', text: '프리뷰에 적용했습니다. 발송 전 "저장 후 적용"을 권장합니다.', timer: 2000, showConfirmButton: false });
+        notice.info('미리보기에만 적용했습니다. 발송 전 저장해 주세요.');
     };
 
     // --- Load Saved Images ---
@@ -349,7 +344,7 @@ const KakaoMessageCenterPage: React.FC = () => {
     // --- Select from Gallery ---
     const handleGallerySelect = (img: SavedImage) => {
         setFtImage(prev => ({ ...prev, imgUrl: img.url }));
-        Swal.fire({ icon: 'success', title: '이미지 적용', text: `${img.name} 선택됨`, timer: 1200, showConfirmButton: false });
+        notice.info('선택한 이미지를 적용했습니다.');
     };
 
     // --- Delete from Gallery ---
@@ -431,7 +426,7 @@ const KakaoMessageCenterPage: React.FC = () => {
         try {
             if (navigator?.clipboard?.writeText) {
                 await navigator.clipboard.writeText(text);
-                Swal.fire('복사 완료', '클립보드에 복사했습니다. 알림톡 템플릿 관리에 붙여넣기 하세요.', 'success');
+                notice.success('알림톡 템플릿 초안을 복사했습니다.');
                 return;
             }
         } catch {

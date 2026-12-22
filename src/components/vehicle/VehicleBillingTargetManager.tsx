@@ -517,7 +517,7 @@ export const VehicleBillingTargetManager: React.FC<VehicleBillingTargetManagerPr
                     clearSnapshot: true
                 });
                 await setVehicleBillingTargetSnapshot(vehicle.id, nextTargetRecord);
-                toast.success(editingTargetRecordId ? '차량 청구대상 기간이 수정되었습니다.' : '차량 청구대상 기간이 추가되었습니다.');
+                toast.success(`차량 청구 기간을 ${editingTargetRecordId ? '수정' : '추가'}했습니다. 적용 시작일 ${startDate}`);
                 setEditingTargetRecordId(null);
             }
             await loadTargetRecords();

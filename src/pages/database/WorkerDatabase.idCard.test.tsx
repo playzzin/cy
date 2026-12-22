@@ -68,7 +68,7 @@ it('기존 작업자에게 AI 없이 사진만 등록하고 다시 조회해도 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     const path = (uploadBytes as jest.Mock).mock.calls[0][0].fullPath;
     expect(path).toMatch(/^id_cards\/[a-f0-9]{32}\.png$/);
-    expect(manpowerService.updateWorker).toHaveBeenCalledWith('worker-a', { fileNameSaved: path });
+    expect(manpowerService.updateWorker).toHaveBeenCalledWith('worker-a', { fileNameSaved: path }, 'silent');
     expect(workers).toEqual([{ ...before[0], fileNameSaved: path }, before[1]]);
     expect(manpowerService.addWorker).not.toHaveBeenCalled();
     expect(geminiService.analyzeImage).not.toHaveBeenCalled();
@@ -85,7 +85,7 @@ it('등록된 신분증은 선택한 작업자의 사진만 교체한다', async
     expect(screen.getByRole('dialog')).toHaveTextContent('다른작업자 · 신분증 교체');
     choose(); save();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(manpowerService.updateWorker).toHaveBeenCalledWith('worker-b', { fileNameSaved: expect.stringMatching(/^id_cards\//) });
+    expect(manpowerService.updateWorker).toHaveBeenCalledWith('worker-b', { fileNameSaved: expect.stringMatching(/^id_cards\//) }, 'silent');
     expect(workers[0].fileNameSaved).toBeUndefined();
 });
 

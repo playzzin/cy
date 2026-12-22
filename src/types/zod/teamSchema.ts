@@ -4,12 +4,30 @@ import { NormalizeNullable } from './typeUtils';
 export const TeamStatusSchema = z.enum(['active', 'waiting', 'closed']);
 export const SupportModelSchema = z.enum(['man_day', 'fixed']);
 
+// Only illustration presets may be shared with the team. Do not store photo metadata or landmarks.
+export const LeaderCharacterSchema = z.object({
+    companyId: z.string().min(1),
+    leaderId: z.string().min(1),
+    style: z.object({
+        shape: z.enum(['round', 'oval', 'slim']),
+        eyes: z.enum(['close', 'regular', 'wide']),
+        brow: z.enum(['soft', 'straight', 'arched']),
+        smile: z.enum(['small', 'regular', 'wide']),
+        jaw: z.enum(['soft', 'square']),
+        hair: z.enum(['espresso', 'chestnut', 'graphite']),
+        fringe: z.enum(['short', 'swept']),
+        glasses: z.boolean(),
+    }),
+});
+export type LeaderCharacter = z.infer<typeof LeaderCharacterSchema>;
+
 export const TeamSchema = z.object({
     id: z.string().optional(),
     legacyId: z.string().optional().nullable(),
     name: z.string().min(1, '\uD300\uBA85\uC740 \uD544\uC218\uC785\uB2C8\uB2E4.'),
     type: z.string().min(1, '\uD300 \uC720\uD615\uC740 \uD544\uC218\uC785\uB2C8\uB2E4.'),
     leaderId: z.string().optional().nullable(),
+    leaderCharacter: LeaderCharacterSchema.optional().nullable(),
     leaderName: z.string().optional().nullable(),
     companyId: z.string().optional().nullable(),
     companyName: z.string().optional().nullable(),

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { notice } from '../../utils/toast';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -138,8 +139,10 @@ const UserManagementPage: React.FC = () => {
                 setConnectionError(false);
             } catch {
                 setConnectionError(true);
+                return false;
             }
         }
+        return true;
     }, []);
 
     useEffect(() => {
@@ -396,8 +399,8 @@ const UserManagementPage: React.FC = () => {
 
     const handleAutoSyncUserPositionFromLinkedWorker = async () => {
         setRunningAutoFix(true);
+        let updatedCount = 0;
         try {
-            let updatedCount = 0;
             for (const user of users) {
                 const basePosition = String(user.position || '').trim();
                 const linkedWorkers = linkedWorkersByUserId.get(user.uid) || [];
@@ -410,11 +413,12 @@ const UserManagementPage: React.FC = () => {
                 await userService.updateUserProfile(user.uid, { position: linkedRole });
                 updatedCount += 1;
             }
-            await loadAll();
-            Swal.fire('자동 동기화 완료', `${updatedCount}명의 기본 직책을 연동 인원 기준으로 맞췄습니다.`, 'success');
+            notice.success(`직책 동기화 ${updatedCount}건 완료`);
+            await reloadAfterMutation();
         } catch (error) {
             console.error('[UserManagementPage] auto sync user position failed:', error);
-            Swal.fire('오류', '사용자 기본 직책 자동 동기화에 실패했습니다.', 'error');
+            notice.error(`직책 동기화 ${updatedCount}건 후 중단됐습니다. 목록을 확인해 주세요.`);
+            await reloadAfterMutation();
         } finally {
             setRunningAutoFix(false);
         }
@@ -422,29 +426,30 @@ const UserManagementPage: React.FC = () => {
 
     const handleAutoSyncLinkedWorkerRoleFromUser = async () => {
         setRunningAutoFix(true);
+        let updatedCount = 0;
         try {
-            let updatedCount = 0;
             for (const user of users) {
                 const basePosition = String(user.position || '').trim();
                 if (!basePosition) continue;
                 for (const linkedWorker of linkedWorkersByUserId.get(user.uid) || []) {
                     if (!linkedWorker?.id) continue;
                     if (String(linkedWorker.role || '').trim() === basePosition) continue;
-                    await manpowerService.updateWorker(String(linkedWorker.id), { role: basePosition });
+                    await manpowerService.updateWorker(String(linkedWorker.id), { role: basePosition }, 'silent');
                     updatedCount += 1;
                 }
                 for (const linkedStaff of linkedOfficeStaffByUserId.get(user.uid) || []) {
                     if (!linkedStaff?.id) continue;
                     if (String(linkedStaff.role || '').trim() === basePosition) continue;
-                    await officeStaffService.updateOfficeStaff(String(linkedStaff.id), { role: basePosition });
+                    await officeStaffService.updateOfficeStaff(String(linkedStaff.id), { role: basePosition }, 'silent');
                     updatedCount += 1;
                 }
             }
-            await loadAll();
-            Swal.fire('자동 동기화 완료', `${updatedCount}건의 연동 인원 직책을 사용자 기본 직책으로 맞췄습니다.`, 'success');
+            notice.success(`직책 동기화 ${updatedCount}건 완료`);
+            await reloadAfterMutation();
         } catch (error) {
             console.error('[UserManagementPage] auto sync linked worker role failed:', error);
-            Swal.fire('오류', '연동 작업자 직책 자동 동기화에 실패했습니다.', 'error');
+            notice.error(`직책 동기화 ${updatedCount}건 후 중단됐습니다. 목록을 확인해 주세요.`);
+            await reloadAfterMutation();
         } finally {
             setRunningAutoFix(false);
         }
@@ -464,8 +469,8 @@ const UserManagementPage: React.FC = () => {
                 });
                 updatedCount += 1;
             }
-            await userMenuPositionService.refresh();
-            Swal.fire('정리 완료', `${updatedCount}명의 잘못된 추가 직책을 정리했습니다.`, 'success');
+            notice.success(`${updatedCount}명의 잘못된 추가 직책을 정리했습니다.`);
+            await reloadAfterMutation();
         } catch (error) {
             console.error('[UserManagementPage] clean invalid additional positions failed:', error);
             Swal.fire('오류', '추가 직책 정리에 실패했습니다.', 'error');
@@ -517,15 +522,9 @@ const UserManagementPage: React.FC = () => {
             if (JSON.stringify(beforeAccess) !== JSON.stringify(afterAccess)) {
                 await logAccessChange(selectedUser, beforeAccess, afterAccess, { scope: 'user_access', syncedLinkedProfiles: syncLinkedWorkerRole });
             }
-            await loadAll();
-            await userMenuPositionService.refresh();
-            Swal.fire(
-                '저장 완료',
-                draftPosition
-                    ? '사용자 권한, 기본 직책, 추가 직책을 저장했습니다.'
-                    : '기본 직책과 접근 승인을 해제했습니다. 해당 사용자는 다시 승인될 때까지 승인 대기 화면이 표시됩니다.',
-                'success'
-            );
+            if (draftPosition) notice.success('사용자 권한과 직책을 저장했습니다.');
+            else notice.warning('기본 직책과 접근 승인을 해제했습니다.');
+            await reloadAfterMutation();
         } catch (error) {
             console.error('[UserManagementPage] save selected user access failed:', error);
             Swal.fire('오류', '저장에 실패했습니다.', 'error');
@@ -597,11 +596,15 @@ const UserManagementPage: React.FC = () => {
 
     const reloadAfterMutation = async () => {
         try {
-            await loadAll();
+            const linksLoaded = await loadAll();
             await userMenuPositionService.refresh();
+            if (linksLoaded) return;
         } catch {
-            Swal.fire('새로고침 필요', '변경은 처리됐지만 목록을 다시 불러오지 못했습니다. 새로고침 버튼을 눌러 주세요.', 'warning');
+            // Only retry the read. The approval or change has already been submitted.
         }
+        notice.error('변경 후 최신 목록을 불러오지 못했습니다.', {
+            action: { label: '다시 조회', run: refreshAll }
+        });
     };
 
     const approveRequest = async (request: ApprovalRequestView) => {
@@ -615,8 +618,8 @@ const UserManagementPage: React.FC = () => {
         setInboxBusyId(request.link.id || '');
         try {
             await accountLinkService.approveLink(request.link, { uid: currentUser?.uid, email: currentUser?.email });
+            notice.success('계정 연결 요청을 승인했습니다.');
             await reloadAfterMutation();
-            Swal.fire('승인 완료', `${request.requesterName}님의 ${request.targetLabel} 연결을 승인했습니다.`, 'success');
         } catch (error) {
             console.error('[UserManagementPage] approve request failed:', error);
             Swal.fire('승인 실패', errorText(error), 'error');
@@ -637,8 +640,8 @@ const UserManagementPage: React.FC = () => {
         setInboxBusyId(request.link.id || '');
         try {
             await accountLinkService.rejectLink(request.link, { uid: currentUser?.uid, email: currentUser?.email }, typeof result.value === 'string' ? result.value : '');
+            notice.info('계정 연결 요청을 반려했습니다.');
             await reloadAfterMutation();
-            Swal.fire('반려 완료', `${request.requesterName}님의 요청을 반려했습니다.`, 'success');
         } catch (error) {
             console.error('[UserManagementPage] reject request failed:', error);
             Swal.fire('반려 실패', errorText(error), 'error');
@@ -683,9 +686,9 @@ const UserManagementPage: React.FC = () => {
         await reloadAfterMutation();
         setBulkBusy(false);
         const done = eligible.length - failed.length;
-        Swal.fire(failed.length ? '일부만 처리됨' : '처리 완료',
-            `${done}명의 사용을 ${suspend ? '중지' : '다시 허용'}했습니다.${failed.length ? ` 실패: ${failed.join(', ')}` : ''}`,
-            failed.length ? 'warning' : 'success');
+        if (failed.length) {
+            Swal.fire('일부 처리 실패', `${done}명의 사용을 ${suspend ? '중지' : '다시 허용'}했습니다.${failed.length ? ` 실패: ${failed.join(', ')}` : ''}`, 'warning');
+        } else notice.success(`${done}명의 사용을 ${suspend ? '중지' : '다시 허용'}했습니다.`);
     };
 
     const checkedUsers = users.filter((user) => checkedIds.includes(user.uid));
@@ -723,9 +726,9 @@ const UserManagementPage: React.FC = () => {
         setBulkPosition('');
         await reloadAfterMutation();
         setBulkBusy(false);
-        Swal.fire(failed.length ? '일부만 처리됨' : '일괄 변경 완료',
-            `${eligible.length - failed.length}명의 직책을 ${position.name}(으)로 바꿨습니다.${failed.length ? ` 실패: ${failed.join(', ')}` : ''}`,
-            failed.length ? 'warning' : 'success');
+        if (failed.length) {
+            Swal.fire('일부 처리 실패', `${eligible.length - failed.length}명의 직책을 ${position.name}(으)로 바꿨습니다.${failed.length ? ` 실패: ${failed.join(', ')}` : ''}`, 'warning');
+        } else notice.success(`${eligible.length}명의 직책을 변경했습니다.`);
     };
 
     const bulkApprove = async () => {
@@ -755,9 +758,9 @@ const UserManagementPage: React.FC = () => {
         setCheckedIds([]);
         await reloadAfterMutation();
         setBulkBusy(false);
-        Swal.fire(failed.length ? '일부만 승인됨' : '승인 완료',
-            `${targets.length - failed.length}건을 승인했습니다.${failed.length ? ` 실패: ${failed.join(', ')}` : ''}`,
-            failed.length ? 'warning' : 'success');
+        if (failed.length) {
+            Swal.fire('일부 처리 실패', `${targets.length - failed.length}건을 승인했습니다.${failed.length ? ` 실패: ${failed.join(', ')}` : ''}`, 'warning');
+        } else notice.success(`계정 연결 요청 ${targets.length}건을 승인했습니다.`);
     };
 
     const integrityOptions = [
@@ -813,12 +816,12 @@ const UserManagementPage: React.FC = () => {
                 <p>{activeSection === 'approvals' ? '대상 확인이 필요한 요청을 검토하고 승인합니다.' : '사용자 계정과 작업자·직원·회사 연결을 한눈에 관리합니다.'}</p>
             </div>}
             {activeSection === 'approvals' && <AccountLinkManager key={location.search} users={users} workers={workers} loading={refreshing} selectedUserId={selectedUserId}
-                onSelectUser={setSelectedUserId} onChanged={loadAll} actorEmail={currentUser?.email || 'system'} embedded approvalsOnly
+                onSelectUser={setSelectedUserId} onChanged={reloadAfterMutation} actorEmail={currentUser?.email || 'system'} embedded approvalsOnly
                 initialPendingScope={new URLSearchParams(location.search).get('scope') === 'selected' ? 'selected' : 'all'}
                 onManageConnections={(uid) => void openConnections(uid)}
                 onManageAccess={(uid) => void openSection('access', uid)} previewData={previewLinkData} />}
             {activeSection === 'account-links' && <AccountLinkManager users={users} workers={workers} loading={refreshing} selectedUserId={selectedUserId}
-                onSelectUser={setSelectedUserId} onChanged={loadAll} actorEmail={currentUser?.email || 'system'} embedded
+                onSelectUser={setSelectedUserId} onChanged={reloadAfterMutation} actorEmail={currentUser?.email || 'system'} embedded
                 onManageAccess={(uid) => void openSection('access', uid)} previewData={previewLinkData} />}
             {activeSection === 'positions' && <IntegratedPositionManager positions={positions} users={users} workers={workers} officeStaffRows={officeStaffRows}
                 userPositionMap={userPositionMap} onChanged={async () => { await loadAll(); await userMenuPositionService.refresh(); }} />}
@@ -953,7 +956,7 @@ const UserManagementPage: React.FC = () => {
                 <details className="um-details um-bulk"><summary>일괄 정리 도구</summary><p className="um-muted">여러 계정을 같은 기준으로 맞춰야 할 때 사용하세요.</p><div className="um-bulk-actions"><button type="button" className="um-button" disabled={runningAutoFix} onClick={() => void confirmAutoFix('인원 기준으로 계정 직책 맞추기', handleAutoSyncUserPositionFromLinkedWorker)}>인원 → 계정 직책 맞추기</button><button type="button" className="um-button" disabled={runningAutoFix} onClick={() => void confirmAutoFix('계정 기준으로 인원 직책 맞추기', handleAutoSyncLinkedWorkerRoleFromUser)}>계정 → 인원 직책 맞추기</button><button type="button" className="um-button" disabled={runningAutoFix} onClick={() => void confirmAutoFix('잘못된 추가 직책 정리', handleCleanInvalidAdditionalPositions)}>삭제된 추가 직책 정리</button></div></details>
             </section>}
             <ResponsiveDetailDialog open={Boolean(connectionUserId)} onOpenChange={open => { if (!open && !connectionBusy) setConnectionUserId(''); }} title="계정 연결 관리" description="연결 대상을 검색해 지정하거나 현재 연결을 해제하세요." className="user-management-page um-connection-dialog">
-                {connectionUserId && <AccountLinkManager key={connectionUserId} users={users} workers={workers} lockedUserId={connectionUserId} selectedUserId={connectionUserId} onChanged={loadAll} actorEmail={currentUser?.email || 'system'} embedded previewData={previewLinkData} onBusyChange={setConnectionBusy}
+                {connectionUserId && <AccountLinkManager key={connectionUserId} users={users} workers={workers} lockedUserId={connectionUserId} selectedUserId={connectionUserId} onChanged={reloadAfterMutation} actorEmail={currentUser?.email || 'system'} embedded previewData={previewLinkData} onBusyChange={setConnectionBusy}
                     onManageAccess={uid => { if (!connectionBusy) { setConnectionUserId(''); void openSection('access', uid); } }} />}
             </ResponsiveDetailDialog>
         </div>
