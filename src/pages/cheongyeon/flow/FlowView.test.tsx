@@ -29,30 +29,33 @@ const company = buildOrganization({
 
 const props = {
     company,
-    initialTeam: '',
-    error: '',
+    teamId: '',
+    revision: 0,
+    onTeamChange: jest.fn(),
     loading: false,
     siteError: '',
     refresh: jest.fn(),
-    onClose: jest.fn(),
+    onOpenTeam: jest.fn(),
 };
 
 it('shows aggregate data only, resets a selected region when filtering teams, and pauses', () => {
-    const { container } = render(<FlowView {...props} mode="workers" />);
+    const { container, rerender } = render(<FlowView {...props} mode="workers" />);
     expect(container).not.toHaveTextContent(/노출되면안됨|123-45/);
     fireEvent.click(screen.getByRole('button', { name: /안산시/ }));
     expect(screen.getByRole('status')).toHaveTextContent('안산 내');
     fireEvent.change(screen.getByLabelText('지도에서 볼 팀'), { target: { value: 'blue' } });
+    expect(props.onTeamChange).toHaveBeenCalledWith('blue');
+    rerender(<FlowView {...props} teamId="blue" mode="workers" />);
     expect(screen.queryByRole('button', { name: /안산시/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /마포구/ })).toHaveTextContent('1명');
     fireEvent.click(screen.getByLabelText('흐름 일시정지'));
     expect(screen.getByLabelText('흐름 재생')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: '조직도' }));
-    expect(props.onClose).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '팀 상세' }));
+    expect(props.onOpenTeam).toHaveBeenCalled();
 });
 it('keeps the selected team on site entry, shows the chosen sites and reports missing addresses separately', () => {
-    render(<FlowView {...props} initialTeam="red" mode="sites" />);
+    render(<FlowView {...props} teamId="red" mode="sites" />);
     expect(screen.getByLabelText('지도에서 볼 팀')).toHaveValue('red');
     fireEvent.click(screen.getByRole('button', { name: /파주시/ }));
     expect(within(screen.getByRole('status')).getByText('가상 현장')).toBeVisible();

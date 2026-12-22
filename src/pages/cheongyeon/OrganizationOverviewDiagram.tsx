@@ -8,11 +8,25 @@ export function organizationTeamColor(team: OrganizationTeam) {
     return /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(color) ? color : '#79dfcc';
 }
 
-export function makeOrganizationOverview(company: OrganizationCompany) {
+export const overviewPageSize = 3;
+
+export function makeOrganizationOverview(company: OrganizationCompany, focus?: string, page?: number) {
     const direct = company.teams.filter(team => team.parentId === null);
-    const shown = direct.slice(0, 3);
+    const lineage = new Set<string>();
+    let cursor = company.teams.find(team => team.id === focus);
+    while (cursor && !lineage.has(cursor.id)) {
+        lineage.add(cursor.id);
+        const parent = cursor.parentId;
+        cursor = company.teams.find(team => team.id === parent);
+    }
+    const pageCount = Math.max(1, Math.ceil(direct.length / overviewPageSize));
+    const focusedPage = Math.floor(direct.findIndex(team => lineage.has(team.id)) / overviewPageSize);
+    const currentPage = Math.min(pageCount - 1, Math.max(0, page ?? focusedPage));
+    const shown = direct.slice(currentPage * overviewPageSize, (currentPage + 1) * overviewPageSize);
     return {
         companyName: company.name,
+        currentPage,
+        pageCount,
         branches: shown.map(team => {
             const children = company.teams.filter(child => child.parentId === team.id);
             return {
@@ -20,7 +34,8 @@ export function makeOrganizationOverview(company: OrganizationCompany) {
                 name: team.name,
                 color: organizationTeamColor(team),
                 members: team.members.length,
-                firstChild: children[0]?.name,
+                active: lineage.has(team.id),
+                firstChild: (children.find(child => lineage.has(child.id)) || children[0])?.name,
                 moreChildren: Math.max(0, children.length - 1),
             };
         }),
@@ -32,7 +47,7 @@ export type OrganizationOverviewData = ReturnType<typeof makeOrganizationOvervie
 
 export const OrganizationOverviewDiagram = ({ overview, reveal }: {
     overview: OrganizationOverviewData;
-    reveal?: (seconds: number) => CSSProperties;
+    reveal?: (seconds: number, part?: 'stem' | 'rail' | 'team') => CSSProperties;
 }) => {
     const remaining = overview.directCount - overview.branches.length;
     return <div className="cy-org-overview-diagram" aria-hidden="true">
@@ -40,20 +55,21 @@ export const OrganizationOverviewDiagram = ({ overview, reveal }: {
             <span><FontAwesomeIcon icon={faBuilding} /></span>
             <div><small>회사</small><strong>{overview.companyName}</strong></div>
         </div>
-        <div className="cy-org-overview-connector" style={reveal?.(.28)} />
+        <div className="cy-org-overview-connector" style={reveal?.(.28, 'stem')} />
         <div className="cy-org-overview-branches" data-branches={overview.branches.length}>
-            <div className="cy-org-overview-bus" style={reveal?.(.42)} />
-            {overview.branches.map((branch, index) => <div className="cy-org-overview-branch" key={branch.id} style={reveal?.(.6 + index * .15)}>
+            <div className="cy-org-overview-bus" style={reveal?.(.42, 'rail')} />
+            {overview.branches.map((branch, index) => <div className={'cy-org-overview-branch' + (branch.active ? ' is-active' : '')}
+                key={branch.id} style={{ '--branch-color': branch.color, ...reveal?.(.62 + index * .19, 'team') } as CSSProperties}>
                 <div className="cy-org-overview-node">
                     <i style={{ backgroundColor: branch.color }} />
                     <strong>{branch.name}</strong>
                     <span><FontAwesomeIcon icon={faUsers} /> {branch.members.toLocaleString('ko-KR')}명</span>
                 </div>
-                {branch.firstChild && <div className="cy-org-overview-child" style={reveal?.(.94 + index * .15)}>
+                {branch.firstChild && <div className="cy-org-overview-child" style={reveal?.(1.02 + index * .19)}>
                     <span>{branch.firstChild}</span>{branch.moreChildren > 0 && <small>외 {branch.moreChildren}개</small>}
                 </div>}
             </div>)}
         </div>
-        {remaining > 0 && <span className="cy-org-overview-remaining" style={reveal?.(1.25)}>외 직속 팀 {remaining}개</span>}
+        {remaining > 0 && <span className="cy-org-overview-remaining" style={reveal?.(1.48)}>외 직속 팀 {remaining}개</span>}
     </div>;
 };

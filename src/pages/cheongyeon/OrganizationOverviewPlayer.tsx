@@ -6,11 +6,23 @@ import { OrganizationOverviewDiagram, type OrganizationOverviewData } from './Or
 const MotionDiagram = ({ overview }: { overview: OrganizationOverviewData }) => {
     const frame = useCurrentFrame();
     const { fps } = useVideoConfig();
-    const reveal = (seconds: number) => {
-        const progress = interpolate(frame, [seconds * fps, (seconds + .55) * fps], [0, 1], {
-            easing: Easing.out(Easing.cubic), extrapolateLeft: 'clamp', extrapolateRight: 'clamp',
-        });
-        return { opacity: .08 + .92 * progress, translate: `0 ${(1 - progress) * 7}px` };
+    const ease = (start: number, duration: number) => interpolate(
+        frame, [start * fps, (start + duration) * fps], [0, 1],
+        { easing: Easing.out(Easing.cubic), extrapolateLeft: 'clamp', extrapolateRight: 'clamp' },
+    );
+    const reveal = (seconds: number, part?: 'stem' | 'rail' | 'team'): React.CSSProperties => {
+        const opacity = .12 + .88 * ease(seconds, .28);
+        if (part === 'stem' || part === 'rail') {
+            const axis = part === 'stem' ? 'Y' : 'X';
+            return { opacity, transformOrigin: 'center top', transform: 'scale' + axis + '(' + ease(seconds, .36) + ')' };
+        }
+        const rise = 1 - ease(seconds, .5);
+        const signal = ease(seconds + .72, .36) - ease(seconds + 1.12, .58);
+        return {
+            opacity, transform: 'translateY(' + (rise * -7) + 'px) scale(' + (1 - rise * .045) + ')',
+            '--org-pulse': signal,
+            '--org-sweep': (ease(seconds + .65, .98) * 160 - 55) + '%',
+        } as React.CSSProperties;
     };
     return <OrganizationOverviewDiagram overview={overview} reveal={reveal} />;
 };
@@ -21,9 +33,10 @@ export default function OrganizationOverviewPlayer({ overview, width, height }: 
         inputProps={{ overview }}
         compositionWidth={width}
         compositionHeight={height}
-        durationInFrames={96}
+        durationInFrames={108}
         fps={30}
         autoPlay
+        moveToBeginningWhenEnded={false}
         clickToPlay={false}
         controls
         showVolumeControls={false}

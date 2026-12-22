@@ -370,9 +370,6 @@
         gap: 1px;
         padding-inline: 4px;
     }
-    .af-heading h1 {
-        scroll-margin-top: 72px;
-    }
     .af-page[data-direction='output'] .af-figure {
         padding-top: 3px;
     }
@@ -385,9 +382,6 @@
     .af-page[data-direction='output'] .af-area-toggle button {
         padding: 4px 8px;
         min-height: 26px;
-    }
-    .af-page[data-direction='output'] .af-head {
-        margin-bottom: 6px;
     }
     .af-page[data-direction='output'] .af-row {
         grid-template-columns: 22px minmax(0, 1fr) minmax(78px, auto);
@@ -458,21 +452,8 @@
     }
 }
 @container af (max-width:354px) {
-    .af-page[data-direction='output'] .af-heading {
-        gap: 5px;
-    }
-    .af-page[data-direction='output'] .af-heading h1 {
-        font-size: 16px;
-    }
     .af-page[data-direction='output'] .af-back {
         padding-inline: 5px;
-    }
-    .af-page[data-direction='output'] .af-head {
-        flex-wrap: nowrap;
-        gap: 4px;
-    }
-    .af-page[data-direction='output'] .af-filters {
-        width: 42%;
     }
     .af-page[data-direction='output'] .af-filter select {
         padding: 0 15px 0 4px;
