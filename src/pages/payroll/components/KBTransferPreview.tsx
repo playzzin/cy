@@ -175,7 +175,7 @@ export function KBTransferPreview({
                         {kbTransferReview && <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-2 py-1.5 text-xs ${kbTransferReview.matches ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`}>
                             <strong>이체 금액 대조 · {kbTransferReview.matches ? '일치' : '확인 필요'}</strong>
                             <span>선택 기준 합계 {kbTransferReview.expected.toLocaleString()}원 · 다운로드 {kbTransferReview.downloadable.toLocaleString()}원 · 차이 {kbTransferReview.difference.toLocaleString()}원</span>
-                            {!kbTransferReview.matches && <span>계좌 오류로 제외된 대상과 아래 목록을 확인해 주세요. 같은 총액이어도 지급 대상이 다르면 확인이 필요합니다.</span>}
+                            {!kbTransferReview.matches && <span>아래 계좌 검증 결과와 다운로드 제외 사유를 확인해 주세요. 같은 총액이어도 지급 대상이 다르면 확인이 필요합니다.</span>}
                         </div>}
                         {(kbPreviewInvalidRows.length > 0 || kbPreviewExcludedRows.length > 0) && (
                             <div className="rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">

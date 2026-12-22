@@ -40,7 +40,9 @@ jest.mock('../../services/advancePaymentService', () => ({ advancePaymentService
 jest.mock('../../services/statementOutputService', () => ({ statementOutputService: { getOutputsByMonth: async () => [] } }));
 jest.mock('../../services/monthlyPayrollSettlementService', () => ({
     isFinalizedMonthlyPayrollRun: (status: string) => status === 'confirmed' || status === 'paid',
-    monthlyPayrollSettlementService: { getSettlementsByYear: jest.fn(), saveSettlements: jest.fn().mockResolvedValue(undefined) },
+    monthlyPayrollSettlementService: {
+        getSettlementsByYear: jest.fn(), saveSettlements: jest.fn().mockResolvedValue(undefined), transitionRunStatus: jest.fn(),
+    },
 }));
 jest.mock('../../services/payrollConfigService', () => ({
     DEFAULT_ADVANCE_ITEM_LABELS: {
@@ -70,6 +72,7 @@ jest.mock('./components/SimplePayrollToolbar', () => ({ PayrollToolbar: (props: 
     <div>
         <button onClick={props.fetchData}>조회</button>
         <button onClick={() => props.setPageViewMode('simple')}>간편 마감</button>
+        <button onClick={() => props.setPageViewMode('standard')}>상세 급여표</button>
         <button onClick={() => props.setPageViewMode('ledger')}>가불대장</button>
         <button onClick={() => props.setLedgerSalaryModelFilter('monthly')}>월급제만</button>
         <button disabled={props.payrollSettlementDisabled || props.payrollSettlementSaving || props.payrollSettlementLoading} onClick={props.handleSavePayrollSettlement}>초안 저장</button>
@@ -395,7 +398,197 @@ it('조회 결과가 비어 있으면 이전 급여를 다시 계산해 되살�
     expect(screen.getByText(/현재 조회된 급여 0건/)).toBeInTheDocument();
 });
 
-jest.mock('./components/SimplePayrollClosingTable', () => ({ SimplePayrollClosingTable: ({ rows }: any) => <div>{rows.map((row: any) => <output key={row.id} data-testid={'closing-' + row.id}>{JSON.stringify(row)}</output>)}</div> }));
+jest.mock('./components/SimplePayrollClosingTable', () => ({ SimplePayrollClosingTable: ({ rows, onMarkReviewed, statusActionLoading }: any) => <div>
+    <button disabled={statusActionLoading} onClick={onMarkReviewed}>검토 완료</button>
+    {rows.map((row: any) => <output key={row.id} data-testid={'closing-' + row.id}>{JSON.stringify(row)}</output>)}
+</div> }));
+
+it.each([0, -15000, 45000])('가불대장에서 원본 가불을 %i원으로 수정하면 마감·저장·분할 금액에 한 번만 반영한다', async amount => {
+    mockUseRealLedger = true;
+    (advancePaymentService.getAdvancePaymentsByYearMonth as jest.Mock).mockResolvedValue([{
+        id: 'advance', yearMonth: month, workerId: 'worker-0', teamId: 'team', salaryModel: '월급제',
+        items: { corporateAdvance3: 60000, corporateAdvance4: 5000 }, assignmentType: 'corporate',
+    }]);
+    render(<MonthlyWageDraftPage />);
+    const field = await screen.findByDisplayValue('60,000');
+    fireEvent.change(field, { target: { value: String(amount) } });
+    fireEvent.blur(field);
+    fireEvent.click(screen.getByRole('button', { name: '간편 마감' }));
+    const id = `${month}__worker-0__team__월급제`;
+    const netAmount = 1105000 - amount - 5000;
+    const amounts = { totalDeduction: amount + 5000, netAmount };
+    await waitFor(() => expect(screen.getByRole('button', { name: '초안 저장' })).toBeEnabled());
+    expect(JSON.parse(screen.getByTestId('closing-' + id).textContent || '{}')).toMatchObject(amounts);
+    fireEvent.click(screen.getByRole('button', { name: '초안 저장' }));
+    const save = monthlyPayrollSettlementService.saveSettlements as jest.Mock;
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    const draft: MonthlyPayrollSettlementSaveInput = save.mock.calls[0][0][0];
+    expect(draft.rows.find(row => row.workerId === 'worker-0')).toMatchObject({
+        ...amounts, invoiceNetAmount: netAmount, laborNetAmount: 0,
+        paymentSnapshot: { totalAmount: netAmount, invoiceNetAmount: netAmount, laborNetAmount: 0 },
+    });
+});
+
+it('보증금 환급과 기타 공제가 상쇄되어도 마감 저장본에 두 세부 내역을 유지한다', async () => {
+    mockUseRealLedger = true;
+    (advancePaymentService.getAdvancePaymentsByYearMonth as jest.Mock).mockResolvedValue([{
+        id: 'correction', yearMonth: month, workerId: 'worker-0', teamId: 'team', salaryModel: '월급제',
+        deposit: -10000, items: { other: 10000 }, assignmentType: 'corporate',
+    }]);
+    render(<MonthlyWageDraftPage />);
+    await screen.findByRole('button', { name: '검증0 공제 분류' });
+    await waitFor(() => expect(screen.getByRole('button', { name: '초안 저장' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '초안 저장' }));
+    const save = monthlyPayrollSettlementService.saveSettlements as jest.Mock;
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    const draft: MonthlyPayrollSettlementSaveInput = save.mock.calls[0][0][0];
+    const row = draft.rows.find(candidate => candidate.workerId === 'worker-0');
+    expect(row).toMatchObject({ totalDeduction: 0, netAmount: 1105000 });
+    expect(row?.paymentSnapshot?.deductionBreakdown).toMatchObject({
+        total: 0, hasData: true,
+        standardLines: [{ label: '보증금', amount: -10000 }],
+        additionalLines: [{ label: '기타', amount: 10000 }],
+    });
+});
+
+it('사업소득세 적용 후 저장된 법인·노무 실수령액과 확정용 스냅샷이 일치한다', async () => {
+    mockUseRealLedger = true;
+    render(<MonthlyWageDraftPage />);
+    await screen.findByRole('button', { name: '검증0 공제 분류' });
+    fireEvent.click(screen.getByRole('button', { name: '사업소득' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '초안 저장' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '초안 저장' }));
+    const save = monthlyPayrollSettlementService.saveSettlements as jest.Mock;
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    const draft: MonthlyPayrollSettlementSaveInput = save.mock.calls[0][0][0];
+    const split = { invoiceNetAmount: 1068535, laborNetAmount: 0 };
+    expect(draft.rows[0]).toMatchObject({
+        netAmount: 1068535, ...split, paymentSnapshot: { totalAmount: 1068535, ...split },
+    });
+});
+
+it.each(['other', 'laborAdvance3', 'deposit'])('음수 정정은 간편 마감과 저장본, 확정 후에도 공제 상세의 부호와 실지급액을 유지한다 (%s)', async item => {
+    mockUseRealLedger = true;
+    (advancePaymentService.getAdvancePaymentsByYearMonth as jest.Mock).mockResolvedValue([{
+        id: 'correction', yearMonth: month, workerId: 'worker-0', teamId: 'team', salaryModel: '월급제',
+        ...(item === 'deposit' ? { deposit: -10000 } : { items: { [item]: -10000 } }), assignmentType: 'labor',
+    }]);
+    const { unmount } = render(<MonthlyWageDraftPage />);
+    await screen.findByRole('button', { name: '검증0 공제 분류' });
+    const saveButton = () => screen.getAllByRole('button', { name: '초안 저장' })[0];
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    fireEvent.click(saveButton());
+    const save = monthlyPayrollSettlementService.saveSettlements as jest.Mock;
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    const draft: MonthlyPayrollSettlementSaveInput = save.mock.calls[0][0][0];
+    const row = draft.rows.find(candidate => candidate.workerId === 'worker-0')!;
+    const amounts = { personalDeduction: -10000, totalDeduction: -10000, netAmount: 1115000 };
+    expect(row.paymentSnapshot?.deductionBreakdown).toMatchObject({ total: -10000 });
+    expect(row).toMatchObject(amounts);
+    expect(row.paymentSnapshot).toMatchObject({ totalDeduction: -10000, totalAmount: 1115000 });
+    const checkClosing = () => {
+        fireEvent.click(screen.getByRole('button', { name: '간편 마감' }));
+        expect(JSON.parse(screen.getByTestId('closing-' + row.paymentSnapshot?.id).textContent || '{}')).toMatchObject(amounts);
+        fireEvent.click(screen.getByRole('button', { name: '상세 급여표' }));
+        fireEvent.click(screen.getByRole('button', { name: '검증0 급여 상세' }));
+        expect(screen.getByLabelText('총 차감액')).toHaveTextContent('+10,000');
+        expect(screen.queryByText('--10,000')).not.toBeInTheDocument();
+    };
+    checkClosing();
+    unmount();
+    (monthlyPayrollSettlementService.getSettlementsByYear as jest.Mock).mockResolvedValue([{ ...draft, id: 'saved', runStatus: 'confirmed' }]);
+    render(<MonthlyWageDraftPage />);
+    await screen.findByRole('button', { name: '검증0 공제 분류' });
+    checkClosing();
+});
+
+describe('검토 시 조회했던 버전과 작업자 목록을 확인한다', () => {
+    const verifyRecipients = async (mode: string) => {
+        jest.spyOn(window, 'confirm').mockReturnValue(true);
+        const alert = jest.spyOn(window, 'alert').mockImplementation(() => undefined);
+        if (mode === '상태 변경 후 조회 실패') jest.spyOn(console, 'error').mockImplementation(() => undefined);
+        const { unmount } = render(<MonthlyWageDraftPage />);
+        await ready();
+        fireEvent.click(screen.getByRole('button', { name: '초안 저장' }));
+        const save = monthlyPayrollSettlementService.saveSettlements as jest.Mock;
+        await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+        unmount();
+        const draft: MonthlyPayrollSettlementSaveInput = save.mock.calls[0][0][0];
+        const rows = [...draft.rows];
+        if (mode === '누락') rows.pop();
+        if (mode === '숨은 행') rows.push({ ...rows[0], workerId: 'hidden', rowKey: 'hidden', paymentSnapshot: { id: 'hidden' } });
+        if (mode === '같은 금액의 다른 작업자') rows[0] = { ...rows[0], workerId: 'other-worker' };
+        if (mode === '같은 총액의 다른 분리 금액') rows[0] = { ...rows[0], invoiceNetAmount: 1005000, laborNetAmount: 100000 };
+        if (mode === '저장 행과 계산본 실지급액 불일치') rows[0] = {
+            ...rows[0], paymentSnapshot: { ...rows[0].paymentSnapshot, totalAmount: 12345 },
+        };
+        const saved = { ...draft, id: 'saved', runStatus: 'draft', draftRevision: 5, rows };
+        (monthlyPayrollSettlementService.getSettlementsByYear as jest.Mock).mockResolvedValue([saved]);
+        render(<MonthlyWageDraftPage />);
+        await ready();
+        fireEvent.click(screen.getByRole('button', { name: '간편 마감' }));
+        if (mode === '상태 변경 후 조회 실패') {
+            (monthlyPayrollSettlementService.getSettlementsByYear as jest.Mock).mockRejectedValueOnce(new Error('read failed'));
+        }
+        fireEvent.click(screen.getByRole('button', { name: '검토 완료' }));
+        return { transition: monthlyPayrollSettlementService.transitionRunStatus, alert };
+    };
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('재조회만 실패하면 검토 완료 사실을 알리고 초안 재저장을 차단한다', async () => {
+        const { transition } = await verifyRecipients('상태 변경 후 조회 실패');
+        expect(await screen.findByRole('alert')).toHaveTextContent('검토 완료 처리됐습니다');
+        expect(screen.getByRole('button', { name: '초안 저장' })).toBeDisabled();
+        expect(transition).toHaveBeenCalledTimes(1);
+    });
+
+    it('조회한 버전과 상태로 검토 완료를 요청한다', async () => {
+        const { transition } = await verifyRecipients('정상');
+        await waitFor(() => expect(transition).toHaveBeenCalledWith([
+            expect.objectContaining({ id: 'saved', draftRevision: 5, runStatus: 'draft' }),
+        ], 'reviewed', expect.anything()));
+    });
+
+    it.each(['누락', '숨은 행', '같은 금액의 다른 작업자'])('지급 대상 불일치를 차단한다 (%s)', async mode => {
+        const { alert, transition } = await verifyRecipients(mode);
+        expect(transition).not.toHaveBeenCalled();
+        expect(alert).toHaveBeenCalledWith(expect.stringMatching(/지급 대상/));
+    });
+    it.each(['같은 총액의 다른 분리 금액', '저장 행과 계산본 실지급액 불일치'])('저장된 금액과 다르면 검토를 중단한다 (%s)', async mode => {
+        const { alert, transition } = await verifyRecipients(mode);
+        expect(transition).not.toHaveBeenCalled();
+        expect(alert).toHaveBeenCalledWith(expect.stringMatching(/금액/));
+    });
+});
+it.each(['지급 완료', '계산본 금액 불일치'])('과거 급여는 상세 조회만 허용하고 이체 대상에서 제외한다 (%s)', async mode => {
+    const { unmount } = render(<MonthlyWageDraftPage />);
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: '초안 저장' }));
+    const save = monthlyPayrollSettlementService.saveSettlements as jest.Mock;
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    unmount();
+    const draft: MonthlyPayrollSettlementSaveInput = save.mock.calls[0][0][0];
+    if (mode === '계산본 금액 불일치') {
+        draft.rows[0].paymentSnapshot = { ...draft.rows[0].paymentSnapshot, totalAmount: 999999 };
+    }
+    (monthlyPayrollSettlementService.getSettlementsByYear as jest.Mock).mockResolvedValue([{
+        ...draft, id: 'historical', runStatus: mode === '지급 완료' ? 'paid' : 'confirmed', rows: [draft.rows[0]],
+    }]);
+    render(<MonthlyWageDraftPage />);
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: '은행 이체' }));
+    const preview = screen.getByRole('region', { name: '국민은행용 엑셀 미리보기' });
+    expect(within(preview).getByText('다운로드할 이체금액 데이터가 없습니다.')).toBeInTheDocument();
+    expect(within(preview).getByRole('button', { name: '국민은행용 다운로드' })).toBeDisabled();
+    const paid = mode === '지급 완료';
+    expect(within(preview).getByText(paid ? /지급완료된 급여/ : /저장된 실지급액 불일치/)).toBeInTheDocument();
+    expect(within(preview).getByText(paid ? '이체 금액 대조 · 일치' : '이체 금액 대조 · 확인 필요')).toBeInTheDocument();
+    expect(within(preview).getByText(paid
+        ? '선택 기준 합계 0원 · 다운로드 0원 · 차이 0원'
+        : /계좌 검증 결과와 다운로드 제외 사유/)).toBeInTheDocument();
+});
+
 it.each([true, false])('확정된 세금은 가불대장에서도 저장 당시 금액을 유지한다 (현재 원본 존재: %s)', async hasCurrentSource => {
     const id = `${month}__worker-0__team__월급제`;
     const empty = { standardLines: [], additionalLines: [], total: 0, hasData: false };
@@ -422,7 +615,9 @@ it.each([true, false])('확정된 세금은 가불대장에서도 저장 당시 
     await ready();
     fireEvent.click(screen.getByRole('button', { name: '간편 마감' }));
     expect(JSON.parse(screen.getByTestId(`closing-${id}`).textContent || '{}').netAmount).toBe(1068535);
+    expect(screen.getAllByTestId(/^closing-/)).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: '가불대장' }));
+    expect(screen.queryByTestId('worker-1')).not.toBeInTheDocument();
     await expectTaxes(33150, 3315, ['worker-0']);
 });
 

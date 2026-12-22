@@ -118,6 +118,27 @@ export interface PayrollAttendance {
   paymentMethod: string;
 }
 
+/** Use the same parent and child teams for report rows, historical payroll and the worker filter. */
+export function payrollTeamScope(
+  allTeams: Team[],
+  resolveTeamCanonicalId: (id?: string) => string,
+  selectedTeamId?: string,
+): Set<string> | null {
+  if (!selectedTeamId) return null;
+  const selectedId = resolveTeamCanonicalId(selectedTeamId);
+  const selectedTeam = allTeams.find(team => resolveTeamCanonicalId(team.id) === selectedId);
+  const selectedName = normalizeTeamName(selectedTeam?.name);
+  const ids = new Set<string>(selectedId ? [selectedId] : []);
+  allTeams.forEach(team => {
+    const teamId = resolveTeamCanonicalId(team.id);
+    const parentId = resolveTeamCanonicalId(team.parentTeamId);
+    const matchesParent = parentId ? parentId === selectedId
+      : selectedName && normalizeTeamName(team.parentTeamName) === selectedName;
+    if (teamId && matchesParent) ids.add(teamId);
+  });
+  return ids;
+}
+
 /** Keep the report's worker, pay type, team and price resolution identical to monthly payroll. */
 export function forEachPayrollAttendance(
   monthlyReports: DailyReport[],
@@ -126,24 +147,10 @@ export function forEachPayrollAttendance(
   visit: (row: PayrollAttendance) => void,
   selectedTeamId?: string,
   selectedWorkerId?: string,
+  observeBeforeTeamFilter?: (row: PayrollAttendance) => void,
 ) {
   const { allTeams, workerMap, siteMap, teamMap, resolveWorkerCanonicalId, resolveTeamCanonicalId } = directory;
-  const allowedTeamIds = (() => {
-    if (!selectedTeamId) return null;
-    const canonicalSelectedTeamId = resolveTeamCanonicalId(selectedTeamId);
-    const selectedTeam = allTeams.find((t) => resolveTeamCanonicalId(t.id) === canonicalSelectedTeamId);
-    const selectedTeamNamePart = normalizeTeamName(selectedTeam?.name);
-    const ids = new Set<string>(canonicalSelectedTeamId ? [canonicalSelectedTeamId] : []);
-    allTeams.forEach(team => {
-      const canonicalTeamId = resolveTeamCanonicalId(team.id);
-      const canonicalParentTeamId = resolveTeamCanonicalId(team.parentTeamId);
-      if (canonicalTeamId && canonicalParentTeamId === canonicalSelectedTeamId) ids.add(canonicalTeamId);
-      if (canonicalTeamId && selectedTeamNamePart && normalizeTeamName(team.parentTeamName) === selectedTeamNamePart) {
-        ids.add(canonicalTeamId);
-      }
-    });
-    return ids;
-  })();
+  const allowedTeamIds = payrollTeamScope(allTeams, resolveTeamCanonicalId, selectedTeamId);
 
   monthlyReports.forEach(report => {
     const reportYM = (report.date ?? '').slice(0, 7);
@@ -188,9 +195,8 @@ export function forEachPayrollAttendance(
         || (w.teamName ?? '').trim()
         || '';
 
-      if (selectedTeamId && allowedTeamIds) {
-        if (!resolvedTeamId || !allowedTeamIds.has(resolvedTeamId)) return;
-      }
+      const inSelectedTeam = !allowedTeamIds || allowedTeamIds.has(resolvedTeamId);
+      if (!inSelectedTeam && !observeBeforeTeamFilter) return;
       const safeTeamKey = resolvedTeamId || (normalizeTeamName(resolvedTeamName) ? `unresolved:${normalizeTeamName(resolvedTeamName)}` : 'no-team');
       const unitPrice = rw.unitPrice ?? w.unitPrice ?? 0;
       const reportPaymentMethod = String(
@@ -198,7 +204,7 @@ export function forEachPayrollAttendance(
       ).trim();
       const isLabor = reportPaymentMethod === '노무';
 
-      visit({
+      const row: PayrollAttendance = {
         salaryModel,
         clientAtWork,
         workerId: canonicalWorkerId || String(rw.workerId ?? '').trim(),
@@ -216,7 +222,9 @@ export function forEachPayrollAttendance(
         siteId: report.siteId,
         clientCompanyId: reportSite?.clientCompanyId || '',
         paymentMethod: reportPaymentMethod || '-'
-      });
+      };
+      observeBeforeTeamFilter?.(row);
+      if (inSelectedTeam) visit(row);
     });
   });
 }

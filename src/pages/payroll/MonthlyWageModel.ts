@@ -152,6 +152,26 @@ export const LEDGER_OTHER_SOURCE_LABELS = new Set(['개인방', '장갑', '보�
 
 export const LEDGER_DEFAULT_ASSIGNMENT: 'corporate' | 'labor' = 'corporate';
 
+/** Keep signed corrections identical in the closing table, saved row and its payment snapshot. */
+export const payrollClosingAmounts = (
+    item: PaymentData,
+    display?: {
+        deductionBreakdownForDisplay: DeductionBreakdown;
+        taxTotalForDisplay: number;
+        totalDeductionForDisplay: number;
+        totalAmountForDisplay: number;
+    }
+) => {
+    const personalDeduction = toNumber(display?.deductionBreakdownForDisplay.total ?? item.deductionBreakdown?.total);
+    const taxDeduction = toNumber(display?.taxTotalForDisplay ?? item.taxBreakdown?.total);
+    return {
+        personalDeduction,
+        taxDeduction,
+        totalDeduction: toNumber(display?.totalDeductionForDisplay ?? (personalDeduction + taxDeduction)),
+        netAmount: toNumber(display?.totalAmountForDisplay ?? item.totalAmount),
+    };
+};
+
 export const APPLIED_UTILITY_LABEL_SET = new Set(APPLIED_UTILITY_FIELDS.map((field) => field.label));
 
 export const isAppliedUtilityOrFeeLabel = (labelRaw: string): boolean => {
@@ -283,7 +303,7 @@ export const buildAdvanceDeductionLines = (
     ];
 
     return mapped
-        .filter((item) => String(item.label ?? '').trim().length > 0 && item.amount > 0)
+        .filter((item) => String(item.label ?? '').trim().length > 0 && item.amount !== 0)
         .map((item) => ({ label: String(item.label).trim(), amount: item.amount }));
 };
 
@@ -293,18 +313,44 @@ export const ensureAdvanceLinesInBreakdown = (
     config?: PayrollConfig | null
 ): DeductionBreakdown => {
     const source = breakdown ?? createEmptyDeductionBreakdown();
-    const sourceLines = [
-        ...(source.standardLines ?? []),
-        ...(source.additionalLines ?? []),
-    ];
+    if (!manual) return source;
+    // The ledger holds the full set of installments, including edits that clear a
+    // previously non-zero installment. Never combine that set with the source again.
     const advanceLabelSet = buildAdvanceLabelSet(config);
-    const hasAdvanceLines = sourceLines.some((line) => advanceLabelSet.has(normalizeLineLabel(String(line?.label ?? ''))));
-    if (hasAdvanceLines) return source;
+    const keep = (line: DeductionLine) => !advanceLabelSet.has(normalizeLineLabel(line.label));
+    return rebuildDeductionBreakdown({
+        standardLines: source.standardLines.filter(keep),
+        additionalLines: [...source.additionalLines.filter(keep), ...buildAdvanceDeductionLines(manual, config)],
+    });
+};
 
-    const manualAdvanceLines = buildAdvanceDeductionLines(manual, config);
-    if (manualAdvanceLines.length === 0) return source;
-
-    return mergeDeductionBreakdownWithLines(source, manualAdvanceLines);
+/** Resolve once for closing, detail, payslips, bank previews and the saved payment. */
+export const applyLedgerDeductions = (
+    source: DeductionBreakdown,
+    manual: LedgerUtilityInputLike | undefined,
+    config?: PayrollConfig | null
+): DeductionBreakdown => {
+    if (!manual) return source;
+    const breakdown = ensureAdvanceLinesInBreakdown(source, manual, config);
+    const utilityKey = (label: string) => LEDGER_OTHER_SOURCE_LABELS.has(label) ? '기타' : label;
+    const original = new Map<string, number>();
+    for (const line of [...breakdown.standardLines, ...breakdown.additionalLines]) {
+        const label = utilityKey(line.label);
+        if (APPLIED_UTILITY_LABEL_SET.has(label)) original.set(label, (original.get(label) ?? 0) + line.amount);
+    }
+    const edited = buildVisibleUtilityDeductionLines(manual);
+    const replacements = new Map(edited.map(line => [line.label, line.amount]));
+    // Preserve the original lines when they still add up, even if a refund and
+    // another charge cancel. Only replace the categories actually edited.
+    const changed = new Set(APPLIED_UTILITY_FIELDS.filter(({ label }) =>
+        (original.get(label) ?? 0) !== (replacements.get(label) ?? 0)
+    ).map(field => field.label));
+    if (!changed.size) return breakdown;
+    const keep = (line: DeductionLine) => !changed.has(utilityKey(line.label));
+    return rebuildDeductionBreakdown({
+        standardLines: [...breakdown.standardLines.filter(keep), ...edited.filter(line => changed.has(line.label))],
+        additionalLines: breakdown.additionalLines.filter(keep),
+    });
 };
 
 export const TAX_LINE_BUSINESS_INCOME_PREFIX = '[3.0%]';
@@ -586,6 +632,9 @@ export const buildDeductionBreakdownFromRecords = (
 
 export type KBPreviewSourceRow = {
     payrollDetail?: PayrollTransferDetail;
+    isSplit?: boolean;
+    paid?: boolean;
+    savedNetMismatch?: boolean;
     sourceRowId: string;
     month: string;
     teamName: string;

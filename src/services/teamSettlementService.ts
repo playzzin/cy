@@ -8,6 +8,7 @@ import {
 import { collection, doc as docRef, documentId, getDocs, query, runTransaction, where } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { getTeamScopedRows } from './teamScopedReadService';
+import { stageTeamFee } from './officeService';
 import { getTeamSettlementAccommodationBillings } from './teamSettlementAccommodationService';
 import { cardBillingService } from './cardBillingService';
 import { companyService } from './companyService';
@@ -38,7 +39,12 @@ import {
   type SupportMonthlyRateOverridePatch,
   type SupportMonthlyRateOverrides
 } from '../utils/teamSettlementSupportRateOverrides';
-import { getTeamSettlementConfirmationIssues } from '../utils/teamSettlementDraft';
+import {
+  getTeamSettlementAmountChanges,
+  getTeamSettlementConfirmationIssues,
+  stripSupportOriginalLines,
+  TeamSettlementReviewCancelledError
+} from '../utils/teamSettlementDraft';
 import { prepareTeamSettlementManualSales, unlockTeamSettlementManualSales } from '../utils/teamSettlementManualSales';
 import { mergeTeamSettlementSales } from '../utils/teamSettlementSalesMerge';
 import { compactTeamSettlementAutoMemo } from '../utils/teamSettlementMemo';
@@ -74,9 +80,11 @@ const safeJsonParse = <T,>(value: string): T | null => {
   }
 };
 
-const parseSavedSettlement = (data: unknown): TeamSettlementDocument => {
+const parseSavedSettlement = (data: unknown, systemId: string): TeamSettlementDocument => {
   const result = TeamSettlementDocumentSchema.safeParse(typeof data === 'string' ? safeJsonParse(data) : null);
-  if (!result.success) throw new Error('저장된 팀 정산을 읽을 수 없습니다. 기존 자료를 확인해 주세요.');
+  if (!result.success || buildSystemConfigId(result.data) !== systemId) {
+    throw new Error('저장된 팀 정산을 읽을 수 없습니다. 기존 자료를 확인해 주세요.');
+  }
   return { ...result.data, revision: result.data.revision ?? 0 };
 };
 
@@ -145,6 +153,8 @@ const isSameTeamIdentity = (
   rightTeamId?: string | null,
   rightTeamName?: string | null
 ): boolean => {
+  // 이미 구형 키를 현재 팀 ID로 변환했으므로, 동명 팀을 같은 팀으로 합치지 않는다.
+  if (leftTeamId?.trim() && rightTeamId?.trim()) return leftTeamId.trim() === rightTeamId.trim();
   const leftKeys = [normalizeSupportIdentity(leftTeamId), normalizeSupportIdentity(leftTeamName)].filter(Boolean);
   const rightKeys = [normalizeSupportIdentity(rightTeamId), normalizeSupportIdentity(rightTeamName)].filter(Boolean);
   return leftKeys.length > 0 && rightKeys.length > 0 && leftKeys.some((key) => rightKeys.includes(key));
@@ -314,14 +324,6 @@ const toSupportSalesOrigin = (direction: SupportSettlementOrigin): TeamSettlemen
 const toSupportPurchaseOrigin = (direction: SupportSettlementOrigin): TeamSettlementPurchaseItem['origin'] =>
   direction === '내부지원온곳' ? '내부지원온곳' : '외부지원온곳';
 
-const stripSupportOriginalLines = (doc: TeamSettlementDocument): TeamSettlementDocument => {
-  return {
-    ...doc,
-    sales: (doc.sales ?? []).filter((s) => s.origin !== 'support_outgoing'),
-    purchases: (doc.purchases ?? []).filter((p) => p.origin !== 'support_incoming')
-  };
-};
-
 const mergeLatestSupportAutoLines = (params: {
   baseDoc: TeamSettlementDocument;
   autoDoc: TeamSettlementDocument;
@@ -374,6 +376,31 @@ const mergeAutoAndDraft = (params: { autoDoc: TeamSettlementDocument; savedDoc: 
     revision: savedDoc.revision,
     updatedAt: new Date().toISOString()
   };
+};
+
+type ReviewSettlementChanges = (changes: string[]) => Promise<boolean>;
+
+const prepareConfirmation = async (
+  previous: TeamSettlementDocument,
+  refresh: () => Promise<TeamSettlementDocument>,
+  review?: ReviewSettlementChanges
+): Promise<TeamSettlementDocument> => {
+  const validate = (doc: TeamSettlementDocument) => {
+    const [issue] = getTeamSettlementConfirmationIssues(doc);
+    if (issue) throw new Error(`team-settlement-confirmation-blocked:${issue.code}`);
+  };
+  const refreshed = await refresh();
+  validate(refreshed);
+  const changes = getTeamSettlementAmountChanges(previous, refreshed);
+  if (review ? !await review(changes) : changes.length > 0) {
+    throw new TeamSettlementReviewCancelledError();
+  }
+  if (changes.length === 0) return refreshed;
+  // 변경 검토창이 열린 동안 일보·경비가 다시 바뀌면 승인받은 금액으로 확정할 수 없다.
+  const latest = await refresh();
+  if (getTeamSettlementAmountChanges(refreshed, latest).length) throw new TeamSettlementConflictError();
+  validate(latest);
+  return latest;
 };
 
 const didUpdateSystemConfig = (value: unknown): boolean => {
@@ -496,8 +523,8 @@ export const teamSettlementService = {
       const docs = await getDocs(query(collection(db, 'system_configs'), where(documentId(), 'in', keys)));
       docs.forEach(snapshot => {
         try {
-          const doc = parseSavedSettlement(snapshot.data().data);
-          if (doc.yearMonth !== yearMonth || buildSystemConfigId(doc) !== snapshot.id) throw new Error('정산 대상 불일치');
+          const doc = parseSavedSettlement(snapshot.data().data, snapshot.id);
+          if (doc.yearMonth !== yearMonth) throw new Error('정산 대상 불일치');
           saved.set(snapshot.id, doc);
         } catch {
           // A broken or mismatched saved statement is not a draft with zero office fees.
@@ -912,7 +939,7 @@ export const teamSettlementService = {
     const rows = extractSystemConfigRows(res);
     const row = rows.find((r) => String(r.id ?? '') === systemId);
 
-    const savedDoc = row ? parseSavedSettlement(row.data) : null;
+    const savedDoc = row ? parseSavedSettlement(row.data, systemId) : null;
 
     // CEO 편집 화면은 미확정 정산을 최신 일보로 갱신한다. 확정 정산과
     // 제한된 원천만 조회할 수 있는 팀 조회 화면은 저장된 원천을 유지한다.
@@ -942,7 +969,7 @@ export const teamSettlementService = {
 
   async recalculateAndSaveTeamSettlement(params: {
     yearMonth: string; teamId: string; keepConfirmed?: boolean; allowUnconfirm?: boolean; expectedRevision?: number;
-  }): Promise<void> {
+  }, review?: ReviewSettlementChanges): Promise<void> {
     const team = await buildTeamIdVariants(params.teamId);
     const systemId = buildSystemConfigId({ yearMonth: params.yearMonth, teamId: team.canonicalTeamId });
 
@@ -950,7 +977,7 @@ export const teamSettlementService = {
     const rows = extractSystemConfigRows(res);
     const row = rows.find((r) => String(r.id ?? '') === systemId);
 
-    const savedDoc = row ? parseSavedSettlement(row.data) : null;
+    const savedDoc = row ? parseSavedSettlement(row.data, systemId) : null;
     if (('expectedRevision' in params && savedDoc?.revision !== params.expectedRevision)
       || (savedDoc?.confirmedAt && !params.keepConfirmed && !params.allowUnconfirm)) {
       throw new TeamSettlementConflictError();
@@ -958,19 +985,20 @@ export const teamSettlementService = {
 
     const confirmedAt = savedDoc?.confirmedAt ? String(savedDoc.confirmedAt) : null;
 
-    const autoDoc = await this.calculateAutoSettlement({
-      yearMonth: params.yearMonth,
-      teamId: team.canonicalTeamId,
-      teamName: team.teamName,
-      teamIdVariants: team.variants
-    });
-
-    const merged = mergeAutoAndDraft({
-      autoDoc,
+    const refresh = async () => mergeAutoAndDraft({
+      autoDoc: await this.calculateAutoSettlement({
+        yearMonth: params.yearMonth,
+        teamId: team.canonicalTeamId,
+        teamName: team.teamName,
+        teamIdVariants: team.variants
+      }),
       savedDoc: savedDoc ? unlockTeamSettlementManualSales(savedDoc) : null
     });
 
     const keepConfirmed = Boolean(params.keepConfirmed);
+    const merged = keepConfirmed && savedDoc?.confirmedAt
+      ? await prepareConfirmation(stripSupportOriginalLines(savedDoc), refresh, review)
+      : await refresh();
     const next: TeamSettlementDocument = {
       ...merged,
       confirmedAt: keepConfirmed ? confirmedAt : null,
@@ -990,7 +1018,7 @@ export const teamSettlementService = {
     const ref = docRef(db, 'system_configs', systemId);
     return runTransaction(db, async transaction => {
       const snapshot = await transaction.get(ref);
-      const stored = snapshot.exists() ? parseSavedSettlement(snapshot.data().data) : null;
+      const stored = snapshot.exists() ? parseSavedSettlement(snapshot.data().data, systemId) : null;
       if (stored?.revision !== parsed.revision
         || (stored?.confirmedAt && stored.confirmedAt !== parsed.confirmedAt && !options.allowUnconfirm)) {
         throw new TeamSettlementConflictError();
@@ -1003,6 +1031,7 @@ export const teamSettlementService = {
         revision: (stored?.revision ?? 0) + 1,
         updatedAt
       };
+      if (stored?.confirmedAt || next.confirmedAt) stageTeamFee(transaction, next);
       transaction.set(ref, {
         data: JSON.stringify(next), updatedAt,
         ...(!snapshot.exists() && { createdAt: updatedAt })
@@ -1011,23 +1040,21 @@ export const teamSettlementService = {
     });
   },
 
-  async saveAndConfirmTeamSettlement(doc: TeamSettlementDocument): Promise<TeamSettlementDocument> {
+  async saveAndConfirmTeamSettlement(
+    doc: TeamSettlementDocument,
+    review?: ReviewSettlementChanges
+  ): Promise<TeamSettlementDocument> {
     const parsed = TeamSettlementDocumentSchema.parse(doc);
     const team = await buildTeamIdVariants(parsed.teamId);
-    const autoDoc = await this.calculateAutoSettlement({
-      yearMonth: parsed.yearMonth,
-      teamId: team.canonicalTeamId,
-      teamName: parsed.teamName || team.teamName,
-      teamIdVariants: team.variants
-    });
-    const refreshed = mergeAutoAndDraft({
-      autoDoc,
+    const refreshed = await prepareConfirmation(parsed, async () => mergeAutoAndDraft({
+      autoDoc: await this.calculateAutoSettlement({
+        yearMonth: parsed.yearMonth,
+        teamId: team.canonicalTeamId,
+        teamName: parsed.teamName || team.teamName,
+        teamIdVariants: team.variants
+      }),
       savedDoc: unlockTeamSettlementManualSales(parsed)
-    });
-    const confirmationIssues = getTeamSettlementConfirmationIssues(refreshed);
-    if (confirmationIssues.length > 0) {
-      throw new Error(`team-settlement-confirmation-blocked:${confirmationIssues[0]?.code ?? 'validation'}`);
-    }
+    }), review);
     const now = new Date().toISOString();
     const nextDoc: TeamSettlementDocument = {
       ...refreshed,
@@ -1042,11 +1069,6 @@ export const teamSettlementService = {
       console.error('[teamSettlementService] confirmation notification failed:', error);
     }
     return saved;
-  },
-
-  async confirmTeamSettlement(params: { yearMonth: string; teamId: string }): Promise<void> {
-    const doc = await this.getTeamSettlement(params);
-    await this.saveAndConfirmTeamSettlement(doc);
   },
 
   async unconfirmTeamSettlement(params: { yearMonth: string; teamId: string; expectedRevision?: number }): Promise<TeamSettlementDocument> {
@@ -1555,10 +1577,10 @@ export const teamSettlementService = {
       .filter((report) => {
         const reportSite = resolveSite(String(report.siteId ?? ''), String(report.siteName ?? ''));
         const historicalResponsibleTeam = resolveHistoricalResponsibleTeam(report, reportSite);
-        if (matchesTeam(historicalResponsibleTeam.teamId) || matchesTeam(historicalResponsibleTeam.teamName)) return true;
-        if (matchesTeam(report.teamId) || matchesTeam(report.teamName)) return true;
+        if (matchesTeam(historicalResponsibleTeam.teamId || historicalResponsibleTeam.teamName)) return true;
+        if (matchesTeam(String(report.teamId ?? '').trim() || report.teamName)) return true;
         return (report.workers ?? []).some((worker) =>
-          matchesTeam(worker.teamId) || matchesTeam(worker.workerTeamName)
+          matchesTeam(String(worker.teamId ?? '').trim() || worker.workerTeamName)
         );
       })
       .map((report, index) => {

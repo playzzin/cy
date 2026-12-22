@@ -1,18 +1,27 @@
-import { getTeamScopedRows } from './teamScopedReadService';
+import { getTeamScopedRows, usesTeamScopedReads } from './teamScopedReadService';
 import {
     collection,
     deleteDoc,
     doc,
+    documentId,
+    type DocumentSnapshot,
     getDocs,
+    getDocsFromServer,
     orderBy,
     query,
     runTransaction,
     setDoc,
-    Timestamp,
+    type Transaction,
     where
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
-import { TeamSettlementDocument } from '../types/teamSettlement';
+import type { TeamSettlementDocument } from '../types/teamSettlement';
+import {
+    buildReservePolicyId,
+    OfficeSettlementError,
+    RESERVE_POLICY_CONFIG_PREFIX,
+    TEAM_SETTLEMENT_CONFIG_PREFIX
+} from '../utils/officeTeamSettlement';
 
 export type OfficeTransactionCategory =
     // Income
@@ -55,6 +64,50 @@ export interface OfficeTransaction {
 }
 
 const COLLECTION_NAME = 'office_transactions';
+
+export type TeamSettlementConfigCheck = { id: string; data: string | undefined };
+
+const assertConfigUnchanged = (snapshot: DocumentSnapshot, expected?: string) => {
+    if (snapshot.exists() ? expected === undefined || snapshot.data().data !== expected : expected !== undefined) {
+        throw new OfficeSettlementError('정산이나 유보금이 변경됐습니다. 다시 조회해 주세요.');
+    }
+};
+
+type TeamTransactionEntry = {
+    mode: 'payout' | 'collection';
+    yearMonth: string;
+    teamId: string;
+    recorded: number;
+    outstanding: number;
+    amount: number;
+    date: string;
+    description: string;
+    configChecks: TeamSettlementConfigCheck[];
+};
+
+export const stageTeamFee = (transaction: Transaction, settlement: TeamSettlementDocument): void => {
+    const amount = settlement.deductions
+        .filter(item => item.origin === 'office_expense')
+        .reduce((sum, item) => sum + item.amount, 0);
+    const id = `SETTLEMENT_FEE_${settlement.teamId}_${settlement.yearMonth.replace('-', '')}`;
+    const ref = doc(db, COLLECTION_NAME, id);
+    if (!settlement.confirmedAt || amount <= 0) {
+        transaction.delete(ref);
+        return;
+    }
+    const fee: OfficeTransaction = {
+        id,
+        date: `${settlement.yearMonth}-25`,
+        type: 'income',
+        category: 'TEAM_FEE',
+        amount,
+        description: `${settlement.yearMonth} ${settlement.teamName || '팀'} 정산 관리비`,
+        relatedTeamId: settlement.teamId,
+        createdAt: settlement.updatedAt,
+        updatedAt: settlement.updatedAt
+    };
+    transaction.set(ref, fee, { merge: true });
+};
 
 export const officeService = {
     /**
@@ -111,52 +164,84 @@ export const officeService = {
             collection(db, COLLECTION_NAME),
             orderBy('date', 'desc')
         );
-        const snap = await getDocs(q);
+        const snap = await getDocsFromServer(q);
         return snap.docs.map((d) => d.data() as OfficeTransaction);
     },
 
-    /**
-     * Sync Team Fee from a Settlement Document
-     * This is called when a team settlement is CONFIRMED.
-     * It finds "Office Expense" deductions and aggregates them into a single Income transaction.
-     */
-    async syncTeamFeeFromSettlement(settlement: TeamSettlementDocument): Promise<void> {
-        // 1. Calculate Total Office Fee
-        const officeFeeTotal = (settlement.deductions || [])
-            .filter((d) => d.origin === 'office_expense')
-            .reduce((sum, d) => sum + (d.amount || 0), 0);
-
-        if (officeFeeTotal <= 0) {
-            // If amount is 0, we might want to remove any existing record if it exists,
-            // or just do nothing. Let's try to delete if 0 to keep clean.
-            await this.deleteTeamFeeTransaction(settlement.teamId, settlement.yearMonth);
-            return;
+    // 월별 문서만 직접 조회해 일반 설정 목록의 1,000건 제한과 무관하게 과거 이월도 포함한다.
+    async getTeamSettlementConfigs(yearMonth: string): Promise<TeamSettlementConfigCheck[]> {
+        if (await usesTeamScopedReads()) {
+            throw new OfficeSettlementError('팀별 제한 조회에서는 전체 정산과 유보금을 검증할 수 없습니다.');
         }
-
-        // 2. Create Transaction Object
-        const transactionId = `SETTLEMENT_FEE_${settlement.teamId}_${settlement.yearMonth.replace('-', '')}`;
-        const transaction: OfficeTransaction = {
-            id: transactionId,
-            date: `${settlement.yearMonth}-25`, // Usually settlements are done around 25th? Or just use end of month? Let's use 25th as default pay day.
-            type: 'income',
-            category: 'TEAM_FEE',
-            amount: officeFeeTotal,
-            description: `${settlement.yearMonth} ${settlement.teamName || '팀'} 정산 관리비`,
-            relatedTeamId: settlement.teamId,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString()
+        const read = async (prefix: string) => {
+            const snap = await getDocsFromServer(query(
+                collection(db, 'system_configs'),
+                where(documentId(), '>=', prefix + '0000-'),
+                where(documentId(), '<', prefix + yearMonth + '~')
+            ));
+            return snap.docs.map(row => ({ id: row.id, data: row.data().data as string | undefined }));
         };
-
-        // 3. Save
-        await this.setTransaction(transaction);
+        const [settlements, reserves] = await Promise.all([
+            read(TEAM_SETTLEMENT_CONFIG_PREFIX), read(RESERVE_POLICY_CONFIG_PREFIX)
+        ]);
+        return [...settlements, ...reserves];
     },
 
-    /**
-     * Remove Team Fee Transaction
-     * Called when settlement is UNCONFIRMED
-     */
-    async deleteTeamFeeTransaction(teamId: string, yearMonth: string): Promise<void> {
-        const transactionId = `SETTLEMENT_FEE_${teamId}_${yearMonth.replace('-', '')}`;
-        await this.deleteTransaction(transactionId);
+    async saveTeamReservePolicy(entry: {
+        yearMonth: string; teamId: string; reserveTarget: number; expected: string | undefined;
+    }): Promise<void> {
+        const { yearMonth, teamId, reserveTarget, expected } = entry;
+        if (!teamId || !Number.isFinite(reserveTarget) || reserveTarget < 0) {
+            throw new OfficeSettlementError('목표 유보금을 다시 확인해 주세요.');
+        }
+        const id = buildReservePolicyId(entry);
+        const ref = doc(db, 'system_configs', id);
+        await runTransaction(db, async transaction => {
+            const snapshot = await transaction.get(ref);
+            assertConfigUnchanged(snapshot, expected);
+            if (expected !== undefined && JSON.parse(expected).teamId !== teamId) {
+                throw new OfficeSettlementError('다른 팀의 유보금 설정과 키가 겹쳐 저장할 수 없습니다.');
+            }
+            const updatedAt = new Date().toISOString();
+            transaction.set(ref, {
+                data: JSON.stringify({ id, yearMonth, teamId, reserveTarget, updatedAt }),
+                updatedAt,
+                ...(!snapshot.exists() && { createdAt: updatedAt })
+            }, { merge: true });
+        });
+    },
+
+    async recordTeamTransaction(entry: TeamTransactionEntry): Promise<void> {
+        const { mode, yearMonth, teamId, recorded, outstanding, amount, date, description } = entry;
+        if (!teamId || !date || !Number.isFinite(recorded) || !Number.isFinite(outstanding)
+            || !Number.isFinite(amount) || amount <= 0 || amount > outstanding) {
+            throw new OfficeSettlementError('등록 금액과 잔액을 다시 확인하세요.');
+        }
+        const isPayout = mode === 'payout';
+        // 지급은 월별로 독립적이다. 미수는 다음 달에도 같은 채권이므로 팀 전체 입금 누계로 선점한다.
+        const id = isPayout
+            ? `team_payout_${yearMonth}_${encodeURIComponent(teamId)}_${recorded}`
+            : `team_debt_collection_${encodeURIComponent(teamId)}_${recorded}`;
+        const ref = doc(db, COLLECTION_NAME, id);
+        await runTransaction(db, async transaction => {
+            const existing = await transaction.get(ref);
+            if (existing.exists()) throw new OfficeSettlementError('같은 잔액에서 이미 등록했습니다. 다시 조회해 주세요.');
+            const configs = await Promise.all(entry.configChecks.map(check =>
+                transaction.get(doc(db, 'system_configs', check.id))
+            ));
+            configs.forEach((snapshot, index) => assertConfigUnchanged(snapshot, entry.configChecks[index].data));
+            const now = new Date().toISOString();
+            const row: OfficeTransaction = {
+                id, date, description, amount,
+                type: isPayout ? 'expense' : 'income',
+                category: isPayout ? 'TEAM_SETTLEMENT_PAYOUT' : 'TEAM_DEBT_COLLECTION',
+                relatedTeamId: teamId,
+                relatedYearMonth: yearMonth,
+                source: 'team_settlement',
+                createdAt: now,
+                updatedAt: now
+            };
+            transaction.set(ref, row);
+        });
     }
 };

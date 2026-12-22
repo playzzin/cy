@@ -25,6 +25,13 @@ const sumAutoAmounts = (rows: Array<{ source: string; amount: number }>): number
     .filter((row) => row.source === 'auto')
     .reduce((sum, row) => sum + safeAmount(row.amount), 0));
 
+// 구형 정산은 지원 원본과 실제 정산 행을 함께 담는다. 이월도 팀 정산 화면과 같은 행만 집계한다.
+export const stripSupportOriginalLines = (doc: TeamSettlementDocument): TeamSettlementDocument => ({
+  ...doc,
+  sales: (doc.sales ?? []).filter(item => item.origin !== 'support_outgoing'),
+  purchases: (doc.purchases ?? []).filter(item => item.origin !== 'support_incoming')
+});
+
 export const createTeamSettlementDraftFingerprint = (
   doc: TeamSettlementDocument | null
 ): string => {
@@ -36,6 +43,46 @@ export const createTeamSettlementDraftFingerprint = (
     revision: undefined,
     updatedAt: ''
   });
+};
+
+export class TeamSettlementReviewCancelledError extends Error {
+  constructor() {
+    super('자동집계 금액이 변경되어 재검토가 필요합니다.');
+  }
+}
+
+export const getTeamSettlementAmountChanges = (
+  before: TeamSettlementDocument,
+  after: TeamSettlementDocument
+): string[] => {
+  const amounts = (doc: TeamSettlementDocument) => {
+    const result = new Map<string, { label: string; amount: number }>();
+    for (const [key, label, rows] of [
+      ['sales', '매출', doc.sales],
+      ['purchases', '매입', doc.purchases],
+      ['deductions', '공제', doc.deductions],
+      ['additions', '추가', doc.additions ?? []]
+    ] as const) {
+      for (const row of rows) {
+        const name = 'category' in row ? row.category : `${row.kind} ${lineLabel(row)}`;
+        const id = `${key}:${row.id}`;
+        result.set(id, { label: `${label} · ${name}`, amount: (result.get(id)?.amount ?? 0) + row.amount });
+      }
+    }
+    return result;
+  };
+  const previous = amounts(before);
+  const next = amounts(after);
+  const changes: string[] = [];
+  new Set([...previous.keys(), ...next.keys()]).forEach(key => {
+    const left = previous.get(key);
+    const right = next.get(key);
+    const from = left?.amount ?? 0;
+    const to = right?.amount ?? 0;
+    if (from === to) return;
+    changes.push(`${right?.label ?? left?.label}  ${from.toLocaleString('ko-KR')}원 → ${to.toLocaleString('ko-KR')}원`);
+  });
+  return changes;
 };
 
 export const getTeamSettlementConfirmationIssues = (
