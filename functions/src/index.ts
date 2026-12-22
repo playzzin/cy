@@ -172,6 +172,7 @@ export { supportTeamDocuments } from './supportTeamDocuments';
 
 export { aiWorkspace } from './aiWorkspace';
 export { dailyReportAnalyticsAi } from './dailyReportAnalyticsAi';
+export { dailyReportEditor } from './dailyReportEditor';
 export { geminiGateway } from './geminiGateway';
 export { aiWorkspaceReports, generateScheduledWorkspaceReports } from './aiWorkspace/scheduledReports';
 

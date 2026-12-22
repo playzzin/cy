@@ -13,7 +13,7 @@ import { PaymentData, MonthlyAdvanceLedgerRow, DeductionBreakdown, WorkerWorkEnt
 import { STANDARD_DEDUCTION_FIELDS } from '../constants/payroll.constants';
 import { validatePayrollAccount } from '../utils/payrollAccountValidation';
 import { resolvePayrollBankCode } from '../utils/payrollBankCode';
-import { createPayrollDirectory, forEachPayrollAttendance, normalizeSalaryModelLabel, normalizeTeamName, toNumber, type PayrollAttendance } from '../utils/payrollAttendance';
+import { createPayrollDirectory, forEachPayrollAttendance, toNumber, type PayrollAttendance } from '../utils/payrollAttendance';
 import {
   buildManualInputFromAdvanceRecord,
   pickAdvanceRecordForPayrollRow,
@@ -56,21 +56,7 @@ const buildMonthRange = (rangeStart: string, rangeEnd: string): string[] => {
   return result;
 };
 
-// Helper: Deduplicate advance records by team
-const deduplicateAdvanceRecords = (records: AdvancePayment[]): AdvancePayment[] => {
-  const map = new Map<string, AdvancePayment>();
-  records.forEach((record) => {
-    const teamKey = (record.teamId ?? '').trim() || '__no_team__';
-    const salaryKey = normalizeSalaryModelLabel(record.salaryModel) || '__legacy_salary__';
-    const currentScore = toNumber(record.totalDeduction);
-    const prev = map.get(`${teamKey}__${salaryKey}`);
-    const prevScore = toNumber(prev?.totalDeduction);
-    if (!prev || currentScore >= prevScore) {
-      map.set(`${teamKey}__${salaryKey}`, record);
-    }
-  });
-  return Array.from(map.values());
-};
+class AmbiguousAdvanceError extends Error {}
 
 const createEmptyDeductionBreakdown = (): DeductionBreakdown => ({
   standardLines: [],
@@ -132,42 +118,35 @@ const buildDeductionLabelMap = (
   base.laborAdvance2 = String(advanceLabels.laborAdvance2 ?? '').trim() || DEFAULT_ADVANCE_ITEM_LABELS.laborAdvance2;
   base.laborAdvance3 = String(advanceLabels.laborAdvance3 ?? '').trim() || DEFAULT_ADVANCE_ITEM_LABELS.laborAdvance3;
   base.laborAdvance4 = String(advanceLabels.laborAdvance4 ?? '').trim() || DEFAULT_ADVANCE_ITEM_LABELS.laborAdvance4;
+  base.carrySecond = base.corporateAdvance2;
+  base.currentAdvance = base.corporateAdvance3;
+  base.currentAdvanceSecond = base.corporateAdvance4;
 
   return base;
 };
 
-const buildDeductionBreakdownFromRecords = (
-  records: AdvancePayment[],
-  deductionLabelMap: Record<string, string> = {}
+const buildDeductionBreakdown = (
+  record: AdvancePayment | undefined,
+  deductionLabelMap: Record<string, string>
 ): DeductionBreakdown => {
-  if (!records || records.length === 0) {
-    return createEmptyDeductionBreakdown();
-  }
+  if (!record) return createEmptyDeductionBreakdown();
 
-  const deduped = deduplicateAdvanceRecords(records);
   const standardLines: DeductionLine[] = [];
-
-  STANDARD_DEDUCTION_FIELDS.forEach(({ key, label }: { key: string; label: string }) => {
-    const sum = deduped.reduce((acc, record) => acc + toNumber((record as any)[key]), 0);
-    if (sum !== 0) {
-      standardLines.push({ label, amount: sum });
+  const alreadyIncluded = new Set<string>();
+  STANDARD_DEDUCTION_FIELDS.forEach(({ key, label }) => {
+    const amount = toNumber(record[key]);
+    if (amount !== 0) {
+      standardLines.push({ label, amount });
+      alreadyIncluded.add(key);
     }
   });
-
-  const additionalTotals = new Map<string, number>();
-  deduped.forEach((record) => {
-    Object.entries(record.items ?? {}).forEach(([itemLabel, rawAmount]) => {
-      const amount = toNumber(rawAmount);
-      if (amount === 0) return;
-      additionalTotals.set(itemLabel, (additionalTotals.get(itemLabel) ?? 0) + amount);
-    });
-  });
-
-  const additionalLines: DeductionLine[] = Array.from(additionalTotals.entries())
-    .map(([labelKey, amount]) => {
-      const friendlyLabel = deductionLabelMap[labelKey] ?? labelKey;
-      return { label: friendlyLabel, amount };
-    })
+  if (record.items?.corporateAdvance2 != null) alreadyIncluded.add('carrySecond');
+  if (record.items?.corporateAdvance3 != null) alreadyIncluded.add('currentAdvance');
+  if (record.items?.corporateAdvance4 != null) alreadyIncluded.add('currentAdvanceSecond');
+  const additionalLines = Object.entries(record.items ?? {})
+    .filter(([key]) => !alreadyIncluded.has(key))
+    .map(([key, rawAmount]) => ({ label: deductionLabelMap[key] ?? key, amount: toNumber(rawAmount) }))
+    .filter(line => line.amount !== 0)
     .sort((a, b) => b.amount - a.amount);
 
   const totalStandard = standardLines.reduce((sum, line) => sum + line.amount, 0);
@@ -178,6 +157,8 @@ const buildDeductionBreakdownFromRecords = (
     ...createEmptyDeductionBreakdown(),
     standardLines,
     additionalLines,
+    totalStandard,
+    totalAdditional,
     total,
     hasData: standardLines.length > 0 || additionalLines.length > 0,
   };
@@ -235,83 +216,35 @@ export const usePayrollData = (
       const deductionLabelMap = buildDeductionLabelMap(config);
 
       const directory = createPayrollDirectory(allWorkers, allSites, allTeams);
-      const { workerMap, teamMap, resolveWorkerCanonicalId, resolveTeamCanonicalId } = directory;
+      const { workerMap, resolveWorkerCanonicalId, resolveTeamCanonicalId } = directory;
 
-      // 2. 월별 리포트 및 가불금 데이터 페칭
-      const [endYear, endMonthNum] = endMonth.split('-');
-      const safeStartDate = `${startMonth}-01`;
-      const lastDay = new Date(Number(endYear), Number(endMonthNum), 0).getDate();
-      const safeEndDate = `${endMonth}-${String(lastDay).padStart(2, '0')}`;
+      // 2. 공수와 가불은 같은 기간을 사용한다.
+      const finalMonth = months[months.length - 1];
+      const [endYear, endMonthNum] = finalMonth.split('-').map(Number);
+      const safeStartDate = `${months[0]}-01`;
+      const lastDay = new Date(endYear, endMonthNum, 0).getDate();
+      const safeEndDate = `${finalMonth}-${String(lastDay).padStart(2, '0')}`;
 
       const [monthlyReports, advances] = await Promise.all([
         dailyReportService.getReportsByRange(safeStartDate, safeEndDate),
-        Promise.all(months.map(async (m) => {
-          const [y, mm] = m.split('-').map(Number);
-          return await advancePaymentService.getAdvancePaymentsByYearMonth(y, mm);
-        })).then(results => results.flat())
+        months.length === 1
+          ? advancePaymentService.getAdvancePaymentsByYearMonth(endYear, endMonthNum)
+          : advancePaymentService.getAdvancePaymentsByMonths(months),
       ]);
+      if (sequence !== fetchSequenceRef.current) return;
 
-      const advanceByWorkerTeamKey = new Map<string, AdvancePayment[]>();
-      const advanceByWorkerTeamNameKey = new Map<string, AdvancePayment[]>();
-      const advanceListByWorkerId = new Map<string, AdvancePayment[]>();
-      advances.forEach((item) => {
-          const rawWorkerId = String(item.workerId ?? '').trim();
-
-          const workerId = resolveWorkerCanonicalId(item.workerId);
-          const teamId = resolveTeamCanonicalId(item.teamId);
-          if (!workerId) {
-            return;
-          }
-        const normalizedItem =
-          workerId === String(item.workerId ?? '').trim() && teamId === String(item.teamId ?? '').trim()
-            ? item
-            : { ...item, workerId, teamId };
-        if (teamId) {
-          const key = `${workerId}__${teamId}`;
-          advanceByWorkerTeamKey.set(key, [...(advanceByWorkerTeamKey.get(key) ?? []), normalizedItem]);
-        }
-        const normalizedTeamNameKey = normalizeTeamName(normalizedItem.teamName || teamMap.get(teamId)?.name);
-        if (normalizedTeamNameKey) {
-          const nameKey = `${workerId}__${normalizedTeamNameKey}`;
-          advanceByWorkerTeamNameKey.set(nameKey, [...(advanceByWorkerTeamNameKey.get(nameKey) ?? []), normalizedItem]);
-        }
-        advanceListByWorkerId.set(workerId, [...(advanceListByWorkerId.get(workerId) ?? []), normalizedItem]);
+      const advancesByWorkerMonth = new Map<string, AdvancePayment[]>();
+      advances.forEach(item => {
+        const workerId = resolveWorkerCanonicalId(item.workerId);
+        if (!workerId) return;
+        const key = `${item.yearMonth}__${workerId}`;
+        const records = advancesByWorkerMonth.get(key) ?? [];
+        // Retain every version until the picker can compare timestamps, including corrections to zero.
+        records.push({ ...item, workerId, teamId: resolveTeamCanonicalId(item.teamId) });
+        advancesByWorkerMonth.set(key, records);
       });
 
-      const getAdvanceCandidates = (params: {
-        workerId: string;
-        teamId?: string;
-        teamName?: string;
-      }): AdvancePayment[] => {
-        const safeWorkerId = String(params.workerId ?? '').trim();
-        if (!safeWorkerId) return [];
-
-        const collected: AdvancePayment[] = [];
-        const seen = new Set<string>();
-        const pushUnique = (items: AdvancePayment[]) => {
-          items.forEach((item) => {
-            const key = String(item.id ?? `${item.teamId ?? ''}__${item.workerId ?? ''}__${item.yearMonth ?? ''}`).trim();
-            if (seen.has(key)) return;
-            seen.add(key);
-            collected.push(item);
-          });
-        };
-
-        const safeTeamId = String(params.teamId ?? '').trim();
-        if (safeTeamId) {
-          pushUnique(advanceByWorkerTeamKey.get(`${safeWorkerId}__${safeTeamId}`) ?? []);
-        }
-
-        const normalizedTeamNameKey = normalizeTeamName(params.teamName);
-        if (normalizedTeamNameKey) {
-          pushUnique(advanceByWorkerTeamNameKey.get(`${safeWorkerId}__${normalizedTeamNameKey}`) ?? []);
-        }
-
-        pushUnique(advanceListByWorkerId.get(safeWorkerId) ?? []);
-        return collected;
-      };
-
-      // 4. 집계 로직
+      // 3. 월·작업자·팀·급여 유형별 공수 집계
       type WorkerAggregate = {
         workerId: string;
         workerName: string;
@@ -332,11 +265,10 @@ export const usePayrollData = (
       };
 
       const workerAggregates: Record<string, WorkerAggregate> = {};
-      const ledgerWorkerAggregates: Record<string, WorkerAggregate> = {};
 
-      const mergeAggregate = (bucket: Record<string, WorkerAggregate>, key: string, params: PayrollAttendance) => {
-        if (!bucket[key]) {
-          bucket[key] = {
+      const mergeAggregate = (key: string, params: PayrollAttendance) => {
+        if (!workerAggregates[key]) {
+          workerAggregates[key] = {
             workerId: params.workerId,
             workerName: params.workerName,
             companyId: params.companyId,
@@ -355,7 +287,7 @@ export const usePayrollData = (
             month: params.month,
           };
         }
-        const target = bucket[key];
+        const target = workerAggregates[key];
         if (!target.workerName && params.workerName) {
           target.workerName = params.workerName;
         }
@@ -384,17 +316,50 @@ export const usePayrollData = (
         });
       };
 
+      const rowKeyFor = (row: PayrollAttendance) => `${row.month}__${row.workerId}__${row.teamId}__${row.salaryModel}`;
+      const advanceScopes = new Map<string, Map<string, PayrollAttendance>>();
       forEachPayrollAttendance(monthlyReports, directory, months, row => {
-        const key = `${row.month}__${row.workerId}__${row.teamId}__${row.salaryModel}`;
-        mergeAggregate(workerAggregates, key, row);
-        mergeAggregate(ledgerWorkerAggregates, key, row);
-      }, selectedTeamId, selectedWorkerId);
+        mergeAggregate(rowKeyFor(row), row);
+      }, selectedTeamId, selectedWorkerId, row => {
+        // A single-team view cannot make an unscoped advance unique for a transferred worker.
+        const key = `${row.month}__${row.workerId}`;
+        if (!advancesByWorkerMonth.has(key)) return;
+        const scopes = advanceScopes.get(key) ?? new Map<string, PayrollAttendance>();
+        scopes.set(rowKeyFor(row), row);
+        advanceScopes.set(key, scopes);
+      });
+
+      // 4. 급여와 가불대장에 공통으로 사용할 가불을 한 번만 선택한다.
+      const preferences = (row: PayrollAttendance | WorkerAggregate) => ({
+        preferredTeamId: row.teamId.startsWith('unresolved:') || row.teamId === 'no-team' ? '' : row.teamId,
+        preferredTeamName: row.teamName,
+        preferredSalaryModel: row.salaryModel,
+      });
+      const selectedAdvances = new Map<string, AdvancePayment>();
+      Object.entries(workerAggregates).forEach(([rowKey, row]) => {
+        row.workEntries.sort((a, b) => a.date.localeCompare(b.date));
+        const key = `${row.month}__${row.workerId}`;
+        const candidates = advancesByWorkerMonth.get(key);
+        if (!candidates) return;
+        const selected = pickAdvanceRecordForPayrollRow(candidates, row.month, preferences(row));
+        if (!selected) return;
+
+        const scopes = advanceScopes.get(key);
+        scopes?.forEach((other, otherKey) => {
+          if (otherKey !== rowKey && pickAdvanceRecordForPayrollRow([selected], row.month, preferences(other))) {
+            throw new AmbiguousAdvanceError(
+              `${row.month} ${row.workerName}의 가불이 여러 급여 행과 일치합니다. 가불관리에서 팀과 급여 유형을 확인한 뒤 다시 조회해 주세요.`
+            );
+          }
+        });
+        selectedAdvances.set(rowKey, selected);
+      });
 
       // 5. 최종 가공
       const processedPaymentData: PaymentData[] = [];
       let errs = 0;
 
-      Object.values(workerAggregates).forEach(agg => {
+      Object.entries(workerAggregates).forEach(([rowKey, agg]) => {
         const w = workerMap.get(agg.workerId);
         if (!w) return;
 
@@ -406,28 +371,7 @@ export const usePayrollData = (
         const accountNumber = w.accountNumber || '';
         const accountHolder = w.accountHolder || '';
 
-        const canonicalTeamId =
-          agg.teamId.startsWith('unresolved:') || agg.teamId === 'no-team'
-            ? ''
-            : resolveTeamCanonicalId(agg.teamId);
-        const advanceCandidates = getAdvanceCandidates({
-          workerId: agg.workerId,
-          teamId: canonicalTeamId,
-          teamName: agg.teamName || w?.teamName,
-        });
-        const selectedAdvanceRecord = pickAdvanceRecordForPayrollRow(
-          advanceCandidates,
-          agg.month,
-          {
-            preferredTeamId: canonicalTeamId,
-            preferredTeamName: agg.teamName || w?.teamName,
-            preferredSalaryModel: agg.salaryModel,
-          }
-        );
-
-        const deductionBreakdown = selectedAdvanceRecord
-          ? buildDeductionBreakdownFromRecords([selectedAdvanceRecord], deductionLabelMap)
-          : createEmptyDeductionBreakdown();
+        const deductionBreakdown = buildDeductionBreakdown(selectedAdvances.get(rowKey), deductionLabelMap);
         const totalDeduction = deductionBreakdown.total;
         const netAmount = grossAmount - totalDeduction;
 
@@ -439,7 +383,7 @@ export const usePayrollData = (
         if (!validation.isValid) errs++;
 
         processedPaymentData.push({
-          id: `${agg.month}__${agg.workerId}__${agg.teamId}__${agg.salaryModel}`,
+          id: rowKey,
           workerId: agg.workerId,
           workerName: agg.workerName || w.name || '',
           idNumber: w.idNumber || '',
@@ -464,7 +408,7 @@ export const usePayrollData = (
           accountNumber,
           accountHolder,
           displayContent: '월급',
-          workEntries: agg.workEntries.sort((a, b) => a.date.localeCompare(b.date)),
+          workEntries: agg.workEntries,
           deductionBreakdown,
           taxBreakdown: createEmptyDeductionBreakdown(),
           taxRateSnapshot: {
@@ -480,32 +424,14 @@ export const usePayrollData = (
         });
       });
 
-      const processedLedgerRows: MonthlyAdvanceLedgerRow[] = Object.values(ledgerWorkerAggregates).map(agg => {
+      const processedLedgerRows: MonthlyAdvanceLedgerRow[] = Object.entries(workerAggregates).map(([rowKey, agg]) => {
         const w = workerMap.get(agg.workerId);
         const grossAmount = agg.totalAmount;
         const unitPrice = agg.unitPrices.length === 1 ? agg.unitPrices[0] : (agg.manDay > 0 ? Math.round(grossAmount / agg.manDay) : (w?.unitPrice || 0));
 
-        const canonicalTeamId =
-          agg.teamId.startsWith('unresolved:') || agg.teamId === 'no-team'
-            ? ''
-            : resolveTeamCanonicalId(agg.teamId);
-        const advanceCandidates = getAdvanceCandidates({
-          workerId: agg.workerId,
-          teamId: canonicalTeamId,
-          teamName: agg.teamName || w?.teamName,
-        });
-        const selectedAdvanceRecord = pickAdvanceRecordForPayrollRow(
-          advanceCandidates,
-          agg.month,
-          {
-            preferredTeamId: canonicalTeamId,
-            preferredTeamName: agg.teamName || w?.teamName,
-            preferredSalaryModel: agg.salaryModel,
-          }
-        );
+        const selectedAdvanceRecord = selectedAdvances.get(rowKey);
         const manual = buildManualInputFromAdvanceRecord(selectedAdvanceRecord, deductionLabelMap);
 
-        const rowKey = `${agg.month}__${agg.workerId}__${agg.teamId}__${agg.salaryModel}`;
         return {
           id: rowKey,
           rowKey,
@@ -520,7 +446,7 @@ export const usePayrollData = (
           unitPrice,
           invoiceGrossAmount: agg.invoiceGrossAmount,
           laborGrossAmount: agg.laborGrossAmount,
-          workEntries: agg.workEntries.sort((a, b) => a.date.localeCompare(b.date)),
+          workEntries: agg.workEntries.slice(),
           amount: agg.totalAmount,
           date: agg.month,
           type: '월급',
@@ -540,13 +466,13 @@ export const usePayrollData = (
       console.log('Data fetched successfully');
     } catch (error) {
       if (sequence === fetchSequenceRef.current) {
-        console.error('Error fetching payroll data:', error);
+        if (!(error instanceof AmbiguousAdvanceError)) console.error('Error fetching payroll data:', error);
         setPaymentData([]);
         setBasePaymentData([]);
         setLedgerRowsData([]);
         setErrorCount(0);
         setLoadedScopeKey(scopeKey);
-        setLoadError('급여 자료를 불러오지 못했습니다. 다시 조회해 주세요.');
+        setLoadError(error instanceof AmbiguousAdvanceError ? error.message : '급여 자료를 불러오지 못했습니다. 다시 조회해 주세요.');
       }
     } finally {
       if (sequence === fetchSequenceRef.current) setLoading(false);

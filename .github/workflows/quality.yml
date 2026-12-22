@@ -97,6 +97,12 @@ jobs:
       - run: npm --prefix functions ci
       - run: npm run functions:build
       - run: npm install --global firebase-tools@15.1.0
+      - name: Verify payroll, settlements, report edits and team reads with synthetic records
+        run: >-
+          firebase emulators:exec --only firestore --project demo-cy-daily-edit
+          "node --test --test-concurrency=1 functions/lib/dailyReportEditor.test.js
+          functions/lib/workerSummaryDirectory.test.js functions/lib/teamScopedRead.test.js
+          functions/lib/teamSettlementRead.test.js scripts/erp-transactions.emulator.test.cjs"
       - name: Verify memo access and reminder rules with fake data
         run: node scripts/run-smart-memo-rules-test.mjs
       - name: Verify task notifications and recipient access with fake data

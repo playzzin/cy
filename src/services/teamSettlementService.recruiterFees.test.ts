@@ -76,7 +76,10 @@ test('확정 시 최신 소개비를 가져오고 이후 조회는 확정된 원
   const draft = await calculate();
   jest.mocked(dailyAdvanceStatementRecruiterFeeService.getFeesByMonth).mockResolvedValue([{ ...fee, amount: 80000 }]);
   const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockImplementation(async next => next);
-  const confirmed = await teamSettlementService.saveAndConfirmTeamSettlement(draft);
+  const confirmed = await teamSettlementService.saveAndConfirmTeamSettlement(draft, async changes => {
+    expect(changes).toEqual(expect.arrayContaining([expect.stringMatching(/180,000/)]));
+    return true;
+  });
   expect(confirmed.deductions.find(row => row.origin === 'daily_advance_invoice')).toMatchObject({ amount: 180000, invoiceDetails: [expect.objectContaining({ recruiterFee: 80000 })] });
   expect(confirmed.confirmedAt).not.toBeNull();
   expect(save).toHaveBeenCalledWith(confirmed);

@@ -1,4 +1,4 @@
-import { reviewPayroll, reviewTransferTotals, type PayrollReviewRow } from './payrollReview';
+import { reviewPayroll, reviewTransferTotals, splitTransferMatchesNet, type PayrollReviewRow } from './payrollReview';
 
 const row = (changes: Partial<PayrollReviewRow> = {}): PayrollReviewRow => ({
     id: 'payment-1', workerId: 'worker-1', workerName: '검증 작업자', teamId: 'team-1', teamName: '검증팀', month: '2026-09', salaryModel: 'monthly',
@@ -43,6 +43,12 @@ describe('payroll review', () => {
 });
 
 describe('bank download reconciliation', () => {
+    it('대상별 원 단위 반올림 후 실제 양수 이체액을 실지급액과 대조한다', () => {
+        expect(splitTransferMatchesNet(100.4, 200.2, 300.4)).toBe(true);
+        expect(splitTransferMatchesNet(100.6, 200.2, 300.4)).toBe(false);
+        expect(splitTransferMatchesNet(300, 0, 300)).toBe(true);
+        expect(splitTransferMatchesNet(310, -10, 300)).toBe(false);
+    });
     const sources = [{ sourceRowId: 'a', amount: 100 }, { sourceRowId: 'b', amount: 200 }, { sourceRowId: 'zero', amount: 0 }];
     it('counts excluded bank errors against the amount selected for transfer', () => {
         expect(reviewTransferTotals(sources, [{ sourceRowId: 'a', amount: 100, validationErrors: [] }, { sourceRowId: 'b', amount: 200, validationErrors: ['bankCode'] }])).toMatchObject({ expected: 300, downloadable: 100, difference: 200, matches: false });

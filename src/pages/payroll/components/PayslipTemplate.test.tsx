@@ -59,6 +59,20 @@ const paymentData: PaymentData = {
 };
 
 describe('PayslipTemplate', () => {
+    it('음수 기타·세금 정정이 있어도 명세서에 상세와 환급 부호를 표시한다', () => {
+        const detail = (label: string, amount: number) => ({
+            standardLines: [{ label, amount }], additionalLines: [], total: amount, hasData: true,
+        });
+        render(<PayslipTemplate data={{
+            ...paymentData, deductionBreakdown: detail('기타', -9000), taxBreakdown: detail('세금 정정', -1000),
+            totalDeduction: -10000, totalAmount: 110000,
+        }} month="2026-07" />);
+        expect(screen.getByText('기타')).toBeTruthy();
+        expect(screen.queryByText(/--1,000원/)).toBeNull();
+        expect(screen.getAllByText('+1,000원')).toHaveLength(2);
+        expect(screen.getByText('+10,000원')).toBeTruthy();
+    });
+
     it('등록된 계좌번호는 그대로 표시하고 등록된 0% 세율을 누락으로 안내하지 않는다', () => {
         render(<PayslipTemplate data={{ ...paymentData, accountNumber: '012-345-678901' }} month="2026-07" />);
         expect(screen.getByText('012-345-678901')).toBeTruthy();

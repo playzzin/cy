@@ -75,7 +75,10 @@ test.each([false, true])('명시적 재집계는 도급→직영 변경과 기�
   store(saved);
   jest.spyOn(teamSettlementService, 'calculateAutoSettlement').mockResolvedValue(document('직영'));
   const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockImplementation(async next => next);
-  await teamSettlementService.recalculateAndSaveTeamSettlement({ yearMonth: '2026-11', teamId: 'team', keepConfirmed: confirmed });
+  const review = jest.fn().mockResolvedValue(true);
+  await teamSettlementService.recalculateAndSaveTeamSettlement({ yearMonth: '2026-11', teamId: 'team', keepConfirmed: confirmed }, review);
+  const feeChange = expect.arrayContaining([expect.stringMatching(/사무실비.*20,000.*10,000/)]);
+  expect(review.mock.calls).toEqual(confirmed ? [[feeChange]] : []);
   expect(save).toHaveBeenCalledWith(expect.objectContaining({ confirmedAt: saved.confirmedAt,
     sales: [expect.objectContaining({ kind: '직영', amount: 900000, amountOverridden: true })]
   }));
@@ -86,7 +89,10 @@ test('확정 직전 일보 구분 변경도 입력 금액을 유지하며 최신
   saved.sales[0] = { ...saved.sales[0], amount: 900000, amountOverridden: true };
   jest.spyOn(teamSettlementService, 'calculateAutoSettlement').mockResolvedValue(document('직영'));
   const save = jest.spyOn(teamSettlementService, 'saveTeamSettlement').mockImplementation(async next => next);
-  const result = await teamSettlementService.saveAndConfirmTeamSettlement(saved);
+  const result = await teamSettlementService.saveAndConfirmTeamSettlement(saved, async changes => {
+    expect(changes).toEqual(expect.arrayContaining([expect.stringMatching(/사무실비.*20,000.*10,000/)]));
+    return true;
+  });
   expect(result.sales[0]).toMatchObject({ kind: '직영', amount: 900000, amountOverridden: true });
   expect(result.confirmedAt).toBeTruthy();
   expect(save).toHaveBeenCalledWith(result);

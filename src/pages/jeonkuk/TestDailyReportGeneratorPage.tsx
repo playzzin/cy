@@ -12,6 +12,7 @@ import {
     faChartSimple
 } from '@fortawesome/free-solid-svg-icons';
 import { dailyReportService } from '../../services/dailyReportService';
+import { deleteDailyReportBatches } from '../../services/deleteDailyReportBatches';
 import { siteService } from '../../services/siteService';
 import { teamService } from '../../services/teamService';
 import { manpowerService } from '../../services/manpowerService';
@@ -301,13 +302,7 @@ const TestDailyReportGeneratorPage: React.FC = () => {
             const reports = await dailyReportService.getAllReports();
             addLog(`발견된 일보: ${reports.length}개`);
 
-            const ids = reports.map(r => r.id!).filter(Boolean);
-            if (ids.length > 0) {
-                // Delete in chunks
-                for (let i = 0; i < ids.length; i += 100) {
-                    await dailyReportService.deleteReports(ids.slice(i, i + 100));
-                }
-            }
+            await deleteDailyReportBatches(reports);
 
             addLog("✅ 모든 일보 데이터가 삭제되었습니다.");
             setSimulation(null);

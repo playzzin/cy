@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { dailyReportService } from '../../services/dailyReportService';
+import { deleteDailyReportBatches } from '../../services/deleteDailyReportBatches';
 import { manpowerService } from '../../services/manpowerService';
 import { teamService } from '../../services/teamService';
 import { siteService } from '../../services/siteService';
@@ -252,7 +253,8 @@ const DataManagementSection: React.FC = () => {
                                     writerId: (item as any)?.writerId,
                                     workers: (item as any)?.workers ?? []
                                 } as any);
-                            } catch {
+                            } catch (error) {
+                                if ((error as { code?: string } | null)?.code !== 'functions/not-found') throw error;
                                 await dailyReportService.addReport({ ...(item as any), legacyId, id: undefined } as any);
                             }
                         }
@@ -293,16 +295,9 @@ const DataManagementSection: React.FC = () => {
             const deleteDcCollection = async (colName: string) => {
                 if (colName === 'daily_reports') {
                     const reports = await dailyReportService.getAllReports();
-                    const ids = reports.map(r => r.id).filter(Boolean) as string[];
-                    const total = ids.length;
-                    const batchSize = 100;
-                    let done = 0;
-                    for (let i = 0; i < ids.length; i += batchSize) {
-                        const chunk = ids.slice(i, i + batchSize);
-                        await dailyReportService.deleteReports(chunk);
-                        done += chunk.length;
+                    await deleteDailyReportBatches(reports, (done, total) => {
                         setProgress({ current: done, total, message: `${colName} 삭제 중... (${done}/${total})` });
-                    }
+                    });
                     return;
                 }
 

@@ -12,6 +12,7 @@ import { teamService, Team } from '../../services/teamService';
 import { companyService, Company } from '../../services/companyService';
 import { manpowerService, Worker } from '../../services/manpowerService';
 import { dailyReportService, DailyReport } from '../../services/dailyReportService';
+import { editorWeather, useDailyReportEditor } from './useDailyReportEditor';
 import { dispatchService, DispatchAssignment } from '../../services/dispatchService';
 import {
     applyDailyReportSiteSnapshotToReport,
@@ -372,7 +373,7 @@ const DailyReportTable: React.FC<{
                     newRows[row].workerTeamId = '';
                 }
             } else if (col === 1) { 
-                newRows[row].manDay = Number(newValue) || 1;
+                newRows[row].manDay = String(newValue ?? '').trim() ? Number(newValue) : 1;
             } else if (col === 3) { 
                 newRows[row].unitPrice = Number(newValue) || 0;
             } else if (col === 4) { 
@@ -714,6 +715,7 @@ const DailyReportGridInput: React.FC = () => {
     const reportInputSites = useMemo(() => getOpenSites(sites), [sites]);
 
     const [date, setDate] = useState(() => urlDate ?? localDayKey());
+    const { beginLoad, replace, loaded, canSave, editorVersion, isCurrentEditor, readOnlyReason, preservedCount } = useDailyReportEditor(date, currentUser?.uid);
     const [weather, setWeather] = useState('맑음');
     const [loading, setLoading] = useState(false);
     const [fetching, setFetching] = useState(true);
@@ -728,9 +730,9 @@ const DailyReportGridInput: React.FC = () => {
     const [loadErrorMessage, setLoadErrorMessage] = useState('');
     const [reloadCount, setReloadCount] = useState(0);
     const masterDataRef = useRef<DailyReportMasterData>({ sites: [], teams: [], companies: [], workers: [] });
-    const reportLoadRequestIdRef = useRef(0);
     const loadedGridRef = useRef<{ date: string; snapshot: string } | null>(null);
-    const gridReady = !fetching && !loadErrorMessage && loadedGridRef.current?.date === date;
+    const savedWeatherRef = useRef('');
+    const gridReady = loaded && !fetching && !loadErrorMessage && loadedGridRef.current?.date === date;
     const loadGrid = useCallback((targetDate: string, rows: Ledger[]) => {
         // Handsontable can mutate the row objects while editing.
         loadedGridRef.current = { date: targetDate, snapshot: JSON.stringify(rows) };
@@ -813,7 +815,7 @@ const DailyReportGridInput: React.FC = () => {
         const nextDate = normalizeDateInputParam(value);
         if (!nextDate || nextDate === date) return;
         const loaded = loadedGridRef.current;
-        if (loaded?.date === date && loaded.snapshot !== JSON.stringify(ledgers)
+        if (loaded?.date === date && (loaded.snapshot !== JSON.stringify(ledgers) || savedWeatherRef.current !== weather)
             && !window.confirm('저장하지 않은 변경 내용이 사라집니다. 날짜를 바꿀까요?')) return;
 
         setDate(nextDate);
@@ -823,7 +825,7 @@ const DailyReportGridInput: React.FC = () => {
             next.set('date', nextDate);
             return next.toString() === prev.toString() ? prev : next;
         }, { replace: true });
-    }, [date, ledgers, setSearchParams]);
+    }, [date, ledgers, setSearchParams, weather]);
 
     useEffect(() => {
         masterDataRef.current = { sites, teams, companies, workers };
@@ -854,7 +856,7 @@ const DailyReportGridInput: React.FC = () => {
     }, [ledgers, retiredWorkerMap]);
 
     const fetchMasterData = useCallback(
-        async (options?: { rematchLedgers?: boolean }) => {
+        async (options?: { rematchLedgers?: boolean; isCurrent?: () => boolean }) => {
             try {
                 const [sitesData, teamsData, companiesData, workersData] = await Promise.all([
                     siteService.getSites(),
@@ -862,6 +864,7 @@ const DailyReportGridInput: React.FC = () => {
                     companyService.getCompanies(),
                     manpowerService.getWorkers(true)
                 ]);
+                if (options?.isCurrent && !options.isCurrent()) return null;
                 const masterData = {
                     sites: sitesData,
                     teams: teamsData,
@@ -913,12 +916,17 @@ const DailyReportGridInput: React.FC = () => {
     );
 
     const stateRef = useRef<DailyReportTempState>({ ledgers, date, reviewCandidates, scheduleSnapshot, kakaoSnapshot });
+    const draftSource = useRef<{ editorVersion?: string; actorId?: string }>({});
     const ignoredTempStateSignaturesRef = useRef<Set<string>>(new Set());
     const [hasTempData, setHasTempData] = useState(false);
 
-    useEffect(() => {
-        stateRef.current = { ledgers, date, reviewCandidates, scheduleSnapshot, kakaoSnapshot };
-    }, [ledgers, date, reviewCandidates, scheduleSnapshot, kakaoSnapshot]);
+    useLayoutEffect(() => {
+        if (loaded && !fetching) stateRef.current = { ledgers, date, reviewCandidates, scheduleSnapshot, kakaoSnapshot };
+    }, [loaded, fetching, ledgers, date, reviewCandidates, scheduleSnapshot, kakaoSnapshot]);
+
+    useLayoutEffect(() => {
+        if (loaded && !fetching) draftSource.current = { editorVersion, actorId: currentUser?.uid };
+    }, [loaded, fetching, editorVersion, currentUser?.uid]);
 
     const performSave = useCallback(() => {
         try {
@@ -929,6 +937,7 @@ const DailyReportGridInput: React.FC = () => {
             if (ignoredTempStateSignaturesRef.current.has(currentSignature)) return;
             if (isInitialTempState(current)) return;
             const tempData = {
+                ...draftSource.current,
                 ledgers: current.ledgers,
                 date: current.date,
                 reviewCandidates: current.reviewCandidates,
@@ -944,7 +953,7 @@ const DailyReportGridInput: React.FC = () => {
         }
     }, []);
 
-    const loadTempData = useCallback(async (targetDate: string) => {
+    const loadTempData = useCallback(async (targetDate: string, version: string) => {
         try {
             const tempDataStr = localStorage.getItem(DAILY_REPORT_TEMP_STORAGE_KEY);
             if (!tempDataStr) return false;
@@ -954,7 +963,8 @@ const DailyReportGridInput: React.FC = () => {
                 setHasTempData(false);
                 return false;
             }
-            if (tempData.date && tempData.date !== targetDate) {
+            if (tempData.date !== targetDate || (tempData.actorId && tempData.actorId !== currentUser?.uid)
+                || (tempData.editorVersion != null && tempData.editorVersion !== version)) {
                 setHasTempData(false);
                 return false;
             }
@@ -971,7 +981,7 @@ const DailyReportGridInput: React.FC = () => {
             setHasTempData(false);
             return false;
         }
-    }, [loadGrid]);
+    }, [currentUser?.uid, loadGrid]);
 
     const clearTempData = useCallback((stateToIgnore?: DailyReportTempState) => {
         localStorage.removeItem(DAILY_REPORT_TEMP_STORAGE_KEY);
@@ -997,18 +1007,21 @@ const DailyReportGridInput: React.FC = () => {
         };
     }, [performSave]);
 
-    const fetchReportsForDate = useCallback(async (targetDate: string, masterData?: DailyReportMasterData) => {
-        const reportTeams = masterData?.teams ?? masterDataRef.current.teams;
-        const reportWorkers = masterData?.workers ?? masterDataRef.current.workers;
+    const buildLedgers = useCallback((reports: DailyReport[], representedIds: string[], masterData: DailyReportMasterData) => {
+        const reportTeams = masterData.teams;
+        const reportWorkers = masterData.workers;
 
         try {
-            const reports = await dailyReportService.getReports(targetDate);
             if (reports.length === 0) return null;
 
             const siteGroups = new Map<string, DailyReport[]>();
             reports.forEach(r => {
                 const siteIdKey = normalizeSiteId(r.siteId);
-                if (!siteIdKey) return;
+                if (!reportTeams.some(team => team.id && (team.id === r.teamId || team.legacyId === r.teamId))) return;
+                if (!r.id || !siteIdKey || !r.workers?.length || r.workers.some(w =>
+                    w.role === '지원팀입력' || !w.workerId?.trim() || !w.name?.trim() || (w.status && w.status !== 'attendance')
+                )) return;
+                representedIds.push(r.id);
                 const list = siteGroups.get(siteIdKey) || [];
                 list.push(r);
                 siteGroups.set(siteIdKey, list);
@@ -1027,9 +1040,9 @@ const DailyReportGridInput: React.FC = () => {
                     report.workers.forEach(w => {
                         const wId = w.workerId || '';
                         const wName = w.name || (w as any).workerName || '';
-                        const workerBase = reportWorkers.find(wk => wk.id === wId) || reportWorkers.find(wk => wk.name === wName);
+                        const workerBase = reportWorkers.find(wk => wk.id === wId || wk.legacyId === wId);
                         const finalWorkerName = wName || workerBase?.name || '';
-                        const finalTeamId = w.teamId || (w as any).workerTeamId || workerBase?.teamId || reportTeamId;
+                        const finalTeamId = w.teamId || (w as any).workerTeamId || reportTeamId || workerBase?.teamId || '';
                         const finalTeamName = (w as any).teamName || (reportTeams.find(t => t.id === finalTeamId)?.name) || reportTeamName;
 
                         aggregatedRows.push({
@@ -1038,8 +1051,8 @@ const DailyReportGridInput: React.FC = () => {
                             teamName: finalTeamName,
                             workerId: wId,
                             name: finalWorkerName,
-                            manDay: (w as any).gongsu || w.manDay || 0,
-                            unitPrice: w.unitPrice ?? 0,
+                            manDay: w.manDay ?? (w as any).gongsu ?? 0,
+                            unitPrice: w.unitPrice ?? null,
                             payType: resolveReportWorkerSalaryType(w as any, workerBase),
                             role: w.role || '작업자',
                             description: w.workContent || (w as any).workDescription || '',
@@ -1070,10 +1083,7 @@ const DailyReportGridInput: React.FC = () => {
     }, [normalizeSiteId]);
 
     useEffect(() => {
-        const requestId = reportLoadRequestIdRef.current + 1;
-        reportLoadRequestIdRef.current = requestId;
-        let cancelled = false;
-        const isCurrentRequest = () => !cancelled && reportLoadRequestIdRef.current === requestId;
+        const { isCurrent: isCurrentRequest, accept } = beginLoad();
 
         const run = async () => {
             setFetching(true);
@@ -1081,7 +1091,7 @@ const DailyReportGridInput: React.FC = () => {
             try {
                 let masterData = masterDataRef.current;
                 if (masterData.sites.length === 0 || masterData.teams.length === 0 || masterData.workers.length === 0) {
-                    const loadedMasterData = await fetchMasterData();
+                    const loadedMasterData = await fetchMasterData({ isCurrent: isCurrentRequest });
                     if (!isCurrentRequest()) return;
                     if (!loadedMasterData) {
                         throw new Error('Failed to load daily report master data');
@@ -1089,17 +1099,24 @@ const DailyReportGridInput: React.FC = () => {
                     masterData = loadedMasterData;
                 }
 
-                const serverLedgers = await fetchReportsForDate(date, masterData);
+                const session = await dailyReportService.openEditor(date);
                 if (!isCurrentRequest()) return;
+                const representedIds: string[] = [];
+                const serverLedgers = buildLedgers(session.reports, representedIds, masterData);
 
                 if (serverLedgers && serverLedgers.length > 0) {
+                    // 조회한 원본은 작성 중인 임시 장부가 아니다. 삭제된 원본의 자동 복원을 막는다.
+                    ignoredTempStateSignaturesRef.current.clear();
+                    ignoredTempStateSignaturesRef.current.add(getTempStateSignature({
+                        ledgers: serverLedgers, date, reviewCandidates: [], scheduleSnapshot: [], kakaoSnapshot: [],
+                    }));
                     loadGrid(date, serverLedgers);
                     setReviewCandidates([]);
                     setScheduleSnapshot([]);
                     setKakaoSnapshot([]);
                     setHasTempData(false);
                 } else {
-                    const loaded = await loadTempData(date);
+                    const loaded = session.reports.length === 0 && await loadTempData(date, session.version);
                     if (!isCurrentRequest()) return;
                     if (!loaded) {
                         loadGrid(date, [{ id: Date.now().toString(), siteId: '', rows: createEmptyRows(20), description: '' }]);
@@ -1108,8 +1125,12 @@ const DailyReportGridInput: React.FC = () => {
                         setKakaoSnapshot([]);
                     }
                 }
+                savedWeatherRef.current = editorWeather(session.reports.filter(row => row.id && representedIds.includes(row.id)));
+                setWeather(savedWeatherRef.current);
+                accept(session, representedIds);
             } catch (error) {
                 if (!isCurrentRequest()) return;
+                setLedgers([]);
                 console.error('[DailyReportGridInput] Failed to load daily report input data', error);
                 setLoadErrorMessage('일보 데이터를 불러오지 못했습니다. 잠시 후 다시 시도해주세요.');
             } finally {
@@ -1119,10 +1140,7 @@ const DailyReportGridInput: React.FC = () => {
             }
         };
         run();
-        return () => {
-            cancelled = true;
-        };
-    }, [date, fetchMasterData, fetchReportsForDate, loadGrid, loadTempData, reloadCount]);
+    }, [beginLoad, buildLedgers, currentUser?.uid, date, fetchMasterData, loadGrid, loadTempData, reloadCount]);
 
     useEffect(() => {
         const onMasterDataChanged = (event: Event) => {
@@ -1615,20 +1633,39 @@ const DailyReportGridInput: React.FC = () => {
 
     const appendKakaoOriginalLedgers = useCallback((analyzedReports: AnalyzedDailyReport[]) => {
         const { ledgers: analyzedLedgers, totalUnknowns } = buildKakaoSnapshotLedgers(analyzedReports);
+        const assigned = new Set<string>();
+        stateRef.current.ledgers.forEach(ledger => ledger.rows.forEach(row => {
+            if (ledger.siteId && row.workerId) assigned.add(JSON.stringify([ledger.siteId, row.workerId]));
+        }));
+        let duplicateCount = 0;
+        const additions = analyzedLedgers.map(ledger => ({
+            ...ledger,
+            rows: ledger.rows.filter(row => {
+                if (!row.workerId || !ledger.siteId) return true;
+                const key = JSON.stringify([ledger.siteId, row.workerId]);
+                if (assigned.has(key)) {
+                    duplicateCount++;
+                    return false;
+                }
+                assigned.add(key);
+                return true;
+            }),
+        })).filter(ledger => ledger.rows.some(row => row.name.trim()));
 
-        if (analyzedLedgers.length > 0) {
+        if (additions.length > 0) {
             setKakaoSnapshot(cloneLedgers(analyzedLedgers));
             setReviewCandidates([]);
             setLedgers(prev => {
                 const isInitialEmpty = prev.length === 0 || (prev.length === 1 && !prev[0].siteId && prev[0].rows.every(row => !row.name.trim()));
-                return isInitialEmpty ? cloneLedgers(analyzedLedgers) : [...prev, ...cloneLedgers(analyzedLedgers)];
+                return isInitialEmpty ? cloneLedgers(additions) : [...prev, ...cloneLedgers(additions)];
             });
         }
 
         return {
-            ledgerCount: analyzedLedgers.length,
+            ledgerCount: additions.length,
+            duplicateCount,
             totalUnknowns,
-            workerCount: countLedgerWorkers(analyzedLedgers)
+            workerCount: countLedgerWorkers(additions)
         };
     }, [buildKakaoSnapshotLedgers, cloneLedgers, countLedgerWorkers]);
 
@@ -1871,6 +1908,18 @@ const DailyReportGridInput: React.FC = () => {
             workerKeys: Set<string>;
         }>();
 
+        // 같은 일정을 다시 분석해도 이미 입력한 개인의 공수나 지원팀 입력란은 추가하지 않는다.
+        const existingBySite = new Map<string, Set<string>>();
+        stateRef.current.ledgers.forEach(ledger => {
+            const siteId = normalizeSiteId(ledger.siteId);
+            const keys = existingBySite.get(siteId) ?? new Set<string>();
+            ledger.rows.forEach(row => {
+                if (row.workerId) keys.add(`worker:${workerById.get(row.workerId)?.id || row.workerId}`);
+                if (row.role === '지원팀입력' && row.teamId) keys.add(`support-team:${row.teamId}`);
+            });
+            existingBySite.set(siteId, keys);
+        });
+
         let totalUnknowns = 0;
         let totalWorkers = 0;
         let skippedSiteCount = 0;
@@ -1896,7 +1945,7 @@ const DailyReportGridInput: React.FC = () => {
                     siteName: resolvedSiteName,
                     descriptionParts: [],
                     rows: [],
-                    workerKeys: new Set<string>()
+                    workerKeys: new Set(existingBySite.get(resolvedSiteId))
                 });
             }
 
@@ -1992,7 +2041,7 @@ const DailyReportGridInput: React.FC = () => {
             });
         });
 
-        const scheduleLedgers: Ledger[] = Array.from(scheduleGroups.values()).map((group) => {
+        const scheduleLedgers: Ledger[] = Array.from(scheduleGroups.values()).filter(group => group.rows.length > 0 || !group.workerKeys.size).map((group) => {
             const site = reportInputSites.find((candidate) => normalizeSiteId(candidate.id) === normalizeSiteId(group.siteId));
             const rows = group.rows.map(row => ({ ...row }));
             const needed = 20 - rows.length;
@@ -2084,20 +2133,27 @@ const DailyReportGridInput: React.FC = () => {
         setLedgers(prev => prev.map(l => l.id !== id ? l : { ...l, rows: [...l.rows, ...createEmptyRows(5)] }));
     }, []);
 
+    const saveBlocked = loading || !gridReady || !canSave || urlDate !== date;
     const handleSaveAll = async () => {
-        if (loading || !gridReady) return;
+        if (saveBlocked) return;
         if (validationSummary.missingSites > 0) { Swal.fire('Warning', '현장이 선택되지 않은 장부가 있습니다.', 'warning'); return; }
         setLoading(true);
         try {
             const allReports: Omit<DailyReport, 'id'>[] = [];
-            const involvedTeamIds = new Set<string>();
-            let skippedGroupCount = 0;
+            const savedState = stateRef.current;
             for (const ledger of ledgers) {
                 const normalizedLedgerSiteId = normalizeSiteId(ledger.siteId);
-                if (!normalizedLedgerSiteId) continue;
-                const validRows = ledger.rows.filter(r => r.name.trim() !== '' && r.role !== '지원팀입력');
+                const validRows = ledger.rows.filter(r => r.name.trim() !== '');
+                if (validRows.some(row => row.role === '지원팀입력')) {
+                    alert('지원팀 입력란의 실제 작업자를 확인한 뒤 저장하세요.');
+                    return;
+                }
                 if (validRows.length === 0) continue;
                 const site = sites.find((s) => normalizeSiteId(s.id) === normalizedLedgerSiteId);
+                if (!normalizedLedgerSiteId || !site) {
+                    alert('현장을 확인할 수 없어 저장하지 않았습니다.');
+                    return;
+                }
                 const siteSnapshot = buildDailyReportSiteSnapshot({
                     site,
                     siteId: normalizedLedgerSiteId,
@@ -2131,16 +2187,27 @@ const DailyReportGridInput: React.FC = () => {
                     const fallbackTeamId = reportResponsibleTeamId || normalizeSiteId(rows[0]?.workerTeamId) || normalizeSiteId(rows[0]?.teamId);
                     const resolvedTeamId = realTeamId || fallbackTeamId;
                     const team = teams.find((t) => normalizeSiteId(t.id) === resolvedTeamId);
-                    if (!resolvedTeamId) { skippedGroupCount += 1; continue; }
-                    involvedTeamIds.add(resolvedTeamId);
+                    if (!resolvedTeamId || !team || rows.some(row => {
+                        const id = normalizeSiteId(row.workerTeamId) || normalizeSiteId(row.teamId) || resolvedTeamId;
+                        return !teams.some(candidate => normalizeSiteId(candidate.id) === id);
+                    })) {
+                        alert('팀을 확인할 수 없어 저장하지 않았습니다.');
+                        return;
+                    }
                     const totalManDay = rows.reduce((sum, r) => sum + r.manDay, 0);
                     const reportWorkers = rows.map(r => {
                         const matchedWorker = workers.find(w => w.id === r.workerId);
                         const resolvedSalaryType = normalizeSalaryType(r.payType) || resolveWorkerSalaryType(matchedWorker);
                         const workerTeamId = normalizeSiteId(r.workerTeamId) || normalizeSiteId(r.teamId) || resolvedTeamId;
                         const workerTeam = teams.find((t) => normalizeSiteId(t.id) === workerTeamId);
-                        if (workerTeamId) involvedTeamIds.add(workerTeamId);
-                        return { salaryModel: resolvedSalaryType, payType: resolvedSalaryType, workerId: r.workerId || 'unknown', name: r.name, role: r.role, status: 'attendance' as const, manDay: r.manDay, workContent: r.description, teamId: workerTeamId, unitPrice: r.unitPrice ?? 0, siteType, paymentType, workerTeamId, workerTeamName: r.workerTeamName || r.teamName || workerTeam?.name || team?.name || reportResponsibleTeamName || '' };
+                        return {
+                            salaryModel: resolvedSalaryType, payType: resolvedSalaryType, workerId: r.workerId || 'unknown',
+                            name: r.name, role: r.role, status: 'attendance' as const, manDay: r.manDay,
+                            workContent: r.description, teamId: workerTeamId,
+                            ...(r.unitPrice != null && { unitPrice: r.unitPrice }),
+                            siteType, paymentType, workerTeamId,
+                            workerTeamName: r.workerTeamName || r.teamName || workerTeam?.name || team?.name || reportResponsibleTeamName || ''
+                        };
                     });
                     const reportSnapshot = {
                         ...siteSnapshot,
@@ -2156,16 +2223,23 @@ const DailyReportGridInput: React.FC = () => {
                         writerId: currentUser?.uid || 'unknown',
                         workers: reportWorkers,
                         totalManDay,
+                        totalAmount: reportWorkers.reduce((sum, row) => sum + row.manDay * (row.unitPrice ?? 0), 0),
                         responsibleTeamId: reportSnapshot.responsibleTeamId,
                         responsibleTeamName: reportSnapshot.responsibleTeamName,
                         workContent: ledger.description || '',
+                        ...(weather && { weather }),
                         siteType,
                         paymentType,
                     }, reportSnapshot));
                 }
             }
             if (allReports.length > 0) {
-                await dailyReportService.overwriteReports(date, allReports, Array.from(involvedTeamIds));
+                if (!await replace(allReports)) return;
+                if (stateRef.current !== savedState) {
+                    alert('저장 중 추가로 변경한 내용이 있습니다. 다시 저장하세요.');
+                    return;
+                }
+                savedWeatherRef.current = weather;
                 clearTempData({
                     ...stateRef.current,
                     reviewCandidates: [],
@@ -2179,7 +2253,10 @@ const DailyReportGridInput: React.FC = () => {
             } else {
                 alert('저장할 데이터가 없습니다.');
             }
-        } catch (error) { console.error(error); alert('저장 중 오류가 발생했습니다.'); } finally { setLoading(false); }
+        } catch (error) {
+            console.error(error);
+            alert(error instanceof Error ? error.message : '저장 중 오류가 발생했습니다.');
+        } finally { setLoading(false); }
     };
 
     const showAnalysisResult = useCallback((ledgerCount: number, totalUnknowns: number) => {
@@ -2230,17 +2307,18 @@ const DailyReportGridInput: React.FC = () => {
         });
     }, []);
 
-    const showReviewAnalysisResult = useCallback((candidateCount: number, totalUnknowns: number) => {
-        if (candidateCount === 0) {
+    const showReviewAnalysisResult = useCallback((candidateCount: number, totalUnknowns: number, duplicateCount: number) => {
+        if (candidateCount === 0 && !duplicateCount) {
             Swal.fire('Info', '입력할 카톡 일보 데이터가 없습니다.', 'info');
             return;
         }
 
         let message = `${candidateCount}개의 카톡 장부가 입력창에 추가되었습니다.`;
+        if (duplicateCount) message += `\n같은 현장에 이미 입력된 작업자 ${duplicateCount}건은 기존 값을 유지했습니다. 공수를 확인하세요.`;
         if (totalUnknowns > 0) {
             message += `\n미등록/오타 가능성이 있는 작업자 ${totalUnknowns}명이 있습니다. 빨간색 표시를 확인하세요.`;
         }
-        Swal.fire('카톡 분석 완료', message, totalUnknowns > 0 ? 'warning' : 'success');
+        Swal.fire('카톡 분석 완료', message, totalUnknowns > 0 || duplicateCount > 0 ? 'warning' : 'success');
     }, []);
 
     const showReviewScheduleResult = useCallback((result: {
@@ -2277,6 +2355,7 @@ const DailyReportGridInput: React.FC = () => {
         setLoading(true);
         try {
             const dispatch = await dispatchService.getDispatchByDate(date);
+            if (!isCurrentEditor()) return;
             const assignments = Array.isArray(dispatch?.assignments) ? dispatch.assignments : [];
             if (assignments.length === 0) {
                 Swal.fire('Info', `${date}에 저장된 현장 일정이 없습니다.`, 'info');
@@ -2292,7 +2371,7 @@ const DailyReportGridInput: React.FC = () => {
         } finally {
             setLoading(false);
         }
-    }, [appendScheduleAssignments, date, fetching, showScheduleAnalysisResult]);
+    }, [appendScheduleAssignments, date, fetching, isCurrentEditor, showScheduleAnalysisResult]);
 
     const processKakaoImage = async (file: File) => {
         if (!file.type.startsWith('image/')) {
@@ -2304,8 +2383,9 @@ const DailyReportGridInput: React.FC = () => {
         setLoading(true);
         try {
             const analyzedReports = await geminiService.analyzeKakaoImage(file, buildKakaoAnalyzeContext());
+            if (!isCurrentEditor()) return;
             const result = appendKakaoOriginalLedgers(analyzedReports);
-            showReviewAnalysisResult(result.ledgerCount, result.totalUnknowns);
+            showReviewAnalysisResult(result.ledgerCount, result.totalUnknowns, result.duplicateCount);
         } catch (error) {
             console.error(error);
             const message = error instanceof Error ? error.message : '이미지 분석에 실패했습니다.';
@@ -2325,8 +2405,9 @@ const DailyReportGridInput: React.FC = () => {
         setLoading(true);
         try {
             const analyzedReports = await geminiService.analyzeKakaoText(normalizedText, buildKakaoAnalyzeContext());
+            if (!isCurrentEditor()) return;
             const result = appendKakaoOriginalLedgers(analyzedReports);
-            showReviewAnalysisResult(result.ledgerCount, result.totalUnknowns);
+            showReviewAnalysisResult(result.ledgerCount, result.totalUnknowns, result.duplicateCount);
         } catch (error) {
             console.error(error);
             const message = error instanceof Error ? error.message : '텍스트 분석에 실패했습니다.';
@@ -2591,6 +2672,11 @@ const DailyReportGridInput: React.FC = () => {
                 </div>
             )}
 
+            {(readOnlyReason || preservedCount > 0) && (
+                <div role="status" className="bg-amber-50 px-6 py-3 text-sm text-amber-800">
+                    {readOnlyReason || `장부에 표시할 수 없는 원본 일보 ${preservedCount}건은 변경하지 않습니다.`}
+                </div>
+            )}
             {loadErrorMessage && (
                 <div className="border-b border-red-200 bg-red-50 px-6 py-3 text-sm font-bold text-red-700">
                     {loadErrorMessage}
@@ -2622,7 +2708,8 @@ const DailyReportGridInput: React.FC = () => {
                         </div>
                         <div className="flex items-center gap-2 bg-slate-100 border border-slate-200 rounded-lg px-3 py-1">
                             <span className="text-[10px] font-bold text-slate-400">날씨</span>
-                            <select value={weather} onChange={(e) => setWeather(e.target.value)} className="bg-transparent border-none text-xs font-bold text-slate-700 p-0 focus:ring-0 cursor-pointer">
+                            <select aria-label="일보 날씨" disabled={saveBlocked} value={weather} onChange={(e) => setWeather(e.target.value)} className="bg-transparent border-none text-xs font-bold text-slate-700 p-0 focus:ring-0 cursor-pointer">
+                                {!weather && <option value="">미지정·원본 유지</option>}
                                 <option value="맑음">맑음 ☀️</option><option value="흐림">흐림 ☁️</option><option value="비">비 ☔</option><option value="눈">눈 ❄️</option>
                             </select>
                         </div>
@@ -2647,7 +2734,7 @@ const DailyReportGridInput: React.FC = () => {
                         <button onClick={addLedger} className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 flex items-center gap-2 shadow-sm transition-colors"><FontAwesomeIcon icon={faPlus} /> 장부 추가</button>
                         <button onClick={removeLastLedger} className="px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 flex items-center gap-2 shadow-sm transition-colors"><FontAwesomeIcon icon={faMinus} /> 장부 삭제</button>
                         <button onClick={handleReset} className="px-4 py-2 bg-slate-600 text-white rounded-lg hover:bg-slate-700 flex items-center gap-2 shadow-sm transition-colors" title="초기화"><FontAwesomeIcon icon={faEraser} /> 초기화</button>
-                        <button onClick={handleSaveAll} disabled={loading || !gridReady} className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-400 flex items-center gap-2 shadow-sm transition-colors"><FontAwesomeIcon icon={faSave} className={loading ? "animate-spin" : ""} />{loading ? '저장 중...' : '전체 저장'}</button>
+                        <button onClick={handleSaveAll} disabled={saveBlocked} className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-400 flex items-center gap-2 shadow-sm transition-colors"><FontAwesomeIcon icon={faSave} className={loading ? "animate-spin" : ""} />{loading ? '저장 중...' : '전체 저장'}</button>
                     </fieldset>
                 </div>
             </div>

@@ -37,18 +37,24 @@ export const pickAdvanceRecordForPayrollRow = (
     preferredSalaryModel?: string;
   } = {}
 ): AdvancePayment | undefined => {
-  const monthMatched = records.filter((record) => String(record.yearMonth ?? '') === yearMonth);
-  if (monthMatched.length === 0) return undefined;
-
   const preferredTeamId = String(options.preferredTeamId ?? '').trim();
   const preferredTeamNameKey = normalizeTeamName(options.preferredTeamName);
   const preferredSalaryModel = normalizeSalaryModelLabel(options.preferredSalaryModel);
+  // A different pay type cannot consume this row's advance or prevent a legacy team-name match.
+  const monthMatched = records.filter(record => {
+    if (String(record.yearMonth ?? '') !== yearMonth) return false;
+    const salaryModel = normalizeSalaryModelLabel(record.salaryModel);
+    return !preferredSalaryModel || !salaryModel || salaryModel === preferredSalaryModel;
+  });
+  if (monthMatched.length === 0) return undefined;
 
   const exactTeamIdMatched = preferredTeamId
     ? monthMatched.filter((record) => String(record.teamId ?? '').trim() === preferredTeamId)
     : [];
   const teamNameMatched = preferredTeamNameKey
-    ? monthMatched.filter((record) => normalizeTeamName(record.teamName) === preferredTeamNameKey)
+    ? monthMatched.filter((record) => (
+      (!preferredTeamId || !String(record.teamId ?? '').trim()) && normalizeTeamName(record.teamName) === preferredTeamNameKey
+    ))
     : [];
   const unscopedLegacyRecords = monthMatched.filter((record) => (
     !String(record.teamId ?? '').trim() && !normalizeTeamName(record.teamName)
@@ -63,7 +69,7 @@ export const pickAdvanceRecordForPayrollRow = (
         ? exactTeamIdMatched
         : (teamNameMatched.length > 0 ? teamNameMatched : unscopedLegacyRecords)
     )
-    : monthMatched;
+    : (options.preferredTeamId === undefined && options.preferredTeamName === undefined ? monthMatched : unscopedLegacyRecords);
 
   const salaryMatched = preferredSalaryModel
     ? candidates.filter((record) => normalizeSalaryModelLabel(record.salaryModel) === preferredSalaryModel)
@@ -146,7 +152,7 @@ const getMappedItemAmount = (
 ): number => {
   const normalizedTargetLabel = normalizeLabel(canonicalLabel);
   return Object.entries(record.items ?? {}).reduce((sum, [key, rawAmount]) => {
-    const isCanonicalKey = key === canonicalKey;
+    const isCanonicalKey = key === canonicalKey || (canonicalKey === 'management' && key === 'maintenance');
     const mappedLabel = normalizeLabel(deductionLabelMap[key]);
     if (!isCanonicalKey && mappedLabel !== normalizedTargetLabel) return sum;
     return sum + toNumber(rawAmount);
@@ -181,7 +187,7 @@ export const buildManualInputFromAdvanceRecord = (
 
   const getStandardDeductionAmount = (key: 'privateRoom' | 'gloves' | 'deposit'): number => {
     const directAmount = toNumber(record[key]);
-    return directAmount > 0 ? directAmount : toNumber(record.items?.[key]);
+    return directAmount !== 0 ? directAmount : toNumber(record.items?.[key]);
   };
   const legacyOtherDeduction =
     getStandardDeductionAmount('privateRoom')
@@ -216,8 +222,7 @@ export const buildManualInputFromAdvanceRecord = (
       currentAdvance: toNumber(record.items?.laborAdvance3),
       currentAdvanceSecond: toNumber(record.items?.laborAdvance4),
       internet: toNumber(record.internet),
-      management: getMappedItemAmount(record, deductionLabelMap, 'management', '관리비')
-        || toNumber(record.items?.maintenance),
+      management: getMappedItemAmount(record, deductionLabelMap, 'management', '관리비'),
       fine: toNumber(record.fines),
       other: getMappedItemAmount(record, deductionLabelMap, 'other', '기타') + legacyOtherDeduction,
     },

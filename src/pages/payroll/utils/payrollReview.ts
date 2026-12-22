@@ -1,5 +1,7 @@
 import type { SimplePayrollClosingRow } from '../components/SimplePayrollClosingTable';
+import type { MonthlyPayrollSavedRow, MonthlyPayrollSettlement } from '../../../services/monthlyPayrollSettlementService';
 import { validatePayrollAccount } from './payrollAccountValidation';
+import { normalizeSalaryModelLabel } from './payrollAttendance';
 
 export interface PayrollReviewRow extends SimplePayrollClosingRow {
     workerId: string;
@@ -9,7 +11,11 @@ export interface PayrollReviewRow extends SimplePayrollClosingRow {
     accountNumber: string;
     accountHolder: string;
     deductionLineTotal: number;
-    saved?: { grossAmount: number; totalDeduction?: number; netAmount: number };
+    invoiceNetAmount?: number;
+    laborNetAmount?: number;
+    allocationMode?: 'split' | 'corporate' | 'labor';
+    saved?: Pick<MonthlyPayrollSavedRow, 'grossAmount' | 'totalDeduction' | 'netAmount' | 'invoiceNetAmount'
+        | 'laborNetAmount' | 'paymentSnapshot'> & { manualInput?: Pick<MonthlyPayrollSavedRow['manualInput'], 'allocationMode'> };
 }
 
 export interface PayrollReviewIssue {
@@ -26,6 +32,41 @@ export interface PayrollReviewIssue {
 
 const won = (amount: number) => `${Math.round(amount).toLocaleString('ko-KR')}원`;
 const differs = (a: number, b: number) => Math.abs(a - b) >= 1;
+
+/** Compare saved won amounts without assigning a missing allocation to a legacy row. */
+const sameWon = (a: unknown, b: number) => typeof a === 'number' && Number.isFinite(a)
+    && Number.isFinite(b) && Math.round(a) === Math.round(b);
+
+export function savedNetDisagrees(saved: Pick<MonthlyPayrollSavedRow, 'netAmount' | 'paymentSnapshot'>): boolean {
+    return saved.netAmount != null && saved.paymentSnapshot?.totalAmount != null
+        && !sameWon(saved.paymentSnapshot.totalAmount, saved.netAmount);
+}
+
+/** The bank file drops nonpositive transfers. Verify the amount that could actually be paid. */
+export function splitTransferMatchesNet(invoice: number, labor: number, net: number): boolean {
+    return sameWon(Math.max(0, Math.round(invoice)) + Math.max(0, Math.round(labor)), net);
+}
+
+/** A status change applies to whole team-month documents, including any rows hidden from the current screen. */
+export function matchesSavedPayrollRecipients(rows: PayrollReviewRow[], settlements: MonthlyPayrollSettlement[]): boolean {
+    const remaining = new Map(rows.map(row => [row.id, row]));
+    if (remaining.size !== rows.length) return false;
+    for (const settlement of settlements) {
+        for (const saved of settlement.rows) {
+            const snapshot = saved.paymentSnapshot;
+            const id = String(snapshot?.id ?? saved.rowKey);
+            const row = remaining.get(id);
+            if (!row || row.month !== settlement.yearMonth || row.teamId !== settlement.teamId
+                || row.month !== saved.yearMonth || row.teamId !== saved.teamId || row.workerId !== saved.workerId
+                || (saved.salaryModel && normalizeSalaryModelLabel(saved.salaryModel) !== normalizeSalaryModelLabel(row.salaryModel))
+                || (snapshot?.workerId != null && snapshot.workerId !== row.workerId)
+                || (snapshot?.teamId != null && snapshot.teamId !== row.teamId)
+                || (snapshot?.month != null && snapshot.month !== row.month)) return false;
+            remaining.delete(id);
+        }
+    }
+    return remaining.size === 0;
+}
 
 /** Compares existing values; never recalculates taxes or changes a payroll record. */
 export function reviewPayroll(rows: PayrollReviewRow[]) {
@@ -60,12 +101,24 @@ export function reviewPayroll(rows: PayrollReviewRow[]) {
             const missing = [(errors.bankName || errors.bankCode) && '은행', errors.accountNumber && '계좌번호', errors.accountHolder && '예금주'].filter(Boolean);
             if (missing.length) add('account', '지급계좌 확인 필요', `${missing.join('·')} 정보를 확인해 주세요. 대표계좌를 사용할 경우 은행이체 미리보기에서 적용 결과를 확인해 주세요.`, 'account', 'warning');
         }
-        if (row.saved && !row.isSnapshot && (
-            differs(row.grossAmount, row.saved.grossAmount)
-            || differs(row.netAmount, row.saved.netAmount)
-            || (row.saved.totalDeduction !== undefined && differs(row.totalDeduction, row.saved.totalDeduction))
-        )) {
-            add('saved-changed', '저장본과 현재 금액이 다름', `저장본 실지급액 ${won(row.saved.netAmount)}, 현재 ${won(row.netAmount)}입니다. 확정 전에 저장본과 변경 내용을 확인해 주세요.`, 'payroll');
+        const saved = row.saved;
+        if (saved && savedNetDisagrees(saved)) {
+            add('snapshot-net', '저장된 실지급액 불일치', '급여 저장본과 계산 내역의 실지급액이 다릅니다. 원본을 확인해 주세요.', 'payroll');
+        }
+        if (saved && !row.isSnapshot) {
+            if (!sameWon(saved.grossAmount, row.grossAmount) || !sameWon(saved.netAmount, row.netAmount)
+                || (saved.totalDeduction !== undefined && !sameWon(saved.totalDeduction, row.totalDeduction))) {
+                add('saved-changed', '저장본과 현재 금액이 다름', `저장본 실지급액 ${won(saved.netAmount)}, 현재 ${won(row.netAmount)}입니다. 확정 전에 저장본과 변경 내용을 확인해 주세요.`, 'payroll');
+            }
+            const mode = saved.manualInput?.allocationMode;
+            if (mode === 'split' && saved.invoiceNetAmount != null && saved.laborNetAmount != null
+                && row.invoiceNetAmount != null && row.laborNetAmount != null
+                && ((row.allocationMode && row.allocationMode !== mode)
+                    || !sameWon(saved.invoiceNetAmount, row.invoiceNetAmount)
+                    || !sameWon(saved.laborNetAmount, row.laborNetAmount)
+                    || !sameWon(Math.round(saved.invoiceNetAmount) + Math.round(saved.laborNetAmount), saved.netAmount))) {
+                add('split-changed', '법인·노무 분리 금액 확인', '가불대장의 법인·노무 금액과 저장된 분리 금액, 실지급액을 확인한 뒤 초안을 다시 저장해 주세요.', 'ledger');
+            }
         }
     });
     return { issues, errorCount: issues.filter(issue => issue.severity === 'error').length, warningCount: issues.filter(issue => issue.severity === 'warning').length };

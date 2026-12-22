@@ -2,6 +2,12 @@ import React, { useState } from 'react';
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
 import AiDocumentDropzone from './AiDocumentDropzone';
+import { fileTransferAuditService } from '../../services/fileTransferAuditService';
+
+// The upload callback logs asynchronously. Keep this UI test independent of Firebase.
+jest.mock('../../services/fileTransferAuditService', () => ({
+    fileTransferAuditService: { log: jest.fn().mockResolvedValue(undefined) },
+}));
 
 const Harness: React.FC = () => {
     const [files, setFiles] = useState<File[]>([]);
@@ -26,6 +32,10 @@ describe('AiDocumentDropzone', () => {
             dataTransfer: { files: [first, first, second] },
         });
 
+        expect(fileTransferAuditService.log).toHaveBeenCalledTimes(1);
+        expect(fileTransferAuditService.log).toHaveBeenCalledWith(expect.objectContaining({
+            direction: 'upload', operation: 'selected', kind: 'pdf', fileNames: ['second.pdf'], fileCount: 1,
+        }));
         expect(screen.getByText('선택 파일 2개')).toBeInTheDocument();
         expect(screen.getByText('first.jpg')).toBeInTheDocument();
         expect(screen.getByText('second.pdf')).toBeInTheDocument();

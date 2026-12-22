@@ -4,7 +4,7 @@ import { NormalizeNullable } from './typeUtils';
 export const DailyReportWorkerStatusSchema = z.enum(['attendance', 'absent', 'half']);
 
 export const DailyReportWorkerSchema = z.object({
-    workerId: z.string().min(1, '\uC791\uC5C5\uC790 ID\uB294 \uD544\uC218\uC785\uB2C8\uB2E4.'),
+    workerId: z.string(),
     name: z.string().min(1, '\uC791\uC5C5\uC790 \uC774\uB984\uC740 \uD544\uC218\uC785\uB2C8\uB2E4.'),
     role: z.string().optional().nullable(),
     status: DailyReportWorkerStatusSchema.default('attendance'),
@@ -16,7 +16,11 @@ export const DailyReportWorkerSchema = z.object({
     salaryModel: z.string().optional().nullable(),
     siteType: z.string().optional().nullable(),
     paymentType: z.string().optional().nullable(),
+    workerTeamId: z.string().optional().nullable(),
     workerTeamName: z.string().optional().nullable(),
+}).refine(worker => worker.workerId.trim().length > 0 ||
+    (worker.role === '팀' && worker.workerId === '' && Boolean(worker.teamId?.trim())), {
+    path: ['workerId'], message: '작업자 ID 또는 팀 배정의 소속 팀이 필요합니다.',
 });
 
 export const DailyReportSchema = z.object({

@@ -1652,7 +1652,7 @@ const IntegratedDailyReportUploader: React.FC = () => {
                                     totalManDay: mergedWorkers.reduce((sum, w) => sum + (w.manDay || 0), 0),
                                     responsibleTeamName: group.responsibleTeamName || targetReport.responsibleTeamName,
                                     companyName: group.companyName || targetReport.companyName
-                                });
+                                }, targetReport);
                                 updated += group.workers.length;
                             } else {
                                 // 신규 일보 생성

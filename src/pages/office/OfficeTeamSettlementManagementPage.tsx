@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -14,19 +14,22 @@ import {
 import Swal from 'sweetalert2';
 import { YearMonthPicker } from '../../components/common/YearMonthPicker';
 import { companyService } from '../../services/companyService';
-import {
-  createSystemConfig,
-  listSystemConfigs,
-  updateSystemConfig,
-  type CreateSystemConfigVariables,
-  type UpdateSystemConfigVariables
-} from '../../services/firestoreCrudCompat';
-import { officeService, type OfficeTransaction } from '../../services/officeService';
+import { officeService, type OfficeTransaction, type TeamSettlementConfigCheck } from '../../services/officeService';
 import { teamService, type Team } from '../../services/teamService';
 import { teamSettlementService } from '../../services/teamSettlementService';
 import { buildCheongyeonEngTeams } from '../../utils/cheongyeonTeams';
 import { toast } from '../../utils/swal';
-import { TeamSettlementDocumentSchema, type TeamSettlementDocument } from '../../types/teamSettlement';
+import {
+  buildReservePolicyId,
+  OfficeSettlementError,
+  parseSettlementInput,
+  RESERVE_POLICY_CONFIG_PREFIX,
+  TEAM_SETTLEMENT_CONFIG_PREFIX
+} from '../../utils/officeTeamSettlement';
+import { TeamSettlementConflictError, TeamSettlementDocumentSchema, type TeamSettlementDocument } from '../../types/teamSettlement';
+import { getTeamSettlementAmountChanges, stripSupportOriginalLines, TeamSettlementReviewCancelledError } from '../../utils/teamSettlementDraft';
+import { prepareTeamSettlementManualSales } from '../../utils/teamSettlementManualSales';
+import { reviewTeamSettlementChanges } from '../../utils/reviewTeamSettlementChanges';
 
 type TeamSettlementRow = {
   teamId: string;
@@ -52,14 +55,10 @@ type TeamSettlementRow = {
   debtDue: number;
   payoutRecorded: number;
   debtCollected: number;
+  totalDebtCollected: number;
   payoutOutstanding: number;
   debtOutstanding: number;
-  loadError?: string;
-};
-
-type SystemConfigRow = {
-  id?: unknown;
-  data?: unknown;
+  configChecks: TeamSettlementConfigCheck[];
 };
 
 type TeamReservePolicy = {
@@ -88,12 +87,10 @@ type TeamSettlementLedgerState = {
   reserveOutstanding: number;
 };
 
-const currencyFormatter = new Intl.NumberFormat('ko-KR');
-const TEAM_SETTLEMENT_CONFIG_PREFIX = 'team_settlement_';
-const RESERVE_POLICY_CONFIG_PREFIX = 'office_team_settlement_reserve_';
+const currencyFormatter = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 20 });
 
 const formatCurrency = (value: number): string =>
-  currencyFormatter.format(Math.round(Number.isFinite(value) ? value : 0));
+  currencyFormatter.format(Number.isFinite(value) ? value : 0);
 
 const formatSignedCurrency = (value: number): string => {
   const abs = formatCurrency(Math.abs(value));
@@ -143,14 +140,6 @@ const getDefaultTransactionDate = (yearMonth: string): string => {
   return getMonthPeriod(yearMonth).endDate;
 };
 
-const buildTransactionId = (prefix: string, parts: Array<string | number | undefined>) => {
-  const cleaned = parts
-    .map((part) => String(part ?? '').trim().replace(/[^a-zA-Z0-9_-]/g, '_'))
-    .filter(Boolean)
-    .join('_');
-  return `${prefix}_${cleaned}_${Date.now()}`;
-};
-
 const escapeHtml = (value: unknown): string =>
   String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -167,23 +156,6 @@ const safeJsonParse = <T,>(value: string): T | null => {
   }
 };
 
-const extractSystemConfigRows = (value: unknown): SystemConfigRow[] => {
-  if (!value || typeof value !== 'object') return [];
-  const root = value as { data?: unknown };
-  const data = root.data;
-  if (!data || typeof data !== 'object') return [];
-  const rows = (data as { systemConfigs?: unknown }).systemConfigs;
-  return Array.isArray(rows) ? (rows as SystemConfigRow[]) : [];
-};
-
-const normalizeConfigIdPart = (value: unknown): string =>
-  String(value ?? '')
-    .trim()
-    .replace(/[^a-zA-Z0-9_-]/g, '_');
-
-const buildReservePolicyId = (params: { yearMonth: string; teamId: string }): string =>
-  `${RESERVE_POLICY_CONFIG_PREFIX}${normalizeConfigIdPart(params.yearMonth)}__${normalizeConfigIdPart(params.teamId)}`;
-
 const isYearMonth = (value: unknown): value is string => {
   const matched = /^(\d{4})-(\d{2})$/.exec(String(value ?? '').trim());
   if (!matched) return false;
@@ -192,7 +164,7 @@ const isYearMonth = (value: unknown): value is string => {
 };
 
 const getYearMonthFromSearchParams = (params: URLSearchParams): string | null => {
-  const value = params.get('yearMonth') || params.get('month');
+  const value = (params.get('yearMonth') || params.get('month'))?.trim();
   return isYearMonth(value) ? value : null;
 };
 
@@ -214,35 +186,29 @@ const getTransactionYearMonth = (transaction: OfficeTransaction): string => {
   return isYearMonth(dateMonth) ? dateMonth : '';
 };
 
-const parseSavedSettlementDocs = (rows: SystemConfigRow[]): TeamSettlementDocument[] =>
-  rows.flatMap((row) => {
-    const id = toText(row.id);
-    if (!id.startsWith(TEAM_SETTLEMENT_CONFIG_PREFIX) || typeof row.data !== 'string') return [];
-    const parsed = safeJsonParse<unknown>(row.data);
-    const result = TeamSettlementDocumentSchema.safeParse(parsed);
-    return result.success ? [result.data] : [];
+const parseSavedSettlementDocs = (rows: TeamSettlementConfigCheck[]): TeamSettlementDocument[] =>
+  rows.flatMap(({ id, data }) => {
+    if (!id.startsWith(TEAM_SETTLEMENT_CONFIG_PREFIX)) return [];
+    const result = TeamSettlementDocumentSchema.safeParse(typeof data === 'string' ? safeJsonParse(data) : null);
+    if (!result.success || !isYearMonth(result.data.yearMonth)
+      || id !== `${TEAM_SETTLEMENT_CONFIG_PREFIX}${result.data.yearMonth}__${result.data.teamId}`) {
+      throw new OfficeSettlementError('저장된 팀정산을 읽지 못했습니다. 이월 내역을 확인해 주세요.');
+    }
+    return [prepareTeamSettlementManualSales(stripSupportOriginalLines(result.data))];
   });
 
-const parseReservePolicies = (rows: SystemConfigRow[]): TeamReservePolicy[] =>
-  rows.flatMap((row) => {
-    const id = toText(row.id);
-    if (!id.startsWith(RESERVE_POLICY_CONFIG_PREFIX) || typeof row.data !== 'string') return [];
-    const parsed = safeJsonParse<Record<string, unknown>>(row.data);
-    if (!parsed) return [];
-
-    const yearMonth = toText(parsed.yearMonth);
-    const teamId = toText(parsed.teamId);
-    if (!isYearMonth(yearMonth) || !teamId) return [];
-
-    return [
-      {
-        id,
-        yearMonth,
-        teamId,
-        reserveTarget: Math.max(0, toFiniteNumber(parsed.reserveTarget)),
-        updatedAt: toText(parsed.updatedAt) || undefined
-      }
-    ];
+const parseReservePolicies = (rows: TeamSettlementConfigCheck[]): TeamReservePolicy[] =>
+  rows.flatMap(({ id, data }) => {
+    if (!id.startsWith(RESERVE_POLICY_CONFIG_PREFIX)) return [];
+    const parsed = typeof data === 'string' ? safeJsonParse<Record<string, unknown>>(data) : null;
+    const yearMonth = toText(parsed?.yearMonth);
+    const teamId = toText(parsed?.teamId);
+    const reserveTarget = parsed?.reserveTarget;
+    if (!isYearMonth(yearMonth) || !teamId || id !== buildReservePolicyId({ yearMonth, teamId })
+      || typeof reserveTarget !== 'number' || !Number.isFinite(reserveTarget) || reserveTarget < 0) {
+      throw new OfficeSettlementError('저장된 유보금을 읽지 못했습니다. 유보금 설정을 확인해 주세요.');
+    }
+    return [{ id, yearMonth, teamId, reserveTarget, updatedAt: toText(parsed?.updatedAt) || undefined }];
   });
 
 const getSettlementDocKey = (doc: TeamSettlementDocument): string => `${doc.yearMonth}__${toText(doc.teamId)}`;
@@ -256,38 +222,48 @@ const mergeSettlementDocs = (docs: TeamSettlementDocument[]): TeamSettlementDocu
   return Array.from(byKey.values());
 };
 
-const saveReservePolicy = async (policy: Omit<TeamReservePolicy, 'id'>): Promise<void> => {
-  const id = buildReservePolicyId({ yearMonth: policy.yearMonth, teamId: policy.teamId });
-  const payload = JSON.stringify({ ...policy, id, updatedAt: new Date().toISOString() });
-  const updateVars: UpdateSystemConfigVariables = { id, data: payload };
-  const createVars: CreateSystemConfigVariables = { id, data: payload };
-
-  try {
-    const updateRes = await updateSystemConfig(updateVars);
-    const updated = Boolean((updateRes as any)?.data?.systemConfig_update?.id);
-    if (!updated) await createSystemConfig(createVars);
-  } catch {
-    try {
-      await createSystemConfig(createVars);
-    } catch {
-      await updateSystemConfig(updateVars);
-    }
-  }
-};
-
 const getTeamId = (team: Team): string => String(team.id ?? team.legacyId ?? team.name ?? '').trim();
 
-const getTeamCandidates = (team: Team): string[] =>
-  [team.id, (team as any).legacyId, team.name].map((value) => String(value ?? '').trim()).filter(Boolean);
+type LedgerTeam = Team & { ledgerKeys: string[]; ambiguousKeys: string[] };
 
-const transactionMatchesTeam = (transaction: OfficeTransaction, team: Team): boolean => {
+// Resolve aliases before filtering to one team for the confirmation recheck.
+// An ID takes precedence over a name. Shared names alone cannot establish ownership.
+const resolveLedgerTeams = (directory: Team[], teams: Team[]): LedgerTeam[] => {
+  const counts = new Map<string, number>();
+  const ids = (team: Team) => [...new Set([team.id, team.legacyId].map(toText).filter(Boolean))];
+  for (const team of directory) {
+    for (const key of ids(team)) counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const explicitIds = new Set(counts.keys());
+  for (const team of directory) {
+    const name = toText(team.name);
+    if (name && !explicitIds.has(name)) counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  return teams.map(team => {
+    const keys = ids(team);
+    const name = toText(team.name);
+    if (name && !explicitIds.has(name)) keys.push(name);
+    return { ...team,
+      ledgerKeys: keys.filter(key => counts.get(key) === 1),
+      ambiguousKeys: keys.filter(key => counts.get(key) !== 1)
+    };
+  });
+};
+
+const transactionMatchesTeam = (transaction: OfficeTransaction, team: LedgerTeam): boolean => {
   const relatedTeamId = String(transaction.relatedTeamId ?? '').trim();
   if (!relatedTeamId) return false;
-  return getTeamCandidates(team).includes(relatedTeamId);
+  return team.ledgerKeys.includes(relatedTeamId);
 };
 
 const sumTransactions = (rows: OfficeTransaction[], predicate: (row: OfficeTransaction) => boolean): number =>
-  rows.filter(predicate).reduce((sum, row) => sum + toFiniteNumber(row.amount), 0);
+  rows.filter(predicate).reduce((sum, row) => {
+    const amount = typeof row.amount === 'number' ? row.amount : parseSettlementInput(row.amount);
+    if (amount === null || !Number.isFinite(amount)) {
+      throw new OfficeSettlementError('팀정산 거래 금액을 확인하지 못했습니다. 입금·지급 내역을 확인해 주세요.');
+    }
+    return sum + amount;
+  }, 0);
 
 const calculateSettlementParts = (doc: TeamSettlementDocument | null) => {
   const salesTotal = (doc?.sales ?? []).reduce((sum, item) => sum + toFiniteNumber(item.amount), 0);
@@ -304,44 +280,43 @@ const calculateSettlementParts = (doc: TeamSettlementDocument | null) => {
   return { salesTotal, purchasesTotal, deductionsTotal, additionsTotal, net, officeFee };
 };
 
-const teamMatchesSettlementDoc = (doc: TeamSettlementDocument, team: Team): boolean => {
-  const candidates = getTeamCandidates(team);
-  const docTeamId = toText(doc.teamId);
-  const docTeamName = toText(doc.teamName);
-  return candidates.includes(docTeamId) || Boolean(docTeamName && candidates.includes(docTeamName));
-};
+const teamMatchesSettlementDoc = (doc: TeamSettlementDocument, team: LedgerTeam): boolean =>
+  team.ledgerKeys.includes(toText(doc.teamId));
 
 const getSavedSettlementDoc = (
   docs: TeamSettlementDocument[],
-  team: Team,
+  team: LedgerTeam,
   yearMonth: string
 ): TeamSettlementDocument | null =>
-  docs.find((doc) => doc.yearMonth === yearMonth && teamMatchesSettlementDoc(doc, team)) ?? null;
+  docs.find(doc => doc.yearMonth === yearMonth && doc.teamId === getTeamId(team))
+  ?? docs.find(doc => doc.yearMonth === yearMonth && teamMatchesSettlementDoc(doc, team))
+  ?? null;
 
-const getReserveTarget = (policies: TeamReservePolicy[], team: Team, yearMonth: string): number => {
-  const candidates = getTeamCandidates(team);
+const getReserveTarget = (policies: TeamReservePolicy[], team: LedgerTeam, yearMonth: string): number => {
+  const candidates = team.ledgerKeys;
   const policy = policies.find((item) => item.yearMonth === yearMonth && candidates.includes(item.teamId));
   return Math.max(0, toFiniteNumber(policy?.reserveTarget));
 };
 
 const collectLedgerMonths = (params: {
-  team: Team;
+  team: LedgerTeam;
   selectedYearMonth: string;
+  throughMonth: string;
   savedDocs: TeamSettlementDocument[];
   transactions: OfficeTransaction[];
   reservePolicies: TeamReservePolicy[];
 }): string[] => {
   const months = new Set<string>([params.selectedYearMonth]);
-  const teamCandidates = getTeamCandidates(params.team);
+  const teamCandidates = params.team.ledgerKeys;
 
   params.savedDocs.forEach((doc) => {
-    if (doc.yearMonth <= params.selectedYearMonth && teamMatchesSettlementDoc(doc, params.team)) {
+    if (doc.yearMonth <= params.throughMonth && teamMatchesSettlementDoc(doc, params.team)) {
       months.add(doc.yearMonth);
     }
   });
 
   params.reservePolicies.forEach((policy) => {
-    if (policy.yearMonth <= params.selectedYearMonth && teamCandidates.includes(policy.teamId)) {
+    if (policy.yearMonth <= params.throughMonth && teamCandidates.includes(policy.teamId)) {
       months.add(policy.yearMonth);
     }
   });
@@ -350,7 +325,8 @@ const collectLedgerMonths = (params: {
     if (transaction.category !== 'TEAM_DEBT_COLLECTION' && transaction.category !== 'TEAM_SETTLEMENT_PAYOUT') return;
     if (!transactionMatchesTeam(transaction, params.team)) return;
     const transactionYearMonth = getTransactionYearMonth(transaction);
-    if (transactionYearMonth && transactionYearMonth <= params.selectedYearMonth) {
+    if (!transactionYearMonth) throw new OfficeSettlementError('팀정산 거래의 월을 확인할 수 없습니다.');
+    if (transactionYearMonth <= params.throughMonth) {
       months.add(transactionYearMonth);
     }
   });
@@ -359,19 +335,19 @@ const collectLedgerMonths = (params: {
 };
 
 const buildLedgerState = (params: {
-  team: Team;
+  team: LedgerTeam;
   selectedYearMonth: string;
   currentDoc: TeamSettlementDocument | null;
   savedDocs: TeamSettlementDocument[];
   transactions: OfficeTransaction[];
   reservePolicies: TeamReservePolicy[];
+  months: string[];
+  pendingCollection?: number;
 }): TeamSettlementLedgerState => {
   let debtCarryover = 0;
   let reserveBalance = 0;
   let selectedState: TeamSettlementLedgerState | null = null;
-  const months = collectLedgerMonths(params);
-
-  months.forEach((month) => {
+  params.months.forEach((month) => {
     const isSelectedMonth = month === params.selectedYearMonth;
     const savedDoc = getSavedSettlementDoc(params.savedDocs, params.team, month);
     const doc = isSelectedMonth ? params.currentDoc : savedDoc;
@@ -390,6 +366,9 @@ const buildLedgerState = (params: {
     const reserveDrawdown = Math.min(priorReserveCarryover, negativeNet);
     const reserveAfterDrawdown = Math.max(0, priorReserveCarryover - reserveDrawdown);
     const debtBeforeCollection = priorDebtCarryover + Math.max(0, negativeNet - reserveDrawdown);
+    if (month > params.selectedYearMonth && debtCollected > debtBeforeCollection) {
+      throw new OfficeSettlementError(`${month}에 이미 입금한 미수금과 중복됩니다. 입금 금액을 다시 확인하세요.`);
+    }
     const debtCollectionApplied = Math.min(debtBeforeCollection, Math.max(0, debtCollected));
     const debtAfterCollection = Math.max(0, debtBeforeCollection - debtCollectionApplied);
     const debtApplied = Math.min(positiveNet, debtAfterCollection);
@@ -421,7 +400,8 @@ const buildLedgerState = (params: {
     };
 
     if (isSelectedMonth) selectedState = state;
-    debtCarryover = debtOutstanding;
+    // 과거 월의 입금 등록 전에는 해당 금액을 뺀 잔액으로 후속 월 입금까지 검증한다.
+    debtCarryover = isSelectedMonth ? Math.max(0, debtOutstanding - (params.pendingCollection ?? 0)) : debtOutstanding;
     reserveBalance = closingReserveBalance;
   });
 
@@ -447,28 +427,42 @@ const buildLedgerState = (params: {
 };
 
 const buildTeamSettlementRows = (
-  teams: Team[],
+  teams: LedgerTeam[],
   docs: Array<TeamSettlementDocument | null>,
   transactions: OfficeTransaction[],
   yearMonth: string,
   savedDocs: TeamSettlementDocument[],
   reservePolicies: TeamReservePolicy[],
-  errors: Record<string, string>
+  stored: Map<string, string | undefined>,
+  throughMonth: string,
+  pendingCollection?: number
 ): TeamSettlementRow[] =>
   teams.map((team, index) => {
     const teamId = getTeamId(team);
     const teamName = toText(team.name) || teamId || '팀 미지정';
     const doc = docs[index];
     const { salesTotal, purchasesTotal, deductionsTotal, additionsTotal, net, officeFee } = calculateSettlementParts(doc);
+    const months = collectLedgerMonths({ team, selectedYearMonth: yearMonth, throughMonth, savedDocs, transactions, reservePolicies });
     const ledger = buildLedgerState({
       team,
       selectedYearMonth: yearMonth,
       currentDoc: doc,
       savedDocs,
       transactions,
-      reservePolicies
+      reservePolicies,
+      months,
+      pendingCollection
     });
 
+    const configIds = new Set(months.flatMap(month => [
+      `${TEAM_SETTLEMENT_CONFIG_PREFIX}${month}__${teamId}`,
+      buildReservePolicyId({ yearMonth: month, teamId })
+    ]));
+    const candidates = team.ledgerKeys;
+    reservePolicies.filter(item => candidates.includes(item.teamId)).forEach(item => configIds.add(item.id));
+    savedDocs.filter(item => teamMatchesSettlementDoc(item, team)).forEach(item =>
+      configIds.add(`${TEAM_SETTLEMENT_CONFIG_PREFIX}${item.yearMonth}__${item.teamId}`)
+    );
     return {
       teamId,
       teamName,
@@ -493,14 +487,23 @@ const buildTeamSettlementRows = (
       debtDue: ledger.debtDue,
       payoutRecorded: ledger.payoutRecorded,
       debtCollected: ledger.debtCollected,
+      totalDebtCollected: sumTransactions(transactions, row =>
+        row.category === 'TEAM_DEBT_COLLECTION' && transactionMatchesTeam(row, team)
+      ),
       payoutOutstanding: ledger.payoutOutstanding,
       debtOutstanding: ledger.debtOutstanding,
-      loadError: errors[teamId]
+      configChecks: Array.from(configIds, id => ({ id, data: stored.get(id) }))
     };
   });
 
 const getStatusBadge = (row: TeamSettlementRow) => {
-  if (row.loadError) return { label: '오류', className: 'border-red-200 bg-red-50 text-red-700' };
+  const excess = row.payoutRecorded - row.payoutDue;
+  const overpaid = row.debtCollected - row.debtDue;
+  if (excess > 0 || overpaid > 0) return {
+    label: [excess > 0 && `지급 초과 ${formatCurrency(excess)}원`, overpaid > 0 && `입금 초과 ${formatCurrency(overpaid)}원`]
+      .filter(Boolean).join(' / '),
+    className: 'border-rose-200 bg-rose-50 text-rose-700'
+  };
   if (row.debtOutstanding > 0) return { label: '마이너스 이월', className: 'border-rose-200 bg-rose-50 text-rose-700' };
   if (row.reserveOutstanding > 0) return { label: '유보금 미충당', className: 'border-sky-200 bg-sky-50 text-sky-700' };
   if (row.reserveDrawdown > 0) return { label: '유보금 차감', className: 'border-violet-200 bg-violet-50 text-violet-700' };
@@ -509,111 +512,135 @@ const getStatusBadge = (row: TeamSettlementRow) => {
   return { label: '처리완료', className: 'border-emerald-200 bg-emerald-50 text-emerald-700' };
 };
 
+const loadSettlementRows = async (yearMonth: string, onlyTeamId?: string, pendingCollection?: number) => {
+  const [teamRows, companyRows, transactions, initialConfigs] = await Promise.all([
+    teamService.getTeams(),
+    companyService.getCompanies(),
+    officeService.getAllTransactions(),
+    pendingCollection ? null : officeService.getTeamSettlementConfigs(yearMonth)
+  ]);
+  const selected = resolveLedgerTeams(teamRows, buildCheongyeonEngTeams(teamRows, companyRows))
+    .filter(team => !onlyTeamId || getTeamId(team) === onlyTeamId);
+  const laterReceipts = pendingCollection && selected.length === 1
+    ? transactions.filter(row => row.category === 'TEAM_DEBT_COLLECTION' && transactionMatchesTeam(row, selected[0]))
+      .map(getTransactionYearMonth).filter(month => month > yearMonth).sort(compareYearMonth)
+    : [];
+  const throughMonth = laterReceipts[laterReceipts.length - 1] ?? yearMonth;
+  const configRows = initialConfigs ?? await officeService.getTeamSettlementConfigs(throughMonth);
+  const savedDocs = parseSavedSettlementDocs(configRows);
+  const policies = parseReservePolicies(configRows);
+  const usedKeys = new Set([
+    ...savedDocs.map(doc => toText(doc.teamId)),
+    ...policies.map(policy => policy.teamId),
+    ...transactions.filter(row => row.category === 'TEAM_DEBT_COLLECTION' || row.category === 'TEAM_SETTLEMENT_PAYOUT')
+      .map(row => toText(row.relatedTeamId))
+  ]);
+  const withheld: string[] = [];
+  const teams = selected.filter(team => {
+    if (team.ledgerKeys.includes(getTeamId(team)) && !team.ambiguousKeys.some(key => usedKeys.has(key))) return true;
+    withheld.push(`${team.name || '팀 미지정'} (${getTeamId(team)})`);
+    return false;
+  });
+  const warning = withheld.length
+    ? `팀명이나 이전 ID가 중복되어 ${withheld.join(', ')}의 거래를 보류하고 합계에서 제외했습니다. 정산·유보금·입출금 기록의 팀 ID를 확인해 주세요.`
+    : undefined;
+  if (warning && onlyTeamId) throw new OfficeSettlementError(warning);
+
+  const loadMonth = async (team: Team, month: string) => {
+    const teamId = getTeamId(team);
+    try {
+      const doc = await teamSettlementService.getTeamSettlement({
+        yearMonth: month, teamId, selectedTeam: team, refreshDraft: true
+      });
+      if (!teamId || doc.teamId !== teamId || doc.yearMonth !== month) throw new Error('settlement-scope-mismatch');
+      return doc;
+    } catch {
+      throw new OfficeSettlementError(`${month} ${team.name || teamId} 정산을 확인하지 못했습니다. 새로고침해 주세요.`);
+    }
+  };
+  const docs = await Promise.all(teams.map(team => loadMonth(team, yearMonth)));
+  const months = new Set(getPriorMonthsInSelectedYear(yearMonth));
+  laterReceipts.forEach(month => {
+    getPriorMonthsInSelectedYear(month).forEach(previous => months.add(previous));
+    months.add(month);
+  });
+  months.delete(yearMonth);
+  // 확정본과 구형 팀 키의 자료는 유지한다. 미확정 월은 해당 월을 열 때와 같은 자동집계를 쓴다.
+  const history = await Promise.all(Array.from(months).flatMap(month =>
+    teams.filter(team => {
+      const stored = getSavedSettlementDoc(savedDocs, team, month);
+      return !stored || (!stored.confirmedAt && stored.teamId === getTeamId(team));
+    }).map(team => loadMonth(team, month))
+  ));
+  const stored = new Map(configRows.map(item => [item.id, item.data]));
+  const rows = buildTeamSettlementRows(teams, docs, transactions, yearMonth, mergeSettlementDocs([...savedDocs, ...history]),
+    policies, stored, throughMonth, pendingCollection);
+  return { rows, warning };
+};
+
+type SettlementView = { yearMonth: string; request: number; rows: TeamSettlementRow[]; warning?: string; error?: string };
+
 const OfficeTeamSettlementManagementPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [yearMonth, setYearMonth] = useState(() => getYearMonthFromSearchParams(searchParams) ?? getCurrentYearMonth());
-  const [teams, setTeams] = useState<Team[]>([]);
-  const [teamSettlementDocs, setTeamSettlementDocs] = useState<Array<TeamSettlementDocument | null>>([]);
-  const [savedSettlementDocs, setSavedSettlementDocs] = useState<TeamSettlementDocument[]>([]);
-  const [reservePolicies, setReservePolicies] = useState<TeamReservePolicy[]>([]);
-  const [settlementErrors, setSettlementErrors] = useState<Record<string, string>>({});
-  const [transactions, setTransactions] = useState<OfficeTransaction[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const nextYearMonth = getYearMonthFromSearchParams(searchParams) ?? getCurrentYearMonth();
-    setYearMonth((prev) => (prev === nextYearMonth ? prev : nextYearMonth));
-  }, [searchParams]);
-
-  useEffect(() => {
-    setSearchParams(prev => {
-      const next = new URLSearchParams(prev);
-      const shouldKeepYearMonth =
-        yearMonth !== getCurrentYearMonth() || prev.has('yearMonth') || prev.has('month');
-
-      if (shouldKeepYearMonth) {
-        next.set('yearMonth', yearMonth);
-      } else {
-        next.delete('yearMonth');
-      }
-      next.delete('month');
-
-      return next.toString() === prev.toString() ? prev : next;
-    }, { replace: true });
-  }, [setSearchParams, yearMonth]);
+  const yearMonth = getYearMonthFromSearchParams(searchParams) ?? getCurrentYearMonth();
+  const setYearMonth = (value: string) => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('month');
+    next.set('yearMonth', value);
+    setSearchParams(next, { replace: true });
+  };
+  const currentMonth = useRef(yearMonth);
+  currentMonth.current = yearMonth;
+  const generation = useRef(0);
+  const pendingAction = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState<SettlementView | null>(null);
+  const view = loaded?.yearMonth === yearMonth ? loaded : null;
+  const loading = !view || busy;
+  const teamRows = useMemo(() => view?.rows ?? [], [view]);
 
   const loadData = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
+    const request = ++generation.current;
+    setLoaded(null);
     try {
-      const [teamRows, companyRows, transactionRows, configRowsResult] = await Promise.all([
-        teamService.getTeams(),
-        companyService.getCompanies(),
-        officeService.getAllTransactions(),
-        listSystemConfigs()
-      ]);
-      const configRows = extractSystemConfigRows(configRowsResult);
-      const persistedSettlementDocs = parseSavedSettlementDocs(configRows);
-      const persistedReservePolicies = parseReservePolicies(configRows);
-
-      const sortedTeams = buildCheongyeonEngTeams(teamRows, companyRows);
-      const settlementResults = await Promise.allSettled(
-        sortedTeams.map((team) => {
-          const teamId = getTeamId(team);
-          if (!teamId) return Promise.resolve(null);
-          return teamSettlementService.getTeamSettlement({ yearMonth, teamId });
-        })
-      );
-
-      const nextErrors: Record<string, string> = {};
-      const docs = settlementResults.map((result, index) => {
-        if (result.status === 'fulfilled') return result.value;
-        const teamId = getTeamId(sortedTeams[index]);
-        nextErrors[teamId] = '팀정산 데이터를 불러오지 못했습니다.';
-        console.error('[OfficeTeamSettlementManagementPage] settlement load failed:', result.reason);
-        return null;
-      });
-
-      const priorMonths = getPriorMonthsInSelectedYear(yearMonth);
-      const historicalRequests = priorMonths.flatMap((month) =>
-        sortedTeams.flatMap((team) => {
-          const teamId = getTeamId(team);
-          if (!teamId || getSavedSettlementDoc(persistedSettlementDocs, team, month)) return [];
-          return [
-            teamSettlementService.getTeamSettlement({ yearMonth: month, teamId })
-          ];
-        })
-      );
-      const historicalResults = await Promise.allSettled(historicalRequests);
-      const historicalDocs = historicalResults.flatMap((result) => {
-        if (result.status === 'fulfilled') return [result.value];
-        console.error('[OfficeTeamSettlementManagementPage] historical settlement load failed:', result.reason);
-        return [];
-      });
-
-      setTeams(sortedTeams);
-      setTeamSettlementDocs(docs);
-      setSavedSettlementDocs(mergeSettlementDocs([...persistedSettlementDocs, ...historicalDocs]));
-      setReservePolicies(persistedReservePolicies);
-      setSettlementErrors(nextErrors);
-      setTransactions([...transactionRows].sort((left, right) => String(right.date).localeCompare(String(left.date), 'ko-KR')));
+      const result = await loadSettlementRows(yearMonth);
+      if (request === generation.current) setLoaded({ yearMonth, request, ...result });
     } catch (error) {
+      if (request !== generation.current) return;
       console.error('[OfficeTeamSettlementManagementPage] load failed:', error);
-      setLoadError('팀정산 관리 데이터를 불러오지 못했습니다.');
-    } finally {
-      setLoading(false);
+      setLoaded({
+        yearMonth, request, rows: [],
+        error: error instanceof OfficeSettlementError ? error.message : '팀정산과 유보금을 확인하지 못했습니다. 새로고침해 주세요.'
+      });
     }
   }, [yearMonth]);
 
   useEffect(() => {
     void loadData();
+    return () => { generation.current++; };
   }, [loadData]);
 
-  const teamRows = useMemo(
-    () => buildTeamSettlementRows(teams, teamSettlementDocs, transactions, yearMonth, savedSettlementDocs, reservePolicies, settlementErrors),
-    [reservePolicies, savedSettlementDocs, settlementErrors, teamSettlementDocs, teams, transactions, yearMonth]
-  );
+  const isCurrent = () => currentMonth.current === yearMonth && view?.request === generation.current && !view.error;
+  const runAction = async (action: () => Promise<string | null>) => {
+    if (!isCurrent() || pendingAction.current) return;
+    pendingAction.current = true;
+    setBusy(true);
+    try {
+      const message = await action();
+      if (!message || !isCurrent()) return;
+      toast.success(message);
+      await loadData();
+    } catch (error) {
+      if (!isCurrent() || error instanceof TeamSettlementReviewCancelledError) return;
+      console.error('[OfficeTeamSettlementManagementPage] action failed:', error);
+      toast.error(error instanceof OfficeSettlementError || error instanceof TeamSettlementConflictError
+        ? error.message : '등록 결과를 확인하지 못했습니다. 최신 정산과 거래 내역을 다시 확인해 주세요.');
+      await loadData();
+    } finally {
+      pendingAction.current = false;
+      setBusy(false);
+    }
+  };
 
   const summary = useMemo(
     () => ({
@@ -633,132 +660,132 @@ const OfficeTeamSettlementManagementPage: React.FC = () => {
     [teamRows]
   );
 
-  const handleConfirmSettlement = useCallback(
-    async (row: TeamSettlementRow) => {
-      if (!row.doc || !row.teamId) return;
-      const result = await Swal.fire({
-        title: '팀정산 확정',
-        text: `${row.teamName} ${yearMonth} 정산을 확정하고 사무실비를 반영합니다.`,
-        icon: 'warning',
-        showCancelButton: true,
-        confirmButtonText: '확정',
-        cancelButtonText: '취소'
-      });
-      if (!result.isConfirmed) return;
+  const handleConfirmSettlement = async (row: TeamSettlementRow) => {
+    if (!row.doc || !row.teamId) return null;
+    const result = await Swal.fire({
+      title: '팀정산 확정',
+      text: `${row.teamName} ${yearMonth} 정산을 확정하고 사무실비를 반영합니다.`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: '확정',
+      cancelButtonText: '취소'
+    });
+    if (!result.isConfirmed || !isCurrent()) return null;
 
-      await teamSettlementService.confirmTeamSettlement({ yearMonth, teamId: row.teamId });
-      await officeService.syncTeamFeeFromSettlement(row.doc);
-      toast.success('팀정산을 확정했습니다.');
-      await loadData();
-    },
-    [loadData, yearMonth]
-  );
+    await teamSettlementService.saveAndConfirmTeamSettlement(
+      row.doc, changes => reviewTeamSettlementChanges(changes, isCurrent)
+    );
+    return '팀정산을 확정했습니다.';
+  };
 
-  const handleReservePolicy = useCallback(
-    async (row: TeamSettlementRow) => {
-      if (!row.teamId) return;
+  const handleReservePolicy = async (row: TeamSettlementRow) => {
+    if (!row.teamId) return null;
 
-      const result = await Swal.fire({
-        title: '유보금 설정',
-        html: `
-          <div class="space-y-3 text-left">
-            <div class="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700">
-              ${escapeHtml(row.teamName)} / ${escapeHtml(yearMonth)}
-            </div>
-            <label class="block text-sm font-semibold text-slate-700">목표 유보금</label>
-            <input id="office-team-reserve-target" type="text" inputmode="numeric" value="${formatCurrency(row.reserveTarget)}" class="w-full rounded border border-slate-300 px-3 py-2 text-right text-sm" />
-            <div class="text-xs font-semibold text-slate-500">
-              현재 유보 ${formatCurrency(row.priorReserveCarryover)}원을 기준으로 부족분만 지급 전에 충당합니다. 마이너스가 발생하면 유보 잔액에서 먼저 차감됩니다.
-            </div>
+    const result = await Swal.fire({
+      title: '유보금 설정',
+      html: `
+        <div class="space-y-3 text-left">
+          <div class="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700">
+            ${escapeHtml(row.teamName)} / ${escapeHtml(yearMonth)}
           </div>
-        `,
-        showCancelButton: true,
-        confirmButtonText: '저장',
-        cancelButtonText: '취소',
-        preConfirm: () => {
-          const reserveTarget = toFiniteNumber((document.getElementById('office-team-reserve-target') as HTMLInputElement | null)?.value);
-          if (reserveTarget < 0) {
-            Swal.showValidationMessage('유보금은 0원 이상으로 입력하세요.');
-            return false;
-          }
-          return { reserveTarget };
-        }
-      });
-
-      if (!result.isConfirmed || !result.value) return;
-
-      await saveReservePolicy({
-        yearMonth,
-        teamId: row.teamId,
-        reserveTarget: result.value.reserveTarget,
-        updatedAt: new Date().toISOString()
-      });
-      toast.success('유보금 설정을 저장했습니다.');
-      await loadData();
-    },
-    [loadData, yearMonth]
-  );
-
-  const recordTeamTransaction = useCallback(
-    async (row: TeamSettlementRow, mode: 'payout' | 'collection') => {
-      const isPayout = mode === 'payout';
-      const outstanding = isPayout ? row.payoutOutstanding : row.debtOutstanding;
-      if (outstanding <= 0) return;
-
-      const defaultDate = getDefaultTransactionDate(yearMonth);
-      const title = isPayout ? '팀 정산 지급 등록' : '팀 미수 입금 등록';
-      const result = await Swal.fire({
-        title,
-        html: `
-          <div class="space-y-3 text-left">
-            <div class="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700">
-              ${escapeHtml(row.teamName)} / ${isPayout ? '지급 가능 잔액' : '마이너스 이월'} ${formatCurrency(outstanding)}원
-            </div>
-            <label class="block text-sm font-semibold text-slate-700">${isPayout ? '지급일' : '입금일'}</label>
-            <input id="office-team-date" type="date" value="${defaultDate}" class="w-full rounded border border-slate-300 px-3 py-2 text-sm" />
-            <label class="block text-sm font-semibold text-slate-700">금액</label>
-            <input id="office-team-amount" type="text" inputmode="numeric" value="${formatCurrency(outstanding)}" class="w-full rounded border border-slate-300 px-3 py-2 text-right text-sm" />
-            <label class="block text-sm font-semibold text-slate-700">메모</label>
-            <input id="office-team-desc" type="text" class="w-full rounded border border-slate-300 px-3 py-2 text-sm" value="${escapeHtml(row.teamName)} ${isPayout ? '팀정산 지급' : '미수 입금'}" />
+          <label class="block text-sm font-semibold text-slate-700">목표 유보금</label>
+          <input id="office-team-reserve-target" type="text" inputmode="numeric" value="${formatCurrency(row.reserveTarget)}" class="w-full rounded border border-slate-300 px-3 py-2 text-right text-sm" />
+          <div class="text-xs font-semibold text-slate-500">
+            현재 유보 ${formatCurrency(row.priorReserveCarryover)}원을 기준으로 부족분만 지급 전에 충당합니다. 마이너스가 발생하면 유보 잔액에서 먼저 차감됩니다.
           </div>
-        `,
-        showCancelButton: true,
-        confirmButtonText: '등록',
-        cancelButtonText: '취소',
-        preConfirm: () => {
-          const date = (document.getElementById('office-team-date') as HTMLInputElement | null)?.value || defaultDate;
-          const amount = toFiniteNumber((document.getElementById('office-team-amount') as HTMLInputElement | null)?.value);
-          const description = toText((document.getElementById('office-team-desc') as HTMLInputElement | null)?.value);
-          if (!date || amount <= 0) {
-            Swal.showValidationMessage('날짜와 금액을 확인하세요.');
-            return false;
-          }
-          return { date, amount: Math.min(amount, outstanding), description };
+        </div>
+      `,
+      showCancelButton: true,
+      confirmButtonText: '저장',
+      cancelButtonText: '취소',
+      preConfirm: () => {
+        const reserveTarget = parseSettlementInput((document.getElementById('office-team-reserve-target') as HTMLInputElement | null)?.value);
+        if (reserveTarget === null) {
+          Swal.showValidationMessage('유보금은 0원 이상으로 입력하세요.');
+          return false;
         }
-      });
+        return { reserveTarget };
+      }
+    });
 
-      if (!result.isConfirmed || !result.value) return;
+    if (!result.isConfirmed || !result.value || !isCurrent()) return null;
 
-      const now = new Date().toISOString();
-      await officeService.setTransaction({
-        id: buildTransactionId(isPayout ? 'team_payout' : 'team_debt_collection', [row.teamId, yearMonth]),
-        date: result.value.date,
-        type: isPayout ? 'expense' : 'income',
-        category: isPayout ? 'TEAM_SETTLEMENT_PAYOUT' : 'TEAM_DEBT_COLLECTION',
-        amount: result.value.amount,
-        description: result.value.description || `${row.teamName} ${isPayout ? '팀정산 지급' : '미수 입금'}`,
-        relatedTeamId: row.teamId,
-        relatedYearMonth: yearMonth,
-        source: 'team_settlement',
-        createdAt: now,
-        updatedAt: now
-      });
+    const id = buildReservePolicyId({ yearMonth, teamId: row.teamId });
+    await officeService.saveTeamReservePolicy({
+      yearMonth,
+      teamId: row.teamId,
+      reserveTarget: result.value.reserveTarget,
+      expected: row.configChecks.find(check => check.id === id)?.data
+    });
+    return '유보금 설정을 저장했습니다.';
+  };
 
-      toast.success(isPayout ? '팀 정산 지급을 등록했습니다.' : '팀 미수 입금을 등록했습니다.');
-      await loadData();
-    },
-    [loadData, yearMonth]
-  );
+  const recordTeamTransaction = async (row: TeamSettlementRow, mode: 'payout' | 'collection') => {
+    const isPayout = mode === 'payout';
+    const outstanding = isPayout ? row.payoutOutstanding : row.debtOutstanding;
+    if (outstanding <= 0) return null;
+
+    const defaultDate = getDefaultTransactionDate(yearMonth);
+    const title = isPayout ? '팀 정산 지급 등록' : '팀 미수 입금 등록';
+    const result = await Swal.fire({
+      title,
+      html: `
+        <div class="space-y-3 text-left">
+          <div class="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700">
+            ${escapeHtml(row.teamName)} / ${isPayout ? '지급 가능 잔액' : '마이너스 이월'} ${formatCurrency(outstanding)}원
+          </div>
+          <label class="block text-sm font-semibold text-slate-700">${isPayout ? '지급일' : '입금일'}</label>
+          <input id="office-team-date" type="date" value="${defaultDate}" class="w-full rounded border border-slate-300 px-3 py-2 text-sm" />
+          <label class="block text-sm font-semibold text-slate-700">금액</label>
+          <input id="office-team-amount" type="text" inputmode="numeric" value="${formatCurrency(outstanding)}" class="w-full rounded border border-slate-300 px-3 py-2 text-right text-sm" />
+          <label class="block text-sm font-semibold text-slate-700">메모</label>
+          <input id="office-team-desc" type="text" class="w-full rounded border border-slate-300 px-3 py-2 text-sm" value="${escapeHtml(row.teamName)} ${isPayout ? '팀정산 지급' : '미수 입금'}" />
+        </div>
+      `,
+      showCancelButton: true,
+      confirmButtonText: '등록',
+      cancelButtonText: '취소',
+      preConfirm: () => {
+        const date = (document.getElementById('office-team-date') as HTMLInputElement | null)?.value;
+        const amount = parseSettlementInput((document.getElementById('office-team-amount') as HTMLInputElement | null)?.value);
+        const description = toText((document.getElementById('office-team-desc') as HTMLInputElement | null)?.value);
+        if (!date || amount === null || amount <= 0) {
+          Swal.showValidationMessage('날짜와 금액을 확인하세요.');
+          return false;
+        }
+        if (amount > outstanding) {
+          Swal.showValidationMessage('남은 금액을 초과할 수 없습니다.');
+          return false;
+        }
+        return { date, amount, description };
+      }
+    });
+
+    if (!result.isConfirmed || !result.value || !isCurrent()) return null;
+
+    const { rows: [fresh] } = await loadSettlementRows(yearMonth, row.teamId, isPayout ? undefined : result.value.amount);
+    if (!isCurrent()) return null;
+    if (!fresh || !row.doc || !fresh.doc || fresh.teamName !== row.teamName
+      || fresh.net !== row.net || fresh.reserveTarget !== row.reserveTarget
+      || fresh.priorDebtCarryover !== row.priorDebtCarryover || fresh.priorReserveCarryover !== row.priorReserveCarryover
+      || fresh.payoutRecorded !== row.payoutRecorded || fresh.debtCollected !== row.debtCollected
+      || (!isPayout && fresh.totalDebtCollected !== row.totalDebtCollected)
+      || fresh.payoutOutstanding !== row.payoutOutstanding || fresh.debtOutstanding !== row.debtOutstanding
+      || fresh.doc.revision !== row.doc.revision || fresh.confirmedAt !== row.confirmedAt
+      || getTeamSettlementAmountChanges(row.doc, fresh.doc).length > 0) {
+      throw new OfficeSettlementError('정산이나 거래 잔액이 변경됐습니다. 다시 확인해 주세요.');
+    }
+    await officeService.recordTeamTransaction({
+      mode, yearMonth, teamId: fresh.teamId,
+      recorded: isPayout ? fresh.payoutRecorded : fresh.totalDebtCollected,
+      outstanding: isPayout ? fresh.payoutOutstanding : fresh.debtOutstanding,
+      configChecks: fresh.configChecks,
+      date: result.value.date,
+      amount: result.value.amount,
+      description: result.value.description || `${fresh.teamName} ${isPayout ? '팀정산 지급' : '미수 입금'}`
+    });
+    return isPayout ? '팀 정산 지급을 등록했습니다.' : '팀 미수 입금을 등록했습니다.';
+  };
 
   const summaryCards = [
     { label: '사무실비 공제', value: summary.officeFee, className: 'text-emerald-700', icon: Users },
@@ -810,171 +837,178 @@ const OfficeTeamSettlementManagementPage: React.FC = () => {
           </div>
         </header>
 
-        {loadError ? (
-          <div className="border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-700">{loadError}</div>
-        ) : null}
+        {!view ? (
+          <div role="status">팀정산과 이월 내역을 확인하고 있습니다.</div>
+        ) : view.error ? (
+          <div role="alert" className="border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-700">{view.error}</div>
+        ) : view.warning && !teamRows.length ? (
+          <div role="alert" className="border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-900">{view.warning}</div>
+        ) : (
+          <>
+            {view.warning && <div role="alert" className="border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-900">{view.warning}</div>}
+            <section className="grid gap-3 md:grid-cols-2 xl:grid-cols-6">
+              {summaryCards.map((card) => {
+                const Icon = card.icon;
+                return (
+                  <div key={card.label} className="border border-slate-200 bg-white p-4 shadow-sm">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="text-xs font-black uppercase tracking-wide text-slate-500">{card.label}</div>
+                      <Icon size={18} className="text-slate-400" />
+                    </div>
+                    <div className={`mt-2 text-2xl font-black tabular-nums ${card.className}`}>{formatCurrency(card.value)}</div>
+                    <div className="mt-1 text-xs font-semibold text-slate-400">원</div>
+                  </div>
+                );
+              })}
+            </section>
 
-        <section className="grid gap-3 md:grid-cols-2 xl:grid-cols-6">
-          {summaryCards.map((card) => {
-            const Icon = card.icon;
-            return (
-              <div key={card.label} className="border border-slate-200 bg-white p-4 shadow-sm">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="text-xs font-black uppercase tracking-wide text-slate-500">{card.label}</div>
-                  <Icon size={18} className="text-slate-400" />
+            <section className="border border-slate-200 bg-white shadow-sm">
+              <div className="flex flex-col gap-2 border-b border-slate-200 px-4 py-3 md:flex-row md:items-center md:justify-between">
+                <h2 className="flex items-center gap-2 text-base font-black text-slate-950">
+                  <Users size={18} className="text-slate-600" />
+                  팀정산 관리
+                </h2>
+                <div className="text-xs font-bold text-slate-500">
+                  확정 {summary.confirmedCount.toLocaleString('ko-KR')}팀 / 전체 {teamRows.length.toLocaleString('ko-KR')}팀
                 </div>
-                <div className={`mt-2 text-2xl font-black tabular-nums ${card.className}`}>{formatCurrency(card.value)}</div>
-                <div className="mt-1 text-xs font-semibold text-slate-400">원</div>
               </div>
-            );
-          })}
-        </section>
-
-        <section className="border border-slate-200 bg-white shadow-sm">
-          <div className="flex flex-col gap-2 border-b border-slate-200 px-4 py-3 md:flex-row md:items-center md:justify-between">
-            <h2 className="flex items-center gap-2 text-base font-black text-slate-950">
-              <Users size={18} className="text-slate-600" />
-              팀정산 관리
-            </h2>
-            <div className="text-xs font-bold text-slate-500">
-              확정 {summary.confirmedCount.toLocaleString('ko-KR')}팀 / 전체 {teamRows.length.toLocaleString('ko-KR')}팀
-            </div>
-          </div>
-          <div className="overflow-auto">
-            <table className="w-full min-w-[1700px] border-collapse text-sm">
-              <thead>
-                <tr className="bg-slate-50 text-xs text-slate-600">
-                  <th className="border-b border-slate-200 px-3 py-2 text-left">팀</th>
-                  <th className="border-b border-slate-200 px-3 py-2 text-right">사무실비</th>
-                  <th className="border-b border-slate-200 px-3 py-2 text-right">팀정산 순액</th>
-                  <th className="border-b border-slate-200 px-3 py-2 text-right">유보 목표</th>
-                  <th className="border-b border-slate-200 px-3 py-2 text-right">유보 차감</th>
-                  <th className="border-b border-slate-200 px-3 py-2 text-right">마이너스 충당</th>
-                  <th className="border-b border-slate-200 px-3 py-2 text-right">유보 충당</th>
-                  <th className="border-b border-slate-200 px-3 py-2 text-right">현재 유보</th>
-                  <th className="border-b border-slate-200 px-3 py-2 text-right">지급가능</th>
-                  <th className="border-b border-slate-200 px-3 py-2 text-right">지급완료</th>
-                  <th className="border-b border-slate-200 px-3 py-2 text-right">남은 지급</th>
-                  <th className="border-b border-slate-200 px-3 py-2 text-right">누적 마이너스</th>
-                  <th className="border-b border-slate-200 px-3 py-2 text-center">상태</th>
-                  <th className="border-b border-slate-200 px-3 py-2 text-center">확정</th>
-                  <th className="border-b border-slate-200 px-3 py-2 text-right">관리</th>
-                </tr>
-              </thead>
-              <tbody>
-                {teamRows.length > 0 ? (
-                  teamRows.map((row) => {
-                    const badge = getStatusBadge(row);
-                    return (
-                      <tr key={row.teamId || row.teamName} className="hover:bg-slate-50">
-                        <td className="border-b border-slate-100 px-3 py-2">
-                          <div className="font-black text-slate-900">{row.teamName}</div>
-                          <div className="mt-1 text-[11px] font-semibold text-slate-400">
-                            전월 누적 마이너스 {formatCurrency(row.priorDebtCarryover)} / 전월 유보 {formatCurrency(row.priorReserveCarryover)}
-                          </div>
-                        </td>
-                        <td className="border-b border-slate-100 px-3 py-2 text-right font-bold text-emerald-700 tabular-nums">
-                          {formatCurrency(row.officeFee)}
-                        </td>
-                        <td className={`border-b border-slate-100 px-3 py-2 text-right font-black tabular-nums ${row.net >= 0 ? 'text-amber-700' : 'text-rose-700'}`}>
-                          {formatSignedCurrency(row.net)}
-                        </td>
-                        <td className="border-b border-slate-100 px-3 py-2 text-right">
-                          <button
-                            type="button"
-                            onClick={() => void handleReservePolicy(row)}
-                            disabled={!row.teamId || loading}
-                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2 text-xs font-black text-sky-700 hover:bg-sky-100 disabled:opacity-40"
-                          >
-                            <Settings size={13} />
-                            {formatCurrency(row.reserveTarget)}
-                          </button>
-                          <div className="mt-1 text-[11px] font-semibold text-slate-400">
-                            부족 {formatCurrency(row.reserveOutstanding)}
-                          </div>
-                        </td>
-                        <td className="border-b border-slate-100 px-3 py-2 text-right font-bold text-violet-700 tabular-nums">
-                          {formatCurrency(row.reserveDrawdown)}
-                        </td>
-                        <td className="border-b border-slate-100 px-3 py-2 text-right tabular-nums">
-                          <div className="font-bold text-rose-700">{formatCurrency(row.debtApplied)}</div>
-                          <div className="mt-1 text-[11px] font-semibold text-slate-400">입금 {formatCurrency(row.debtCollected)}</div>
-                        </td>
-                        <td className="border-b border-slate-100 px-3 py-2 text-right font-bold text-sky-700 tabular-nums">
-                          {formatCurrency(row.reserveApplied)}
-                        </td>
-                        <td className="border-b border-slate-100 px-3 py-2 text-right font-bold text-sky-700 tabular-nums">
-                          {formatCurrency(row.reserveBalance)}
-                        </td>
-                        <td className="border-b border-slate-100 px-3 py-2 text-right font-black text-amber-700 tabular-nums">
-                          {formatCurrency(row.payoutDue)}
-                        </td>
-                        <td className="border-b border-slate-100 px-3 py-2 text-right tabular-nums">{formatCurrency(row.payoutRecorded)}</td>
-                        <td className="border-b border-slate-100 px-3 py-2 text-right font-bold text-amber-700 tabular-nums">
-                          {formatCurrency(row.payoutOutstanding)}
-                        </td>
-                        <td className="border-b border-slate-100 px-3 py-2 text-right font-bold text-rose-700 tabular-nums">
-                          {formatCurrency(row.debtOutstanding)}
-                        </td>
-                        <td className="border-b border-slate-100 px-3 py-2 text-center">
-                          <span className={`inline-flex rounded-full border px-2 py-1 text-xs font-black ${badge.className}`}>
-                            {badge.label}
-                          </span>
-                        </td>
-                        <td className="border-b border-slate-100 px-3 py-2 text-center">
-                          {row.confirmedAt ? (
-                            <span className="inline-flex items-center gap-1 text-xs font-black text-emerald-700">
-                              <CheckCircle2 size={14} />
-                              확정
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => void handleConfirmSettlement(row)}
-                              disabled={!row.doc || loading}
-                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-                            >
-                              <CheckCircle2 size={14} />
-                              확정
-                            </button>
-                          )}
-                        </td>
-                        <td className="border-b border-slate-100 px-3 py-2">
-                          <div className="flex justify-end gap-1">
-                            <button
-                              type="button"
-                              onClick={() => void recordTeamTransaction(row, 'payout')}
-                              disabled={row.payoutOutstanding <= 0 || loading}
-                              className="inline-flex h-8 items-center gap-1 rounded-lg bg-amber-600 px-2 text-xs font-bold text-white hover:bg-amber-700 disabled:bg-slate-200 disabled:text-slate-400"
-                            >
-                              <Banknote size={14} />
-                              지급
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void recordTeamTransaction(row, 'collection')}
-                              disabled={row.debtOutstanding <= 0 || loading}
-                              className="inline-flex h-8 items-center gap-1 rounded-lg bg-rose-600 px-2 text-xs font-bold text-white hover:bg-rose-700 disabled:bg-slate-200 disabled:text-slate-400"
-                            >
-                              <WalletCards size={14} />
-                              입금
-                            </button>
-                          </div>
+              <div className="overflow-auto">
+                <table className="w-full min-w-[1700px] border-collapse text-sm">
+                  <thead>
+                    <tr className="bg-slate-50 text-xs text-slate-600">
+                      <th className="border-b border-slate-200 px-3 py-2 text-left">팀</th>
+                      <th className="border-b border-slate-200 px-3 py-2 text-right">사무실비</th>
+                      <th className="border-b border-slate-200 px-3 py-2 text-right">팀정산 순액</th>
+                      <th className="border-b border-slate-200 px-3 py-2 text-right">유보 목표</th>
+                      <th className="border-b border-slate-200 px-3 py-2 text-right">유보 차감</th>
+                      <th className="border-b border-slate-200 px-3 py-2 text-right">마이너스 충당</th>
+                      <th className="border-b border-slate-200 px-3 py-2 text-right">유보 충당</th>
+                      <th className="border-b border-slate-200 px-3 py-2 text-right">현재 유보</th>
+                      <th className="border-b border-slate-200 px-3 py-2 text-right">지급가능</th>
+                      <th className="border-b border-slate-200 px-3 py-2 text-right">지급완료</th>
+                      <th className="border-b border-slate-200 px-3 py-2 text-right">남은 지급</th>
+                      <th className="border-b border-slate-200 px-3 py-2 text-right">누적 마이너스</th>
+                      <th className="border-b border-slate-200 px-3 py-2 text-center">상태</th>
+                      <th className="border-b border-slate-200 px-3 py-2 text-center">확정</th>
+                      <th className="border-b border-slate-200 px-3 py-2 text-right">관리</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {teamRows.length > 0 ? (
+                      teamRows.map((row) => {
+                        const badge = getStatusBadge(row);
+                        return (
+                          <tr key={row.teamId || row.teamName} className="hover:bg-slate-50">
+                            <td className="border-b border-slate-100 px-3 py-2">
+                              <div className="font-black text-slate-900">{row.teamName}</div>
+                              <div className="mt-1 text-[11px] font-semibold text-slate-400">
+                                전월 누적 마이너스 {formatCurrency(row.priorDebtCarryover)} / 전월 유보 {formatCurrency(row.priorReserveCarryover)}
+                              </div>
+                            </td>
+                            <td className="border-b border-slate-100 px-3 py-2 text-right font-bold text-emerald-700 tabular-nums">
+                              {formatCurrency(row.officeFee)}
+                            </td>
+                            <td className={`border-b border-slate-100 px-3 py-2 text-right font-black tabular-nums ${row.net >= 0 ? 'text-amber-700' : 'text-rose-700'}`}>
+                              {formatSignedCurrency(row.net)}
+                            </td>
+                            <td className="border-b border-slate-100 px-3 py-2 text-right">
+                              <button
+                                type="button"
+                                onClick={() => void runAction(() => handleReservePolicy(row))}
+                                disabled={!row.teamId || loading}
+                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2 text-xs font-black text-sky-700 hover:bg-sky-100 disabled:opacity-40"
+                              >
+                                <Settings size={13} />
+                                {formatCurrency(row.reserveTarget)}
+                              </button>
+                              <div className="mt-1 text-[11px] font-semibold text-slate-400">
+                                부족 {formatCurrency(row.reserveOutstanding)}
+                              </div>
+                            </td>
+                            <td className="border-b border-slate-100 px-3 py-2 text-right font-bold text-violet-700 tabular-nums">
+                              {formatCurrency(row.reserveDrawdown)}
+                            </td>
+                            <td className="border-b border-slate-100 px-3 py-2 text-right tabular-nums">
+                              <div className="font-bold text-rose-700">{formatCurrency(row.debtApplied)}</div>
+                              <div className="mt-1 text-[11px] font-semibold text-slate-400">입금 {formatCurrency(row.debtCollected)}</div>
+                            </td>
+                            <td className="border-b border-slate-100 px-3 py-2 text-right font-bold text-sky-700 tabular-nums">
+                              {formatCurrency(row.reserveApplied)}
+                            </td>
+                            <td className="border-b border-slate-100 px-3 py-2 text-right font-bold text-sky-700 tabular-nums">
+                              {formatCurrency(row.reserveBalance)}
+                            </td>
+                            <td className="border-b border-slate-100 px-3 py-2 text-right font-black text-amber-700 tabular-nums">
+                              {formatCurrency(row.payoutDue)}
+                            </td>
+                            <td className="border-b border-slate-100 px-3 py-2 text-right tabular-nums">{formatCurrency(row.payoutRecorded)}</td>
+                            <td className="border-b border-slate-100 px-3 py-2 text-right font-bold text-amber-700 tabular-nums">
+                              {formatCurrency(row.payoutOutstanding)}
+                            </td>
+                            <td className="border-b border-slate-100 px-3 py-2 text-right font-bold text-rose-700 tabular-nums">
+                              {formatCurrency(row.debtOutstanding)}
+                            </td>
+                            <td className="border-b border-slate-100 px-3 py-2 text-center">
+                              <span className={`inline-flex rounded-full border px-2 py-1 text-xs font-black ${badge.className}`}>
+                                {badge.label}
+                              </span>
+                            </td>
+                            <td className="border-b border-slate-100 px-3 py-2 text-center">
+                              {row.confirmedAt ? (
+                                <span className="inline-flex items-center gap-1 text-xs font-black text-emerald-700">
+                                  <CheckCircle2 size={14} />
+                                  확정
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => void runAction(() => handleConfirmSettlement(row))}
+                                  disabled={!row.doc || loading}
+                                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                                >
+                                  <CheckCircle2 size={14} />
+                                  확정
+                                </button>
+                              )}
+                            </td>
+                            <td className="border-b border-slate-100 px-3 py-2">
+                              <div className="flex justify-end gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => void runAction(() => recordTeamTransaction(row, 'payout'))}
+                                  disabled={row.payoutOutstanding <= 0 || loading}
+                                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-amber-600 px-2 text-xs font-bold text-white hover:bg-amber-700 disabled:bg-slate-200 disabled:text-slate-400"
+                                >
+                                  <Banknote size={14} />
+                                  지급
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void runAction(() => recordTeamTransaction(row, 'collection'))}
+                                  disabled={row.debtOutstanding <= 0 || loading}
+                                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-rose-600 px-2 text-xs font-bold text-white hover:bg-rose-700 disabled:bg-slate-200 disabled:text-slate-400"
+                                >
+                                  <WalletCards size={14} />
+                                  입금
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    ) : (
+                      <tr>
+                        <td colSpan={15} className="px-4 py-8 text-center text-sm font-bold text-slate-400">
+                          팀정산 데이터가 없습니다.
                         </td>
                       </tr>
-                    );
-                  })
-                ) : (
-                  <tr>
-                    <td colSpan={15} className="px-4 py-8 text-center text-sm font-bold text-slate-400">
-                      팀정산 데이터가 없습니다.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </>
+        )}
       </div>
     </div>
   );
