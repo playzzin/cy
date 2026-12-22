@@ -93,9 +93,7 @@
 .bt-empty strong { font-size:15px; color:#64748b; }
 .bt-count { font-size:12px; display:inline-grid; place-items:center; min-width:23px; height:23px; padding:0 6px; border-radius:6px; margin-left:4px; color:#8a630a; background:#fff5d5; }
 .bt-basket.is-drag-over { outline:2px dashed #c89a2c; outline-offset:2px; background:#fffdf4; }
-.bt-memo-settings { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:8px; align-items:center; background:#fafbfc; padding:10px 14px; border-top:1px solid #f1f5f9; border-bottom:1px solid var(--bt-line); }
-.bt-memo-settings label,.bt-row-fields label { display:flex; flex-direction:column; gap:4px; font-size:11px; font-weight:650; min-width:0; }
-.bt-memo-settings small { font-size:10px; color:var(--bt-muted); font-weight:400; }
+.bt-row-fields label { display:flex; flex-direction:column; gap:4px; font-size:11px; font-weight:650; min-width:0; }
 .bt-list-tools { padding:8px 14px; font-size:11px; flex-wrap:wrap; }
 .bt-list-tools>span { margin-left:auto; color:#94a3b8; font-size:10px; }
 .bt-list-tools button { min-height:26px; font-size:11px; }
@@ -205,7 +203,7 @@
 .bt-detail-content p.bt-detail-footnote { margin:12px 0 0; font-size:10px; color:#80928b; }
 @media(max-width:1200px) { .bt-workspace { grid-template-columns:310px minmax(0,1fr); gap:12px; } .bt-row-fields { grid-template-columns:1fr 1fr; } .bt-row-account { align-self:center; } .bank-transfer-page { padding:14px; } }
 @media(max-width:850px) { .bt-workspace { grid-template-columns:minmax(0,1fr); } .bt-candidate-list { max-height:420px; } .bt-transfer-list { max-height:none; } .bt-title h1 { font-size:22px; } .bt-draft-bar small { margin-left:0; width:100%; } }
-@media(max-width:480px) { .bank-transfer-page { padding:10px; } .bt-page-header { gap:12px; } .bt-header-actions { width:100%; gap:6px; } .bt-header-actions a { margin-right:auto; } .bt-title p { font-size:11px; } .bt-draft-bar label { width:100%; flex-basis:100%; } .bt-draft-bar label input { flex:1; } .bt-workflow { gap:10px; font-size:10px; } .bt-workflow li { gap:4px; } .bt-memo-settings { grid-template-columns:1fr 1fr; } .bt-memo-settings button { grid-column:1/-1; } .bt-row-fields { grid-template-columns:1fr; } .bt-row-account { padding-bottom:3px; } .bt-total-notes { width:100%; order:3; } .bt-list-tools>span { width:100%; } .bank-transfer-page :is(input:not([type=checkbox]),select) { font-size:14px; min-height:36px; } .bt-header-actions button { min-height:38px; } .bt-pay-summary strong { font-size:11px; } }
+@media(max-width:480px) { .bank-transfer-page { padding:10px; } .bt-page-header { gap:12px; } .bt-header-actions { width:100%; gap:6px; } .bt-header-actions a { margin-right:auto; } .bt-title p { font-size:11px; } .bt-draft-bar label { width:100%; flex-basis:100%; } .bt-draft-bar label input { flex:1; } .bt-workflow { gap:10px; font-size:10px; } .bt-workflow li { gap:4px; } .bt-row-fields { grid-template-columns:1fr; } .bt-row-account { padding-bottom:3px; } .bt-total-notes { width:100%; order:3; } .bt-list-tools>span { width:100%; } .bank-transfer-page :is(input:not([type=checkbox]),select) { font-size:14px; min-height:36px; } .bt-header-actions button { min-height:38px; } .bt-pay-summary strong { font-size:11px; } }
 
 /* Keep compact controls while making payment-critical information readable. */
 .bt-row-heading strong,.bt-candidate-title strong { font-size:14px; }
@@ -311,9 +309,6 @@
 .bt-group-totals>div { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0; }
 .bt-group-totals button { display:grid; text-align:left; white-space:normal; justify-items:start; min-width:120px; font-size:12px; }
 .bt-group-totals strong { font-size:12px; }
-.bt-bulk-settings { background:#fafbfc; border-bottom:1px solid #e8eeeb; }
-.bt-bulk-settings>summary { cursor:pointer; padding:10px 14px; font-size:12px; color:#567063; }
-.bt-bulk-settings .bt-memo-settings { border:0; }
 .bt-inline-account { margin-top:10px; font-size:12px; }
 .bt-inline-account summary { color:#43695b; cursor:pointer; }
 .bt-inline-account p { color:#6b7c73; font-size:12px; }

@@ -3,6 +3,7 @@ import { BANK_CODES } from '../../pages/payroll/constants/payroll.constants';
 import { formatKBTransferMemo } from '../../pages/payroll/utils/kbTransferExport';
 import type { AccountCategory, TransferBankAccount, TransferCandidate, TransferRow, TransferSource } from './types';
 import { MAX_TRANSFER_ROWS } from './transferLimits';
+import { toTransferBankAccount } from './payrollTransferAccount';
 
 // @guide-sync 03·04·06: 검증·메모·A~E열 변경은 transferGuideContent.ts의 같은 단계와
 // TransferGuideSimulator.tsx의 Preview, transferGuideSimulation.ts의 가상 결과에도 반영한다.
@@ -22,6 +23,8 @@ export const createTransferRow = (
     memoRule: string,
 ): TransferRow => ({
     ...candidate,
+    ...(candidate.source === 'account' && candidate.category === 'worker' && !candidate.usesPrimaryAccount && !candidate.payrollPersonalAccount
+        ? { payrollPersonalAccount: toTransferBankAccount(candidate) } : {}),
     ...(candidate.source !== 'account' ? { originalAmount: candidate.originalAmount ?? candidate.payrollDetail?.originalAmount ?? candidate.supportDetail?.originalAmount ?? candidate.amount } : {}),
     rowId: `transfer:${candidate.id}`,
     receiverDisplay: candidate.receiverDisplay ?? receiverDisplay,

@@ -1,5 +1,19 @@
 import { DEMO_SCRIPTS, demoAtStep, demoCandidates, demoErrors, demoGoals, initialDemo, reduceDemo } from './transferGuideSimulation';
 
+it('연습에서도 사장님 통장으로 바꾸고 메모만 적용한 뒤 개인 통장으로 복원한다', () => {
+    const original = initialDemo(2);
+    const { id, accountNumber, receiverDisplay, name } = original.rows[0];
+    let state = reduceDemo(original, { type: 'switchWorker', id, primary: true });
+    expect(state.rows[0].accountHolder).toBe('연습 대표');
+    state = reduceDemo(state, { type: 'rowSelect', id });
+    state = reduceDemo(state, { type: 'receiver', value: '미적용 표시' });
+    state = reduceDemo(state, { type: 'memoRule', value: '{이름} 가불' });
+    state = reduceDemo(state, { type: 'applyMemo', memoOnly: true });
+    state = reduceDemo(state, { type: 'switchWorker', id, primary: false });
+    expect(state.rows[0]).toMatchObject({ accountNumber, receiverDisplay, senderMemo: name + ' 가불' });
+    expect(state.rows[1]).toEqual(original.rows[1]);
+});
+
 it.each(DEMO_SCRIPTS.map((script, chapter) => [chapter, script.length] as const))('시연 %i의 모든 장면을 재생하면 미션을 완료한다', (chapter, length) => {
     const result = demoAtStep(chapter, length - 1);
     expect(result.error).toBe('');
