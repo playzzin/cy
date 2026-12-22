@@ -1,3 +1,5 @@
+import ToastViewport from '../../components/common/ToastViewport';
+import { toastStore } from '../../utils/toast';
 import React from 'react';
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -37,6 +39,7 @@ const users = [
 ];
 
 beforeEach(() => {
+    toastStore.reset();
     jest.clearAllMocks();
     (isDevAdminSessionEnabled as jest.Mock).mockReturnValue(true);
     (companyService.getCompanies as jest.Mock).mockResolvedValue([]);
@@ -66,13 +69,14 @@ const open = async (path = '/admin/user-management') => {
 };
 
 it('직책 카드를 한 번 선택해 권한과 추가 직책을 함께 저장한다', async () => {
+    render(<ToastViewport />);
     await open();
     fireEvent.click(positionRadio('총괄'));
     expect(positionRadio('총괄')).toBeChecked();
     expect(screen.getByLabelText('저장할 변경 내용')).toHaveTextContent('권한: 일반 → 매니저');
     fireEvent.click(screen.getByRole('button', { name: '직책·권한 저장' }));
     await waitFor(() => expect(accountLinkService.updateUserAccess).toHaveBeenCalledWith({ uid: 'sample-user', role: 'manager', position: '총괄', additionalPositions: [], syncLinkedProfiles: false }));
-    await waitFor(() => expect(Swal.fire).toHaveBeenCalledWith('저장 완료', expect.any(String), 'success'));
+    expect(await screen.findByText('사용자 권한과 직책을 저장했습니다.')).toBeVisible();
     expect(accountLinkService.revokeUserAccessApproval).not.toHaveBeenCalled();
 });
 
@@ -145,12 +149,13 @@ it('승인 요청함에 연결 요청과 연결 없는 대기 계정을 함께 �
 });
 
 it('승인 요청함에서 확인 후 바로 승인한다', async () => {
+    render(<ToastViewport />);
     withLinkRequests();
     await open();
     fireEvent.click(screen.getByRole('button', { name: '예시 사용자 승인' }));
     await waitFor(() => expect(accountLinkService.approveLink).toHaveBeenCalledWith(expect.objectContaining({ id: 'request-1' }), { uid: 'logged-admin', email: 'admin@example.test' }));
     expect(Swal.fire).toHaveBeenCalledWith(expect.objectContaining({ title: '연결을 승인할까요?' }));
-    await waitFor(() => expect(Swal.fire).toHaveBeenCalledWith('승인 완료', expect.any(String), 'success'));
+    expect(await screen.findByText('계정 연결 요청을 승인했습니다.')).toBeVisible();
 });
 
 it('승인 요청함에서 사유를 적어 반려한다', async () => {

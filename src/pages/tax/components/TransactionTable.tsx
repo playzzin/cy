@@ -23,6 +23,7 @@ type TableProps = {
     loading: boolean;
     editable?: boolean;
     onUpdate?: (id: string, field: keyof TaxAffairsRecord, value: string) => void;
+    failedFields?: ReadonlySet<string>;
     selectable?: boolean;
     selectedIds?: string[];
     onSelectionChange?: (ids: string[]) => void;
@@ -34,6 +35,7 @@ export const TransactionTable: React.FC<TableProps> = ({
     loading,
     editable = false,
     onUpdate,
+    failedFields,
     selectable = false,
     selectedIds = [], // Duplicate selectable removed
     onSelectionChange,
@@ -62,6 +64,9 @@ export const TransactionTable: React.FC<TableProps> = ({
         );
     }
 
+    const fieldStatus = (id: string, field: keyof TaxAffairsRecord) => failedFields?.has(id + ':' + field)
+        ? { 'aria-invalid': true, title: '저장 실패 · 이전 값으로 복원됨', style: { borderColor: '#dc2626', backgroundColor: '#fff1f2' } }
+        : {};
     const handleInputChange = (id: string, field: keyof TaxAffairsRecord, value: string) => {
         if (onUpdate) {
             onUpdate(id, field, value);
@@ -152,6 +157,7 @@ export const TransactionTable: React.FC<TableProps> = ({
                                             value={record.siteName || ''}
                                             placeholder="현장명 입력"
                                             onChange={(e) => handleInputChange(record.id, 'siteName', e.target.value)}
+                                            {...fieldStatus(record.id, 'siteName')}
                                         />
                                     ) : (
                                         <span className="truncate max-w-[120px] block" title={record.siteName}>{record.siteName || '-'}</span>
@@ -166,6 +172,7 @@ export const TransactionTable: React.FC<TableProps> = ({
                                                 className="w-full text-xs px-2 py-1 border border-slate-300 rounded focus:ring-1 focus:ring-emerald-500 focus:border-emerald-500 bg-white"
                                                 value={record.teamName || ''}
                                                 onChange={(e) => handleInputChange(record.id, 'teamName', e.target.value)}
+                                                {...fieldStatus(record.id, 'teamName')}
                                             >
                                                 <option value="">팀 선택</option>
                                                 {teams.map(team => (
@@ -181,6 +188,7 @@ export const TransactionTable: React.FC<TableProps> = ({
                                                 value={record.teamName || ''}
                                                 placeholder="팀명"
                                                 onChange={(e) => handleInputChange(record.id, 'teamName', e.target.value)}
+                                                {...fieldStatus(record.id, 'teamName')}
                                             />
                                         )
                                     ) : (
@@ -210,6 +218,7 @@ export const TransactionTable: React.FC<TableProps> = ({
                                             value={record.memo || ''}
                                             placeholder="비고"
                                             onChange={(e) => handleInputChange(record.id, 'memo', e.target.value)}
+                                            {...fieldStatus(record.id, 'memo')}
                                         />
                                     ) : (
                                         <span className="truncate max-w-[100px] block" title={record.memo}>{record.memo || '-'}</span>

@@ -30,6 +30,7 @@ import { resolveWorkerPayType } from '../../utils/payType';
 import AdvanceRequestMobileInput from './components/AdvanceRequestMobileInput';
 import AdvanceRequestActions, { confirmAdvanceRequestAction, type AdvanceRequestAction } from './components/AdvanceRequestActions';
 import './WorkerAdvanceRequestPage.css';
+import { notice } from '../../utils/toast';
 
 type EarnedSummary = {
     currentMonthEarned: number;
@@ -527,7 +528,7 @@ export default function WorkerAdvanceRequestPage() {
             setAmountInput('');
             setMemo('');
             await latestSummaryLoader.current();
-            setMessage('가불 신청을 등록했습니다.');
+            notice.success('가불 신청을 접수했습니다. 신청 내역에서 처리 상태를 확인하세요.');
             setHistoryCategory('all'); tabs.showHistory();
         } catch (error) {
             console.error('[WorkerAdvanceRequestPage] Failed to submit request', error);
@@ -550,7 +551,7 @@ export default function WorkerAdvanceRequestPage() {
         try {
             await advanceRequestService.setCategory(request.id, next, getAdvanceRequestCategory(request));
             await latestSummaryLoader.current();
-            setMessage('신청 분류를 수정했습니다.');
+            notice.info('신청 분류를 수정했습니다.');
         } catch {
             setMessage('신청 분류를 수정하지 못했습니다. 새로고침 후 다시 선택해 주세요.');
         } finally {

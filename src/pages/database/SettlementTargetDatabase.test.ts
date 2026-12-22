@@ -17,7 +17,7 @@ jest.mock('../../utils/swal', () => ({
     toast: {
         saved: jest.fn(),
         updated: jest.fn(),
-        success: jest.fn(),
+        warning: jest.fn(),
     },
 }));
 

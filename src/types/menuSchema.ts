@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { toastSettingsSchema } from './toastSettings';
 import { SIDEBAR_FONT_IDS } from '../constants/sidebarFonts';
 import { SIDEBAR_THEMES } from '../constants/sidebarThemes';
 import { DEV_MENU_KEYS, maxQuickLinks, maxScreenLabel, maxTabLabel } from '../constants/devMenu';
@@ -66,6 +67,7 @@ export const SiteDataSchema = z.object({
     sidebarSelectedBackgroundColor: hexColor.optional(),
     sidebarFontPreset: sidebarFont,
     teamFontPreset: sidebarFont,
+    toastSettings: toastSettingsSchema.optional().catch(undefined),
     menuRegistrationVersion: z.number().int().positive().optional(),
     linkedPositionGroups: z.array(z.object({ sourceSite: z.string().min(1), text: z.string().optional() })).optional(),
     linkedPositionMenusEnabled: z.boolean().optional(),

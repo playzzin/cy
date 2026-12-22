@@ -1,3 +1,4 @@
+import { notice } from '../../utils/toast';
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -266,7 +267,7 @@ const SiteForm: React.FC<SiteFormProps> = ({ initialData, teams, companies, onSa
     const handleInlinePartnerSave = async () => {
         const trimmedName = partnerDraft.name.trim();
         if (!trimmedName) {
-            alert('협력사명을 입력해주세요.');
+            notice.warning('협력사명을 입력해주세요.');
             return;
         }
 
@@ -274,7 +275,7 @@ const SiteForm: React.FC<SiteFormProps> = ({ initialData, teams, companies, onSa
             (c) => c.name.trim().toLowerCase() === trimmedName.toLowerCase()
         );
         if (duplicate?.id) {
-            alert('이미 등록된 협력사입니다. 기존 협력사를 선택합니다.');
+            notice.warning('이미 등록된 협력사입니다. 기존 협력사를 선택합니다.');
             setCurrentSite((prev) => ({ ...prev, partnerId: duplicate.id, partnerName: duplicate.name }));
             setShowInlinePartnerForm(false);
             return;
@@ -314,10 +315,10 @@ const SiteForm: React.FC<SiteFormProps> = ({ initialData, teams, companies, onSa
             setShowInlinePartnerForm(false);
             setIsPartnerTouched(true);
             setPartnerDraft({ name: '', code: '', ceoName: '', phone: '', address: '' });
-            alert(`협력사 [${created.name}] 등록 후 자동 선택되었습니다.`);
+
         } catch (error) {
             console.error('Failed to create partner company:', error);
-            alert('협력사 등록에 실패했습니다.');
+            notice.error('협력사 등록에 실패했습니다.');
         } finally {
             setIsPartnerSaving(false);
         }
@@ -326,16 +327,6 @@ const SiteForm: React.FC<SiteFormProps> = ({ initialData, teams, companies, onSa
     // ... (rest of code) ...
 
     // Client (발주사)
-
-    const getErrorMessage = (error: unknown): string => {
-        if (error instanceof Error) return error.message;
-        if (typeof error === 'string') return error;
-        if (typeof error === 'object' && error !== null && 'message' in error) {
-            const msg = (error as { message: unknown }).message;
-            if (typeof msg === 'string') return msg;
-        }
-        return 'Unknown error';
-    };
 
     const [teamSearch, setTeamSearch] = useState('');
     const [clientSearch, setClientSearch] = useState('');
@@ -413,13 +404,13 @@ const SiteForm: React.FC<SiteFormProps> = ({ initialData, teams, companies, onSa
     const handleSave = async () => {
         try {
             if (!currentSite.name) {
-                alert("현장명은 필수입니다.");
+                notice.warning("현장명은 필수입니다.");
                 return;
             }
 
             const partnerId = currentSite.partnerId ? String(currentSite.partnerId).trim() : '';
             if (partnerId && !currentSite.responsibleTeamId) {
-                alert('협력사 현장 등록 시 협력사 담당팀을 선택해주세요.');
+                notice.warning('협력사 현장 등록 시 협력사 담당팀을 선택해주세요.');
                 return;
             }
 
@@ -432,7 +423,7 @@ const SiteForm: React.FC<SiteFormProps> = ({ initialData, teams, companies, onSa
             ) : undefined;
 
             if (managerId && !siteManager) {
-                alert('현장책임자는 담당팀 작업자 중 팀장 또는 반장만 선택할 수 있습니다.');
+                notice.warning('현장책임자는 담당팀 작업자 중 팀장 또는 반장만 선택할 수 있습니다.');
                 return;
             }
 
@@ -469,7 +460,7 @@ const SiteForm: React.FC<SiteFormProps> = ({ initialData, teams, companies, onSa
             onSave();
         } catch (error) {
             console.error("Failed to save site", error);
-            alert(`저장에 실패했습니다.\n${getErrorMessage(error)}`);
+            notice.error('저장하지 못했습니다. 입력 내용과 권한을 확인해 주세요.');
         }
     };
 

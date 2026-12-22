@@ -1,3 +1,5 @@
+import ToastViewport from '../../components/common/ToastViewport';
+import { toastStore } from '../../utils/toast';
 import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
@@ -22,6 +24,7 @@ const legacyState = () => ({
 });
 let saved: any;
 beforeEach(() => {
+    toastStore.reset();
     jest.clearAllMocks();
     localStorage.clear();
     localStorage.setItem('team_equipment_inventory_firestore_migrated_v1', 'done');
@@ -168,6 +171,7 @@ test('장비 이름 저장은 기존 ID·전체 팀 기록을 보존하고 미�
 });
 
 test('중복 이름과 빈 이름을 거부하고 한글 조합 Enter로 저장하지 않는다', async () => {
+    render(<ToastViewport />);
     mount(); await ready();
     const input = openRename('함마');
     fireEvent.change(input, { target: { value: '스킬' } });
@@ -183,6 +187,7 @@ test('중복 이름과 빈 이름을 거부하고 한글 조합 Enter로 저장�
 });
 
 test('이름 저장 실패 시 기존 이름과 수량을 유지하고 다시 시도할 수 있다', async () => {
+    render(<ToastViewport />);
     jest.spyOn(console, 'error').mockImplementation(() => {});
     (storage.save as jest.Mock).mockRejectedValueOnce(new Error('offline'));
     mount(); await ready();

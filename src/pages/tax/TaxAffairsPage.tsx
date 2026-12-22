@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { notice } from '../../utils/toast';
 import styled from 'styled-components';
 import { format, startOfMonth } from 'date-fns';
 import { fetchNtsTaxInvoicesRange } from '../../services/taxInvoiceApiService';
@@ -148,39 +149,6 @@ const TaxAffairsPage: React.FC = () => {
             });
 
             setRecords(combined);
-
-            // Optional: Toast for success
-            const count = combined.length;
-            if (count > 0) {
-                const Toast = Swal.mixin({
-                    toast: true,
-                    position: 'top-end',
-                    showConfirmButton: false,
-                    timer: 2000,
-                    timerProgressBar: true,
-                    didOpen: (toast) => {
-                        toast.addEventListener('mouseenter', Swal.stopTimer)
-                        toast.addEventListener('mouseleave', Swal.resumeTimer)
-                    }
-                });
-                Toast.fire({
-                    icon: 'success',
-                    title: `총 ${count}건의 내역을 조회했습니다.`
-                });
-            } else {
-                const Toast = Swal.mixin({
-                    toast: true,
-                    position: 'top-end',
-                    showConfirmButton: false,
-                    timer: 2000,
-                    timerProgressBar: true,
-                });
-                Toast.fire({
-                    icon: 'info',
-                    title: `조회된 내역이 없습니다.`
-                });
-            }
-
         } catch (error: any) {
             console.error(error);
             Swal.fire('조회 실패', error.message || '데이터를 불러오는 중 오류가 발생했습니다.', 'error');
@@ -257,19 +225,9 @@ const TaxAffairsPage: React.FC = () => {
             await taxLedgerService.saveRecords(selectedRecords);
             setLoading(false);
 
-            const result = await Swal.fire({
-                title: '저장 완료',
-                text: `${selectedRecords.length}건의 내역을 장부에 저장했습니다. 장부로 이동하시겠습니까?`,
-                icon: 'success',
-                showCancelButton: true,
-                confirmButtonText: '장부로 이동',
-                cancelButtonText: '계속 조회'
+            notice.success(`세무 장부에 ${selectedRecords.length}건을 저장했습니다.`, {
+                action: { label: '장부 보기', run: handleViewLedger }
             });
-
-            if (result.isConfirmed) {
-                navigate('/payroll/taxinvoice/ledger');
-            }
-            // Clear selection after save? Maybe keep it for reference.
             setSelectedIds([]);
         } catch (error) {
             console.error(error);
@@ -323,7 +281,9 @@ const TaxAffairsPage: React.FC = () => {
                 loading={loading}
             />
 
-            {/* Replaced Grid with Standard Table */}
+            {!loading && <p role="status" className="mb-2 text-sm font-semibold text-slate-600">
+                조회 {records.length.toLocaleString()}건 · 현재 표시 {filteredRecords.length.toLocaleString()}건
+            </p>}
             <TransactionTable
                 records={filteredRecords}
                 loading={loading}

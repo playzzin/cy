@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { notice } from '../../utils/toast';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
     CheckCircle2,
@@ -162,13 +163,13 @@ export default function OfficeRequestCenterPage() {
         try {
             if (action === 'approve') {
                 await officeRequestCenterService.approveAdvanceRequest(item.requestId, { ...actor, memo });
-                setMessage('가불 신청을 승인했습니다.');
+                notice.success('가불 신청을 승인했습니다.');
             } else if (action === 'reject') {
                 await officeRequestCenterService.rejectAdvanceRequest(item.requestId, { ...actor, memo });
-                setMessage('가불 신청을 반려했습니다.');
+                notice.info('가불 신청을 반려했습니다.');
             } else {
                 await officeRequestCenterService.markAdvancePaid(item.requestId, { ...actor, memo });
-                setMessage('가불 신청을 지급완료 처리했습니다.');
+                notice.success('가불 신청을 지급완료 처리했습니다.');
             }
             await loadRequests();
         } catch (error) {
@@ -193,10 +194,10 @@ export default function OfficeRequestCenterPage() {
         try {
             if (action === 'confirm') {
                 await officeRequestCenterService.confirmFieldRequest(item.requestId, { ...actor, memo });
-                setMessage('휴무/인원 요청을 확정했습니다.');
+                notice.success('휴무/인원 요청을 확정했습니다.');
             } else {
                 await officeRequestCenterService.cancelFieldRequest(item.requestId, { ...actor, memo });
-                setMessage('휴무/인원 요청을 반려했습니다.');
+                notice.info('휴무/인원 요청을 반려했습니다.');
             }
             await loadRequests();
         } catch (error) {
@@ -221,10 +222,10 @@ export default function OfficeRequestCenterPage() {
         try {
             if (action === 'charge') {
                 await officeRequestCenterService.chargeExpenseClaim(item.requestId, { ...actor, memo });
-                setMessage('경비 청구를 반영했습니다.');
+                notice.success('경비 청구를 반영했습니다.');
             } else {
                 await officeRequestCenterService.settleExpenseClaim(item.requestId, { ...actor, memo });
-                setMessage('경비 청구를 정산완료 처리했습니다.');
+                notice.success('경비 청구를 정산완료 처리했습니다.');
             }
             await loadRequests();
         } catch (error) {

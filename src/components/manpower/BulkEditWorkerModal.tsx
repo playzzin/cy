@@ -1,3 +1,4 @@
+import { notice } from '../../utils/toast';
 import React, { useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faTimes, faSave, faCheck } from '@fortawesome/free-solid-svg-icons';
@@ -65,7 +66,7 @@ const BulkEditWorkerModal: React.FC<BulkEditWorkerModalProps> = ({ isOpen, onClo
 
     const handleSave = async () => {
         if (selectedFields.length === 0) {
-            alert('수정할 항목을 하나 이상 선택해주세요.');
+            notice.warning('수정할 항목을 하나 이상 선택해주세요.');
             return;
         }
 
@@ -108,7 +109,7 @@ const BulkEditWorkerModal: React.FC<BulkEditWorkerModalProps> = ({ isOpen, onClo
             onClose();
         } catch (error) {
             console.error("Bulk update failed:", error);
-            alert("일괄 수정 중 오류가 발생했습니다.");
+            notice.error("일괄 수정 중 오류가 발생했습니다.");
         } finally {
             setLoading(false);
         }

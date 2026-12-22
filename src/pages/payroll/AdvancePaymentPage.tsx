@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { notice, toastStore } from '../../utils/toast';
 import { createPortal } from 'react-dom';
 import { teamService } from '../../services/teamService';
 import { manpowerService, Worker } from '../../services/manpowerService';
@@ -770,6 +771,7 @@ const AdvancePaymentPage: React.FC = () => {
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
     const [hasChanges, setHasChanges] = useState(false);
+    const [saveFailures, setSaveFailures] = useState<Array<{ id: string; name: string; reason: string }>>([]);
     const [isDeductionSettingsOpen, setIsDeductionSettingsOpen] = useState(false);
 
     const [highlightWorkerId, setHighlightWorkerId] = useState<string>('');
@@ -870,13 +872,7 @@ const AdvancePaymentPage: React.FC = () => {
             setAdvances(parsed.advances);
             setHasChanges(true);
 
-            Swal.fire({
-                icon: 'success',
-                title: '복구 완료',
-                text: '임시저장된 데이터를 불러왔습니다.',
-                timer: 1500,
-                showConfirmButton: false
-            });
+            notice.info('임시저장한 가불 내역을 복구했습니다. 검토 후 저장하세요.');
         } catch (error) {
             console.error("Failed to restore temp data:", error);
             Swal.fire('오류', '임시저장 데이터 복구에 실패했습니다.', 'error');
@@ -1111,6 +1107,7 @@ const AdvancePaymentPage: React.FC = () => {
 
         setLoading(true);
         setHasChanges(false);
+        setSaveFailures([]);
         setSelectedMonthSalaryModels({});
         try {
             const allWorkers = await manpowerService.getWorkers();
@@ -2078,6 +2075,8 @@ const AdvancePaymentPage: React.FC = () => {
     // 4. Save Logic
     const handleSave = async () => {
         setSaving(true);
+        toastStore.closeGroup('advance-save');
+        const job = notice.begin('가불·공제 내역 저장 중', 350);
         try {
             const normalizedRecords = Object.values(advances)
                 .map((record) => {
@@ -2110,7 +2109,7 @@ const AdvancePaymentPage: React.FC = () => {
             );
 
             if (recordsToSave.length === 0) {
-                Swal.fire('알림', '저장할 데이터가 없습니다.', 'info');
+                job.finish('info', '저장할 가불·공제 내역이 없습니다.');
                 return;
             }
 
@@ -2121,14 +2120,18 @@ const AdvancePaymentPage: React.FC = () => {
             const successCount = results.filter((result) => result.status === 'fulfilled').length;
             const failCount = results.length - successCount;
 
+            const failures = results.flatMap((result, index) => {
+                if (result.status === 'fulfilled') return [];
+                const row = recordsToSave[index];
+                return [{
+                    id: row.workerId,
+                    name: row.workerName || '작업자 정보 확인 필요',
+                    reason: result.reason instanceof Error ? result.reason.message : '권한과 연결 상태를 확인해 주세요.'
+                }];
+            });
+            setSaveFailures(failures);
             if (failCount === 0) {
-                Swal.fire({
-                    icon: 'success',
-                    title: '저장 완료',
-                    text: `가불 내역 ${successCount}건이 저장되었습니다.`,
-                    timer: 1500,
-                    showConfirmButton: false
-                });
+                job.finish('success', `가불·공제 내역 ${successCount}건을 저장했습니다.`);
 
                 setHasChanges(false);
                 // 저장 성공 시 임시저장 데이터 삭제
@@ -2136,27 +2139,11 @@ const AdvancePaymentPage: React.FC = () => {
                 return;
             }
 
-            const firstError = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
-            const firstMessage = firstError
-                ? (firstError.reason instanceof Error
-                    ? firstError.reason.message
-                    : String(firstError.reason ?? '알 수 없는 오류'))
-                : '알 수 없는 오류';
-
-            if (successCount > 0) {
-                Swal.fire('일부 저장됨', `${successCount}건 저장, ${failCount}건 실패\n${firstMessage}`, 'warning');
-                return;
-            }
-
-            Swal.fire('오류', `저장 중 오류가 발생했습니다.\n${firstMessage}`, 'error');
+            setHasChanges(true);
+            job.finish('error', `가불·공제 저장 ${successCount}건 · 실패 ${failCount}건. 표시된 행을 확인해 주세요.`, { group: 'advance-save' });
         } catch (error) {
             console.error("Save failed:", error);
-            const code = typeof (error as { code?: unknown })?.code === 'string' ? String((error as { code: string }).code) : '';
-            const message = error instanceof Error
-                ? error.message
-                : (typeof (error as { message?: unknown })?.message === 'string' ? String((error as { message: string }).message) : '저장 중 오류가 발생했습니다.');
-            const detail = code ? ` (${code})` : '';
-            Swal.fire('오류', `저장 중 오류가 발생했습니다.${detail}\n${message}`, 'error');
+            job.finish('error', '가불·공제 내역을 저장하지 못했습니다. 변경 내역을 확인해 주세요.', { group: 'advance-save' });
         } finally {
             setSaving(false);
         }
@@ -2263,13 +2250,7 @@ const AdvancePaymentPage: React.FC = () => {
                 return;
             }
 
-            Swal.fire({
-                icon: 'success',
-                title: '저장 완료',
-                text: '공제항목 설정이 저장되었습니다.',
-                timer: 1200,
-                showConfirmButton: false
-            });
+            notice.success('공제항목 설정을 저장했습니다.');
         } catch (error) {
             console.error('Failed to save deduction config:', error);
             const code = typeof (error as { code?: unknown }).code === 'string' ? (error as { code: string }).code : '';
@@ -2318,13 +2299,7 @@ const AdvancePaymentPage: React.FC = () => {
                 ...(latest.advanceItemLabels ?? {})
             });
 
-            await Swal.fire({
-                icon: 'success',
-                title: '저장 완료',
-                text: '가불항목 설정이 저장되었습니다.',
-                timer: 1200,
-                showConfirmButton: false
-            });
+            notice.success('가불항목 설정을 저장했습니다.');
         } catch (error) {
             console.error('Failed to save advance label config:', error);
             const code = typeof (error as { code?: unknown }).code === 'string' ? (error as { code: string }).code : '';
@@ -2710,7 +2685,12 @@ const AdvancePaymentPage: React.FC = () => {
                 </div>
             </div>
 
-            {/* Table Area */}
+            {saveFailures.length > 0 && (
+                <details open className="mb-2 max-h-28 shrink-0 overflow-auto rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
+                    <summary className="cursor-pointer font-bold">저장 실패 {saveFailures.length}건 · 수정 후 다시 저장하세요.</summary>
+                    <ul>{saveFailures.map(({ id, name, reason }, index) => <li key={id + index}>{name} · {reason}</li>)}</ul>
+                </details>
+            )}
             <div className="advance-ledger" id="table-container" style={{ '--advance-team-color': displayedLedger.color } as React.CSSProperties}>
                 <div className="advance-ledger-heading">
                     <div>
@@ -2813,6 +2793,7 @@ const AdvancePaymentPage: React.FC = () => {
                                                 <td rowSpan={2} className="advance-number-cell p-2 text-center sticky left-0 z-20">{index + 1}</td>
                                                 <td rowSpan={2} className="advance-name-cell p-2 text-center sticky left-12 z-20">
                                                     {worker.name}
+                                                    {saveFailures.some(row => row.id === advance.workerId) && <span className="block text-xs font-bold text-red-700">저장 실패</span>}
                                                     <div className="text-[10px] text-slate-400 font-normal">{worker.rank || '-'}</div>
                                                     <div className="text-[10px] text-slate-500 font-semibold">
                                                         {worker.teamName || '-'} · {resolveWorkerPayType(worker) || '-'}

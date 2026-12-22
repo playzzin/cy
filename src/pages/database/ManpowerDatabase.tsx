@@ -1,3 +1,4 @@
+import { notice } from '../../utils/toast';
 import { useState, useEffect } from 'react';
 import { workerHeadcountBasis } from '../../utils/workerHeadcount';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -258,17 +259,32 @@ function IntegratedDatabase() {
         if (!requestedTab) setHighlightedId(null);
     }, [navigate, searchParams]);
 
+    const checkAccounts = async () => {
+        const task = notice.begin('계좌 등록 현황을 확인하고 있습니다.', 350);
+        const current = await loadStats();
+        if (!current) {
+            task.finish('error', '계좌 현황을 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.');
+            return;
+        }
+        const { workerMissing, teamMissing, companyMissing } = current.accounts;
+        const total = workerMissing + teamMissing + companyMissing;
+        if (total === 0) task.finish('success', '기본 계좌가 모두 등록되어 있습니다.');
+        else task.finish('warning', '기본 계좌 미등록 ' + total + '건\n작업자 ' + workerMissing + ' · 팀 ' + teamMissing + ' · 회사 ' + companyMissing,
+            { action: { label: '계좌 관리', run: () => selectTab('accounts') } });
+    };
+
     const handleRebuildManDays = async () => {
         const ok = window.confirm(
             '출력일보 전체를 기준으로 작업자/팀/현장/발주사/시공사/협력사 누적공수를 다시 계산합니다.\n기존 누적공수 값은 정확한 계산값으로 덮어씁니다. 계속할까요?'
         );
         if (!ok) return;
 
+        const task = notice.begin('누적공수를 다시 계산하고 있습니다.');
         setIsRebuildingManDay(true);
         try {
             const result = await statisticsService.rebuildCumulativeManDays();
             await loadStats();
-            alert(
+            task.finish('success',
                 `누적공수 재계산 완료\n` +
                 `일보 ${result.reportsProcessed}건 기준\n` +
                 `작업자 ${result.workersUpdated}명, 팀 ${result.teamsUpdated}개, 현장 ${result.sitesUpdated}곳, 회사 ${result.companiesUpdated}개 반영\n` +
@@ -276,7 +292,7 @@ function IntegratedDatabase() {
             );
         } catch (error) {
             console.error('Failed to rebuild cumulative man-days:', error);
-            alert('누적공수 재계산 중 오류가 발생했습니다. 콘솔 로그를 확인해 주세요.');
+            task.finish('error', '누적공수를 다시 계산하지 못했습니다.');
         } finally {
             setIsRebuildingManDay(false);
         }
@@ -810,7 +826,13 @@ function IntegratedDatabase() {
                                     </button>
                                 ))}
                             </div>
-                            <p className="mt-2 text-xs leading-5 text-slate-500">작업자 집계: {workerHeadcountBasis(snapshot?.workerCountAsOf)}</p>
+                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                                <p className="text-xs leading-5 text-slate-500">작업자 집계: {workerHeadcountBasis(snapshot?.workerCountAsOf)}</p>
+                                <button type="button" onClick={checkAccounts} disabled={loading || isRebuildingManDay}
+                                    className="flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-800 disabled:opacity-50">
+                                    <FontAwesomeIcon icon={faCreditCard} />계좌 누락 점검
+                                </button>
+                            </div>
                         </section>
                     )}
 

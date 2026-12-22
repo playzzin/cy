@@ -1,3 +1,4 @@
+import { toast } from '../utils/swal';
 import { getTeamScopedRows, invalidateTeamScopedCache } from './teamScopedReadService';
 import { companyFirestoreService } from './companyFirestoreService';
 import { databaseLogService } from './databaseLogService';
@@ -32,15 +33,16 @@ const logCompanyChange = async (
 
 export const companyService = {
     // 회사 추가
-    addCompany: async (company: Omit<Company, 'id' | 'createdAt' | 'updatedAt'>): Promise<string> => {
+    addCompany: async (company: Omit<Company, 'id' | 'createdAt' | 'updatedAt'>, feedback: 'auto' | 'silent' = 'auto'): Promise<string> => {
         const id = await companyFirestoreService.addCompany(company as any);
         clearCompanyListCache();
         await logCompanyChange('created', null, snapshotCompany(id, company as Record<string, unknown>), 'companyService.addCompany');
+        if (feedback === 'auto') toast.saved('회사');
         return id;
     },
 
     // 회사 정보 수정
-    updateCompany: async (id: string, company: Partial<Company>): Promise<void> => {
+    updateCompany: async (id: string, company: Partial<Company>, feedback: 'auto' | 'silent' = 'auto'): Promise<void> => {
         const existing = await companyFirestoreService.getCompany(id);
         const nameChanged = company.name && existing && existing.name !== company.name;
         const cleanedUpdates = stripUndefinedFields(company as Record<string, unknown>);
@@ -61,10 +63,11 @@ export const companyService = {
                 console.error("Failed to sync company name to workers:", error);
             }
         }
+        if (feedback === 'auto') toast.updated('회사');
     },
 
     // 회사 삭제
-    deleteCompany: async (id: string): Promise<void> => {
+    deleteCompany: async (id: string, feedback: 'auto' | 'silent' = 'auto'): Promise<void> => {
         const existing = await companyFirestoreService.getCompany(id);
         await companyFirestoreService.deleteCompany(id);
         clearCompanyListCache();
@@ -74,6 +77,7 @@ export const companyService = {
             null,
             'companyService.deleteCompany'
         );
+        if (feedback === 'auto') toast.deleted('회사');
     },
 
     // 전체 회사 목록 조회

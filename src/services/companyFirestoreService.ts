@@ -19,7 +19,6 @@ import { db } from '../config/firebase';
 import { CompanySchema, CompanyZod } from '../types/zod/companySchema';
 import { createConverter } from '../utils/firestoreConverter';
 import { stripUndefinedFields } from '../utils/stripUndefinedFields';
-import { toast } from '../utils/swal';
 
 const COLLECTION_NAME = 'companies';
 const companyConverter = createConverter(CompanySchema);
@@ -68,7 +67,6 @@ export const companyFirestoreService = {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
         } as any);
-        toast.saved('회사', 1);
         invalidateTeamScopedCache();
         return docRef.id;
     },
@@ -80,7 +78,6 @@ export const companyFirestoreService = {
             ...stripUndefinedFields(data as Record<string, unknown>),
             updatedAt: serverTimestamp(),
         });
-        toast.updated('회사');
         invalidateTeamScopedCache();
     },
 
@@ -88,7 +85,6 @@ export const companyFirestoreService = {
     async deleteCompany(id: string): Promise<void> {
         await deleteDoc(doc(db, COLLECTION_NAME, id));
         invalidateTeamScopedCache();
-        toast.deleted('회사', 1);
     },
 
     // 회사 코드로 조회

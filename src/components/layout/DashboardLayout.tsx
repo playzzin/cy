@@ -1,3 +1,4 @@
+import { toastStore } from '../../utils/toast';
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigationType } from 'react-router-dom';
 import { useMobileShellScroll } from '../../hooks/useMobileScroll';
@@ -112,10 +113,12 @@ const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) =>
         const unsubscribe = menuServiceV11.subscribe((newConfig) => {
             console.log('[DashboardLayout] Received new menu config update.', { siteKeys: Object.keys(newConfig) });
             setSiteData(newConfig);
+            toastStore.configure(newConfig.admin?.toastSettings);
         });
 
         return () => {
             unsubscribe();
+            toastStore.reset();
         };
     }, []);
 

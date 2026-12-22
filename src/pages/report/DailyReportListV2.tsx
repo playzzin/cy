@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
+import { notice } from '../../utils/toast';
 import { useSearchParams } from 'react-router-dom';
 import Swal from 'sweetalert2';
 import { getMonthDateRange, getMonthDateRangeFromValue, validateDailyReportDateRange } from './dailyReportListDates';
@@ -2190,7 +2191,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
             return;
         }
 
-        await dailyReportService.updateReport(r.reportId, updates as any);
+        await dailyReportService.updateReport(r.reportId, updates as any, 'silent');
         setRows(prev => prev.map(row => {
             if (row.reportId !== r.reportId) return row;
             return {
@@ -2351,10 +2352,11 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                 r.workerId,
                 updates,
                 r.workerIndex,
-                otherUpdates as any
+                otherUpdates as any,
+                'silent'
             );
             for (const reportId of responsibleReportIds) {
-                await dailyReportService.updateReport(reportId, responsibleUpdates as any);
+                await dailyReportService.updateReport(reportId, responsibleUpdates as any, 'silent');
             }
             if (successMessage) {
                 toast.success(successMessage);
@@ -2569,6 +2571,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
         if (!ok.isConfirmed) return;
 
         setIsMutationLoading(true);
+        const job = notice.begin('선택한 일보 수정 중', 300);
         try {
             const reportUpdatesById = new Map<string, Record<string, unknown>>();
             const workerUpdateTargets: Parameters<typeof dailyReportService.bulkUpdateWorkersInReports>[0] = [];
@@ -2612,14 +2615,14 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
             }
 
             for (const [reportId, reportUpdates] of reportUpdatesById.entries()) {
-                await dailyReportService.updateReport(reportId, reportUpdates as any);
+                await dailyReportService.updateReport(reportId, reportUpdates as any, 'silent');
             }
 
             if (workerUpdateTargets.length > 0) {
                 await dailyReportService.bulkUpdateWorkersInReports(workerUpdateTargets);
             }
 
-            toast.updated('일보');
+            job.finish('info', `일보 ${selected.length}개 행을 수정했습니다.`);
             setSelectedRowKeys(new Set());
             setIsBulkEditOpen(false);
             setBulkManDay('');
@@ -2637,7 +2640,8 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
             await fetchRows(true);
         } catch (error) {
             console.error('[DailyReportListV2] bulk update failed', error);
-            toast.error('일괄 수정에 실패했습니다.');
+            job.finish('error', '일보 수정이 중단됐습니다. 선택한 행의 반영 여부를 다시 확인해 주세요.');
+            await fetchRows(true);
         } finally {
             setIsMutationLoading(false);
         }
@@ -2654,6 +2658,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
         if (!ok.isConfirmed) return;
 
         setIsMutationLoading(true);
+        const job = notice.begin('선택한 일보 삭제 중', 300);
         try {
             const selectedDates = new Set(selected.map((row) => row.date).filter(Boolean));
             const emptyReportIds = Array.from(new Set(
@@ -2686,9 +2691,9 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
             }
 
             if (successCount === selected.length) {
-                toast.deleted('일보', successCount);
+                job.finish('warning', `일보 ${successCount}개 행을 삭제했습니다.`);
             } else {
-                toast.updated(`일보 ${successCount}건 삭제 완료(실패 ${selected.length - successCount}건)`);
+                job.finish('error', `일보 삭제 ${successCount}건 · 실패 ${selected.length - successCount}건`);
             }
 
             setSelectedRowKeys(new Set());
@@ -2696,7 +2701,8 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
             await fetchRows(true);
         } catch (error) {
             console.error('[DailyReportListV2] bulk delete failed', error);
-            toast.error('삭제 중 오류가 발생했습니다.');
+            job.finish('error', '삭제가 중단됐습니다. 목록에서 남은 행을 확인해 주세요.');
+            await fetchRows(true);
         } finally {
             setIsMutationLoading(false);
         }
@@ -2746,6 +2752,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
         }
 
         setIsMutationLoading(true);
+        const job = notice.begin('변경된 일보 저장 중', 300);
         try {
             const dirtyKeys = Object.keys(rowDrafts).filter(key => {
                 const original = rowByKey.get(key);
@@ -2822,10 +2829,11 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                         r.workerId,
                         updates,
                         r.workerIndex,
-                        otherUpdates as any
+                        otherUpdates as any,
+                        'silent'
                     );
                     for (const reportId of responsibleReportIds) {
-                        await dailyReportService.updateReport(reportId, responsibleUpdates as any);
+                        await dailyReportService.updateReport(reportId, responsibleUpdates as any, 'silent');
                     }
 
                     successCount++;
@@ -2833,13 +2841,17 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
                     failCount++;
                     failedDraftKeys.add(key);
                     console.error('[SaveAll] Row save failed:', error);
+                } finally {
+                    const done = successCount + failCount;
+                    job.update(`일보 저장 중 · ${done} / ${dirtyKeys.length}건`, done * 100 / dirtyKeys.length);
                 }
             }
 
             if (failCount === 0) {
-                toast.success(`${successCount}건 저장 완료`);
+                job.finish('success', `일보 ${successCount}건 저장 완료`);
             } else {
-                toast.warning(`${successCount}건 저장, ${failCount}건 실패 (중복 등 확인 필요)`);
+                setSelectedRowKeys(failedDraftKeys);
+                job.finish('error', `일보 저장 ${successCount}건 · 실패 ${failCount}건. 선택된 행의 중복과 입력값을 확인해 주세요.`);
             }
 
             setRowDrafts(prev => {
@@ -2856,7 +2868,7 @@ const DailyReportListV2: React.FC<DailyReportListV2Props> = ({ initialDate, init
             return failCount === 0;
         } catch (error) {
             console.error('[DailyReportListV2] Save All Failed (Critical)', error);
-            toast.error('일괄 저장 중 시스템 오류가 발생했습니다.');
+            job.finish('error', '일보 저장이 중단됐습니다. 변경한 행을 다시 확인해 주세요.');
             return false;
         } finally {
             setIsMutationLoading(false);

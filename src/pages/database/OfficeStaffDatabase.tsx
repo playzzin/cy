@@ -1,3 +1,4 @@
+import { notice } from '../../utils/toast';
 import React, { useEffect, useMemo, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -308,6 +309,7 @@ const OfficeStaffDatabase: React.FC<OfficeStaffDatabaseProps> = ({ hideHeader = 
         } catch (err) {
             console.error(err);
             setError(getErrorMessage(err));
+            notice.error('사무실 직원 정보를 저장하지 못했습니다.');
         } finally {
             setSaving(false);
         }
@@ -322,13 +324,14 @@ const OfficeStaffDatabase: React.FC<OfficeStaffDatabaseProps> = ({ hideHeader = 
         try {
             const ownerUid = ownerByStaffId.get(staff.id);
             if (ownerUid) {
-                await userService.unlinkUserFromOfficeStaff(ownerUid, staff.id, 'office-staff-page').catch(() => undefined);
+                await userService.unlinkUserFromOfficeStaff(ownerUid, staff.id, 'office-staff-page');
             }
             await officeStaffService.deleteOfficeStaff(staff.id);
             await fetchData();
         } catch (err) {
             console.error(err);
             setError(getErrorMessage(err));
+            notice.error('사무실 직원 삭제를 완료하지 못했습니다. 계정 연결 상태를 확인해 주세요.');
         } finally {
             setSaving(false);
         }
@@ -352,11 +355,13 @@ const OfficeStaffDatabase: React.FC<OfficeStaffDatabaseProps> = ({ hideHeader = 
         setError(null);
         try {
             await userService.linkUserToOfficeStaff(user.uid, linkingStaff.id, user.email || 'office-staff-page', 'staff', 'active');
+            notice.info('사무실 직원과 계정을 연결했습니다.');
             setLinkingStaff(null);
             await fetchData();
         } catch (err) {
             console.error(err);
             setError(getErrorMessage(err));
+            notice.error('사무실 직원 계정을 연결하지 못했습니다.');
         } finally {
             setSaving(false);
         }
@@ -373,11 +378,13 @@ const OfficeStaffDatabase: React.FC<OfficeStaffDatabaseProps> = ({ hideHeader = 
         setError(null);
         try {
             await userService.unlinkUserFromOfficeStaff(ownerUid, staff.id, user?.email || 'office-staff-page');
+            notice.warning('사무실 직원의 계정 연결을 해제했습니다.');
             setLinkingStaff(null);
             await fetchData();
         } catch (err) {
             console.error(err);
             setError(getErrorMessage(err));
+            notice.error('계정 연결을 해제하지 못했습니다.');
         } finally {
             setSaving(false);
         }

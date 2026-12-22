@@ -1,4 +1,5 @@
 import SecureSignature from '../../components/SecureSignature';
+import { notice } from '../../utils/toast';
 import '../../components/common/DocumentTable.css';
 import React, { useState, useEffect, useMemo, useRef, useLayoutEffect } from 'react';
 import html2canvas from 'html2canvas';
@@ -260,7 +261,7 @@ const DelegationLetterPage: React.FC = () => {
                             'image/png': blob
                         })
                     ]);
-                    alert('위임장이 이미지로 복사되었습니다.\nCtrl+V로 붙여넣으세요.');
+                    notice.success('위임장 이미지를 복사했습니다.');
                 } catch (err) {
                     console.error('Clipboard write failed:', err);
                     alert('클립보드 복사에 실패했습니다. 권한을 확인해주세요.');

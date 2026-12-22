@@ -1,3 +1,4 @@
+import { notice } from '../../utils/toast';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -209,20 +210,9 @@ const SignatureGeneratorModal: React.FC<SignatureGeneratorModalProps> = ({
                 : await signatureService.saveSignature(rawWorkerId, finalDataUrl);
             onSaveComplete(url);
             onClose();
-            await Swal.fire({
-                icon: 'success',
-                title: '서명 저장 완료',
-                text: '투명 배경의 고해상도 서명으로 등록했습니다.',
-                timer: 1600,
-                showConfirmButton: false,
-            });
-        } catch (error: unknown) {
-            const message = (error as { message?: unknown } | null | undefined)?.message;
-            await Swal.fire(
-                '저장하지 못했습니다',
-                typeof message === 'string' ? message : '잠시 후 다시 시도해 주세요.',
-                'error'
-            );
+            notice.success('서명을 저장했습니다.');
+        } catch {
+            notice.error('서명을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.');
         } finally {
             setSaving(false);
         }

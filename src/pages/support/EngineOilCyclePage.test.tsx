@@ -1,3 +1,5 @@
+import ToastViewport from '../../components/common/ToastViewport';
+import { toastStore } from '../../utils/toast';
 import React from 'react';
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -20,6 +22,7 @@ jest.mock('../../services/teamVehicleOilService', () => ({ saveTeamVehicleOil: j
 const record = { id: 'own', plate: '가상 11가1111', team: '가상 A팀', teamColor: '#123456', currentKm: 19000, lastOilKm: 10000, cycleKm: 10000 };
 const openPage = () => render(<MemoryRouter><EngineOilCyclePage /></MemoryRouter>);
 beforeEach(() => {
+    toastStore.reset();
     jest.clearAllMocks();
     localStorage.clear();
     (useRestrictedTeamWorkflow as jest.Mock).mockReturnValue(true);
@@ -83,11 +86,13 @@ test('거리 입력은 빈 값과 붙여넣기를 지원하고 일괄 저장에�
 });
 
 test('쉼표로 표시한 최근교체거리가 현재거리보다 크면 저장을 막는다', async () => {
+    render(<ToastViewport />);
     openPage();
     await screen.findByText('조회 1 / 1대');
     fireEvent.change(screen.getByRole('textbox', { name: `${record.plate} 최근교체거리` }), { target: { value: '20,000' } });
     fireEvent.click(screen.getByRole('button', { name: '변경 1건 저장' }));
-    expect(screen.getByText(/최근교체거리는 현재거리보다 클 수 없습니다/)).toBeInTheDocument();
+    expect(screen.getByText(/최근교체거리가 현재거리보다 큰 항목/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: `${record.plate} 최근교체거리` })).toHaveAccessibleDescription('현재거리 이하로 입력하세요.');
     expect(saveTeamVehicleOil).not.toHaveBeenCalled();
 });
 
@@ -114,6 +119,7 @@ test('팀장 비고는 미선택으로 시작하고 개별·일괄 저장 및 �
 });
 
 test('관리자 비고는 저장·재조회·주기 변경·거리 초기화에서 유지되고 미저장 비고는 변경 표시를 유지한다', async () => {
+    render(<ToastViewport />);
     (useRestrictedTeamWorkflow as jest.Mock).mockReturnValue(false);
     (vehicleService.getVehicles as jest.Mock).mockResolvedValue([{ id: 'own', licensePlate: record.plate }]);
     let saved = { own: { ...record, remark: '' } };
@@ -139,6 +145,7 @@ test('관리자 비고는 저장·재조회·주기 변경·거리 초기화에�
 });
 
 test('차량 저장 권한이 거절되면 성공으로 표시하지 않고 전체 저장으로 대체하지 않는다', async () => {
+    render(<ToastViewport />);
     const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     (saveTeamVehicleOil as jest.Mock).mockRejectedValueOnce(new Error('permission-denied'));
     openPage();

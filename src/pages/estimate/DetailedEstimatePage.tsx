@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { notice } from '../../utils/toast';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
     faCalculator,
@@ -812,11 +813,11 @@ const DetailedEstimateManagePage: React.FC = () => {
 
             if (draft.id) {
                 await estimateService.updateEstimate(draft.id, payload);
-                Swal.fire('성공', '상세 견적서가 수정되었습니다.', 'success');
+                notice.info('상세 견적서를 수정했습니다.');
             } else {
                 const newId = await estimateService.addEstimate(payload);
                 setDraft((previous) => ({ ...previous, id: newId }));
-                Swal.fire('성공', '상세 견적서가 저장되었습니다.', 'success');
+                notice.success('상세 견적서를 저장했습니다.');
             }
             await loadData();
         } catch (error) {
@@ -845,7 +846,7 @@ const DetailedEstimateManagePage: React.FC = () => {
             await estimateService.deleteEstimate(id);
             await loadData();
             if (draft.id === id) resetPage();
-            Swal.fire('삭제 완료', '상세 견적서가 삭제되었습니다.', 'success');
+            notice.warning('상세 견적서를 삭제했습니다.');
         } catch (error) {
             console.error(error);
             Swal.fire('오류', '삭제 중 문제가 발생했습니다.', 'error');
@@ -886,15 +887,7 @@ const DetailedEstimateManagePage: React.FC = () => {
     const handleExcelDownload = async () => {
         try {
             await downloadEstimateExcel(draft, itemsWithCalc, subtotal, tax, total, 'estimate');
-            Swal.fire({
-                icon: 'success',
-                title: '엑셀 다운로드 완료',
-                text: '상세견적서 엑셀 파일이 생성되었습니다.',
-                toast: true,
-                position: 'top-end',
-                showConfirmButton: false,
-                timer: 2800
-            });
+            notice.success('상세 견적서 엑셀 파일을 만들었습니다.');
         } catch (error) {
             console.error(error);
             Swal.fire('오류', '엑셀 파일 생성 중 문제가 발생했습니다.', 'error');

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { notice } from '../../utils/toast';
 import { localDayKey } from '../../utils/dateNormalization';
 import {
     DndContext,
@@ -4678,7 +4679,8 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                     result.skippedScheduleCount > 0 ? `현장 미확인 ${result.skippedScheduleCount}건 제외` : '',
                     result.skippedWorkerCount > 0 ? `작업자/팀 미확인 ${result.skippedWorkerCount}건 제외` : '',
                 ].filter(Boolean);
-                setMessage(`일보 ${result.reports.length}건, 입력줄 ${result.totalWorkerCount}건이 저장되었습니다.${warnings.length ? ` ${warnings.join(' · ')}` : ''}`);
+                notice.success(`일보 ${result.reports.length}건 · 입력줄 ${result.totalWorkerCount}건 저장 완료`);
+                if (warnings.length) setMessage(warnings.join(' · '));
                 return;
             }
 
@@ -4697,7 +4699,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                     window.localStorage.removeItem(getTempDraftStorageKey(date, mode));
                     setHasTemporaryDraft(false);
                 }
-                setMessage(`일정확정보드 ${assignments.length}개 현장이 저장되었습니다.`);
+                notice.success(`일정확정보드 ${assignments.length}개 현장이 저장되었습니다.`);
                 return;
             }
 
@@ -4708,7 +4710,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                 window.localStorage.removeItem(getTempDraftStorageKey(date, mode));
                 setHasTemporaryDraft(false);
             }
-            setMessage('일정이 저장되었습니다.');
+            notice.success('일정이 저장되었습니다.');
         } catch (error) {
             console.error('[FieldSchedulePlanner] Failed to save', error);
             setMessage('저장에 실패했습니다. 잠시 후 다시 시도해주세요.');
@@ -4883,7 +4885,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
 
         window.localStorage.setItem(getTempDraftStorageKey(date, mode), JSON.stringify(payload));
         setHasTemporaryDraft(true);
-        setMessage('임시저장되었습니다.');
+        notice.success('임시저장되었습니다.');
     };
 
     const handleLoadTemporaryDraft = () => {
@@ -4915,7 +4917,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
             setOffDutyDraftWorkerIds([]);
             setOffDutySelectionMode(false);
             setDirty(true);
-            setMessage('임시저장을 불러왔습니다.');
+            notice.info('임시저장을 불러왔습니다.');
         } catch (error) {
             console.error('[FieldSchedulePlanner] Failed to load temporary draft', error);
             window.localStorage.removeItem(getTempDraftStorageKey(date, mode));
@@ -4948,7 +4950,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                     sourceDate: copySourceDate,
                     assignments: cloneDispatchAssignments(assignments),
                 });
-                setMessage(`${copySourceDate} 일보 보드 ${assignments.length}건을 복사했습니다.`);
+                notice.info(`${copySourceDate} 일보 보드 ${assignments.length}건을 복사했습니다.`);
                 return;
             }
 
@@ -4966,7 +4968,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                 sourceDate: copySourceDate,
                 assignments: cloneDispatchAssignments(assignments),
             });
-            setMessage(`${copySourceDate} ${isScheduleConfirmationInput ? '일정확정보드' : '일정'} ${assignments.length}건을 복사했습니다.`);
+            notice.info(`${copySourceDate} ${isScheduleConfirmationInput ? '일정확정보드' : '일정'} ${assignments.length}건을 복사했습니다.`);
         } catch (error) {
             console.error('[FieldSchedulePlanner] Failed to copy schedule', error);
             setMessage('일정을 복사하지 못했습니다. 잠시 후 다시 시도해주세요.');
@@ -5000,7 +5002,8 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
         setSelectedSupportTeamIds([]);
         setSelectedVehicleIds([]);
         setDeletedSchedule(null);
-        setMessage(`${scheduleClipboard.sourceDate} ${clipboardLabel}을 ${date}에 붙여넣었습니다. 확인 후 저장하세요.`);
+        notice.info(`${scheduleClipboard.sourceDate} ${clipboardLabel}을 ${date}에 붙여넣었습니다.`);
+        setMessage('붙여넣은 내용은 아직 저장되지 않았습니다. 확인 후 저장하세요.');
     };
 
     const handleCaptureBoardImage = useCallback(async () => {
@@ -5075,7 +5078,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
             }
 
             downloadPngBlob(blob, `field-schedule-board-${date}.png`);
-            setMessage('커서가 없는 일정 보드 이미지를 저장했습니다.');
+            notice.success('커서가 없는 일정 보드 이미지를 저장했습니다.');
         } catch (error) {
             console.error('[FieldSchedulePlanner] Failed to capture board image', error);
             window.alert('일정 보드 이미지 저장 중 문제가 발생했습니다. 다시 시도해주세요.');

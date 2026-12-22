@@ -1,3 +1,5 @@
+import ToastViewport from '../../components/common/ToastViewport';
+import { toastStore } from '../../utils/toast';
 import { TeamMobileProvider } from '../../components/team-mobile/TeamMobileUI';
 import { clearRequestDrafts } from '../../utils/requestDraftStore';
 import React from 'react';
@@ -19,6 +21,7 @@ const billing = { id: 'team-b', name: 'B팀', color: '#2563eb', icon: 'fa-truck-
 const data = { canReview: false, payerTeams: [payer], teams: [payer, billing], categories: [{ id: 'meal', label: '식대' }], paymentCards: [{ id: 'card-a', label: '경비카드 1234', teamId: 'team-a' }], requests: [] };
 const request: any = { id: 'request-a', status: 'pending', teamId: 'team-a', teamName: 'A팀', submitterName: '팀장', description: '점심 식대', amount: 25000, date: '2026-09-20', categoryLabel: '식대', paymentMethod: '현찰', attachments: [{ id: 'receipt', url: 'https://example.test/receipt.png' }] };
 beforeEach(() => {
+  toastStore.reset();
   clearRequestDrafts();
   jest.resetAllMocks();
   mockCurrentUser = { uid: 'leader' };
@@ -191,6 +194,7 @@ test('신청 내역을 사용팀·청구팀 이름으로 검색하고 상태 필
   expect(screen.getByText('다른 경비')).toBeInTheDocument();
 });
 test('현재 소속팀을 사용팀으로 표시하고 별도 청구팀과 영수증을 제출한다', async () => {
+  render(<ToastViewport />);
   render(<TeamExpenseRequestPage />);
   await fillRequest();
   expect(screen.getByLabelText('현재 소속팀')).toHaveTextContent('A팀');
@@ -203,7 +207,7 @@ test('현재 소속팀을 사용팀으로 표시하고 별도 청구팀과 영�
   fireEvent.click(screen.getByRole('button', { name: '확인 후 승인 요청' }));
   await waitFor(() => expect(service.submit).toHaveBeenCalledWith(expect.objectContaining({ teamId: 'team-a', chargeToTeamId: 'team-b', amount: 25000, receiptIds: [expect.any(String)] })));
   expect(service.upload).toHaveBeenCalledTimes(1);
-  expect(await screen.findByText(/승인을 요청했습니다/)).toBeInTheDocument();
+  expect(await screen.findByText('경비 신청을 접수했습니다. 사무실 승인 대기 중입니다.')).toBeInTheDocument();
 });
 test('영수증 업로드 실패 시 제출하지 않으며 같은 요청 ID로 재시도한다', async () => {
   service.upload.mockRejectedValueOnce(new Error('업로드 실패'));
@@ -504,26 +508,28 @@ test('일부 업로드 실패 시 나머지 종료까지 잠금을 유지하고 
 });
 
 test('제출 응답 유실 후 같은 요청을 재시도할 때 성공한 첨부를 다시 보내지 않는다', async () => {
+  render(<ToastViewport />);
   service.submit.mockRejectedValueOnce(new Error('응답 연결 끊김'));
   render(<TeamExpenseRequestPage />);
   await fillRequest();
   confirmRequest();
   await screen.findByText('응답 연결 끊김');
   fireEvent.click(screen.getByRole('button', { name: '확인 후 승인 요청' }));
-  await screen.findByText(/승인을 요청했습니다/);
+  await screen.findByText('경비 신청을 접수했습니다. 사무실 승인 대기 중입니다.');
   expect(service.submit).toHaveBeenCalledTimes(2);
   expect(service.submit.mock.calls[1]).toEqual(service.submit.mock.calls[0]);
   expect(service.upload).toHaveBeenCalledTimes(1);
 });
 
 test('성공 후 조회가 지연되거나 실패해도 다음 입력과 선택값을 유지한다', async () => {
+  render(<ToastViewport />);
   const refresh = deferred<typeof data>();
   service.list.mockResolvedValueOnce(data).mockReturnValueOnce(refresh.promise);
   render(<TeamExpenseRequestPage />);
   await fillRequest();
   fireEvent.change(screen.getByLabelText('배정된 카드'), { target: { value: 'card:card-a' } });
   confirmRequest();
-  await screen.findByText(/승인을 요청했습니다/);
+  await screen.findByText('경비 신청을 접수했습니다. 사무실 승인 대기 중입니다.');
   expect(screen.getByLabelText('금액 (원)')).toBeEnabled();
   expect(screen.getByLabelText('청구팀')).toHaveValue('B팀');
   expect(screen.getByLabelText('배정된 카드')).toHaveValue('card:card-a');
@@ -558,13 +564,14 @@ test('업로드 중 계정이 바뀌면 이전 계정의 경비를 제출하지 
 });
 
 test('다른 월 경비를 등록하면 해당 월을 배경 조회하면서 다음 입력을 허용한다', async () => {
+  render(<ToastViewport />);
   const refresh = deferred<typeof data>();
   service.list.mockResolvedValueOnce(data).mockReturnValueOnce(refresh.promise);
   render(<TeamExpenseRequestPage />);
   await fillRequest();
   fireEvent.change(screen.getByLabelText('사용일'), { target: { value: '2025-02-15' } });
   confirmRequest();
-  await screen.findByText(/승인을 요청했습니다/);
+  await screen.findByText('경비 신청을 접수했습니다. 사무실 승인 대기 중입니다.');
   expect(screen.getByLabelText('조회 월')).toHaveValue('2025-02');
   expect(service.list).toHaveBeenLastCalledWith('2025-02', undefined, { forceReload: true });
   expect(screen.getByLabelText('금액 (원)')).toBeEnabled();
@@ -594,6 +601,7 @@ test('첫 사진 준비 중에는 저장과 중복 첨부를 막고 이탈을 �
 });
 
 test('다른 월 제출 후 조회가 실패해도 이전 월 내역을 새 월 내역으로 표시하지 않는다', async () => {
+  render(<ToastViewport />);
   const refresh = deferred<typeof data>();
   service.list.mockResolvedValueOnce({ ...data, requests: [{ ...request, description: '이전 조회 월 경비' }] }).mockReturnValueOnce(refresh.promise);
   render(<TeamExpenseRequestPage />);
@@ -601,7 +609,7 @@ test('다른 월 제출 후 조회가 실패해도 이전 월 내역을 새 월 
   expect(screen.getByText('이전 조회 월 경비')).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('사용일'), { target: { value: '2025-02-15' } });
   confirmRequest();
-  await screen.findByText(/승인을 요청했습니다/);
+  await screen.findByText('경비 신청을 접수했습니다. 사무실 승인 대기 중입니다.');
   expect(screen.getByLabelText('조회 월')).toHaveValue('2025-02');
   expect(screen.queryByText('이전 조회 월 경비')).not.toBeInTheDocument();
   await act(async () => { refresh.reject(new Error('다른 월 조회 실패')); });

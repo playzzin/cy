@@ -1,4 +1,5 @@
 import { calculateWorkEntryTaxBreakdown, BUSINESS_INCOME_TAX_RATE, BUSINESS_RESIDENT_TAX_RATE } from './utils/workEntryTax';
+import { notice } from '../../utils/toast';
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { manpowerService, Worker } from '../../services/manpowerService';
@@ -468,7 +469,7 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
                             'image/png': blob
                         })
                     ]);
-                    alert('명세서가 이미지로 복사되었습니다.\nCtrl+V로 붙여넣으세요.');
+                    notice.success('급여명세서 이미지를 복사했습니다.');
                 } catch (err) {
                     console.error('Clipboard write failed:', err);
                     alert('클립보드 복사에 실패했습니다. 권한을 확인해주세요.');
