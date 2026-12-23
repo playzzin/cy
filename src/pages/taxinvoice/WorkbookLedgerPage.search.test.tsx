@@ -6,6 +6,11 @@ import type { WorkbookLedgerEntry } from '../../services/workbookLedgerService';
 
 const mockGetEntries = jest.fn();
 const mockLinkSalesAdjustment = jest.fn();
+const mockGetSiteChanges = jest.fn();
+const mockBulkUpdate = jest.fn();
+jest.mock('../../services/workbookLedgerLogService', () => ({
+    workbookLedgerLogService: { getSiteChanges: (...args: unknown[]) => mockGetSiteChanges(...args) },
+}));
 jest.mock('sweetalert2', () => ({ __esModule: true, default: { fire: jest.fn() } }));
 jest.mock('../../config/firebase', () => ({ db: {} }));
 jest.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ currentUser: { uid: 'search-test' } }) }));
@@ -22,6 +27,7 @@ jest.mock('xlsx-js-style', () => ({ ...jest.requireActual('xlsx-js-style'), writ
 jest.mock('../../services/workbookLedgerService', () => {
     const service = {
         getEntries: (...args: unknown[]) => mockGetEntries(...args),
+        bulkUpdateEntries: (...args: unknown[]) => mockBulkUpdate(...args),
         linkSalesAdjustment: (...args: unknown[]) => mockLinkSalesAdjustment(...args),
         invalidateCache: jest.fn(),
     };
@@ -75,6 +81,90 @@ it('keeps the suggested payment, amounts and actions together through DB editing
     expect(db.getByText('자동추천')).toBeVisible();
 });
 
+it('previews the selected DB rows, keeps filtered selections out by default and saves once after confirmation', async () => {
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+    window.sessionStorage.clear();
+    window.sessionStorage.setItem('workbook-ledger:cheongyeon:active-tab', 'database');
+    mockGetEntries.mockReset().mockResolvedValue(entries);
+    mockBulkUpdate.mockReset().mockResolvedValue(3);
+    renderLedgerInApp();
+    const db = within(screen.getByRole('region', { name: '매입매출 DB 목록' }));
+    await db.findByRole('checkbox', { name: '1번 행 선택' });
+    expect(screen.getByRole('button', { name: '일괄수정' })).toBeDisabled();
+    fireEvent.click(db.getByRole('checkbox', { name: '현재 목록 전체 선택' }));
+    fireEvent.change(db.getByPlaceholderText('현장명'), { target: { value: '광명' } });
+    await waitFor(() => expect(db.getAllByRole('checkbox')).toHaveLength(4));
+    fireEvent.click(screen.getByRole('button', { name: '일괄수정 (4)' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'DB 일괄수정' }));
+    const hidden = dialog.getByRole('checkbox', { name: /현재 화면 밖에서 선택한 1건/ });
+    expect(hidden).not.toBeChecked();
+    fireEvent.click(hidden);
+    expect(dialog.getByText('대상 4건')).toBeInTheDocument();
+    fireEvent.click(hidden);
+    expect(dialog.getByText('대상 3건')).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('checkbox', { name: '현장명 변경' }));
+    fireEvent.change(dialog.getByLabelText('새 현장명'), { target: { value: '광명 새 현장' } });
+    fireEvent.change(dialog.getByLabelText('새 적용월'), { target: { value: '11' } });
+    fireEvent.click(dialog.getByRole('button', { name: '변경 내용 확인' }));
+    expect(await dialog.findByRole('button', { name: '3건 저장' })).toBeEnabled();
+    expect(dialog.getAllByText('광명 새 현장')).toHaveLength(3);
+    expect(mockBulkUpdate).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole('button', { name: '이전' }));
+    expect(dialog.getByLabelText('새 현장명')).toHaveValue('광명 새 현장');
+    fireEvent.click(dialog.getByRole('button', { name: '변경 내용 확인' }));
+    fireEvent.click(await dialog.findByRole('button', { name: '3건 저장' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(mockBulkUpdate).toHaveBeenCalledTimes(1);
+    expect(mockBulkUpdate).toHaveBeenCalledWith(entries.filter(e => e.siteName === '광명 현장'),
+        { siteName: '광명 새 현장', appliedMonth: 11 }, [entries[1]], 'search-test');
+    expect(screen.getByRole('button', { name: '일괄수정' })).toBeDisabled();
+});
+
+it('cancels a draft from the footer before or after a validation error and keeps the DB selection', async () => {
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+    window.sessionStorage.clear();
+    window.sessionStorage.setItem('workbook-ledger:cheongyeon:active-tab', 'database');
+    mockGetEntries.mockReset().mockResolvedValue([entries[0]]);
+    mockBulkUpdate.mockReset();
+    renderLedgerInApp();
+    const selected = await screen.findByRole('checkbox', { name: '1번 행 선택' });
+    fireEvent.click(selected);
+    for (const invalid of [false, true]) {
+        fireEvent.click(screen.getByRole('button', { name: '일괄수정 (1)' }));
+        const dialog = within(screen.getByRole('dialog', { name: 'DB 일괄수정' }));
+        fireEvent.change(dialog.getByLabelText('새 비고'), { target: { value: '저장하지 않음' } });
+        if (invalid) {
+            fireEvent.change(dialog.getByLabelText('새 적용월'), { target: { value: '13' } });
+            fireEvent.click(dialog.getByRole('button', { name: '변경 내용 확인' }));
+        }
+        expect(dialog.queryByRole('alert')?.textContent?.includes('1~12') ?? false).toBe(invalid);
+        fireEvent.click(dialog.getByRole('button', { name: '취소' }));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(selected).toBeChecked();
+    }
+    expect(mockBulkUpdate).not.toHaveBeenCalled();
+});
+
+it('blocks save when a receipt was added in a different tab after confirming the preview', async () => {
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+    window.sessionStorage.clear();
+    window.sessionStorage.setItem('workbook-ledger:cheongyeon:active-tab', 'database');
+    const sale = entries[0];
+    mockGetEntries.mockReset().mockResolvedValue([sale]);
+    mockBulkUpdate.mockReset();
+    renderLedgerInApp();
+    fireEvent.click(await screen.findByRole('checkbox', { name: '1번 행 선택' }));
+    fireEvent.click(screen.getByRole('button', { name: '일괄수정 (1)' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'DB 일괄수정' }));
+    fireEvent.change(dialog.getByLabelText('새 현장명'), { target: { value: '새현장' } });
+    fireEvent.click(dialog.getByRole('button', { name: '변경 내용 확인' }));
+    const save = await dialog.findByRole('button', { name: '1건 저장' });
+    mockGetEntries.mockResolvedValue([sale, { ...sale, id: 'later', totalAmount: 0, paymentAmount: sale.totalAmount }]);
+    fireEvent.click(save);
+    expect(await dialog.findByRole('alert')).toHaveTextContent('다시 조회');
+    expect(mockBulkUpdate).not.toHaveBeenCalled();
+});
+
 describe('sales and receivables payment history', () => {
     const withAdvance = makeInvoice('with-advance', '테스트건설 A', '선수금 보유 현장', '검증 팀');
     const withoutAdvance = makeInvoice('without-advance', '테스트건설 B', '선수금 없는 현장', '검증 팀');
@@ -119,6 +209,40 @@ describe('sales and receivables payment history', () => {
         submit();
         await waitFor(() => expect(resultRow(/선수금 보유 현장/).getByRole('button', { name: '선수금' })).toBeEnabled());
     };
+
+    it('rechecks a previously unpaid sale on repeat search and explains the verified receipt in sales history', async () => {
+        const original = {
+            ...withAdvance, siteName: '가상 현장 명칭', appliedYear: 2026, appliedMonth: 9,
+            createdAt: '2026-09-01T00:00:00.000Z',
+        };
+        const renamed = { ...original, siteName: '가상 현장' };
+        const restoredReceipt = {
+            ...original, id: 'old-payment', totalAmount: 0, paymentAmount: 110000, date: '2026-09-15',
+        };
+        mockGetEntries.mockResolvedValue([renamed]);
+        renderLedgerInApp();
+        setSearch('검색시작일', '2026-09-01');
+        setSearch('검색종료일', '2026-09-30');
+        submit();
+        await waitFor(() => expect(screen.getByRole('button', { name: '입금' })).toBeEnabled());
+        mockGetEntries.mockResolvedValue([renamed, restoredReceipt]);
+        mockGetSiteChanges.mockResolvedValue([{
+            entryId: renamed.id, before: original, after: renamed, createdAtIso: '2026-11-02T00:00:00.000Z',
+        }]);
+        submit();
+        await waitFor(() => expect(screen.queryByRole('button', { name: '입금' })).not.toBeInTheDocument());
+        expect(mockGetEntries).toHaveBeenLastCalledWith(expect.objectContaining({ transactionType: '매출', force: true }));
+        expect(mockGetSiteChanges).toHaveBeenCalledWith('cheongyeon', [renamed.id, restoredReceipt.id]);
+        expect(await screen.findByText('조회 결과가 없습니다.')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: '엑셀 다운로드' })).toBeDisabled();
+        fireEvent.click(screen.getByRole('tab', { name: '매출' }));
+        await waitFor(() => expect(screen.getByRole('button', { name: '입금내역' })).toBeEnabled());
+        expect(screen.getByRole('button', { name: '엑셀 다운로드' })).toBeEnabled();
+        fireEvent.click(screen.getByRole('button', { name: '입금내역' }));
+        const history = within(await screen.findByRole('dialog', { name: '입금내역' }));
+        expect(history.getByText('현장명 변경 이력 확인')).toBeInTheDocument();
+        expect(history.getByRole('row', { name: /2026-09-15 110,000/ })).toBeInTheDocument();
+    });
 
     it('keeps the same receivables actions on every row and enables advance use only for an eligible partner', async () => {
         await mountSummary();

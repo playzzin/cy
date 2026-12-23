@@ -25,6 +25,11 @@ import TaxInvoiceBulkImportModal from './components/TaxInvoiceBulkImportModal';
 import SalesAdjustmentDialog from './components/SalesAdjustmentDialog';
 import { buildSalesAdjustmentChoices, isSalesAdjustment, SalesAdjustmentMatch, verifySalesAdjustment } from './utils/workbookSalesAdjustments';
 import { getSalesAdjustmentTotal } from './WorkbookLedgerModel';
+import { workbookLedgerLogService } from '../../services/workbookLedgerLogService';
+import { verifySiteRenameReceipts } from './utils/workbookSiteReceipts';
+import WorkbookBulkEditDialog from './components/WorkbookBulkEditDialog';
+import { checkBulkBalances, getBulkBalanceDependencies } from './utils/workbookBulkBalances';
+import type { WorkbookBulkPatch } from '../../utils/workbookBulkEdit';
 import './WorkbookLedgerPage.css';
 import { WorkbookLedgerBatchError, WorkbookSettlementConflict } from '../../services/workbookLedgerService';
 import { getWorkbookNumericIssues } from '../../utils/workbookLedgerValidation';
@@ -84,12 +89,15 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
     const ledgerService = useMemo(() => createWorkbookLedgerService(tenantKey), [tenantKey]);
     const quarterVatPaymentService = useMemo(() => createQuarterVatPaymentService(tenantKey), [tenantKey]);
 
-    const today = useMemo(() => new Date(), []);
+    const today = new Date();
     const currentYear = today.getFullYear();
     const currentQuarter = getQuarterFromMonth(today.getMonth() + 1) ?? 'Q1';
     const todayString = formatDateInput(today);
     const currentMonthValue = todayString.slice(0, 7);
     const defaultLedgerStart = buildDefaultLedgerStart(today);
+    const verifySales = useCallback((sales: WorkbookLedgerEntry[]) => (
+        verifySiteRenameReceipts(sales, todayString, ids => workbookLedgerLogService.getSiteChanges(tenantKey, ids))
+    ), [tenantKey, todayString]);
 
     const [activeTab, setActiveTab] = useState<WorkbookTab>(() => getInitialWorkbookTab(tenantKey));
     const [loading, setLoading] = useState(false);
@@ -234,6 +242,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
     const [dbPage, setDbPage] = useState(1);
     const [summaryPage, setSummaryPage] = useState(1);
     const [selectedDbEntryIds, setSelectedDbEntryIds] = useState<string[]>([]);
+    const [bulkSelection, setBulkSelection] = useState<{ rows: WorkbookLedgerEntry[]; visibleIds: string[] } | null>(null);
     const [selectedSummaryRowIds, setSelectedSummaryRowIds] = useState<string[]>([]);
     const [purchaseAccountsByName, setPurchaseAccountsByName] = useState<Map<string, AccountDirectory>>(new Map());
     const [editingDbDraft, setEditingDbDraft] = useState<DbEditDraft | null>(null);
@@ -426,6 +435,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                 if (entryLoadRequestIdRef.current !== requestId) return null;
                 setSummaryLoadPhase(previewShown ? 'preview' : 'history');
                 return ledgerService.getEntries({
+                    force: true,
                     endDate: contextEndDate,
                     transactionType,
                     orderDirection: 'asc',
@@ -436,7 +446,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                 : requestedEntryQuery.scope === 'summary'
                     ? loadVerifiedSummaryEntries()
                     : ledgerService.getEntries({
-                        force: options?.forceEntries,
+                        force: isSummaryRead || options?.forceEntries,
                         startDate: requestedEntryQuery.startDate,
                         endDate: requestedEntryQuery.endDate,
                         transactionType: requestedEntryQuery.transactionType,
@@ -447,8 +457,11 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
             if (entryLoadRequestIdRef.current !== requestId) return null;
 
             if (savedEntries) {
-                loadedEntries = savedEntries;
-                commitLoadedEntries(savedEntries, requestedEntryQuery.scope);
+                loadedEntries = isSummaryRead && requestedEntryQuery.transactionType === '매출'
+                    ? await verifySales(savedEntries)
+                    : savedEntries;
+                if (entryLoadRequestIdRef.current !== requestId) return null;
+                commitLoadedEntries(loadedEntries, requestedEntryQuery.scope);
             }
         } catch (error) {
             console.error(error);
@@ -471,7 +484,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
         }
 
         return loadedEntries;
-    }, [clearEntryResults, companyLabel, ledgerService, loadCatalogs, rebuildLookupOptions]);
+    }, [clearEntryResults, companyLabel, ledgerService, loadCatalogs, rebuildLookupOptions, verifySales]);
 
     useEffect(() => {
         saveWorkbookTab(tenantKey, activeTab);
@@ -1735,9 +1748,11 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
         const request = entryLoadRequestIdRef.current;
         setDbActionLoading(true);
         try {
-            // The DB tab initially contains only the latest entries. Earlier invoices are still eligible.
-            const sales = activeTab === 'database' && entryLoadScope !== 'all'
-                ? await ledgerService.getEntries({ transactionType: '매출', endDate: todayString, orderDirection: 'asc' })
+            // DB rows may be partial and have not been reconciled against site edits.
+            const sales = activeTab === 'database'
+                ? await verifySales(await ledgerService.getEntries({
+                    transactionType: '매출', endDate: todayString, orderDirection: 'asc', force: true,
+                }))
                 : entries;
             if (request !== entryLoadRequestIdRef.current) return;
             const anchor = sales.find((entry) => entry.id === anchorId);
@@ -1757,9 +1772,9 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
     const saveSalesAdjustment = async (match: SalesAdjustmentMatch) => {
         setDbActionLoading(true);
         try {
-            const latest = await ledgerService.getEntries({
+            const latest = await verifySales(await ledgerService.getEntries({
                 transactionType: '매출', endDate: todayString, orderDirection: 'asc', force: true,
-            });
+            }));
             if (!verifySalesAdjustment(latest, match, todayString)) {
                 setAdjustmentChoices(null);
                 await refreshPageData({ forceEntries: true });
@@ -2004,6 +2019,44 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
             setDbActionLoading(false);
         }
     }, [currentUser?.uid, entries, entryLoadScope, loadAllEntries, refreshPageData]);
+
+    const loadBulkHistory = async (rows: WorkbookLedgerEntry[], patch: WorkbookBulkPatch) => {
+        if (Object.keys(patch).every(key => key === 'note')) return null;
+        const types = new Set(rows.map(row => row.transactionType));
+        return ledgerService.getEntries({
+            force: true, orderDirection: 'asc', transactionType: types.size === 1 ? rows[0].transactionType : undefined,
+        });
+    };
+
+    const checkBulkEdit = async (rows: WorkbookLedgerEntry[], patch: WorkbookBulkPatch) => {
+        const history = await loadBulkHistory(rows, patch);
+        if (!history) return [];
+        await checkBulkBalances(history, rows, patch, todayString,
+            ids => workbookLedgerLogService.getSiteChanges(tenantKey, ids));
+        return getBulkBalanceDependencies(history, rows, patch);
+    };
+
+    const saveBulkEdit = async (rows: WorkbookLedgerEntry[], patch: WorkbookBulkPatch, related: WorkbookLedgerEntry[]) => {
+        setDbActionLoading(true);
+        try {
+            // Detect new receipts and transfers into the group as well as
+            // deleted entries. The transaction checks each previewed version.
+            const history = await loadBulkHistory(rows, patch);
+            const current = history ? getBulkBalanceDependencies(history, rows, patch) : [];
+            const expectedIds = new Set(related.map(row => row.id));
+            if (current.length !== expectedIds.size || current.some(row => !expectedIds.has(row.id))) {
+                throw new WorkbookSettlementConflict();
+            }
+            const count = await ledgerService.bulkUpdateEntries(rows, patch, related, currentUser?.uid);
+            setBulkSelection(null);
+            setSelectedDbEntryIds([]);
+            const refreshed = await refreshPageData({ forceEntries: true, loadEntries: true });
+            if (refreshed) notice.success(`장부 DB ${count}건을 일괄수정했습니다.`);
+            else notice.warning(`${count}건 저장 완료. 목록을 새로고침해 주세요.`);
+        } finally {
+            setDbActionLoading(false);
+        }
+    };
 
     const handleBulkDeleteDbEntries = useCallback(async () => {
         if (selectedDbEntryIds.length === 0) {
@@ -2865,6 +2918,11 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
     }, [applyLedgerMonthFilter, defaultLedgerStart, ledgerDateSearchMode, ledgerDraft, ledgerMonth, todayString]);
 
     const applySummaryFilter = useCallback(() => {
+        // An explicit repeat query must see receipts saved in another window.
+        if (!summaryPending && !entryLoadError && !summaryVerificationLoading && entriesLoadedRef.current) {
+            void refreshPageData({ forceEntries: true, loadEntries: true, entryQuery: getEntryLoadQueryForTab('summary') });
+            return;
+        }
         // Team and partner filters normally reuse loaded rows. After cancellation
         // even an unchanged date range needs a new read.
         if (entryLoadError) setRetryAttempt(previous => previous + 1);
@@ -2897,7 +2955,8 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
 
         setSummaryDraft(nextFilter);
         setSummaryFilter(nextFilter);
-    }, [applySummaryMonthFilter, defaultLedgerStart, entryLoadError, summaryDateSearchMode, summaryDraft, summaryMonth, todayString]);
+    }, [applySummaryMonthFilter, defaultLedgerStart, entryLoadError, getEntryLoadQueryForTab, refreshPageData,
+        summaryDateSearchMode, summaryDraft, summaryMonth, summaryPending, summaryVerificationLoading, todayString]);
 
     const applyQuarterVatFilter = useCallback(() => {
         const nextYear = Number(quarterVatDraft.year);
@@ -4774,6 +4833,20 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                     </small>
                 </div>
                 <div className="workbook-db-mapping-actions">
+                    {selectedDbEntryIds.length > 0 && (
+                        <button type="button" className="workbook-toolbar-button" disabled={dbActionLoading}
+                            onClick={() => setSelectedDbEntryIds([])}>선택 해제</button>
+                    )}
+                    <button type="button" className="wb-bulk-open"
+                        disabled={loading || dbActionLoading || uploadingDb || downloadingDb || !!editingDbDraft || !selectedDbEntryIds.length}
+                        title={editingDbDraft ? '편집 중인 행을 먼저 저장하거나 취소해 주세요.' : '선택한 행의 공통 항목 수정'}
+                        onClick={() => setBulkSelection({
+                            rows: entries.filter(row => row.id && selectedDbEntryIdSet.has(row.id)),
+                            visibleIds: visibleSelectableDbEntryIds,
+                        })}>
+                        <FontAwesomeIcon icon={faPenToSquare} />
+                        {selectedDbEntryIds.length ? `일괄수정 (${selectedDbEntryIds.length})` : '일괄수정'}
+                    </button>
                     <button
                         type="button"
                         className={[
@@ -6736,6 +6809,11 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                     </div>
                 )}
 
+                {bulkSelection && activeTab === 'database' && (
+                    <WorkbookBulkEditDialog selected={bulkSelection.rows} visibleIds={bulkSelection.visibleIds}
+                        onCheck={checkBulkEdit} onSave={saveBulkEdit} onClose={() => setBulkSelection(null)} />
+                )}
+
                 {adjustmentChoices && (
                     <SalesAdjustmentDialog choices={adjustmentChoices} onSave={saveSalesAdjustment}
                         onClose={() => setAdjustmentChoices(null)} />
@@ -6931,7 +7009,12 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                                                     <tr key={`legacy-${entry.id ?? `${entry.date}-${entry.partnerName}`}`}>
                                                         <td>{entry.date}</td>
                                                         <td className="align-right">{formatNumber(entry.paymentAmount)}</td>
-                                                        <td>{getVisibleWorkbookRemark(entry.note) || '자동매칭 입금'}</td>
+                                                        <td>
+                                                            {receiptHistorySummaryRow?.siteHistoryReceiptId === entry.id
+                                                                ? <><span className="workbook-linked-badge">현장명 변경 이력 확인</span>{' '}</>
+                                                                : null}
+                                                            {getVisibleWorkbookRemark(entry.note) || '자동매칭 입금'}
+                                                        </td>
                                                         {canRegisterReceipt && <td><span className="workbook-linked-badge">자동매칭</span></td>}
                                                     </tr>
                                                 ))}

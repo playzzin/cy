@@ -1,0 +1,78 @@
+.workbook-bulk {
+    width: min(680px, 94vw);
+    max-width: 94vw;
+    max-height: 90vh;
+    max-height: 90dvh;
+    padding: 0;
+    margin: auto;
+    border: 0;
+    border-radius: 18px;
+    color: #172747;
+    background: #fff;
+    font: inherit;
+    box-shadow: 0 22px 80px #0f172a42;
+}
+.workbook-bulk[open] { display: flex; flex-direction: column; }
+.workbook-bulk::backdrop { background: rgb(14 23 43 / 58%); }
+.workbook-bulk header, .workbook-bulk footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 18px 22px;
+}
+.workbook-bulk h2 { margin: 0; font-size: 20px; font-weight: 800; }
+.workbook-bulk p { margin: 5px 0 0; font-size: 14px; color: #475569; word-break: keep-all; }
+.workbook-bulk [role="alert"] { margin: 0; padding: 12px 22px; color: #991b1b; background: #fff1f2; }
+.wb-bulk-body { overflow-y: auto; padding: 16px 22px; background: #f4f7fb; overscroll-behavior: contain; }
+.workbook-bulk fieldset { margin: 0; padding: 0; border: none; min-width: 0; }
+.wb-bulk-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.wb-bulk-fields > div { padding: 12px; background: white; border: 1px solid #dde5f0; border-radius: 12px; }
+.wb-bulk-fields > .is-editing { border-color: #4f46db; }
+.workbook-bulk label { display: inline-flex; gap: 7px; align-items: center; font-size: 14px; font-weight: 700; cursor: pointer; }
+.workbook-bulk input[type="checkbox"] { accent-color: #4338ca; margin: 0; width: 16px; height: 16px; }
+.wb-bulk-hidden { margin-bottom: 14px; color: #92400e; }
+.wb-bulk-clear { float: right; color: #9f1239; }
+.wb-bulk-fields input:not([type="checkbox"]) {
+    display: block;
+    box-sizing: border-box;
+    margin-top: 8px;
+    width: 100%;
+    min-width: 0;
+    height: 40px;
+    padding: 0 10px;
+    font: inherit;
+    border-radius: 7px;
+    border: 1px solid #cbd5e1;
+}
+.workbook-bulk button, .workbook-db-mapping-actions .wb-bulk-open {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 13px;
+    border: 1px solid #cbd5e1;
+    border-radius: 9px;
+    font-size: 14px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.workbook-bulk button { min-height: 42px; color: #334155; background: white; }
+.workbook-bulk .wb-bulk-submit, .workbook-db-mapping-actions .wb-bulk-open { color: white; background: #4338ca; border-color: #4338ca; }
+.workbook-bulk button:disabled, .workbook-db-mapping-actions .wb-bulk-open:disabled { opacity: .55; cursor: default; }
+.workbook-bulk footer strong { margin-right: auto; color: #3730a3; font-size: 14px; }
+.wb-bulk-review { padding: 0; margin: 0; list-style: none; }
+.wb-bulk-review li { border-radius: 10px; padding: 13px 15px; background: white; font-size: 14px; overflow-wrap: anywhere; }
+.wb-bulk-review li + li { margin-top: 10px; }
+.wb-bulk-review small { color: #475569; display: block; margin: 4px 0 10px; }
+.wb-bulk-diff { display: grid; grid-template-columns: 5em 1fr auto 1fr; gap: 8px; border-top: 1px solid #e2e8f0; padding-top: 6px; margin-top: 6px; color: #475569; }
+.wb-bulk-diff strong { color: #3730a3; }
+@media (max-width: 560px) {
+    .wb-bulk-fields { grid-template-columns: minmax(0, 1fr); }
+    .workbook-bulk header, .workbook-bulk footer, .wb-bulk-body { padding: 12px; gap: 6px; }
+    .workbook-bulk button { padding: 8px 10px; }
+    .wb-bulk-diff { grid-template-columns: 1fr auto 1fr; }
+    .wb-bulk-diff b { grid-column: 1 / -1; }
+    .workbook-bulk footer { flex-wrap: wrap; }
+}
