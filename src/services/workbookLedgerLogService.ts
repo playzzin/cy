@@ -3,11 +3,13 @@ import {
   collection,
   doc,
   getDocs,
+  getDocsFromServer,
   limit,
   onSnapshot,
   orderBy,
   query,
   setDoc,
+  where,
   type DocumentData,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -249,7 +251,26 @@ export const workbookLedgerLogService = {
   actionLabels: ACTION_LABELS,
   tenantLabels: TENANT_LABELS,
 
-  createLog: async (input: CreateWorkbookLedgerLogInput): Promise<WorkbookLedgerLog> => {
+  // Only look up the two sides of unresolved receipts. The recent-log panel is
+  // limited to 500 entries and is not a reliable source for older settlements.
+  async getSiteChanges(tenantKey: WorkbookLedgerTenant, entryIds: string[]) {
+    const ids = Array.from(new Set(entryIds));
+    const changes: WorkbookLedgerLog[] = [];
+    for (let offset = 0; offset < ids.length; offset += 30) {
+      const snapshot = await getDocsFromServer(query(collection(db, COLLECTION_NAME),
+        where('entryId', 'in', ids.slice(offset, offset + 30))));
+      snapshot.docs.forEach((item) => {
+        const data = item.data();
+        if (data.tenantKey === tenantKey && data.action === 'updated'
+          && data.before?.siteName !== data.after?.siteName) {
+          changes.push(normalizeLog(item.id, data));
+        }
+      });
+    }
+    return changes;
+  },
+
+  prepareLog: (input: CreateWorkbookLedgerLogInput) => {
     const before = snapshotEntry(input.before);
     const after = snapshotEntry(input.after);
     const anchor = resolveAnchor(before, after);
@@ -290,7 +311,12 @@ export const workbookLedgerLogService = {
       createdAtIso: now.toDate().toISOString(),
     };
 
-    await setDoc(logRef, stripUndefined(log) as Record<string, unknown>);
+    return { logRef, log, data: stripUndefined(log) as Record<string, unknown> };
+  },
+
+  createLog: async (input: CreateWorkbookLedgerLogInput): Promise<WorkbookLedgerLog> => {
+    const { logRef, log, data } = workbookLedgerLogService.prepareLog(input);
+    await setDoc(logRef, data);
     return log;
   },
 
