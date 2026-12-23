@@ -18,6 +18,7 @@ import { normalizeWorkbookNumber } from '../utils/workbookLedgerParsing';
 import { normalizeWorkbookPartnerKey } from '../utils/workbookLedgerReceivables';
 import { workbookLedgerLogService } from './workbookLedgerLogService';
 import { getWorkbookNumericIssues } from '../utils/workbookLedgerValidation';
+import { bulkFields, getBulkChanges, WorkbookBulkPatch } from '../utils/workbookBulkEdit';
 
 export type WorkbookTransactionType = '매출' | '매입';
 export type WorkbookLedgerTenant = 'cheongyeon' | 'dawon';
@@ -263,6 +264,7 @@ export interface WorkbookLedgerService {
     linkSalesAdjustment(adjustment: WorkbookLedgerEntry, invoice: WorkbookLedgerEntry, updatedBy: string): Promise<void>;
     addEntries(entries: WorkbookLedgerEntryInput[], expectedSale?: WorkbookLedgerEntry): Promise<WorkbookLedgerEntry[]>;
     updateEntry(id: string, updates: WorkbookLedgerEntryUpdate): Promise<void>;
+    bulkUpdateEntries(selected: WorkbookLedgerEntry[], patch: WorkbookBulkPatch, related: WorkbookLedgerEntry[], updatedBy?: string): Promise<number>;
     softDeleteEntry(id: string, deletedBy?: string): Promise<void>;
     softDeleteEntries(ids: string[], deletedBy?: string): Promise<number>;
     softDeleteAllEntries(deletedBy?: string): Promise<number>;
@@ -427,6 +429,9 @@ export const createWorkbookLedgerService = (tenantKey: WorkbookLedgerTenant | st
                     snapshot = await getDocs(getEntriesCollectionQuery(options, true, true));
                 }
 
+                if (options.force && snapshot.metadata?.fromCache) {
+                    throw new Error('최신 장부를 확인할 수 없습니다. 네트워크 연결 후 다시 조회해 주세요.');
+                }
                 const entries = snapshot.docs.map((entryDoc) => {
                     const data = entryDoc.data() as Record<string, unknown>;
                     const deletedAt = normalizeText(data.deletedAt);
@@ -612,6 +617,50 @@ export const createWorkbookLedgerService = (tenantKey: WorkbookLedgerTenant | st
                 after,
                 source: 'workbookLedgerService.updateEntry'
             });
+        },
+
+        async bulkUpdateEntries(selected, patch, related, updatedBy = '') {
+            const changed = getBulkChanges(selected, patch);
+            if (!changed.length) return 0;
+            const targets = saleTargets(changed.map(row => row.before));
+            // Keep the before/after log and ledger row atomic, including on permission failures.
+            if (changed.length * 2 > BATCH_SIZE) {
+                throw new Error('한 번에 처리할 수 있는 변경 건수를 초과했습니다. 선택을 나눠서 수정해 주세요.');
+            }
+            const records = collection(db, collectionName);
+            // Read the preview's matching candidates in the same transaction.
+            // Only the changed prefix may be edited or receive an audit log.
+            const expectedRows = [...changed.map(row => row.before), ...related];
+            const refs = expectedRows.map(row => doc(records, row.id!));
+            await runTransaction(db, async transaction => {
+                const snapshots = await Promise.all(refs.map(ref => transaction.get(ref)));
+                const originals = snapshots.map((snap, index) => {
+                    if (!snap.exists()) throw new WorkbookSettlementConflict();
+                    const saved = normalizeStoredEntry(snap.id, snap.data());
+                    const expected = expectedRows[index];
+                    assertUnchanged(saved, expected);
+                    if (saved.sourceType !== normalizeText(expected.sourceType) || saved.sourceId !== normalizeText(expected.sourceId)
+                        || bulkFields.some(({ key }) => (saved[key] ?? '') !== (expected[key] ?? ''))) {
+                        throw new WorkbookSettlementConflict();
+                    }
+                    return saved;
+                });
+                const now = new Date().toISOString();
+                changed.forEach(({ id, changes }, index) => {
+                    const updates = { ...changes, updatedBy };
+                    const payload = sanitizeUpdate(updates, now);
+                    if (targets.has(id)) payload.settlementRevision = increment(1);
+                    transaction.update(refs[index], payload);
+                    const before = originals[index];
+                    const { logRef, data } = workbookLedgerLogService.prepareLog({
+                        action: 'updated', tenantKey, before, after: { ...before, ...updates, updatedAt: now },
+                        source: 'workbookLedgerService.bulkUpdateEntries',
+                    });
+                    transaction.set(logRef, data);
+                });
+            });
+            clearCachedEntries();
+            return changed.length;
         },
 
         async softDeleteEntry(id: string, deletedBy?: string): Promise<void> {
