@@ -1,6 +1,6 @@
 import type { WorkbookLedgerEntry } from '../../../services/workbookLedgerService';
 import { getBulkChanges, validateBulkPatch, WorkbookBulkPatch } from '../../../utils/workbookBulkEdit';
-import { checkBulkBalances } from './workbookBulkBalances';
+import { checkBulkBalances, getBulkBalanceDependencies } from './workbookBulkBalances';
 
 const sale: WorkbookLedgerEntry = {
     id: 'sale', transactionType: '매출', partnerName: '가상 거래처', teamName: '검증팀',
@@ -14,6 +14,15 @@ const receipt = {
 };
 const check = (rows: WorkbookLedgerEntry[], selected: WorkbookLedgerEntry[], patch: WorkbookBulkPatch) =>
     checkBulkBalances(rows, selected, patch, '2026-12-23', async () => []);
+
+it('includes hidden receipts for both partner groups and direct links, not unrelated sales or purchases', () => {
+    const otherSite = { ...receipt, partnerName: '㈜가상거래처', siteName: '다른 현장' };
+    const nextPartner = { ...receipt, id: 'new', partnerName: '주식회사 다른 업체' };
+    const linked = { ...receipt, id: 'linked', partnerName: '제3자', matchedEntryId: sale.id };
+    const rows = [sale, otherSite, nextPartner, linked, { ...sale, id: 'another', partnerName: '제3자' },
+        { ...receipt, id: 'purchase', transactionType: '매입' as const }];
+    expect(getBulkBalanceDependencies(rows, [sale], { partnerName: '다른 업체' })).toEqual([otherSite, nextPartner, linked]);
+});
 
 it('preserves unchecked values, allows explicit clearing and omits no-op updates', () => {
     const rows = [sale, { ...receipt, note: '' }];

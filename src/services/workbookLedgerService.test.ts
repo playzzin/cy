@@ -128,8 +128,10 @@ describe('workbookLedgerService write integrity', () => {
             makeStoredEntry('payment', { totalAmount: 0, paymentAmount: 110000, matchedEntryId: 'sale' }),
             makeStoredEntry('same', { siteName: '수정한 현장' }),
         ];
-        mockGetDoc.mockImplementation(async ({ id }) => ({ id, exists: () => true, data: () => rows.find(row => row.id === id) }));
-        expect(await service.bulkUpdateEntries(rows, { siteName: '  수정한 현장 ' }, 'operator')).toBe(2);
+        const unselected = makeStoredEntry('other');
+        mockGetDoc.mockImplementation(async ({ id }) => ({ id, exists: () => true, data: () => [...rows, unselected].find(row => row.id === id) }));
+        expect(await service.bulkUpdateEntries(rows, { siteName: '  수정한 현장 ' }, [rows[2], unselected], 'operator')).toBe(2);
+        expect(mockGetDoc).toHaveBeenCalledWith({ kind: 'doc', id: 'other' });
         expect(mockTransactionUpdate).toHaveBeenCalledTimes(2);
         expect(mockTransactionUpdate).toHaveBeenCalledWith({ kind: 'doc', id: 'payment' },
             { siteName: '수정한 현장', updatedAt: expect.any(String), updatedBy: 'operator' });
@@ -144,13 +146,37 @@ describe('workbookLedgerService write integrity', () => {
         expect(mockSafeCreateLog).not.toHaveBeenCalled();
     });
 
+    it('leaves even the revision of an unselected invoice untouched when only its receipt note changes', async () => {
+        const service = createWorkbookLedgerService();
+        const receipt = makeStoredEntry('receipt', { totalAmount: 0, paymentAmount: 110000, matchedEntryId: 'sale' });
+        mockGetDoc.mockResolvedValue({ id: receipt.id, exists: () => true, data: () => receipt });
+        await service.bulkUpdateEntries([receipt], { note: '확인' }, []);
+        expect(mockTransactionUpdate).toHaveBeenCalledTimes(1);
+        expect(mockTransactionUpdate).toHaveBeenCalledWith({ kind: 'doc', id: 'receipt' },
+            { note: '확인', updatedAt: expect.any(String), updatedBy: null });
+        expect(mockTransactionSet).toHaveBeenCalledTimes(1);
+    });
+
     it('rejects a stale selection before writing the first row or its history', async () => {
         const service = createWorkbookLedgerService('dawon');
         const rows = [makeStoredEntry('first'), makeStoredEntry('second')];
         mockGetDoc.mockImplementation(async ({ id }) => ({
             id, exists: () => true, data: () => id === 'first' ? rows[0] : { ...rows[1], siteName: '다른 창에서 수정' },
         }));
-        await expect(service.bulkUpdateEntries(rows, { teamName: '가상 팀' })).rejects.toThrow('다시 조회');
+        await expect(service.bulkUpdateEntries(rows, { teamName: '가상 팀' }, [])).rejects.toThrow('다시 조회');
+        expect(mockTransactionUpdate).not.toHaveBeenCalled();
+        expect(mockTransactionSet).not.toHaveBeenCalled();
+    });
+
+    it.each(['moved', 'deleted', 'linked'])('aborts the entire edit when an unselected receipt is %s after review', async state => {
+        const service = createWorkbookLedgerService();
+        const sale = makeStoredEntry('sale', { siteName: '여백현장' });
+        const receipt = makeStoredEntry('receipt', { siteName: '별개현장', totalAmount: 0, paymentAmount: 110000 });
+        const updated = state === 'linked' ? { ...receipt, matchedEntryId: 'sale' } : { ...receipt, siteName: sale.siteName };
+        mockGetDoc.mockImplementation(async ({ id }) => ({
+            id, exists: () => id === sale.id || state !== 'deleted', data: () => id === sale.id ? sale : updated,
+        }));
+        await expect(service.bulkUpdateEntries([sale], { siteName: '새현장' }, [receipt])).rejects.toThrow('다시 조회');
         expect(mockTransactionUpdate).not.toHaveBeenCalled();
         expect(mockTransactionSet).not.toHaveBeenCalled();
     });

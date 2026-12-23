@@ -28,7 +28,7 @@ import { getSalesAdjustmentTotal } from './WorkbookLedgerModel';
 import { workbookLedgerLogService } from '../../services/workbookLedgerLogService';
 import { verifySiteRenameReceipts } from './utils/workbookSiteReceipts';
 import WorkbookBulkEditDialog from './components/WorkbookBulkEditDialog';
-import { checkBulkBalances } from './utils/workbookBulkBalances';
+import { checkBulkBalances, getBulkBalanceDependencies } from './utils/workbookBulkBalances';
 import type { WorkbookBulkPatch } from '../../utils/workbookBulkEdit';
 import './WorkbookLedgerPage.css';
 import { WorkbookLedgerBatchError, WorkbookSettlementConflict } from '../../services/workbookLedgerService';
@@ -2020,20 +2020,34 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
         }
     }, [currentUser?.uid, entries, entryLoadScope, loadAllEntries, refreshPageData]);
 
-    const checkBulkEdit = async (rows: WorkbookLedgerEntry[], patch: WorkbookBulkPatch) => {
-        if (Object.keys(patch).every(key => key === 'note')) return;
+    const loadBulkHistory = async (rows: WorkbookLedgerEntry[], patch: WorkbookBulkPatch) => {
+        if (Object.keys(patch).every(key => key === 'note')) return null;
         const types = new Set(rows.map(row => row.transactionType));
-        const history = await ledgerService.getEntries({
+        return ledgerService.getEntries({
             force: true, orderDirection: 'asc', transactionType: types.size === 1 ? rows[0].transactionType : undefined,
         });
-        await checkBulkBalances(history, rows, patch, todayString,
-            ids => workbookLedgerLogService.getSiteChanges(tenantKey, ids));
     };
 
-    const saveBulkEdit = async (rows: WorkbookLedgerEntry[], patch: WorkbookBulkPatch) => {
+    const checkBulkEdit = async (rows: WorkbookLedgerEntry[], patch: WorkbookBulkPatch) => {
+        const history = await loadBulkHistory(rows, patch);
+        if (!history) return [];
+        await checkBulkBalances(history, rows, patch, todayString,
+            ids => workbookLedgerLogService.getSiteChanges(tenantKey, ids));
+        return getBulkBalanceDependencies(history, rows, patch);
+    };
+
+    const saveBulkEdit = async (rows: WorkbookLedgerEntry[], patch: WorkbookBulkPatch, related: WorkbookLedgerEntry[]) => {
         setDbActionLoading(true);
         try {
-            const count = await ledgerService.bulkUpdateEntries(rows, patch, currentUser?.uid);
+            // Detect new receipts and transfers into the group as well as
+            // deleted entries. The transaction checks each previewed version.
+            const history = await loadBulkHistory(rows, patch);
+            const current = history ? getBulkBalanceDependencies(history, rows, patch) : [];
+            const expectedIds = new Set(related.map(row => row.id));
+            if (current.length !== expectedIds.size || current.some(row => !expectedIds.has(row.id))) {
+                throw new WorkbookSettlementConflict();
+            }
+            const count = await ledgerService.bulkUpdateEntries(rows, patch, related, currentUser?.uid);
             setBulkSelection(null);
             setSelectedDbEntryIds([]);
             const refreshed = await refreshPageData({ forceEntries: true, loadEntries: true });

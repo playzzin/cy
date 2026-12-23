@@ -5,6 +5,22 @@ import { verifySiteRenameReceipts } from './workbookSiteReceipts';
 
 type ReadSiteChanges = Parameters<typeof verifySiteRenameReceipts>[2];
 
+// An unlinked receipt from another site can become a match while the preview
+// is open. Keep both the old and new partner groups, across all dates.
+export function getBulkBalanceDependencies(
+    entries: WorkbookLedgerEntry[], selected: WorkbookLedgerEntry[], patch: WorkbookBulkPatch,
+) {
+    const changes = getBulkChanges(selected, patch);
+    const edited = new Set(changes.map(row => row.id));
+    const group = (row: WorkbookLedgerEntry) => row.transactionType + ':' + normalizePartnerMatchKey(row.partnerName);
+    const partners = new Set(changes.flatMap(({ before, changes: fields }) => [group(before), group({ ...before, ...fields })]));
+    const links = (row: WorkbookLedgerEntry) =>
+        [row.matchedEntryId, row.sourceType === 'advanceUsage' ? row.sourceId : undefined].filter((id): id is string => !!id);
+    const linked = new Set(changes.flatMap(row => links(row.before)));
+    return entries.filter(row => row.id && !edited.has(row.id) &&
+        (partners.has(group(row)) || linked.has(row.id) || links(row).some(id => edited.has(id))));
+}
+
 const balanceKey = (row: SummaryRow) => JSON.stringify([
     row.outstandingAmount, row.settledAmount, row.advanceUsedAmount, row.advanceAmount,
     [...row.settlementEntryIds].sort(),

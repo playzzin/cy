@@ -116,8 +116,53 @@ it('previews the selected DB rows, keeps filtered selections out by default and 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(mockBulkUpdate).toHaveBeenCalledTimes(1);
     expect(mockBulkUpdate).toHaveBeenCalledWith(entries.filter(e => e.siteName === '광명 현장'),
-        { siteName: '광명 새 현장', appliedMonth: 11 }, 'search-test');
+        { siteName: '광명 새 현장', appliedMonth: 11 }, [entries[1]], 'search-test');
     expect(screen.getByRole('button', { name: '일괄수정' })).toBeDisabled();
+});
+
+it('cancels a draft from the footer before or after a validation error and keeps the DB selection', async () => {
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+    window.sessionStorage.clear();
+    window.sessionStorage.setItem('workbook-ledger:cheongyeon:active-tab', 'database');
+    mockGetEntries.mockReset().mockResolvedValue([entries[0]]);
+    mockBulkUpdate.mockReset();
+    renderLedgerInApp();
+    const selected = await screen.findByRole('checkbox', { name: '1번 행 선택' });
+    fireEvent.click(selected);
+    for (const invalid of [false, true]) {
+        fireEvent.click(screen.getByRole('button', { name: '일괄수정 (1)' }));
+        const dialog = within(screen.getByRole('dialog', { name: 'DB 일괄수정' }));
+        fireEvent.change(dialog.getByLabelText('새 비고'), { target: { value: '저장하지 않음' } });
+        if (invalid) {
+            fireEvent.change(dialog.getByLabelText('새 적용월'), { target: { value: '13' } });
+            fireEvent.click(dialog.getByRole('button', { name: '변경 내용 확인' }));
+        }
+        expect(dialog.queryByRole('alert')?.textContent?.includes('1~12') ?? false).toBe(invalid);
+        fireEvent.click(dialog.getByRole('button', { name: '취소' }));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(selected).toBeChecked();
+    }
+    expect(mockBulkUpdate).not.toHaveBeenCalled();
+});
+
+it('blocks save when a receipt was added in a different tab after confirming the preview', async () => {
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+    window.sessionStorage.clear();
+    window.sessionStorage.setItem('workbook-ledger:cheongyeon:active-tab', 'database');
+    const sale = entries[0];
+    mockGetEntries.mockReset().mockResolvedValue([sale]);
+    mockBulkUpdate.mockReset();
+    renderLedgerInApp();
+    fireEvent.click(await screen.findByRole('checkbox', { name: '1번 행 선택' }));
+    fireEvent.click(screen.getByRole('button', { name: '일괄수정 (1)' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'DB 일괄수정' }));
+    fireEvent.change(dialog.getByLabelText('새 현장명'), { target: { value: '새현장' } });
+    fireEvent.click(dialog.getByRole('button', { name: '변경 내용 확인' }));
+    const save = await dialog.findByRole('button', { name: '1건 저장' });
+    mockGetEntries.mockResolvedValue([sale, { ...sale, id: 'later', totalAmount: 0, paymentAmount: sale.totalAmount }]);
+    fireEvent.click(save);
+    expect(await dialog.findByRole('alert')).toHaveTextContent('다시 조회');
+    expect(mockBulkUpdate).not.toHaveBeenCalled();
 });
 
 describe('sales and receivables payment history', () => {

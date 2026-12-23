@@ -7,8 +7,8 @@ import './WorkbookBulkEditDialog.css';
 interface Props {
     selected: WorkbookLedgerEntry[];
     visibleIds: string[];
-    onCheck: (rows: WorkbookLedgerEntry[], patch: WorkbookBulkPatch) => Promise<void>;
-    onSave: (rows: WorkbookLedgerEntry[], patch: WorkbookBulkPatch) => Promise<void>;
+    onCheck: (rows: WorkbookLedgerEntry[], patch: WorkbookBulkPatch) => Promise<WorkbookLedgerEntry[]>;
+    onSave: (rows: WorkbookLedgerEntry[], patch: WorkbookBulkPatch, related: WorkbookLedgerEntry[]) => Promise<void>;
     onClose: () => void;
 }
 
@@ -20,7 +20,12 @@ const WorkbookBulkEditDialog = ({ selected, visibleIds, onCheck, onSave, onClose
     const busy = useRef(false);
     const [draft, setDraft] = useState<Draft>({});
     const [includeHidden, setIncludeHidden] = useState(false);
-    const [review, setReview] = useState<{ patch: WorkbookBulkPatch; changes: ReturnType<typeof getBulkChanges> }>();
+    const [review, setReview] = useState<{
+        rows: WorkbookLedgerEntry[];
+        patch: WorkbookBulkPatch;
+        changes: ReturnType<typeof getBulkChanges>;
+        related: WorkbookLedgerEntry[];
+    }>();
     const [progress, setProgress] = useState('');
     const [error, setError] = useState('');
     const visible = selected.filter(row => row.id && visibleIds.includes(row.id));
@@ -44,7 +49,7 @@ const WorkbookBulkEditDialog = ({ selected, visibleIds, onCheck, onSave, onClose
         try {
             if (review) {
                 setProgress('저장 중…');
-                await onSave(rows, review.patch);
+                await onSave(review.rows, review.patch, review.related);
                 return;
             }
             const input: WorkbookBulkPatch = {};
@@ -60,8 +65,8 @@ const WorkbookBulkEditDialog = ({ selected, visibleIds, onCheck, onSave, onClose
             const changes = getBulkChanges(rows, patch);
             if (!changes.length) throw new Error('선택한 행이 이미 같은 값입니다. 다른 값을 입력해 주세요.');
             setProgress('연결 및 잔액 확인 중…');
-            await onCheck(rows, patch);
-            setReview({ patch, changes });
+            const related = await onCheck(rows, patch);
+            setReview({ rows, patch, changes, related });
         } catch (reason) {
             setError(reason instanceof Error ? reason.message : '일괄수정에 실패했습니다. 다시 확인해 주세요.');
             setReview(undefined);
@@ -139,7 +144,7 @@ const WorkbookBulkEditDialog = ({ selected, visibleIds, onCheck, onSave, onClose
             {error && <p role="alert">{error}</p>}
             <footer>
                 <strong>대상 {rows.length}건</strong>
-                <button type="button" disabled={!!progress} onClick={() => review ? setReview(undefined) : onClose}>
+                <button type="button" disabled={!!progress} onClick={() => review ? setReview(undefined) : onClose()}>
                     {review ? '이전' : '취소'}
                 </button>
                 <button type="button" className="wb-bulk-submit" onClick={submit}

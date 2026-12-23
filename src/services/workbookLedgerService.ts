@@ -264,7 +264,7 @@ export interface WorkbookLedgerService {
     linkSalesAdjustment(adjustment: WorkbookLedgerEntry, invoice: WorkbookLedgerEntry, updatedBy: string): Promise<void>;
     addEntries(entries: WorkbookLedgerEntryInput[], expectedSale?: WorkbookLedgerEntry): Promise<WorkbookLedgerEntry[]>;
     updateEntry(id: string, updates: WorkbookLedgerEntryUpdate): Promise<void>;
-    bulkUpdateEntries(selected: WorkbookLedgerEntry[], patch: WorkbookBulkPatch, updatedBy?: string): Promise<number>;
+    bulkUpdateEntries(selected: WorkbookLedgerEntry[], patch: WorkbookBulkPatch, related: WorkbookLedgerEntry[], updatedBy?: string): Promise<number>;
     softDeleteEntry(id: string, deletedBy?: string): Promise<void>;
     softDeleteEntries(ids: string[], deletedBy?: string): Promise<number>;
     softDeleteAllEntries(deletedBy?: string): Promise<number>;
@@ -619,26 +619,28 @@ export const createWorkbookLedgerService = (tenantKey: WorkbookLedgerTenant | st
             });
         },
 
-        async bulkUpdateEntries(selected, patch, updatedBy = '') {
+        async bulkUpdateEntries(selected, patch, related, updatedBy = '') {
             const changed = getBulkChanges(selected, patch);
             if (!changed.length) return 0;
             const targets = saleTargets(changed.map(row => row.before));
-            const changedIds = new Set(changed.map(row => row.id));
-            const otherTargets = Array.from(targets).filter(id => !changedIds.has(id));
             // Keep the before/after log and ledger row atomic, including on permission failures.
-            if (changed.length * 2 + otherTargets.length > BATCH_SIZE) {
+            if (changed.length * 2 > BATCH_SIZE) {
                 throw new Error('한 번에 처리할 수 있는 변경 건수를 초과했습니다. 선택을 나눠서 수정해 주세요.');
             }
             const records = collection(db, collectionName);
-            const refs = changed.map(row => doc(records, row.id));
+            // Read the preview's matching candidates in the same transaction.
+            // Only the changed prefix may be edited or receive an audit log.
+            const expectedRows = [...changed.map(row => row.before), ...related];
+            const refs = expectedRows.map(row => doc(records, row.id!));
             await runTransaction(db, async transaction => {
                 const snapshots = await Promise.all(refs.map(ref => transaction.get(ref)));
                 const originals = snapshots.map((snap, index) => {
                     if (!snap.exists()) throw new WorkbookSettlementConflict();
                     const saved = normalizeStoredEntry(snap.id, snap.data());
-                    const expected = changed[index].before;
+                    const expected = expectedRows[index];
                     assertUnchanged(saved, expected);
-                    if (bulkFields.some(({ key }) => (saved[key] ?? '') !== (expected[key] ?? ''))) {
+                    if (saved.sourceType !== normalizeText(expected.sourceType) || saved.sourceId !== normalizeText(expected.sourceId)
+                        || bulkFields.some(({ key }) => (saved[key] ?? '') !== (expected[key] ?? ''))) {
                         throw new WorkbookSettlementConflict();
                     }
                     return saved;
@@ -656,7 +658,6 @@ export const createWorkbookLedgerService = (tenantKey: WorkbookLedgerTenant | st
                     });
                     transaction.set(logRef, data);
                 });
-                otherTargets.forEach(id => transaction.update(doc(records, id), { settlementRevision: increment(1) }));
             });
             clearCachedEntries();
             return changed.length;
