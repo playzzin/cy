@@ -36,6 +36,7 @@ jest.mock('firebase/firestore', () => ({
 jest.mock('../config/firebase', () => ({ db: { kind: 'db' } }));
 jest.mock('./workbookLedgerLogService', () => ({
     workbookLedgerLogService: {
+        prepareLog: (data: { before: { id: string } }) => ({ logRef: { id: 'log-' + data.before.id }, data }),
         safeCreateLog: (...args: unknown[]) => mockSafeCreateLog(...args),
     },
 }));
@@ -118,6 +119,40 @@ describe('workbookLedgerService write integrity', () => {
         await expect(service.updateEntry('bad', overrides)).rejects.toThrow();
         expect(mockBatchSet).not.toHaveBeenCalled();
         expect(mockUpdateDoc).not.toHaveBeenCalled();
+    });
+
+    it('only changes checked fields and writes each audit in the same transaction as the selected records', async () => {
+        const service = createWorkbookLedgerService('cheongyeon');
+        const rows = [
+            makeStoredEntry('sale'),
+            makeStoredEntry('payment', { totalAmount: 0, paymentAmount: 110000, matchedEntryId: 'sale' }),
+            makeStoredEntry('same', { siteName: '수정한 현장' }),
+        ];
+        mockGetDoc.mockImplementation(async ({ id }) => ({ id, exists: () => true, data: () => rows.find(row => row.id === id) }));
+        expect(await service.bulkUpdateEntries(rows, { siteName: '  수정한 현장 ' }, 'operator')).toBe(2);
+        expect(mockTransactionUpdate).toHaveBeenCalledTimes(2);
+        expect(mockTransactionUpdate).toHaveBeenCalledWith({ kind: 'doc', id: 'payment' },
+            { siteName: '수정한 현장', updatedAt: expect.any(String), updatedBy: 'operator' });
+        expect(mockTransactionUpdate).toHaveBeenCalledWith({ kind: 'doc', id: 'sale' },
+            { siteName: '수정한 현장', updatedAt: expect.any(String), updatedBy: 'operator', settlementRevision: { step: 1 } });
+        expect(mockTransactionSet).toHaveBeenCalledTimes(2);
+        expect(mockTransactionSet).toHaveBeenCalledWith({ id: 'log-payment' }, expect.objectContaining({
+            tenantKey: 'cheongyeon', action: 'updated',
+            before: expect.objectContaining({ siteName: '테스트 현장' }),
+            after: expect.objectContaining({ siteName: '수정한 현장', paymentAmount: 110000, matchedEntryId: 'sale' }),
+        }));
+        expect(mockSafeCreateLog).not.toHaveBeenCalled();
+    });
+
+    it('rejects a stale selection before writing the first row or its history', async () => {
+        const service = createWorkbookLedgerService('dawon');
+        const rows = [makeStoredEntry('first'), makeStoredEntry('second')];
+        mockGetDoc.mockImplementation(async ({ id }) => ({
+            id, exists: () => true, data: () => id === 'first' ? rows[0] : { ...rows[1], siteName: '다른 창에서 수정' },
+        }));
+        await expect(service.bulkUpdateEntries(rows, { teamName: '가상 팀' })).rejects.toThrow('다시 조회');
+        expect(mockTransactionUpdate).not.toHaveBeenCalled();
+        expect(mockTransactionSet).not.toHaveBeenCalled();
     });
 
     it('links the existing sales credit atomically without writing any payment or invoice amounts', async () => {

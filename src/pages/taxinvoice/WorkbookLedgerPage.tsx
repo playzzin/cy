@@ -27,6 +27,9 @@ import { buildSalesAdjustmentChoices, isSalesAdjustment, SalesAdjustmentMatch, v
 import { getSalesAdjustmentTotal } from './WorkbookLedgerModel';
 import { workbookLedgerLogService } from '../../services/workbookLedgerLogService';
 import { verifySiteRenameReceipts } from './utils/workbookSiteReceipts';
+import WorkbookBulkEditDialog from './components/WorkbookBulkEditDialog';
+import { checkBulkBalances } from './utils/workbookBulkBalances';
+import type { WorkbookBulkPatch } from '../../utils/workbookBulkEdit';
 import './WorkbookLedgerPage.css';
 import { WorkbookLedgerBatchError, WorkbookSettlementConflict } from '../../services/workbookLedgerService';
 import { getWorkbookNumericIssues } from '../../utils/workbookLedgerValidation';
@@ -239,6 +242,7 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
     const [dbPage, setDbPage] = useState(1);
     const [summaryPage, setSummaryPage] = useState(1);
     const [selectedDbEntryIds, setSelectedDbEntryIds] = useState<string[]>([]);
+    const [bulkSelection, setBulkSelection] = useState<{ rows: WorkbookLedgerEntry[]; visibleIds: string[] } | null>(null);
     const [selectedSummaryRowIds, setSelectedSummaryRowIds] = useState<string[]>([]);
     const [purchaseAccountsByName, setPurchaseAccountsByName] = useState<Map<string, AccountDirectory>>(new Map());
     const [editingDbDraft, setEditingDbDraft] = useState<DbEditDraft | null>(null);
@@ -2015,6 +2019,30 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
             setDbActionLoading(false);
         }
     }, [currentUser?.uid, entries, entryLoadScope, loadAllEntries, refreshPageData]);
+
+    const checkBulkEdit = async (rows: WorkbookLedgerEntry[], patch: WorkbookBulkPatch) => {
+        if (Object.keys(patch).every(key => key === 'note')) return;
+        const types = new Set(rows.map(row => row.transactionType));
+        const history = await ledgerService.getEntries({
+            force: true, orderDirection: 'asc', transactionType: types.size === 1 ? rows[0].transactionType : undefined,
+        });
+        await checkBulkBalances(history, rows, patch, todayString,
+            ids => workbookLedgerLogService.getSiteChanges(tenantKey, ids));
+    };
+
+    const saveBulkEdit = async (rows: WorkbookLedgerEntry[], patch: WorkbookBulkPatch) => {
+        setDbActionLoading(true);
+        try {
+            const count = await ledgerService.bulkUpdateEntries(rows, patch, currentUser?.uid);
+            setBulkSelection(null);
+            setSelectedDbEntryIds([]);
+            const refreshed = await refreshPageData({ forceEntries: true, loadEntries: true });
+            if (refreshed) notice.success(`장부 DB ${count}건을 일괄수정했습니다.`);
+            else notice.warning(`${count}건 저장 완료. 목록을 새로고침해 주세요.`);
+        } finally {
+            setDbActionLoading(false);
+        }
+    };
 
     const handleBulkDeleteDbEntries = useCallback(async () => {
         if (selectedDbEntryIds.length === 0) {
@@ -4791,6 +4819,20 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                     </small>
                 </div>
                 <div className="workbook-db-mapping-actions">
+                    {selectedDbEntryIds.length > 0 && (
+                        <button type="button" className="workbook-toolbar-button" disabled={dbActionLoading}
+                            onClick={() => setSelectedDbEntryIds([])}>선택 해제</button>
+                    )}
+                    <button type="button" className="wb-bulk-open"
+                        disabled={loading || dbActionLoading || uploadingDb || downloadingDb || !!editingDbDraft || !selectedDbEntryIds.length}
+                        title={editingDbDraft ? '편집 중인 행을 먼저 저장하거나 취소해 주세요.' : '선택한 행의 공통 항목 수정'}
+                        onClick={() => setBulkSelection({
+                            rows: entries.filter(row => row.id && selectedDbEntryIdSet.has(row.id)),
+                            visibleIds: visibleSelectableDbEntryIds,
+                        })}>
+                        <FontAwesomeIcon icon={faPenToSquare} />
+                        {selectedDbEntryIds.length ? `일괄수정 (${selectedDbEntryIds.length})` : '일괄수정'}
+                    </button>
                     <button
                         type="button"
                         className={[
@@ -6751,6 +6793,11 @@ const WorkbookLedgerPage: React.FC<WorkbookLedgerPageProps> = ({
                             </div>
                         </div>
                     </div>
+                )}
+
+                {bulkSelection && activeTab === 'database' && (
+                    <WorkbookBulkEditDialog selected={bulkSelection.rows} visibleIds={bulkSelection.visibleIds}
+                        onCheck={checkBulkEdit} onSave={saveBulkEdit} onClose={() => setBulkSelection(null)} />
                 )}
 
                 {adjustmentChoices && (

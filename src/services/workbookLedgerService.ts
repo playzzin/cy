@@ -18,6 +18,7 @@ import { normalizeWorkbookNumber } from '../utils/workbookLedgerParsing';
 import { normalizeWorkbookPartnerKey } from '../utils/workbookLedgerReceivables';
 import { workbookLedgerLogService } from './workbookLedgerLogService';
 import { getWorkbookNumericIssues } from '../utils/workbookLedgerValidation';
+import { bulkFields, getBulkChanges, WorkbookBulkPatch } from '../utils/workbookBulkEdit';
 
 export type WorkbookTransactionType = '매출' | '매입';
 export type WorkbookLedgerTenant = 'cheongyeon' | 'dawon';
@@ -263,6 +264,7 @@ export interface WorkbookLedgerService {
     linkSalesAdjustment(adjustment: WorkbookLedgerEntry, invoice: WorkbookLedgerEntry, updatedBy: string): Promise<void>;
     addEntries(entries: WorkbookLedgerEntryInput[], expectedSale?: WorkbookLedgerEntry): Promise<WorkbookLedgerEntry[]>;
     updateEntry(id: string, updates: WorkbookLedgerEntryUpdate): Promise<void>;
+    bulkUpdateEntries(selected: WorkbookLedgerEntry[], patch: WorkbookBulkPatch, updatedBy?: string): Promise<number>;
     softDeleteEntry(id: string, deletedBy?: string): Promise<void>;
     softDeleteEntries(ids: string[], deletedBy?: string): Promise<number>;
     softDeleteAllEntries(deletedBy?: string): Promise<number>;
@@ -615,6 +617,49 @@ export const createWorkbookLedgerService = (tenantKey: WorkbookLedgerTenant | st
                 after,
                 source: 'workbookLedgerService.updateEntry'
             });
+        },
+
+        async bulkUpdateEntries(selected, patch, updatedBy = '') {
+            const changed = getBulkChanges(selected, patch);
+            if (!changed.length) return 0;
+            const targets = saleTargets(changed.map(row => row.before));
+            const changedIds = new Set(changed.map(row => row.id));
+            const otherTargets = Array.from(targets).filter(id => !changedIds.has(id));
+            // Keep the before/after log and ledger row atomic, including on permission failures.
+            if (changed.length * 2 + otherTargets.length > BATCH_SIZE) {
+                throw new Error('한 번에 처리할 수 있는 변경 건수를 초과했습니다. 선택을 나눠서 수정해 주세요.');
+            }
+            const records = collection(db, collectionName);
+            const refs = changed.map(row => doc(records, row.id));
+            await runTransaction(db, async transaction => {
+                const snapshots = await Promise.all(refs.map(ref => transaction.get(ref)));
+                const originals = snapshots.map((snap, index) => {
+                    if (!snap.exists()) throw new WorkbookSettlementConflict();
+                    const saved = normalizeStoredEntry(snap.id, snap.data());
+                    const expected = changed[index].before;
+                    assertUnchanged(saved, expected);
+                    if (bulkFields.some(({ key }) => (saved[key] ?? '') !== (expected[key] ?? ''))) {
+                        throw new WorkbookSettlementConflict();
+                    }
+                    return saved;
+                });
+                const now = new Date().toISOString();
+                changed.forEach(({ id, changes }, index) => {
+                    const updates = { ...changes, updatedBy };
+                    const payload = sanitizeUpdate(updates, now);
+                    if (targets.has(id)) payload.settlementRevision = increment(1);
+                    transaction.update(refs[index], payload);
+                    const before = originals[index];
+                    const { logRef, data } = workbookLedgerLogService.prepareLog({
+                        action: 'updated', tenantKey, before, after: { ...before, ...updates, updatedAt: now },
+                        source: 'workbookLedgerService.bulkUpdateEntries',
+                    });
+                    transaction.set(logRef, data);
+                });
+                otherTargets.forEach(id => transaction.update(doc(records, id), { settlementRevision: increment(1) }));
+            });
+            clearCachedEntries();
+            return changed.length;
         },
 
         async softDeleteEntry(id: string, deletedBy?: string): Promise<void> {

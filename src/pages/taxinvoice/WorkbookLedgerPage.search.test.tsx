@@ -7,6 +7,7 @@ import type { WorkbookLedgerEntry } from '../../services/workbookLedgerService';
 const mockGetEntries = jest.fn();
 const mockLinkSalesAdjustment = jest.fn();
 const mockGetSiteChanges = jest.fn();
+const mockBulkUpdate = jest.fn();
 jest.mock('../../services/workbookLedgerLogService', () => ({
     workbookLedgerLogService: { getSiteChanges: (...args: unknown[]) => mockGetSiteChanges(...args) },
 }));
@@ -26,6 +27,7 @@ jest.mock('xlsx-js-style', () => ({ ...jest.requireActual('xlsx-js-style'), writ
 jest.mock('../../services/workbookLedgerService', () => {
     const service = {
         getEntries: (...args: unknown[]) => mockGetEntries(...args),
+        bulkUpdateEntries: (...args: unknown[]) => mockBulkUpdate(...args),
         linkSalesAdjustment: (...args: unknown[]) => mockLinkSalesAdjustment(...args),
         invalidateCache: jest.fn(),
     };
@@ -77,6 +79,45 @@ it('keeps the suggested payment, amounts and actions together through DB editing
     fireEvent.click(db.getByRole('checkbox', { name: '현재 목록 전체 선택' }));
     expect(db.getByRole('checkbox', { name: '1번 행 선택' })).toBeChecked();
     expect(db.getByText('자동추천')).toBeVisible();
+});
+
+it('previews the selected DB rows, keeps filtered selections out by default and saves once after confirmation', async () => {
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+    window.sessionStorage.clear();
+    window.sessionStorage.setItem('workbook-ledger:cheongyeon:active-tab', 'database');
+    mockGetEntries.mockReset().mockResolvedValue(entries);
+    mockBulkUpdate.mockReset().mockResolvedValue(3);
+    renderLedgerInApp();
+    const db = within(screen.getByRole('region', { name: '매입매출 DB 목록' }));
+    await db.findByRole('checkbox', { name: '1번 행 선택' });
+    expect(screen.getByRole('button', { name: '일괄수정' })).toBeDisabled();
+    fireEvent.click(db.getByRole('checkbox', { name: '현재 목록 전체 선택' }));
+    fireEvent.change(db.getByPlaceholderText('현장명'), { target: { value: '광명' } });
+    await waitFor(() => expect(db.getAllByRole('checkbox')).toHaveLength(4));
+    fireEvent.click(screen.getByRole('button', { name: '일괄수정 (4)' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'DB 일괄수정' }));
+    const hidden = dialog.getByRole('checkbox', { name: /현재 화면 밖에서 선택한 1건/ });
+    expect(hidden).not.toBeChecked();
+    fireEvent.click(hidden);
+    expect(dialog.getByText('대상 4건')).toBeInTheDocument();
+    fireEvent.click(hidden);
+    expect(dialog.getByText('대상 3건')).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('checkbox', { name: '현장명 변경' }));
+    fireEvent.change(dialog.getByLabelText('새 현장명'), { target: { value: '광명 새 현장' } });
+    fireEvent.change(dialog.getByLabelText('새 적용월'), { target: { value: '11' } });
+    fireEvent.click(dialog.getByRole('button', { name: '변경 내용 확인' }));
+    expect(await dialog.findByRole('button', { name: '3건 저장' })).toBeEnabled();
+    expect(dialog.getAllByText('광명 새 현장')).toHaveLength(3);
+    expect(mockBulkUpdate).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole('button', { name: '이전' }));
+    expect(dialog.getByLabelText('새 현장명')).toHaveValue('광명 새 현장');
+    fireEvent.click(dialog.getByRole('button', { name: '변경 내용 확인' }));
+    fireEvent.click(await dialog.findByRole('button', { name: '3건 저장' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(mockBulkUpdate).toHaveBeenCalledTimes(1);
+    expect(mockBulkUpdate).toHaveBeenCalledWith(entries.filter(e => e.siteName === '광명 현장'),
+        { siteName: '광명 새 현장', appliedMonth: 11 }, 'search-test');
+    expect(screen.getByRole('button', { name: '일괄수정' })).toBeDisabled();
 });
 
 describe('sales and receivables payment history', () => {

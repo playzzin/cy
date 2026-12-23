@@ -270,7 +270,7 @@ export const workbookLedgerLogService = {
     return changes;
   },
 
-  createLog: async (input: CreateWorkbookLedgerLogInput): Promise<WorkbookLedgerLog> => {
+  prepareLog: (input: CreateWorkbookLedgerLogInput) => {
     const before = snapshotEntry(input.before);
     const after = snapshotEntry(input.after);
     const anchor = resolveAnchor(before, after);
@@ -311,7 +311,12 @@ export const workbookLedgerLogService = {
       createdAtIso: now.toDate().toISOString(),
     };
 
-    await setDoc(logRef, stripUndefined(log) as Record<string, unknown>);
+    return { logRef, log, data: stripUndefined(log) as Record<string, unknown> };
+  },
+
+  createLog: async (input: CreateWorkbookLedgerLogInput): Promise<WorkbookLedgerLog> => {
+    const { logRef, log, data } = workbookLedgerLogService.prepareLog(input);
+    await setDoc(logRef, data);
     return log;
   },
 
