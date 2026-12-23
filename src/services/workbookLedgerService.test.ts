@@ -286,6 +286,15 @@ describe('workbookLedgerService query cache', () => {
         expect(mockGetDocs).toHaveBeenCalledTimes(1);
     });
 
+    it('does not treat offline cache as verified history on an explicit refresh', async () => {
+        const service = createWorkbookLedgerService('cheongyeon');
+        mockGetDocs.mockResolvedValueOnce({ ...makeSnapshot([]), metadata: { fromCache: true } });
+        await expect(service.getEntries({ force: true, transactionType: '매출' })).rejects.toThrow('최신 장부');
+        mockGetDocs.mockResolvedValueOnce(makeSnapshot([makeStoredEntry('new-receipt')]));
+        expect(await service.getEntries({ transactionType: '매출' })).toHaveLength(1);
+        expect(mockGetDocs).toHaveBeenCalledTimes(2);
+    });
+
     it('keeps descending query order consistent across the first read and a cache hit', async () => {
         mockGetDocs.mockResolvedValueOnce(makeSnapshot([
             makeStoredEntry('older', { date: '2026-08-01' }),

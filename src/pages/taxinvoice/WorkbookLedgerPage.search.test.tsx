@@ -6,6 +6,10 @@ import type { WorkbookLedgerEntry } from '../../services/workbookLedgerService';
 
 const mockGetEntries = jest.fn();
 const mockLinkSalesAdjustment = jest.fn();
+const mockGetSiteChanges = jest.fn();
+jest.mock('../../services/workbookLedgerLogService', () => ({
+    workbookLedgerLogService: { getSiteChanges: (...args: unknown[]) => mockGetSiteChanges(...args) },
+}));
 jest.mock('sweetalert2', () => ({ __esModule: true, default: { fire: jest.fn() } }));
 jest.mock('../../config/firebase', () => ({ db: {} }));
 jest.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ currentUser: { uid: 'search-test' } }) }));
@@ -119,6 +123,40 @@ describe('sales and receivables payment history', () => {
         submit();
         await waitFor(() => expect(resultRow(/선수금 보유 현장/).getByRole('button', { name: '선수금' })).toBeEnabled());
     };
+
+    it('rechecks a previously unpaid sale on repeat search and explains the verified receipt in sales history', async () => {
+        const original = {
+            ...withAdvance, siteName: '가상 현장 명칭', appliedYear: 2026, appliedMonth: 9,
+            createdAt: '2026-09-01T00:00:00.000Z',
+        };
+        const renamed = { ...original, siteName: '가상 현장' };
+        const restoredReceipt = {
+            ...original, id: 'old-payment', totalAmount: 0, paymentAmount: 110000, date: '2026-09-15',
+        };
+        mockGetEntries.mockResolvedValue([renamed]);
+        renderLedgerInApp();
+        setSearch('검색시작일', '2026-09-01');
+        setSearch('검색종료일', '2026-09-30');
+        submit();
+        await waitFor(() => expect(screen.getByRole('button', { name: '입금' })).toBeEnabled());
+        mockGetEntries.mockResolvedValue([renamed, restoredReceipt]);
+        mockGetSiteChanges.mockResolvedValue([{
+            entryId: renamed.id, before: original, after: renamed, createdAtIso: '2026-11-02T00:00:00.000Z',
+        }]);
+        submit();
+        await waitFor(() => expect(screen.queryByRole('button', { name: '입금' })).not.toBeInTheDocument());
+        expect(mockGetEntries).toHaveBeenLastCalledWith(expect.objectContaining({ transactionType: '매출', force: true }));
+        expect(mockGetSiteChanges).toHaveBeenCalledWith('cheongyeon', [renamed.id, restoredReceipt.id]);
+        expect(await screen.findByText('조회 결과가 없습니다.')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: '엑셀 다운로드' })).toBeDisabled();
+        fireEvent.click(screen.getByRole('tab', { name: '매출' }));
+        await waitFor(() => expect(screen.getByRole('button', { name: '입금내역' })).toBeEnabled());
+        expect(screen.getByRole('button', { name: '엑셀 다운로드' })).toBeEnabled();
+        fireEvent.click(screen.getByRole('button', { name: '입금내역' }));
+        const history = within(await screen.findByRole('dialog', { name: '입금내역' }));
+        expect(history.getByText('현장명 변경 이력 확인')).toBeInTheDocument();
+        expect(history.getByRole('row', { name: /2026-09-15 110,000/ })).toBeInTheDocument();
+    });
 
     it('keeps the same receivables actions on every row and enables advance use only for an eligible partner', async () => {
         await mountSummary();

@@ -111,6 +111,7 @@ export interface SummaryRow {
     outstandingAmount: number;
     advanceAmount: number;
     settlementEntryIds: string[];
+    siteHistoryReceiptId?: string;
     salesAdjustments?: Array<{ id: string; date: string; amount: number; manual: boolean }>;
     note: string;
     teamName: string;
@@ -2014,14 +2015,18 @@ export const buildReceiptHistorySettlementEntries = (
         .sort(sortWorkbookEntries);
 };
 
+// A read-only hint from the verification step, never a stored matchedEntryId.
+export type SummaryEntry = WorkbookLedgerEntry & { readonly siteHistoryInvoiceId?: string };
+
 export const buildSummaryBaseRowsForTransaction = (
-    entries: WorkbookLedgerEntry[],
+    entries: SummaryEntry[],
     transactionType: WorkbookTransactionType,
     paymentCutoffDate: string
 ): SummaryRow[] => {
 
     const summaryInvoiceEntries: WorkbookLedgerEntry[] = [];
-    const paymentEntries: WorkbookLedgerEntry[] = [];
+    const paymentEntries: SummaryEntry[] = [];
+    const unmatchedWithHistory: SummaryEntry[] = [];
     const advanceUsageEntries: WorkbookLedgerEntry[] = [];
 
     entries.forEach((entry) => {
@@ -2346,8 +2351,9 @@ export const buildSummaryBaseRowsForTransaction = (
             return;
         }
 
-        // Leave ambiguous legacy payments unmatched so summary rows do not show
-        // settled amounts without a concrete linked payment history.
+        if (transactionType === '매출' && paymentEntry.siteHistoryInvoiceId) {
+            unmatchedWithHistory.push(paymentEntry);
+        }
     });
 
     adjustmentInvoiceEntries.forEach((adjustmentEntry) => {
@@ -2374,6 +2380,17 @@ export const buildSummaryBaseRowsForTransaction = (
     });
 
     advanceUsageEntries.forEach(applyAdvanceUsageToInvoice);
+
+    // Existing links, ordinary matches, credits and actual advance use take
+    // precedence. A renamed site may only close a previously verified remainder.
+    unmatchedWithHistory.forEach((payment) => {
+        const target = payment.siteHistoryInvoiceId && invoiceById.get(payment.siteHistoryInvoiceId);
+        if (!payment.id || !target || target.remainingAmount !== payment.paymentAmount) return;
+        applyPaymentToInvoice(target, payment.paymentAmount, payment.date, {
+            note: payment.note, sourceEntryId: payment.id, allowAdvance: false,
+        });
+        target.siteHistoryReceiptId = payment.id;
+    });
 
     const finalizedPositiveRowsById = new Map<string, SummaryRow>();
     invoices.forEach(({

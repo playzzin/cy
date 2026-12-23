@@ -3,11 +3,13 @@ import {
   collection,
   doc,
   getDocs,
+  getDocsFromServer,
   limit,
   onSnapshot,
   orderBy,
   query,
   setDoc,
+  where,
   type DocumentData,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -248,6 +250,25 @@ export const workbookLedgerLogService = {
   collectionName: COLLECTION_NAME,
   actionLabels: ACTION_LABELS,
   tenantLabels: TENANT_LABELS,
+
+  // Only look up the two sides of unresolved receipts. The recent-log panel is
+  // limited to 500 entries and is not a reliable source for older settlements.
+  async getSiteChanges(tenantKey: WorkbookLedgerTenant, entryIds: string[]) {
+    const ids = Array.from(new Set(entryIds));
+    const changes: WorkbookLedgerLog[] = [];
+    for (let offset = 0; offset < ids.length; offset += 30) {
+      const snapshot = await getDocsFromServer(query(collection(db, COLLECTION_NAME),
+        where('entryId', 'in', ids.slice(offset, offset + 30))));
+      snapshot.docs.forEach((item) => {
+        const data = item.data();
+        if (data.tenantKey === tenantKey && data.action === 'updated'
+          && data.before?.siteName !== data.after?.siteName) {
+          changes.push(normalizeLog(item.id, data));
+        }
+      });
+    }
+    return changes;
+  },
 
   createLog: async (input: CreateWorkbookLedgerLogInput): Promise<WorkbookLedgerLog> => {
     const before = snapshotEntry(input.before);

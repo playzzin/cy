@@ -427,6 +427,9 @@ export const createWorkbookLedgerService = (tenantKey: WorkbookLedgerTenant | st
                     snapshot = await getDocs(getEntriesCollectionQuery(options, true, true));
                 }
 
+                if (options.force && snapshot.metadata?.fromCache) {
+                    throw new Error('최신 장부를 확인할 수 없습니다. 네트워크 연결 후 다시 조회해 주세요.');
+                }
                 const entries = snapshot.docs.map((entryDoc) => {
                     const data = entryDoc.data() as Record<string, unknown>;
                     const deletedAt = normalizeText(data.deletedAt);
