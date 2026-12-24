@@ -5,6 +5,8 @@ import { MemoryRouter } from 'react-router-dom';
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import LaborCostStatementGeneratorPage from './LaborCostStatementGeneratorPage';
+import SupportLaborStatementWorkspace, { type SupportStatementSheet } from './SupportLaborStatementWorkspace';
+import { createEmptyRow } from './utils/laborStatementWorkbook';
 import { manpowerService, Worker } from '../../services/manpowerService';
 
 jest.mock('../../services/manpowerService', () => ({ manpowerService: { getWorkers: jest.fn() } }));
@@ -15,6 +17,7 @@ jest.mock('../../services/dailyReportService', () => ({ dailyReportService: { ge
     workers: mockWorkers.map(worker => ({ workerId: worker.id, name: worker.name, manDay: 1, unitPrice: 100000 }))
 }] } }));
 jest.mock('../../components/accounts/PagePrimaryAccountCard', () => () => null);
+jest.mock('../../services/statementOutputService', () => ({ statementOutputService: { upsertOutput: jest.fn() } }));
 jest.mock('../../hooks/usePagePrimaryAccount', () => ({
     usePagePrimaryAccount: () => ({ account: { bankName: '위임은행', accountHolder: '가상회사', accountNumber: 'TEST-DELEGATE' }, loading: false }),
     ensurePagePrimaryAccountReady: () => mockAccountReady,
@@ -45,6 +48,61 @@ beforeEach(() => {
     localStorage.setItem('payroll-labor-statement-defaults', JSON.stringify({ useWorkerMasterPayType: false }));
     mockAccountReady = true;
     (manpowerService.getWorkers as jest.Mock).mockResolvedValue(mockWorkers);
+});
+
+function openSupportStatement(workers = mockWorkers) {
+    const sheets: SupportStatementSheet[] = ['가상 A현장', '가상 B현장'].map(siteName => ({
+        id: siteName, siteName, label: siteName, siteId: siteName, aggregateId: 'sample', direction: '외부지원간곳',
+        companyName: '가상 회사', counterpartyName: '가상 업체', teamName: '가상팀', additionalAmount: 0, remark: '',
+        rows: workers.map((worker, i) => ({
+            ...createEmptyRow(i + 1), workerId: worker.id!, workerName: worker.name, unitPrice: '230000', days: ['1'],
+        })),
+    }));
+    render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <SupportLaborStatementWorkspace month="2026-11" sheets={sheets} workers={workers} title="가상 외부지원"
+            accountScope="support-team" onClose={jest.fn()} onMonthChange={jest.fn()} autoDownload={false}
+            onDownloadSettled={jest.fn()} expenseError={false} refreshExpenses={jest.fn()} copy={jest.fn()} />
+    </MemoryRouter>);
+}
+
+it('외부지원 계좌 일괄 적용과 복원은 현재 현장의 작업자만 바꾸고 수기 직불계좌·수정 공수를 지킨다', () => {
+    openSupportStatement();
+    const bar = within(screen.getByRole('group', { name: '계좌 일괄 적용' }));
+    const choose = (name: string) => fireEvent.click(bar.getByRole('button', { name }));
+    const accounts = () => screen.getAllByPlaceholderText('계좌번호').map(input => (input as HTMLInputElement).value);
+    expect(bar.getByText('현재 현장 2행')).toBeInTheDocument();
+    choose('기본계좌');
+    expect(accounts().slice(0, 3)).toEqual(['TEST-BASIC-0', 'TEST-BASIC-1', '']);
+    choose('직불계좌');
+    expect(accounts().slice(0, 3)).toEqual(['TEST-DIRECT-0', 'TEST-DIRECT-1', '']);
+    fireEvent.change(screen.getAllByPlaceholderText('계좌번호')[0], { target: { value: 'EDITED-DIRECT' } });
+    choose('위임계좌');
+    expect(accounts().slice(0, 3)).toEqual(['TEST-DELEGATE', 'TEST-DELEGATE', '']);
+    choose('위임계좌');
+    fireEvent.change(screen.getByLabelText('가상작업자A 1일 공수'), { target: { value: '0.5' } });
+    choose('되돌리기');
+    expect(accounts().slice(0, 3)).toEqual(['EDITED-DIRECT', 'TEST-DIRECT-1', '']);
+    expect(screen.getByLabelText('가상작업자A 1일 공수')).toHaveValue('0.5');
+    expect(bar.getByRole('button', { name: '되돌리기' })).toBeDisabled();
+    choose('위임계좌');
+    fireEvent.click(screen.getByRole('button', { name: '가상 A현장' }));
+    fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name: '가상 B현장' }));
+    expect(accounts().slice(0, 2)).not.toEqual(['TEST-DELEGATE', 'TEST-DELEGATE']);
+    expect(bar.getByRole('button', { name: '되돌리기' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '가상 B현장' }));
+    fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name: '가상 A현장' }));
+    expect(accounts().slice(0, 3)).toEqual(['TEST-DELEGATE', 'TEST-DELEGATE', '']);
+});
+
+it('외부지원의 미등록 직불계좌는 다른 계좌로 대체하지 않고 경고하며 대표계좌 조회 실패 시 일괄 전환하지 않는다', () => {
+    openSupportStatement([{ ...mockWorkers[0], directPayAccountNumber: '' }]);
+    const bar = within(screen.getByRole('group', { name: '계좌 일괄 적용' }));
+    fireEvent.click(bar.getByRole('button', { name: '직불계좌' }));
+    expect(bar.getByRole('status')).toHaveTextContent('1행');
+    expect(screen.getAllByPlaceholderText('계좌번호')[0]).toHaveValue('');
+    mockAccountReady = false;
+    fireEvent.click(bar.getByRole('button', { name: '위임계좌' }));
+    expect(screen.getAllByRole('radio', { name: '직불' })[0]).toBeChecked();
 });
 
 it('이름이 있는 모든 행에 위임계좌를 적용하고 빈 행·공수·금액은 보존하며 엑셀에도 반영한다', async () => {

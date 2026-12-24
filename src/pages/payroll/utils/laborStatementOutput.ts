@@ -19,7 +19,15 @@ export function summarizeSheet(doc: LaborStatementDocument) {
 }
 
 export type StatementImageFormat = 'summary' | 'table';
-type Cell = { text: string; width: number; fill?: string; color?: string; align?: CanvasTextAlign };
+type Cell = {
+    text: string;
+    width: number;
+    fill?: string;
+    color?: string;
+    align?: CanvasTextAlign;
+    lowerDay?: { text: string; fill: string; divider: string };
+    amount?: boolean;
+};
 type Line = { height: number; paint: (y: number) => void };
 const money = (amount: number) => amount.toLocaleString('ko-KR');
 const ink = '#14263d';
@@ -48,8 +56,8 @@ export async function createLaborStatementImages(doc: LaborStatementDocument, te
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('이미지 생성 실패');
     const label = (text: string, x: number, y: number, w: number, size: number,
-        color = ink, bold = false, align: CanvasTextAlign = 'left') => {
-        ctx.font = font(size, bold);
+        color = ink, bold = false, align: CanvasTextAlign = 'left', amount = false) => {
+        ctx.font = amount ? `bold ${size}px Consolas, "Liberation Mono", monospace` : font(size, bold);
         ctx.fillStyle = color;
         ctx.textAlign = align;
         ctx.textBaseline = 'middle';
@@ -68,14 +76,28 @@ export async function createLaborStatementImages(doc: LaborStatementDocument, te
         });
     };
     const row = (cells: Cell[], minHeight = 38, size = 15, bold = false): Line => {
-        const lines = cells.map(cell => wrap(cell.text, cell.width - 10, size, bold));
+        const lines = cells.map(cell => cell.lowerDay || cell.amount ? [] : wrap(cell.text, cell.width - 10, size, bold));
         const step = size + 6;
-        const height = Math.max(minHeight, ...lines.map(items => items.length * step + 14));
+        const splitRow = cells.some(cell => cell.lowerDay);
+        const height = Math.max(minHeight, splitRow ? 60 : 0,
+            ...lines.map(items => items.length * step + 14));
         return { height, paint: y => {
             let x = margin;
             cells.forEach((cell, i) => {
                 ctx.fillStyle = cell.fill || '#ffffff';
                 ctx.fillRect(x, y, cell.width, height);
+                if (cell.lowerDay) {
+                    // The two dates occupy equal halves even if another cell makes the worker row taller.
+                    const middle = y + height / 2;
+                    ctx.fillStyle = cell.lowerDay.fill;
+                    ctx.fillRect(x, middle, cell.width, height / 2);
+                    ctx.fillStyle = cell.lowerDay.divider;
+                    ctx.fillRect(x, middle - 1, cell.width, 2);
+                    label(cell.text, x + 3, y + height / 4, cell.width - 6, size, cell.color, bold, 'center');
+                    label(cell.lowerDay.text, x + 3, y + height * 3 / 4, cell.width - 6, size, cell.color, bold, 'center');
+                } else if (cell.amount) {
+                    label(cell.text, x + 10, y + height / 2, cell.width - 20, size, cell.color, true, 'right', true);
+                }
                 ctx.strokeStyle = compact ? '#e2e8f0' : '#a4b2bf';
                 ctx.strokeRect(x, y, cell.width, height);
                 const start = y + (height - (lines[i].length - 1) * step) / 2;
@@ -83,15 +105,26 @@ export async function createLaborStatementImages(doc: LaborStatementDocument, te
                     size, cell.color, bold, cell.align || 'center'));
                 x += cell.width;
             });
+            if (splitRow) {
+                ctx.fillStyle = '#536b80';
+                ctx.fillRect(margin, y + height - 2, width, 2);
+            }
         } };
     };
     const stack = (...lines: Line[]): Line => ({ height: lines.reduce((sum, line) => sum + line.height, 0),
         paint: y => lines.forEach(line => { line.paint(y); y += line.height; }) });
     const dayCells = (value: (day: number) => string, header = false): Cell[] => Array.from({ length: columns }, (_, i) => {
-        const values = [i + 1 <= split ? value(i + 1) : ''];
-        if (doc.isSplitView) values.push(i + 1 + split <= data.lastDay ? value(i + 1 + split) : '');
-        return { width: dayWidth, text: values.join('\n'), fill: header ? '#225b69' : i % 2 ? '#f1f6fa' : '#ffffff',
-            color: header ? '#ffffff' : ink };
+        const day = i + 1;
+        return {
+            width: dayWidth, text: day <= split ? value(day) : '',
+            fill: header ? '#116468' : i % 2 ? '#edf7f7' : '#ffffff',
+            color: header ? '#ffffff' : ink,
+            lowerDay: doc.isSplitView ? {
+                text: day + split <= data.lastDay ? value(day + split) : '',
+                fill: header ? '#933c44' : i % 2 ? '#fbeee9' : '#fff6f1',
+                divider: header ? '#ffffff' : '#8396a7',
+            } : undefined,
+        };
     });
     const head = (text: string, w: number) => ({ text, width: w, color: '#ffffff', fill: navy });
     const heading = row([head(`${doc.statementTitle || '노무내역서'}  ·  ${doc.month}`, width)], 57, compact ? 21 : 25, true);
@@ -139,10 +172,12 @@ export async function createLaborStatementImages(doc: LaborStatementDocument, te
         ...(doc.showBankColumn ? [{ text: '', width: 260 }] : []),
     ], 52, 14, true));
     if (data.expenses.length) {
+        // Follow the final table column instead of cutting a second boundary through it.
+        const amountWidth = compact ? 148 : trailing[trailing.length - 1];
         lines.push(...data.expenses.map(item => row([
-            { text: `후청구  ·  ${item.date}  ·  ${item.category}`, width: width - 148, align: 'left', fill: pale },
-            { text: money(item.amount) + '원', width: 148, align: 'right', fill: pale },
-        ])));
+            { text: `후청구  ·  ${item.date}  ·  ${item.category}`, width: width - amountWidth, align: 'left', fill: pale },
+            { text: money(item.amount) + '원', width: amountWidth, amount: true, fill: pale },
+        ], 46, 16)));
         lines.push(stack(row([{ text: `후청구 경비 ${data.expenses.length}건   ${money(data.expenseAmount)}원`, width, fill: pale }], 42, 16, true),
             row([head(`노무비 + 경비   ${money(data.combinedAmount)}원`, width)], 52, 19, true)));
     }
