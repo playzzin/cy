@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { PRIMARY_ACCOUNT_PAGES, primaryAccountService, PrimaryAccountScope, PrimaryAccountSetting } from '../services/primaryAccountService';
+import { primaryAccountSource } from '../services/primaryAccountPages';
+import { primaryAccountService, PrimaryAccountScope, PrimaryAccountSetting } from '../services/primaryAccountService';
 
 export interface PagePrimaryAccountState {
     scope: PrimaryAccountScope;
@@ -25,7 +26,8 @@ export function usePagePrimaryAccount(scope: PrimaryAccountScope): PagePrimaryAc
         let pageAccount: PrimaryAccountSetting | null = null;
         let commonAccount: PrimaryAccountSetting | null = null;
         let pageReady = false, commonReady = false, pageError = false, commonError = false;
-        const useCommon = PRIMARY_ACCOUNT_PAGES.find(page => page.id === scope)?.useCommon ?? false;
+        const source = primaryAccountSource(scope);
+        const useCommon = source?.useCommon ?? false;
         const publish = () => {
             if (!active) return;
             const loading = !pageReady || (!pageAccount && useCommon && !commonReady);
@@ -37,7 +39,7 @@ export function usePagePrimaryAccount(scope: PrimaryAccountScope): PagePrimaryAc
         publish();
         const stopPage = primaryAccountService.subscribe(account => {
             pageAccount = account; pageReady = true; pageError = false; publish();
-        }, () => { pageAccount = null; pageReady = true; pageError = true; publish(); }, scope);
+        }, () => { pageAccount = null; pageReady = true; pageError = true; publish(); }, source?.id ?? scope);
         const stopCommon = useCommon ? primaryAccountService.subscribe(account => {
             commonAccount = account; commonReady = true; commonError = false; publish();
         }, () => { commonAccount = null; commonReady = true; commonError = true; publish(); }) : undefined;

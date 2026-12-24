@@ -1,28 +1,19 @@
 import { doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import type { FirestoreError } from 'firebase/firestore';
 import { db } from '../config/firebase';
+import { primaryAccountSource, PrimaryAccountScope } from './primaryAccountPages';
+
+export { PRIMARY_ACCOUNT_PAGES } from './primaryAccountPages';
+export type { PrimaryAccountPage, PrimaryAccountScope } from './primaryAccountPages';
 
 const SETTINGS_COLLECTION = 'settings';
 const PRIMARY_ACCOUNT_DOCUMENT_ID = 'primary_account';
 
-export const PRIMARY_ACCOUNT_PAGES = [
-    { id: 'labor-cost-statement-generator', label: '노무비 지급명세서 생성기', path: '/payroll/labor-cost-statement-generator', useCommon: true },
-    { id: 'monthly-wage', label: '월급제 · 국민은행 이체', path: '/payroll/monthly-wage', useCommon: true },
-    { id: 'client-site-labor', label: '건설사별 발주사/현장 노임명세서', path: '/payroll/client-site-labor', useCommon: true },
-    { id: 'support-team', label: '외부지원간곳', path: '/payroll/support-team', useCommon: false },
-    { id: 'support-team-incoming', label: '외부지원온곳', path: '/payroll/support-team-incoming', useCommon: false },
-    { id: 'support-team-internal', label: '내부지원간곳', path: '/payroll/support-team-internal', useCommon: false },
-    { id: 'support-team-internal-incoming', label: '내부지원온곳', path: '/payroll/support-team-internal-incoming', useCommon: false },
-    { id: 'support-client-site', label: '지원 발주팀별 현장별', path: '/payroll/support-client-site', useCommon: false },
-    { id: 'progress-claims', label: '기성관리 · 노임명세서', path: '/payroll/progress-claims', useCommon: false },
-] as const;
-export type PrimaryAccountPage = typeof PRIMARY_ACCOUNT_PAGES[number]['id'];
-export type PrimaryAccountScope = PrimaryAccountPage | 'common';
-
 const documentId = (scope: PrimaryAccountScope): string => {
     if (scope === 'common') return PRIMARY_ACCOUNT_DOCUMENT_ID;
-    if (!PRIMARY_ACCOUNT_PAGES.some(page => page.id === scope)) throw new Error('지원하지 않는 대표계좌 페이지입니다.');
-    return `${PRIMARY_ACCOUNT_DOCUMENT_ID}_${scope}`;
+    const page = primaryAccountSource(scope);
+    if (!page) throw new Error('지원하지 않는 대표계좌 페이지입니다.');
+    return `${PRIMARY_ACCOUNT_DOCUMENT_ID}_${page.id}`;
 };
 
 export type PrimaryAccountSourceType = 'worker' | 'team' | 'company' | 'custom';
@@ -71,6 +62,9 @@ export const primaryAccountService = {
     },
 
     async setPrimaryAccount(account: PrimaryAccountSetting, scope: PrimaryAccountScope = 'common'): Promise<void> {
+        if (scope !== 'common' && primaryAccountSource(scope)?.id !== scope) {
+            throw new Error('대표계좌는 연결된 원본 페이지에서 변경해 주세요.');
+        }
         const normalized = normalizePrimaryAccount(account);
         if (!normalized) {
             throw new Error('대표계좌로 설정하려면 계좌번호가 필요합니다.');

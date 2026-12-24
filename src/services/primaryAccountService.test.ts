@@ -59,6 +59,24 @@ it('새로 열었을 때도 해당 페이지에 저장된 계좌를 조회한다
     expect(doc).toHaveBeenCalledWith(expect.anything(), 'settings', 'primary_account_support-team-incoming');
 });
 
+it('외부지원간곳은 노무내역서 설정만 읽고 독립 계좌나 원본을 덮어쓰지 않는다', async () => {
+    (getDoc as jest.Mock).mockResolvedValue({ exists: () => true, data: () => exampleAccount });
+    primaryAccountService.subscribe(jest.fn(), jest.fn(), 'support-team');
+    expect(await primaryAccountService.getPrimaryAccount('support-team')).toEqual(exampleAccount);
+    expect((doc as jest.Mock).mock.calls.map(call => call[2])).toEqual([
+        'primary_account_labor-cost-statement-generator', 'primary_account_labor-cost-statement-generator',
+    ]);
+    await expect(primaryAccountService.setPrimaryAccount(exampleAccount, 'support-team')).rejects.toThrow('원본 페이지');
+    expect(setDoc).not.toHaveBeenCalled();
+});
+
+it.each(['support-team-incoming', 'support-team-internal', 'support-team-internal-incoming'] as const)(
+    '%s은 기존 페이지 전용 설정을 유지한다', scope => {
+        primaryAccountService.subscribe(jest.fn(), jest.fn(), scope);
+        expect(doc).toHaveBeenCalledWith(expect.anything(), 'settings', `primary_account_${scope}`);
+    }
+);
+
 it('은행이나 예금주가 없는 페이지 계좌는 저장하지 않는다', async () => {
     await expect(primaryAccountService.setPrimaryAccount({ ...exampleAccount, bankName: ' ' }, 'monthly-wage')).rejects.toThrow('은행과 예금주');
     await expect(primaryAccountService.setPrimaryAccount({ ...exampleAccount, accountHolder: '' }, 'monthly-wage')).rejects.toThrow('은행과 예금주');

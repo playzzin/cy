@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState, useEffect } from 'react';
+import React, { useCallback, useMemo, useRef, useState, useEffect } from 'react';
 import { saveAs } from 'file-saver';
 import LaborCostStatementGeneratorPage, { type LaborEditorOutput, type LaborStatementSheet } from './LaborCostStatementGeneratorPage';
 import { downloadLaborStatementWorkbook } from './utils/laborStatementWorkbook';
@@ -55,6 +55,11 @@ export default function SupportLaborStatementWorkspace(props: Props) {
     const [busy, setBusy] = useState(false);
     const [showText, setShowText] = useState(false);
     const [preview, setPreview] = useState<LaborPreview | null>(null);
+    const accountRevision = useRef(0);
+    const onDelegateAccountChange = useCallback(() => {
+        accountRevision.current += 1;
+        setPreview(current => current?.format === 'table' ? null : current);
+    }, []);
     const [mobile] = useState(() => !props.autoDownload && !!window.matchMedia?.('(max-width: 767px)').matches);
     const [editing, setEditing] = useState(false);
     const compact = mobile && !editing;
@@ -96,7 +101,12 @@ export default function SupportLaborStatementWorkspace(props: Props) {
         const expenses = sheet.expenses ?? [];
         const image = async (action: 'copy' | 'save' | 'preview', format: StatementImageFormat = 'table') => {
             if (format === 'table' && !editor.accountReady()) return;
+            const revision = accountRevision.current;
             const files = await createLaborStatementImages(doc, sheet.companyName, format);
+            if (format === 'table' && revision !== accountRevision.current) {
+                setMessage('대표계좌가 변경되었습니다. 이미지를 다시 만들어 주세요.');
+                return;
+            }
             if (action === 'preview' || files.length > 1) {
                 setPreview({ files, format });
             } else if (action === 'copy') {
@@ -256,7 +266,7 @@ export default function SupportLaborStatementWorkspace(props: Props) {
         </section>;
     };
     const editor = <LaborCostStatementGeneratorPage source={{ month, sheets, workers, primaryAccountScope: accountScope,
-        onClose, onMonthChange, renderTools, savedOptions, compact }} />;
+        onClose, onMonthChange, onDelegateAccountChange, renderTools, savedOptions, compact }} />;
     return mobile ? <dialog aria-label="지원팀 노무내역서" className="labor-mobile-dialog" ref={modal} onCancel={onClose}>
         {editor}
     </dialog> : editor;
