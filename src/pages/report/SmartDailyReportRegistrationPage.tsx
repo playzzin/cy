@@ -218,7 +218,7 @@ const SmartDailyReportRegistrationPage: React.FC = () => {
                                             <th className="px-4 py-3 border-b border-slate-100 w-12 text-center">상태</th>
                                             <th className="px-4 py-3 border-b border-slate-100">날짜</th>
                                             <th className="px-4 py-3 border-b border-slate-100">현장명</th>
-                                            <th className="px-4 py-3 border-b border-slate-100">발주사</th>
+                                            <th className="px-4 py-3 border-b border-slate-100">건설사</th>
                                             <th className="px-4 py-3 border-b border-slate-100">협력사</th>
                                             <th className="px-4 py-3 border-b border-slate-100">시공사</th>
                                             <th className="px-4 py-3 border-b border-slate-100">팀명</th>

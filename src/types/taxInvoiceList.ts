@@ -59,7 +59,7 @@ export interface SiteWorkSummary {
     siteName: string;          // 현장명
     manDays: number;           // 공수
     teamName: string;          // 현장담당팀 (responsibleTeamName)
-    companyName: string;       // 발주사명 (= 공급받는자)
+    companyName: string;       // 건설사명 (= 공급받는자)
     siteType: string;          // 현장구분: 지원/도급/직영
     paymentType: string;       // 결제구분: 계산서/노무
     note: string;

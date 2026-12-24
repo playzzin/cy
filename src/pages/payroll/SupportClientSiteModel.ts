@@ -386,7 +386,7 @@ export const SUPPORT_PROGRESS_OPTIONS: SupportProgressOption[] = [
 export const SETTLEMENT_TARGET_TYPE_OPTIONS: Array<{ value: SettlementTargetType; label: string }> = [
     { value: 'office_income', label: '사무실 수입' },
     { value: 'rental_company', label: '임대사' },
-    { value: 'client_company', label: '발주사' },
+    { value: 'client_company', label: '건설사' },
     { value: 'client_contact', label: '관계자' },
     { value: 'other', label: '기타' },
 ];
@@ -1390,7 +1390,7 @@ export const normalizeSalaryModel = (value: unknown): string => {
 };
 
 export const getClientCompanyName = (row: Pick<SupportClientSiteWorkerRow, 'clientCompanyName'>): string =>
-    String(row.clientCompanyName || '발주사 미지정').trim();
+    String(row.clientCompanyName || '건설사 미지정').trim();
 
 export const clientKeyForRow = (row: Pick<SupportClientSiteWorkerRow, 'clientCompanyId' | 'clientCompanyName'>): string =>
     getIdentityKey(row.clientCompanyId, getClientCompanyName(row), 'client:unknown');
@@ -1731,7 +1731,7 @@ export const buildSupportRows = (
         const companyByIdValue = rawId ? companyById.get(rawId) : undefined;
         const companyByNameValue = findCompanyByName(rawName);
         const resolvedId = String(companyByIdValue?.id || companyByNameValue?.id || rawId || '').trim();
-        const resolvedName = String(companyByIdValue?.name || companyByNameValue?.name || rawName || '발주사 미지정').trim();
+        const resolvedName = String(companyByIdValue?.name || companyByNameValue?.name || rawName || '건설사 미지정').trim();
         const isTeamName = Boolean(findTeam('', resolvedName) || /팀$/.test(resolvedName));
 
         if (
@@ -1790,7 +1790,7 @@ export const buildSupportRows = (
         const rawClientCompanyName = String(
             reportSite?.clientCompanyName ||
             report.companyName ||
-            '발주사 미지정'
+            '건설사 미지정'
         ).trim();
         const normalizedClientCompany = normalizeClientCompany(rawClientCompanyId, rawClientCompanyName);
         const clientCompanyId = normalizedClientCompany.id;
@@ -1877,7 +1877,7 @@ export const buildSupportRows = (
                     direction: OWN_SITE_OUTPUT_LABEL,
                     settlementName: responsibleTeamName || clientCompanyName,
                     counterpartyName: clientCompanyName || siteName,
-                    evidenceNote: '청연 현장 공수를 발주사 현장 기준으로 집계한 건'
+                    evidenceNote: '청연 현장 공수를 건설사 현장 기준으로 집계한 건'
                 });
             } else if (siteIsMyCompany && targetIsMyCompany && !sourceIsMyCompany) {
                 classifiedEntries.push({

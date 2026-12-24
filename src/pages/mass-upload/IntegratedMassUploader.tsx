@@ -139,8 +139,8 @@ const TEMPLATE_FIELDS: Record<TemplateSheetType, { sheetName: string; fields: Te
             { label: '현장담당팀ID', aliases: ['담당팀ID', '팀ID', 'responsibleTeamId', 'teamId'], example: '', description: '현장 담당팀 식별자 (선택)' },
             { label: '현장책임자', aliases: ['현장소장', 'siteManagerName'], example: '김현장', description: '현장 책임자 (선택, 현장 DB 값 우선)' },
             { label: '현장책임자ID', aliases: ['siteManagerId'], example: '', description: '현장 책임자 작업자 ID (선택)' },
-            { label: '발주사', aliases: ['발주처', 'clientCompanyName', 'companyName'], example: '삼성엔지니어링', description: '발주사 스냅샷 (선택, 현장 DB 값 우선)' },
-            { label: '시공사', aliases: ['건설사', 'constructorCompanyName'], example: '(주)청연ENG', description: '시공사 스냅샷 (선택, 현장 DB 값 우선)' },
+            { label: '건설사', aliases: ['발주사', '발주처', 'clientCompanyName', 'companyName'], example: '삼성엔지니어링', description: '건설사 스냅샷 (선택, 현장 DB 값 우선)' },
+            { label: '시공사', aliases: ['constructorCompanyName'], example: '(주)청연ENG', description: '시공사 스냅샷 (선택, 현장 DB 값 우선)' },
             { label: '협력사', aliases: ['협력업체', 'partnerName'], example: '다원파트너스', description: '협력사 스냅샷 (선택, 현장 DB 값 우선)' },
             { label: '작업자ID', aliases: ['workerId'], example: '', description: '작업자 식별자 (선택). 동명이인 정확한 연결에 사용' },
             { label: '이름', required: true, aliases: ['성명', '작업자명', 'workerName'], example: '홍길동', description: '작업자명' },
@@ -166,7 +166,7 @@ const TEMPLATE_SAMPLE_ROWS: Record<TemplateSheetType, Array<Record<string, strin
     SettlementTarget: [{ 이름: '예시관계자', 대상유형: '관계자', 회사명: '삼성엔지니어링', 세후지급률: '75%', 상태: '사용', 바이백사용: '아니오', 증빙필요: '아니오' }],
     Company: [
         { 회사명: '(주)청연ENG', 구분: '시공사', 대표자: '김청연', 사업자번호: '123-45-67890', 주소: '서울시 강남구 테헤란로 101', 연락처: '02-1111-2222' },
-        { 회사명: '삼성엔지니어링', 구분: '발주사', 대표자: '이엔지', 사업자번호: '234-56-78901', 주소: '서울시 서초구 서초대로 88', 연락처: '02-3333-4444' },
+        { 회사명: '삼성엔지니어링', 구분: '건설사', 대표자: '이엔지', 사업자번호: '234-56-78901', 주소: '서울시 서초구 서초대로 88', 연락처: '02-3333-4444' },
         { 회사명: '다원파트너스', 구분: '협력사', 대표자: '박다원', 사업자번호: '345-67-89012', 주소: '경기도 성남시 분당구 판교로 123', 연락처: '031-555-6666' }
     ],
     Team: [
@@ -176,11 +176,11 @@ const TEMPLATE_SAMPLE_ROWS: Record<TemplateSheetType, Array<Record<string, strin
     Site: [
         {
             현장명: '강남역 복합개발',
-            발주사: '삼성엔지니어링',
+            건설사: '삼성엔지니어링',
             시공사: '(주)청연ENG',
             협력사: '다원파트너스',
             해당팀: '1공구팀',
-            발주사연락처: '02-3333-4444',
+            건설사연락처: '02-3333-4444',
             시공사연락처: '02-1111-2222',
             협력사연락처: '031-555-6666',
             현장코드: 'GN-001',
@@ -192,11 +192,11 @@ const TEMPLATE_SAMPLE_ROWS: Record<TemplateSheetType, Array<Record<string, strin
         },
         {
             현장명: '판교 테크노밸리 2단계',
-            발주사: '삼성엔지니어링',
+            건설사: '삼성엔지니어링',
             시공사: '(주)청연ENG',
             협력사: '다원파트너스',
             해당팀: '형틀반',
-            발주사연락처: '02-3333-4444',
+            건설사연락처: '02-3333-4444',
             시공사연락처: '02-1111-2222',
             협력사연락처: '031-555-6666',
             현장코드: 'PG-002',
@@ -245,7 +245,7 @@ const TEMPLATE_SAMPLE_ROWS: Record<TemplateSheetType, Array<Record<string, strin
             현장명: '강남역 복합개발',
             현장담당팀: '1공구팀',
             현장책임자: '김철수',
-            발주사: '삼성엔지니어링',
+            건설사: '삼성엔지니어링',
             시공사: '(주)청연ENG',
             협력사: '다원파트너스',
             이름: '김철수',
@@ -266,7 +266,7 @@ const TEMPLATE_SAMPLE_ROWS: Record<TemplateSheetType, Array<Record<string, strin
             현장명: '판교 테크노밸리 2단계',
             현장담당팀: '형틀반',
             현장책임자: '이영희',
-            발주사: '삼성엔지니어링',
+            건설사: '삼성엔지니어링',
             시공사: '(주)청연ENG',
             협력사: '다원파트너스',
             이름: '이영희',
@@ -297,7 +297,7 @@ const OPERATION_FLOW_ROWS: Array<Record<string, string>> = [
     {
         단계: '2. 기준 데이터 업로드',
         작업: '통합 업로더에서 미리보기 후 CREATE/UPDATE 확인',
-        핵심포인트: 'Site 시트의 발주사/시공사/협력사, 해당팀 매핑 확인',
+        핵심포인트: 'Site 시트의 건설사/시공사/협력사, 해당팀 매핑 확인',
         검증위치: '/database/manpower-db'
     },
     {
@@ -336,7 +336,7 @@ const UPLOAD_CHECKLIST_ROWS: Array<Record<string, string>> = [
     {
         구분: '업로드 후',
         체크항목: '통합DB 현장목록 검증',
-        성공기준: '발주사/시공사/협력사/해당팀/현장구분/결제구분 정상 반영',
+        성공기준: '건설사/시공사/협력사/해당팀/현장구분/결제구분 정상 반영',
         비고: '/database/manpower-db'
     },
     {
@@ -1616,7 +1616,7 @@ const IntegratedMassUploader: React.FC = () => {
                                 작업자ID: seedRow?.['현장책임자ID'],
                                 이름: seedRow?.['현장책임자']
                             });
-                            const clientCompanyName = getCellString(seedRow?.['발주사']);
+                            const clientCompanyName = getCellString(seedRow?.['건설사'] || seedRow?.['발주사']);
                             const constructorCompanyName = getCellString(seedRow?.['시공사']);
                             const partnerName = getCellString(seedRow?.['협력사']);
                             const clientCompany = companiesByName.get(clientCompanyName) ?? companiesByNormalizedName.get(normalizeNameKey(clientCompanyName));
@@ -1952,7 +1952,7 @@ const IntegratedMassUploader: React.FC = () => {
                         totalAmount,
                         writerId: currentUser?.uid || 'system',
                         companyId: getCellString(site.clientCompanyId) || undefined,
-                        companyName: getCellString(site.clientCompanyName || firstRow?.['발주사']) || undefined,
+                        companyName: getCellString(site.clientCompanyName || firstRow?.['건설사'] || firstRow?.['발주사']) || undefined,
                         constructorCompanyId: getCellString(site.companyId || site.constructorCompanyId) || undefined,
                         constructorCompanyName: getCellString(site.companyName || site.constructorCompanyName || firstRow?.['시공사']) || undefined,
                         partnerId: getCellString(site.partnerId) || undefined,
@@ -2206,7 +2206,7 @@ const IntegratedMassUploader: React.FC = () => {
 
         const dailyPreferredHeaders = [
             '일보ID', '날짜', '현장ID', '현장명', '현장주소',
-            '발주사', '시공사', '협력사', '현장구분', '결제구분',
+            '건설사', '시공사', '협력사', '현장구분', '결제구분',
             '현장담당팀', '현장담당팀ID', '현장책임자', '현장책임자ID',
             '작업자ID', '이름', '소속팀', '소속팀ID', '직종', '급여방식',
             '상태', '공수', '단가', '금액', '날씨', '작업내용', '일보작업내용'

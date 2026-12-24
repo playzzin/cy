@@ -351,7 +351,7 @@ export const RefineSiteList: React.FC = () => {
         },
         {
             field: "clientCompanyId",
-            headerName: "발주사 (Client)",
+            headerName: "건설사 (Client)",
             flex: 1,
             cellRenderer: (params: ICellRendererParams) => {
                 const comp = companies.find(c => c.id === params.value);
@@ -371,7 +371,7 @@ export const RefineSiteList: React.FC = () => {
                         {isEduMode && params.value && (
                             <EduTooltip>
                                 <h4><FontAwesomeIcon icon={faBuilding} /> Foreign Key (FK)</h4>
-                                <code>companies</code> 컬렉션의 ID를 참조합니다. (발주사)
+                                <code>companies</code> 컬렉션의 ID를 참조합니다. (건설사)
                                 <br />회사 DB(`companies`)에 저장된 아이콘(`{iconName || 'default'}`)을 가져와 표시합니다.
                             </EduTooltip>
                         )}
