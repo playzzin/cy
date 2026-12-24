@@ -20,18 +20,64 @@ function statement(): LaborStatementDocument {
 function captureDrawing() {
     const text: string[] = [];
     const sizes: number[] = [];
+    const labels: Array<{ value: string; x: number; y: number; width: number }> = [];
     const ctx = {
         measureText: (value: string) => ({ width: value.length * 9 }),
-        fillText: (value: string) => text.push(value), scale: jest.fn(), fillRect: jest.fn(), strokeRect: jest.fn(),
+        fillText: (value: string, x: number, y: number, width: number) => {
+            text.push(value);
+            labels.push({ value, x, y, width });
+        },
+        scale: jest.fn(), fillRect: jest.fn(), strokeRect: jest.fn(),
     };
     jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
     jest.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (this: HTMLCanvasElement, callback) {
         sizes.push(this.width * this.height);
         callback(new Blob(['test'], { type: 'image/png' }));
     });
-    return { text, sizes };
+    return { text, sizes, labels, ctx };
 }
 afterEach(() => { jest.restoreAllMocks(); });
+
+it('긴 주소가 있어도 8/23, 11/26, 12/27의 날짜·공수·합계를 가로선 위아래 중앙에 맞춘다', async () => {
+    const doc = statement();
+    doc.month = '2026-11';
+    doc.rows[0].workerAddress = '긴 주소 '.repeat(40);
+    const pairs = [[8, 23], [11, 26], [12, 27]];
+    pairs.forEach(([upper, lower]) => {
+        doc.rows[0].days[upper - 1] = '0.5';
+        doc.rows[0].days[lower - 1] = '1.5';
+    });
+    const { labels, ctx } = captureDrawing();
+    await createLaborStatementImages(doc, '가상팀', 'table');
+    for (const [upper, lower] of pairs) {
+        const { x } = labels.find(label => label.value === String(upper))!;
+        const column = labels.filter(label => label.x === x);
+        expect(column.map(label => label.value)).toEqual([String(upper), String(lower), '0.5', '1.5', '0.5', '1.5']);
+        const cells = ctx.strokeRect.mock.calls.filter(([left, , width]) => left + width / 2 === x);
+        expect(cells).toHaveLength(3);
+        cells.forEach(([left, top, width, height], i) => {
+            expect(ctx.fillRect).toHaveBeenCalledWith(left, top + height / 2 - 1, width, 2);
+            expect(column[2 * i].y).toBe(top + height / 4);
+            expect(column[2 * i + 1].y).toBe(top + height * 3 / 4);
+        });
+    }
+});
+
+it.each([true, false])('계좌 열 표시 %s일 때 후청구의 두 금액을 마지막 열과 같은 폭으로 정렬한다', async showBankColumn => {
+    const doc = statement();
+    doc.expenses = [29100, 29450].map(amount => ({ date: '2026-02-02', category: '식대', amount }));
+    const { labels, ctx } = captureDrawing();
+    await createLaborStatementImages({ ...doc, showBankColumn }, '가상팀', 'table');
+    const amounts = labels.filter(label => ['29,100원', '29,450원'].includes(label.value));
+    expect(amounts).toHaveLength(2);
+    const heading = labels.find(label => label.value === (showBankColumn ? '계좌 / 지급구분' : '인건비총액'))!;
+    const [left, , width] = ctx.strokeRect.mock.calls.find(([x, y, w, h]) => x + w / 2 === heading.x && y + h / 2 === heading.y)!;
+    for (const amount of amounts) {
+        expect(amount.x).toBe(left + width - 10);
+        expect(ctx.strokeRect).toHaveBeenCalledWith(left, amount.y - 23, width, 46);
+    }
+    expect(labels.some(label => label.value.includes('403,550원'))).toBe(true);
+});
 
 it('간편 공유는 편집한 공수와 선택한 후청구만 표시하고 개인정보와 말일 이후 날짜를 제외한다', async () => {
     const doc = statement();

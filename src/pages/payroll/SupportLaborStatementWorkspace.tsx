@@ -41,6 +41,11 @@ interface Props {
 }
 
 const toolButton = 'rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-indigo-300 disabled:opacity-50';
+const accountChoices = [
+    { mode: 'default', label: '기본계좌' },
+    { mode: 'direct', label: '직불계좌' },
+    { mode: 'delegate', label: '위임계좌' },
+] as const;
 
 export default function SupportLaborStatementWorkspace(props: Props) {
     const { month, sheets, workers, title, accountScope, onClose, onMonthChange } = props;
@@ -85,6 +90,9 @@ export default function SupportLaborStatementWorkspace(props: Props) {
             if (closeAfter) onClose();
         };
         const summary = summarizeSheet(doc);
+        const filledRows = doc.rows.filter(row => row.workerName.trim());
+        const missingAccounts = filledRows.filter(row => !row.bankName.trim() || !row.bankOwner.trim() || !row.bankAccount.trim());
+        const { disabled, canUndo, apply } = editor.accountActions;
         const expenses = sheet.expenses ?? [];
         const image = async (action: 'copy' | 'save' | 'preview', format: StatementImageFormat = 'table') => {
             if (format === 'table' && !editor.accountReady()) return;
@@ -112,7 +120,6 @@ export default function SupportLaborStatementWorkspace(props: Props) {
             });
             const total = previews.reduce((sum, item) => sum + item.totalAmount, 0);
             const expenseTotal = previews.reduce((sum, item) => sum + item.expenseAmount, 0);
-            const filledRows = doc.rows.filter(row => row.workerName.trim());
             const workerPayTypes = Object.fromEntries(filledRows.flatMap(row =>
                 getLaborStatementWorkerIdentityKeys(row).map(key => [key, row.payType])));
             const options = { showBankColumn: doc.showBankColumn, showBillingColumns: doc.showBillingColumns, isSplitView: doc.isSplitView,
@@ -205,12 +212,33 @@ export default function SupportLaborStatementWorkspace(props: Props) {
                             이 현장 경비 포함 · {expenses.reduce((total, expense) => total + expense.amount, 0).toLocaleString()}원</label>
                         {editor.includeExpenses && <details>
                             <summary>노무비 + 경비 <strong>{summary.combinedAmount.toLocaleString()}원</strong> · 상세</summary>
-                            {expenses.map((expense, i) => <div className="flex flex-wrap justify-between gap-1 py-1" key={i}>
+                            {expenses.map((expense, i) => <div className="labor-expense-line" key={i}>
                                 <span>{expense.date} · {expense.category}</span><strong>{expense.amount.toLocaleString()}원</strong>
                             </div>)}
                         </details>}
                     </>}
             </section>
+            <div role="group" aria-label="계좌 일괄 적용" className="labor-bulk-accounts">
+                <div className="labor-account-scope">
+                    <strong>계좌 일괄 적용</strong>
+                    <span>현재 현장 {filledRows.length}행</span>
+                </div>
+                <div className="labor-account-actions">
+                    {accountChoices.map(({ mode, label }) => {
+                        const active = filledRows.length > 0 && filledRows.every(row =>
+                            (row.payType === 'delegate' ? 'delegate' : row.accountPurpose === 'default' ? 'default' : 'direct') === mode);
+                        return <button key={mode} type="button" aria-pressed={active}
+                            disabled={busy || disabled} onClick={() => {
+                                if (!active || !canUndo || !doc.showBankColumn) apply(mode);
+                            }}>{label}</button>;
+                    })}
+                    <button type="button" className="labor-account-undo" disabled={busy || disabled || !canUndo}
+                        onClick={() => apply('undo')}>되돌리기</button>
+                </div>
+                {canUndo && missingAccounts.length > 0 && <span role="status" className="labor-account-warning">
+                    계좌 정보가 비어 있는 {missingAccounts.length}행을 표에서 확인해 주세요.
+                </span>}
+            </div>
             {compact && <section className="labor-mobile-workers" aria-label="작업자별 공수">
                 <h3>작업자별 공수</h3>
                 {summary.workers.map(({ row, name, days, amount, rate, shifts }) => <article key={row.id}>

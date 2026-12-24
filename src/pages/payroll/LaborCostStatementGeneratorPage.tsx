@@ -178,6 +178,11 @@ export interface LaborEditorOutput {
   setIncludeExpenses: (include: boolean) => void;
   accountReady: () => boolean;
   accountsLoaded: boolean;
+  accountActions: {
+    disabled: boolean;
+    canUndo: boolean;
+    apply: (mode: PayType | 'default' | 'undo') => void;
+  };
   dbPayType: boolean;
   appliedRate: number;
   applyViewOptions: (options: SharedLaborStatementDefaults) => Promise<void>;
@@ -333,13 +338,21 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
     })));
   }, [accountForSheet, sourceMonth, source?.sheets]);
   const [payTypeAutoWarnings, setPayTypeAutoWarnings] = useState<string[]>([]);
-  const bulkPayTypeSnapshot = useRef<{ rows: Map<number, RowState>; warnings: string[] } | null>(null);
+  const [bulkPayTypeSnapshot, setBulkPayTypeSnapshot] = useState<{
+    rows: Map<number, RowState>; warnings: string[];
+  } | null>(null);
+  const forgetPriorAccount = (id: number) => setBulkPayTypeSnapshot(previous => {
+    if (!previous?.rows.has(id)) return previous;
+    const remaining = new Map(previous.rows);
+    remaining.delete(id);
+    return remaining.size ? { ...previous, rows: remaining } : null;
+  });
   const sheetPayTypeWarnings = () => activeSheet && useWorkerMasterPayType
     ? activeSheet.rows.filter(row => !getWorkerMasterLaborStatementPayType(findSourceWorker(row))).map(row => row.workerName)
     : [];
   useEffect(() => {
     if (!activeSheet) return;
-    bulkPayTypeSnapshot.current = null;
+    setBulkPayTypeSnapshot(null);
     setSelectedWorkerId('');
     setPayTypeAutoWarnings(sheetPayTypeWarnings());
     setGlobalRate(Number(activeSheet.rows[0]?.unitPrice) || 230000);
@@ -584,9 +597,12 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
     return map;
   }, [workers, refreshedWorkers]);
 
+  const findAccountWorker = (row: RowState) => source
+    ? (row.workerId ? workerById.get(row.workerId) : findSourceWorker(row))
+    : (row.workerId ? workerById.get(row.workerId) : undefined) ?? workerByName.get(row.workerName);
+
   const getWorkerDirectBankInfo = (row: RowState) => {
-    const worker = (row.workerId ? workerById.get(row.workerId) : undefined)
-      ?? (row.workerName ? workerByName.get(row.workerName) : undefined);
+    const worker = findAccountWorker(row);
 
     return {
       bankName: worker?.directPayBankName ?? '',
@@ -689,7 +705,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
   };
 
   const fillRowWithWorker = (rowId: number, worker: Worker | null, workerKey?: string, fallbackName?: string) => {
-    bulkPayTypeSnapshot.current?.rows.delete(rowId);
+    forgetPriorAccount(rowId);
     const w = worker ?? null;
     const unitPriceFromWorker = Number(w?.unitPrice || 0);
     const unitPrice = unitPriceFromWorker > 0 ? String(unitPriceFromWorker) : '';
@@ -742,7 +758,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
 
   const applyRowPayType = (r: RowState, payType: PayType | 'default'): RowState => {
     if (payType === 'default') {
-      const worker = (r.workerId ? workerById.get(r.workerId) : undefined) ?? workerByName.get(r.workerName);
+      const worker = findAccountWorker(r);
       return { ...r, ...buildBankFieldsForPayType('direct', getDirectBankInfo(r), {
         bankName: worker?.bankName ?? '', bankOwner: worker?.accountHolder ?? '', bankAccount: worker?.accountNumber ?? ''
       }, 'default') };
@@ -793,19 +809,19 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
 
   const allRowsDelegated = filledRows.length > 0 && delegatedRowCount === filledRows.length;
 
-  const handleDelegateAllChange = (checked: boolean) => {
+  const applyBulkPayType = (mode: PayType | 'default' | 'undo') => {
     if (bulkPayTypeDisabled || !ensurePagePrimaryAccountReady(pagePrimaryAccount)) return;
-    if (checked) {
-      bulkPayTypeSnapshot.current = { rows: new Map(filledRows.map(row => [row.id, row])), warnings: payTypeAutoWarnings };
-      setRows(current => current.map(row => row.workerName.trim() ? applyRowPayType(row, 'delegate') : row));
+    if (mode !== 'undo') {
+      setBulkPayTypeSnapshot({ rows: new Map(filledRows.map(row => [row.id, row])), warnings: payTypeAutoWarnings });
+      setRows(current => current.map(row => row.workerName.trim() ? applyRowPayType(row, mode) : row));
       setPayTypeAutoWarnings([]);
     } else {
-      const snapshot = bulkPayTypeSnapshot.current;
+      const snapshot = bulkPayTypeSnapshot;
       setRows(current => current.map(row => {
         if (!row.workerName.trim()) return row;
         const previous = snapshot?.rows.get(row.id);
         if (!previous || previous.workerId !== row.workerId || previous.workerName !== row.workerName) {
-          return applyRowPayType(row, 'default');
+          return source ? row : applyRowPayType(row, 'default');
         }
         return {
           ...row,
@@ -820,7 +836,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
         };
       }));
       setPayTypeAutoWarnings(snapshot?.warnings ?? []);
-      bulkPayTypeSnapshot.current = null;
+      setBulkPayTypeSnapshot(null);
     }
     setShowBankColumn(true);
   };
@@ -872,7 +888,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
   const handleUseWorkerMasterPayTypeChange = async (checked: boolean) => {
     const findWorker = checked ? await refreshWorkerDb() : findRefreshedWorker;
     if (checked && !findWorker) return;
-    bulkPayTypeSnapshot.current = null;
+    setBulkPayTypeSnapshot(null);
     setUseWorkerMasterPayType(checked);
     const { warnings } = buildRowsForWorkerMasterPayTypeSetting(rows, checked, findWorker);
     if (source) {
@@ -900,7 +916,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
       if (!worker) return;
       const empty = rows.find(row => !row.workerName.trim());
       const id = empty?.id ?? Math.max(0, ...rows.map(row => row.id)) + 1;
-      bulkPayTypeSnapshot.current?.rows.delete(id);
+      forgetPriorAccount(id);
       const next = { ...worker, id, days: [...worker.days] };
       setRows(current => empty ? current.map(row => row.id === id ? next : row) : [...current, next]);
       return;
@@ -927,7 +943,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
 
   const loadAllByFilter = async () => {
     if (activeSheet) {
-      bulkPayTypeSnapshot.current = null;
+      setBulkPayTypeSnapshot(null);
       setAppliedRates(current => ({ ...current, [draftKey]: 0 }));
       setRows(baseRows);
       setPayTypeAutoWarnings(sheetPayTypeWarnings());
@@ -983,7 +999,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
       }
       newRows.push(r);
     }
-    bulkPayTypeSnapshot.current = null;
+    setBulkPayTypeSnapshot(null);
     setRows(newRows);
     setPayTypeAutoWarnings(useWorkerMasterPayType ? Array.from(missingPayTypeWarnings) : []);
   };
@@ -1006,7 +1022,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
 
   const handleClearAll = () => {
     if (window.confirm('작성된 모든 내용을 초기화하시겠습니까?')) {
-      bulkPayTypeSnapshot.current = null;
+      setBulkPayTypeSnapshot(null);
       if (source) setAppliedRates(current => ({ ...current, [draftKey]: 0 }));
       setRows(Array.from({ length: 15 }, (_, i) => createEmptyRow(i + 1)));
       setPayTypeAutoWarnings([]);
@@ -1527,16 +1543,16 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
                 <span className="text-sm font-bold">DB 직불여부 적용</span>
               </label>
               <div className="w-px h-3 bg-slate-200"></div>
-              <label className="flex items-center gap-2 cursor-pointer hover:opacity-80 transition-opacity select-none">
+              {!source && <label className="flex items-center gap-2 cursor-pointer hover:opacity-80 transition-opacity select-none">
                 <input
                   type="checkbox"
                   checked={allRowsDelegated}
                   disabled={bulkPayTypeDisabled}
-                  onChange={(e) => handleDelegateAllChange(e.target.checked)}
+                  onChange={(e) => applyBulkPayType(e.target.checked ? 'delegate' : 'undo')}
                   className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-gray-300"
                 />
                 <span className="text-sm font-bold text-slate-700">전체 위임</span>
-              </label>
+              </label>}
                 {source && <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
                   <input type="checkbox" checked={showBillingColumns} onChange={e => setShowBillingColumns(e.target.checked)} />
                   청구단가/청구금액 표시
@@ -1591,6 +1607,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
           includeExpenses: !excludedExpenses[selectedSiteId],
           setIncludeExpenses: include => setExcludedExpenses(previous => ({ ...previous, [selectedSiteId]: !include })),
           accountReady: () => ensurePagePrimaryAccountReady(pagePrimaryAccount), accountsLoaded: !pagePrimaryAccount.loading,
+          accountActions: { disabled: bulkPayTypeDisabled, canUndo: !!bulkPayTypeSnapshot, apply: applyBulkPayType },
           dbPayType: useWorkerMasterPayType, appliedRate: appliedRates[draftKey] ?? 0,
           applyViewOptions: async options => {
             setShowBankColumn(options.showBankColumn);
