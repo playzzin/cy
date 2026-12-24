@@ -12,6 +12,29 @@ import {
     type MonthlyAdvanceAllocationMode,
 } from '../utils/monthlyAdvanceAllocation';
 
+const manDayColumn = 'sticky left-[240px] w-16 min-w-16 whitespace-nowrap';
+const unitPriceColumn = 'sticky left-[calc(240px+var(--ledger-days,64px))] w-[80px] min-w-[80px] whitespace-nowrap';
+const grossColumn = 'sticky left-[calc(240px+var(--ledger-days,64px)+var(--ledger-price,80px))] w-[92px] min-w-[92px] whitespace-nowrap';
+
+// 공수와 단가가 긴 숫자에 맞춰 늘어나면 뒤의 고정 열도 같은 폭만큼 이동한다.
+function useLedgerColumnWidths(tableVisible: boolean) {
+    const ledgerTable = React.useRef<HTMLTableElement>(null);
+    React.useLayoutEffect(() => {
+        const table = ledgerTable.current;
+        if (!tableVisible || !table || typeof ResizeObserver === 'undefined') return;
+        const observer = new ResizeObserver(entries => {
+            for (const entry of entries) {
+                const column = (entry.target as HTMLTableCellElement).dataset.ledgerWidth;
+                const width = entry.borderBoxSize?.[0]?.inlineSize ?? entry.target.getBoundingClientRect().width;
+                if (column && width > 0) table.style.setProperty(`--ledger-${column}`, `${width}px`);
+            }
+        });
+        table.querySelectorAll('thead [data-ledger-width]').forEach(cell => observer.observe(cell, { box: 'border-box' }));
+        return () => observer.disconnect();
+    }, [tableVisible]);
+    return ledgerTable;
+}
+
 export interface MonthlyAdvanceLedgerHandle {
     downloadExcel: (label?: string) => void;
 }
@@ -1773,6 +1796,7 @@ const MonthlyAdvanceLedger = React.forwardRef(function MonthlyAdvanceLedger({
     const allAssignedToLabor = computedRows.length > 0
         && computedRows.every((row) => row.allocationMode === 'labor');
 
+    const ledgerTable = useLedgerColumnWidths(!computeOnly && !hideTable && groupedRows.length > 0);
     if (computeOnly || hideTable) return null;
 
     return (
@@ -1882,16 +1906,16 @@ const MonthlyAdvanceLedger = React.forwardRef(function MonthlyAdvanceLedger({
                         </div>
                     </div>
                 ) : (
-                <table className="w-full border-separate border-spacing-0 text-[13px] leading-tight" style={{ minWidth: `${tableMinWidth}px` }}>
+                <table ref={ledgerTable} className="w-full border-separate border-spacing-0 text-[13px] leading-tight" style={{ minWidth: `${tableMinWidth}px` }}>
                     <thead>
                         <tr className="h-[27px] text-slate-800">
                             <th rowSpan={2} className="sticky top-0 left-0 z-[60] w-10 min-w-10 max-w-10 bg-slate-200 border-b border-r border-slate-400 px-1.5 py-1.5 whitespace-nowrap align-middle shadow-[inset_-1px_-1px_0_rgba(0,0,0,0.1)]">No</th>
                             <th rowSpan={2} className="sticky top-0 left-[40px] z-[60] w-20 min-w-20 max-w-20 bg-slate-200 border-b border-r border-slate-400 px-1.5 py-1.5 whitespace-nowrap align-middle shadow-[inset_-1px_-1px_0_rgba(0,0,0,0.1)]">이름</th>
                             <th rowSpan={2} className="sticky top-0 left-[120px] z-[60] w-14 min-w-14 max-w-14 bg-slate-200 border-b border-r border-slate-400 px-1.5 py-1.5 whitespace-nowrap align-middle shadow-[inset_-1px_-1px_0_rgba(0,0,0,0.1)]">구분</th>
                             <th rowSpan={2} className="sticky top-0 left-[176px] z-[60] w-16 min-w-16 max-w-16 bg-slate-200 border-b border-r border-slate-400 px-1 py-1.5 whitespace-nowrap align-middle shadow-[inset_-1px_-1px_0_rgba(0,0,0,0.1)]">공제분류</th>
-                            <th rowSpan={2} className="sticky top-0 left-[240px] z-[60] w-16 min-w-16 max-w-16 bg-sky-100 border-b border-r border-slate-400 px-1.5 py-1.5 whitespace-nowrap align-middle shadow-[inset_-1px_-1px_0_rgba(0,0,0,0.1)]">공수</th>
-                            <th rowSpan={2} className="sticky top-0 left-[304px] z-[60] w-[80px] min-w-[80px] max-w-[80px] bg-slate-200 border-b border-r border-slate-400 px-1.5 py-1.5 whitespace-nowrap align-middle shadow-[inset_-1px_-1px_0_rgba(0,0,0,0.1)]">단가</th>
-                            <th rowSpan={2} className="sticky top-0 left-[384px] z-[60] w-[92px] min-w-[92px] max-w-[92px] bg-yellow-100 border-b border-r border-slate-500 px-1.5 py-1.5 whitespace-nowrap align-middle shadow-[2px_0_0_rgba(15,23,42,0.25),inset_0_-1px_0_rgba(0,0,0,0.1)]">세전 금액</th>
+                            <th data-ledger-width="days" rowSpan={2} className={`${manDayColumn} top-0 z-[60] bg-sky-100 border-b border-r border-slate-400 px-1.5 py-1.5 align-middle shadow-[inset_-1px_-1px_0_rgba(0,0,0,0.1)]`}>공수</th>
+                            <th data-ledger-width="price" rowSpan={2} className={`${unitPriceColumn} top-0 z-[60] bg-slate-200 border-b border-r border-slate-400 px-1.5 py-1.5 align-middle shadow-[inset_-1px_-1px_0_rgba(0,0,0,0.1)]`}>단가</th>
+                            <th rowSpan={2} className={`${grossColumn} top-0 z-[60] bg-yellow-100 border-b border-r border-slate-500 px-1.5 py-1.5 align-middle shadow-[2px_0_0_rgba(15,23,42,0.25),inset_0_-1px_0_rgba(0,0,0,0.1)]`}>세전 금액</th>
                             {showUtilities && (
                                 <th colSpan={5} className="sticky top-0 z-[50] bg-slate-300 border-b border-r border-slate-400 px-2 py-1 text-center text-[11px] font-bold tracking-wide shadow-[inset_0_-1px_0_rgba(0,0,0,0.1)]">
                                     공과금 공제 <span className="font-normal text-slate-600">(위: 법인 · 아래: 노무)</span>
@@ -2027,9 +2051,9 @@ const MonthlyAdvanceLedger = React.forwardRef(function MonthlyAdvanceLedger({
                                                         onChange={(value) => updateAllocationModes([row], value)}
                                                     />
                                                 </td>
-                                                <td className="sticky left-[240px] z-30 w-16 min-w-16 max-w-16 border border-slate-300 bg-blue-100 px-2 text-right font-bold text-blue-900">{formatManDay(row.invoiceManDay)}</td>
-                                                <td rowSpan={2} className="sticky left-[304px] z-30 w-[80px] min-w-[80px] max-w-[80px] border border-slate-300 bg-white px-2 text-right font-mono">{formatAmount(row.unitPrice)}</td>
-                                                <td className="sticky left-[384px] z-30 w-[92px] min-w-[92px] max-w-[92px] border border-slate-400 bg-blue-50 px-2 text-right font-bold text-blue-900 shadow-[2px_0_0_rgba(15,23,42,0.18)]">{formatAmount(row.invoiceGrossAmount)}</td>
+                                                <td className={`${manDayColumn} z-30 border border-slate-300 bg-blue-100 px-1 text-right font-bold text-blue-900`}>{formatManDay(row.invoiceManDay)}</td>
+                                                <td rowSpan={2} className={`${unitPriceColumn} z-30 border border-slate-300 bg-white px-1 text-right font-mono`}>{formatAmount(row.unitPrice)}</td>
+                                                <td className={`${grossColumn} z-30 border border-slate-400 bg-blue-50 px-1.5 text-right font-bold text-blue-900 shadow-[2px_0_0_rgba(15,23,42,0.18)]`}>{formatAmount(row.invoiceGrossAmount)}</td>
                                                 {showUtilities && (
                                                     <>
                                                         <td className="w-[128px] min-w-[128px] border border-slate-300 px-1 bg-blue-100">
@@ -2134,8 +2158,8 @@ const MonthlyAdvanceLedger = React.forwardRef(function MonthlyAdvanceLedger({
                                             </tr>
                                             {/* 아랫칸(노무) 행: 초록색 계열 배경 + 하단/좌/우 굵은 검정 테두리 */}
                                             <tr className="odd:bg-white even:bg-slate-50/60 border-b-2 border-l-2 border-r-2 border-black">
-                                                <td className="sticky left-[240px] z-30 w-16 min-w-16 max-w-16 border border-slate-300 bg-amber-100 px-2 text-right font-bold text-amber-900">{formatManDay(row.laborManDay)}</td>
-                                                <td className="sticky left-[384px] z-30 w-[92px] min-w-[92px] max-w-[92px] border border-slate-400 bg-amber-50 px-2 text-right font-bold text-amber-900 shadow-[2px_0_0_rgba(15,23,42,0.18)]">{formatAmount(row.laborGrossAmount)}</td>
+                                                <td className={`${manDayColumn} z-30 border border-slate-300 bg-amber-100 px-1 text-right font-bold text-amber-900`}>{formatManDay(row.laborManDay)}</td>
+                                                <td className={`${grossColumn} z-30 border border-slate-400 bg-amber-50 px-1.5 text-right font-bold text-amber-900 shadow-[2px_0_0_rgba(15,23,42,0.18)]`}>{formatAmount(row.laborGrossAmount)}</td>
                                                 {showUtilities && (
                                                     <>
                                                         <td className="w-[128px] min-w-[128px] border border-slate-300 px-1 bg-emerald-100">
@@ -2233,16 +2257,16 @@ const MonthlyAdvanceLedger = React.forwardRef(function MonthlyAdvanceLedger({
                     <tfoot>
                         <tr className="bg-blue-100 font-bold text-slate-900">
                             <td colSpan={4} className="sticky left-0 z-30 bg-blue-100 border border-slate-400 px-2 py-2 text-center text-base">합 계</td>
-                            <td className="sticky left-[240px] z-30 w-16 min-w-16 max-w-16 border border-slate-400 bg-blue-100 px-2 py-2 text-right">
+                            <td className={`${manDayColumn} z-30 border border-slate-400 bg-blue-100 px-1 py-2 text-right`}>
                                 <div className="text-sky-700">{totals.invoiceManDay.toFixed(1)}</div>
                                 <div className="text-amber-700">{totals.laborManDay.toFixed(1)}</div>
                             </td>
-                            <td className="sticky left-[304px] z-30 w-[80px] min-w-[80px] max-w-[80px] border border-slate-400 bg-blue-100 px-2 py-2 text-right font-mono">
+                            <td className={`${unitPriceColumn} z-30 border border-slate-400 bg-blue-100 px-1 py-2 text-right font-mono`}>
                                 {totals.workerCount > 0
                                     ? formatAmount(Math.round((totals.invoiceGrossAmount + totals.laborGrossAmount) / Math.max(1, totals.invoiceManDay + totals.laborManDay)))
                                     : '-'}
                             </td>
-                            <td className="sticky left-[384px] z-30 w-[92px] min-w-[92px] max-w-[92px] border border-slate-500 bg-blue-100 px-2 py-2 text-right text-red-600 shadow-[2px_0_0_rgba(15,23,42,0.2)]">{formatAmount(totals.invoiceGrossAmount + totals.laborGrossAmount)}</td>
+                            <td className={`${grossColumn} z-30 border border-slate-500 bg-blue-100 px-1.5 py-2 text-right text-red-600 shadow-[2px_0_0_rgba(15,23,42,0.2)]`}>{formatAmount(totals.invoiceGrossAmount + totals.laborGrossAmount)}</td>
                             {showUtilities && (
                                 <>
                                     <td className="border border-slate-400 px-2 py-2 text-right">
