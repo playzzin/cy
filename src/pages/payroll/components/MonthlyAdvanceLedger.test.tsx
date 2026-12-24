@@ -1,4 +1,5 @@
 import React from 'react';
+import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import MonthlyAdvanceLedger, { type MonthlyAdvanceLedgerRow } from './MonthlyAdvanceLedger';
 import type { LedgerManualInput } from '../types/payroll';
@@ -48,6 +49,50 @@ const initialInput = (laborAdvance: number): Record<string, LedgerManualInput> =
         assignmentType: 'labor',
         itemAssignments: {},
     },
+});
+
+it('공수·단가·세전 금액이 길어지면 열 너비에 맞게 고정 위치를 조정하고 합계 전체를 유지한다', () => {
+    const original = window.ResizeObserver;
+    const observe = jest.fn();
+    const disconnect = jest.fn();
+    let resize!: (target: HTMLElement, inlineSize: number) => void;
+    window.ResizeObserver = class {
+        constructor(callback: ResizeObserverCallback) {
+            resize = (target, inlineSize) => callback([{
+                target, borderBoxSize: [{ inlineSize, blockSize: 24 }],
+                contentRect: target.getBoundingClientRect(), contentBoxSize: [], devicePixelContentBoxSize: [],
+            }], this);
+        }
+        observe = observe;
+        unobserve = jest.fn();
+        disconnect = disconnect;
+    };
+    try {
+        const ledgerRows = [{
+            ...rows[0], invoiceManDay: 0, laborManDay: 849.7, unitPrice: 204262,
+            invoiceGrossAmount: 0, laborGrossAmount: 173561500,
+        }];
+        const props = { rows: ledgerRows, payrollConfig: null, withholdingThreshold: 7 };
+        const { rerender } = render(<MonthlyAdvanceLedger {...props} />);
+        const table = screen.getByRole('table');
+        const days = screen.getByRole('columnheader', { name: '공수' });
+        const price = screen.getByRole('columnheader', { name: '단가' });
+        const gross = screen.getByRole('columnheader', { name: '세전 금액' });
+        const total = screen.getByRole('row', { name: /합 계/ });
+        expect(total).toHaveTextContent('173,561,500');
+        expect(gross).toHaveClass('whitespace-nowrap');
+        expect(gross).not.toHaveClass('max-w-[92px]');
+        expect(observe).toHaveBeenCalledWith(days, { box: 'border-box' });
+        expect(observe).toHaveBeenCalledWith(price, { box: 'border-box' });
+        resize(days, 75.5);
+        resize(price, 103);
+        expect(table.style.getPropertyValue('--ledger-days')).toBe('75.5px');
+        expect(table.style.getPropertyValue('--ledger-price')).toBe('103px');
+        rerender(<MonthlyAdvanceLedger {...props} hideTable />);
+        expect(disconnect).toHaveBeenCalled();
+    } finally {
+        window.ResizeObserver = original;
+    }
 });
 
 describe('MonthlyAdvanceLedger 공제 분류', () => {
