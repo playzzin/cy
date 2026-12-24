@@ -22,7 +22,7 @@ export default function PagePrimaryAccountManager() {
             <FontAwesomeIcon icon={faChevronDown} className="text-xs text-slate-400 transition-transform group-open:rotate-180" />
         </summary>
         <div className="border-t border-slate-100 p-4">
-            <p className="mb-4 text-sm text-slate-500">페이지마다 다른 계좌를 등록할 수 있습니다. 여기서 변경하면 해당 페이지에도 바로 반영됩니다.</p>
+            <p className="mb-4 text-sm text-slate-500">페이지별 대표계좌를 관리합니다. 외부지원간곳은 노무비 지급명세서 생성기의 대표계좌를 함께 사용합니다.</p>
             <div className="grid gap-3 xl:grid-cols-2">
                 {PRIMARY_ACCOUNT_PAGES.map(page => <PagePrimaryAccountSettings key={page.id} scope={page.id} showPageLink />)}
             </div>

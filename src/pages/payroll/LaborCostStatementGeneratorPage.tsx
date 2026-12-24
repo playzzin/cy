@@ -11,6 +11,7 @@ import {
 import { createEmptyRow, downloadLaborStatementWorkbook, formatRetiredWorkerName, getMonthLastDay, sumDaysForMonth,
   type LaborStatementDocument, type LaborStatementExpense, type LaborStatementRow as RowState, type PayType } from './utils/laborStatementWorkbook';
 import type { PrimaryAccountPage } from '../../services/primaryAccountService';
+import { primaryAccountSource } from '../../services/primaryAccountPages';
 
 import { manpowerService, Worker } from '../../services/manpowerService';
 import { dailyReportService, DailyReport } from '../../services/dailyReportService';
@@ -194,6 +195,7 @@ export interface LaborStatementSource {
   sheets: LaborStatementSheet[];
   workers: Worker[];
   primaryAccountScope: PrimaryAccountPage;
+  onDelegateAccountChange?: () => void;
   onClose: () => void;
   onMonthChange: (month: string) => void;
   renderTools: (output: LaborEditorOutput) => React.ReactNode;
@@ -236,19 +238,25 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
   const [legacyMasterBank, setMasterBank] = useState(() => (source?.savedOptions ?? loadLaborStatementDefaults()).delegateBankName);
   const [legacyMasterOwner, setMasterOwner] = useState(() => (source?.savedOptions ?? loadLaborStatementDefaults()).delegateAccountHolder);
   const [legacyMasterAccount, setMasterAccount] = useState(() => (source?.savedOptions ?? loadLaborStatementDefaults()).delegateAccountNumber);
-  const pagePrimaryAccount = usePagePrimaryAccount(source?.primaryAccountScope ?? 'labor-cost-statement-generator');
+  const accountScope = source?.primaryAccountScope ?? 'labor-cost-statement-generator';
+  const pagePrimaryAccount = usePagePrimaryAccount(accountScope);
   const { bankName: pageBank, accountHolder: pageOwner, accountNumber: pageNumber } = pagePrimaryAccount.account ?? {};
-  const hasPageAccount = Boolean(pagePrimaryAccount.account);
+  // 연동 계좌가 없거나 조회 중이면 이전 프리셋이나 현장 계좌를 위임계좌로 쓰지 않는다.
+  const useRegisteredAccount = !!pagePrimaryAccount.account || primaryAccountSource(accountScope)?.id !== accountScope;
   const accountForSheet = useCallback((sheet?: LaborStatementSheet) => {
     const saved = source?.savedOptions;
     const presetAccount = saved && (saved.delegateBankName || saved.delegateAccountHolder || saved.delegateAccountNumber)
       ? { bankName: saved.delegateBankName, accountHolder: saved.delegateAccountHolder, accountNumber: saved.delegateAccountNumber } : undefined;
-    const account = hasPageAccount ? { bankName: pageBank, accountHolder: pageOwner, accountNumber: pageNumber } : (sheet ? presetAccount ?? sheet.fallbackAccount : {
+    const account = useRegisteredAccount ? { bankName: pageBank, accountHolder: pageOwner, accountNumber: pageNumber } : (sheet ? presetAccount ?? sheet.fallbackAccount : {
       bankName: legacyMasterBank, accountHolder: legacyMasterOwner, accountNumber: legacyMasterAccount,
     });
     return { masterBank: account?.bankName ?? '', masterOwner: account?.accountHolder ?? '', masterAccount: account?.accountNumber ?? '' };
-  }, [hasPageAccount, pageBank, pageOwner, pageNumber, source?.savedOptions, legacyMasterBank, legacyMasterOwner, legacyMasterAccount]);
+  }, [useRegisteredAccount, pageBank, pageOwner, pageNumber, source?.savedOptions, legacyMasterBank, legacyMasterOwner, legacyMasterAccount]);
   const { masterBank, masterOwner, masterAccount } = accountForSheet(activeSheet);
+  const onDelegateAccountChange = source?.onDelegateAccountChange;
+  useLayoutEffect(() => {
+    onDelegateAccountChange?.();
+  }, [masterBank, masterOwner, masterAccount, onDelegateAccountChange]);
 
   // --- Data ---
   const [sites, setSites] = useState<Site[]>([]);
@@ -328,7 +336,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
   const setRows = (update: React.SetStateAction<RowState[]>) => setDrafts(current => ({
     ...current, [draftKey]: typeof update === 'function' ? update(current[draftKey] ?? baseRows) : update,
   }));
-  useEffect(() => {
+  useLayoutEffect(() => {
     setDrafts(current => Object.fromEntries(Object.entries(current).map(([key, items]) => {
       const sheet = source?.sheets.find(item => key === `${sourceMonth}|${item.id}`);
       const account = accountForSheet(sheet);

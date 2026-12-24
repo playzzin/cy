@@ -3,7 +3,6 @@ import { ensurePagePrimaryAccountReady, usePagePrimaryAccount } from './usePageP
 import { primaryAccountService, PrimaryAccountScope, PrimaryAccountSetting } from '../services/primaryAccountService';
 
 jest.mock('../services/primaryAccountService', () => ({
-    PRIMARY_ACCOUNT_PAGES: [{ id: 'monthly-wage', useCommon: true }, { id: 'client-site-labor', useCommon: true }, { id: 'support-team', useCommon: false }],
     primaryAccountService: { subscribe: jest.fn() },
 }));
 
@@ -45,12 +44,31 @@ it('공통계좌가 먼저 도착해도 페이지 계좌 확인 전에는 적용
 
 it('전용계좌가 없는 기존 페이지에서만 공통계좌를 사용한다', () => {
     const { result: monthlyResult } = renderHook(() => usePagePrimaryAccount('monthly-wage'));
-    const { result: supportResult } = renderHook(() => usePagePrimaryAccount('support-team'));
-    emit('common', account('COMMON')); emit('monthly-wage', null); emit('support-team', null);
+    const { result: supportResult } = renderHook(() => usePagePrimaryAccount('support-team-incoming'));
+    emit('common', account('COMMON')); emit('monthly-wage', null); emit('support-team-incoming', null);
     expect(monthlyResult.current.account?.accountNumber).toBe('COMMON');
     expect(monthlyResult.current.usesCommon).toBe(true);
     expect(supportResult.current.account).toBeNull();
     expect(supportResult.current.loading).toBe(false);
+});
+
+it('외부지원간곳은 노무내역서의 전용계좌를 우선하고 공통계좌 대체와 오류 처리도 동일하다', () => {
+    const { result: labor } = renderHook(() => usePagePrimaryAccount('labor-cost-statement-generator'));
+    const { result: support } = renderHook(() => usePagePrimaryAccount('support-team'));
+    expect(subscriptions.some(item => item.scope === 'support-team')).toBe(false);
+    emit('common', account('COMMON'));
+    expect(support.current.loading).toBe(true);
+    emit('labor-cost-statement-generator', null);
+    expect(support.current.account).toEqual(labor.current.account);
+    expect(support.current.usesCommon).toBe(true);
+    emit('labor-cost-statement-generator', account('A'));
+    emit('common', account('B'));
+    expect(support.current.account).toEqual(account('A'));
+    expect(support.current.scope).toBe('support-team');
+    expect(support.current.usesCommon).toBe(false);
+    act(() => subscriptions.filter(item => item.scope === 'labor-cost-statement-generator').forEach(item => item.fail()));
+    expect(support.current.account).toBeNull();
+    expect(support.current.error).toBeTruthy();
 });
 
 it('계좌 관리 변경을 같은 페이지 구독자에게 전달하고 다른 페이지는 유지한다', () => {
@@ -74,7 +92,7 @@ it('읽기 오류를 미설정으로 취급하지 않고 재시도하며 페이�
     emit('monthly-wage', account('A'));
     rerender({ scope: 'support-team' });
     expect(result.current.account).toBeNull(); expect(result.current.loading).toBe(true);
-    emit('support-team', account('B'));
+    emit('labor-cost-statement-generator', account('B'));
     expect(result.current.account?.accountNumber).toBe('B');
     unmount();
     expect(subscriptions.every(item => item.stop.mock.calls.length === 1)).toBe(true);
