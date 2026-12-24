@@ -8,7 +8,7 @@ import { loadPrimaryAccountOptions } from '../../services/primaryAccountOptions'
 
 const mockUser = { getIdTokenResult: jest.fn() };
 jest.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ currentUser: mockUser }) }));
-jest.mock('../../services/primaryAccountService', () => ({ PRIMARY_ACCOUNT_PAGES: [{ id: 'monthly-wage', label: '월급제', path: '/payroll/monthly-wage' }], primaryAccountService: { setPrimaryAccount: jest.fn() } }));
+jest.mock('../../services/primaryAccountService', () => ({ primaryAccountService: { setPrimaryAccount: jest.fn() } }));
 jest.mock('../../services/primaryAccountOptions', () => ({ loadPrimaryAccountOptions: jest.fn() }));
 
 const state: PagePrimaryAccountState = { scope: 'monthly-wage', account: null, pageAccount: null, loading: false, error: '', usesCommon: false, retry: jest.fn() };
@@ -30,6 +30,26 @@ it('페이지 안에서 입력한 계좌를 그 페이지에만 저장한다', a
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(primaryAccountService.setPrimaryAccount).toHaveBeenCalledWith(expect.objectContaining({ bankName: '검증은행', accountNumber: '000-TEST-01', accountHolder: '샘플' }), 'monthly-wage');
     expect(screen.getByRole('status')).toHaveTextContent('저장했습니다');
+});
+
+it('외부지원간곳은 원본 변경 경로를 표시하고 조회 전의 별도 계좌는 사용하지 않는다', async () => {
+    render(<PagePrimaryAccountCard state={{ ...state, scope: 'support-team' }} compact
+        fallbackAccount={{ bankName: '가상은행', accountHolder: '검증', accountNumber: 'OLD-PRESET' }} />);
+    expect(await screen.findByRole('link', { name: /노무내역서에서 변경/ })).toHaveAttribute('href', '/payroll/labor-cost-statement-generator');
+    expect(screen.getByText('노무내역서와 자동 연동')).toBeVisible();
+    expect(screen.queryByText(/OLD-PRESET/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /계좌 등록|변경/ })).not.toBeInTheDocument();
+});
+
+it('노무내역서에서 변경 전과 저장 후에 외부지원간곳 연동을 안내한다', async () => {
+    render(<PagePrimaryAccountCard state={{ ...state, scope: 'labor-cost-statement-generator' }} />);
+    await open();
+    expect(screen.getByRole('dialog')).toHaveTextContent('외부지원간곳');
+    fill();
+    fireEvent.click(screen.getByRole('button', { name: '대표계좌 저장' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('외부지원간곳');
+    expect(primaryAccountService.setPrimaryAccount).toHaveBeenCalledTimes(1);
+    expect(primaryAccountService.setPrimaryAccount).toHaveBeenCalledWith(expect.anything(), 'labor-cost-statement-generator');
 });
 
 it('기존 계좌를 검색하여 가져온 뒤 검토하고 저장한다', async () => {
