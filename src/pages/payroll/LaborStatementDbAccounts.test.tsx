@@ -97,7 +97,7 @@ it.each(views.flatMap(view => [false, true].map(applyDb => ({ view, applyDb })))
     expect(accountNumber).toBeVisible();
     expect(bank).toBeVisible();
     expect(holder).toBeVisible();
-    expect(screen.getByText(new RegExp(expectedPurpose))).toBeVisible();
+    expect(screen.getByText(new RegExp(expectedPurpose), { selector: view === 'client' ? '*' : 'td span' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: view !== 'client' ? '엑셀 저장' : '노무비 지급 명세서 엑셀 다운로드' }));
     await waitFor(() => expect(saveAs).toHaveBeenCalledTimes(1));
     const bytes = await new Promise<ArrayBuffer>((resolve, reject) => {
@@ -134,7 +134,7 @@ it.each(views)('%s: DB 위임 적용 후 해제하면 작업자 기본계좌를 
     fireEvent.click(screen.getByRole('checkbox', { name: 'DB 직불여부 적용' }));
     const basic = view !== 'client' ? screen.getByDisplayValue('TEST-BASIC') : screen.getByText(/TEST-BASIC/);
     expect(basic).toBeVisible();
-    expect(screen.getByText(/기본계좌/)).toBeVisible();
+    expect(screen.getByText(/기본계좌/, { selector: view === 'client' ? '*' : 'td span' })).toBeVisible();
     expect(screen.queryByText(/대표계좌\(위임\)/)).not.toBeInTheDocument();
 });
 
