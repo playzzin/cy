@@ -1,32 +1,98 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDownRight, ArrowUpRight, ChevronLeft, ChevronRight, Images, LayoutGrid, Maximize2, Minimize2, Search, X } from 'lucide-react';
+import { useInView, useReducedMotion } from 'framer-motion';
+import { ArrowDown, ArrowUpRight, ChevronLeft, ChevronRight, Images, LayoutGrid, Maximize2, Minimize2, Pause, Play, Search, X } from 'lucide-react';
 import {
     findProjects, historyProjects, periodLabel, photoPath, projectYears, projectsInYear, type HistoryProject,
 } from './historyProjectData';
 import './HistoryProjects.css';
 
-type OpenProject = { onOpen: (project: HistoryProject) => void };
+type OpenProject = { onOpen: (project: HistoryProject, group?: HistoryProject[]) => void };
 
-export function ProjectSpotlight({ onOpen }: OpenProject) {
-    const [index, setIndex] = React.useState(() => Math.max(0, historyProjects.findIndex(site => site.id === 7)));
-    const project = historyProjects[index];
-    const move = (step: number) => setIndex(current => (current + step + historyProjects.length) % historyProjects.length);
+function usePhotoSwipe(move: (step: number) => void) {
+    const startTouch = React.useRef<React.Touch | null>(null);
+    return {
+        onTouchStart(e: React.TouchEvent) {
+            startTouch.current = e.touches.length === 1 ? e.touches[0] : null;
+        },
+        onTouchCancel() { startTouch.current = null; },
+        onTouchEnd(e: React.TouchEvent) {
+            const start = startTouch.current;
+            startTouch.current = null;
+            if (!start || !e.changedTouches.length) return;
+            const dx = e.changedTouches[0].clientX - start.clientX;
+            const dy = e.changedTouches[0].clientY - start.clientY;
+            if (Math.abs(dx) > Math.max(55, Math.abs(dy))) move(dx < 0 ? 1 : -1);
+        },
+    };
+}
+
+interface SpotlightProps extends OpenProject {
+    onExplore: () => void;
+    paused: boolean;
+}
+
+const interval = 7500;
+const featured = historyProjects.find(project => project.id === 7) ?? historyProjects[0];
+
+export function ProjectSpotlight({ onOpen, onExplore, paused }: SpotlightProps) {
+    const container = React.useRef<HTMLElement>(null);
+    const inView = useInView(container, { amount: 0.35 });
+    const reduced = useReducedMotion();
+    const [slide, setSlide] = React.useState({ current: featured, previous: featured });
+    const [automatic, setAutomatic] = React.useState(!reduced);
+    const [hovering, setHovering] = React.useState(false);
+    const playing = automatic && inView && !paused && !hovering;
+    const project = slide.current;
+
+    const move = React.useCallback((step: number, manual = true) => {
+        if (manual) setAutomatic(false);
+        setSlide(({ current }) => ({
+            current: historyProjects[(historyProjects.indexOf(current) + step + historyProjects.length) % historyProjects.length],
+            previous: current,
+        }));
+    }, []);
+    const swipe = usePhotoSwipe(move);
+
+    React.useEffect(() => {
+        if (!playing) return;
+        const timer = window.setTimeout(() => move(1, false), interval);
+        return () => window.clearTimeout(timer);
+    }, [playing, project, move]);
+
     return (
-        <div className="cy-history-spotlight" aria-label="대표 현장 사진" role="group">
-            <button type="button" className="cy-history-cover" onClick={() => onOpen(project)} aria-label={`${project.name} 상세 보기`}>
-                <img src={photoPath(project.photos[0])} alt="" decoding="async" />
+        <header className="cy-history-spotlight" ref={container} onKeyDown={event => {
+            if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                event.preventDefault();
+                move(event.key === 'ArrowLeft' ? -1 : 1);
+            }
+        }}>
+            <div className="cy-history-intro">
+                <h1><small>청연ENG</small> 회사연혁 및 <span>공사실적</span></h1>
+                <button type="button" onClick={onExplore}>연혁 둘러보기 <ArrowDown size={16} /></button>
+            </div>
+            <button type="button" className="cy-history-cover" onClick={() => onOpen(project)}
+                onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}
+                onFocus={() => setAutomatic(false)} {...swipe} aria-label={`${project.name} 상세 보기`}>
+                <span className="cy-history-scenery" style={{ backgroundImage: `url(${photoPath(slide.previous.photos[0])})` }}>
+                    <img key={project.id} src={photoPath(project.photos[0])} alt="" decoding="async" />
+                </span>
                 <span className="cy-history-cover-link"><ArrowUpRight size={19} /></span>
-                <span className="cy-history-cover-label" aria-live="polite">
+                <span className="cy-history-cover-label" key={project.id} aria-live={automatic ? 'off' : 'polite'}>
                     <small>{periodLabel(project)}</small>
                     <strong>{project.name}</strong>
                 </span>
             </button>
             <div className="cy-history-spotlight-nav">
-                <button type="button" aria-label="이전 현장" onClick={() => move(-1)}><ChevronLeft /></button>
-                <button type="button" aria-label="다음 현장" onClick={() => move(1)}><ChevronRight /></button>
+                <button type="button" aria-label="이전 현장" onClick={() => move(-1)}><ChevronLeft size={21} /></button>
+                <button type="button" aria-label={automatic ? '사진 자동 재생 멈춤' : '사진 자동 재생 시작'}
+                    onClick={() => setAutomatic(value => !value)}>
+                    {automatic ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
+                </button>
+                <button type="button" aria-label="다음 현장" onClick={() => move(1)}><ChevronRight size={21} /></button>
             </div>
-        </div>
+            {playing && <div key={project.id} className="cy-history-timer" style={{ animationDuration: `${interval}ms` }} />}
+        </header>
     );
 }
 
@@ -35,7 +101,10 @@ function SiteCard({ project, onOpen }: OpenProject & { project: HistoryProject }
         <button type="button" className="cy-history-site" onClick={() => onOpen(project)}
             aria-label={`${project.name} 공사 실적 상세 보기`}>
             <span className="cy-history-frame">
-                <img src={photoPath(project.photos[0])} loading="lazy" decoding="async" alt="" />
+                <span className="cy-history-preview">
+                    <img src={photoPath(project.photos[0])} loading="lazy" decoding="async" alt="" />
+                </span>
+                <span className="cy-history-hint">상세 보기 <ArrowUpRight size={15} /></span>
                 {project.status && <span className="cy-history-status">{project.status}</span>}
                 <span className="cy-history-count"><Images size={13} />{project.photos.length}</span>
             </span>
@@ -52,9 +121,9 @@ export function YearProjects({ year, onOpen, onYear }: OpenProject & { year: num
     return (
         <section className="cy-history-year" aria-label={`${year}년 공사 실적`}>
             <div className="cy-history-year-heading">
-                <h3>{starts.length ? `착공 현장 ${starts.length}곳` : '공사 기간에 포함된 현장'}</h3>
+                <h3>{starts.length ? '주요 공사실적' : '계속 공사'}</h3>
                 <button type="button" onClick={() => onYear(year)}>
-                    {year}년 전체 {active.length}곳 <ArrowUpRight size={15} />
+                    {year}년 실적 전체보기 <ArrowUpRight size={15} />
                 </button>
             </div>
             {starts.length ? (
@@ -63,7 +132,7 @@ export function YearProjects({ year, onOpen, onYear }: OpenProject & { year: num
                 </div>
             ) : (
                 <button type="button" className="cy-history-continuing" onClick={() => onYear(year)}
-                    aria-label={`${year}년 공사 현장 ${active.length}곳 보기`}>
+                    aria-label={`${year}년 공사 현장 보기`}>
                     {active.slice(0, 3).map(project =>
                         <img key={project.id} src={photoPath(project.photos[0])} alt={project.name} loading="lazy" />)}
                 </button>
@@ -87,8 +156,8 @@ export function ProjectBrowser({ year, query, isBrowsing, onYear, onSearch, onTo
         <section className="cy-history-browser" aria-label="공사 실적 찾기">
             <div className="cy-history-toolbar">
                 <div>
-                    <h2>{isBrowsing ? `${year ? year + '년' : '전체'} 공사 실적` : '연도별 연혁'}</h2>
-                    <p>{isBrowsing ? '선택한 기간과 겹치는 공사를 표시합니다. 예정 기간도 포함됩니다.' : '착공 연도순으로 정리했습니다. 현장을 누르면 사진과 상세 내역을 볼 수 있습니다.'}</p>
+                    <h2>{isBrowsing ? `${year ? year + '년' : '전체'} 공사실적` : '연도별 기록'}</h2>
+                    <p>{isBrowsing ? '선택한 연도에 걸친 공사와 예정 기간을 포함합니다.' : '착공 연도순으로 정리했습니다. 사진을 눌러 현장 정보를 확인하세요.'}</p>
                 </div>
                 <div className="cy-history-controls">
                     <label>
@@ -98,7 +167,7 @@ export function ProjectBrowser({ year, query, isBrowsing, onYear, onSearch, onTo
                     </label>
                     <select aria-label="공사 기간 연도" value={year ?? ''} onChange={e => onYear(Number(e.target.value) || null)}>
                         <option value="">전체 기간</option>
-                        {projectYears.map(y => <option key={y} value={y}>{y}년 · {projectsInYear(y).length}곳</option>)}
+                        {projectYears.map(y => <option key={y} value={y}>{y}년</option>)}
                     </select>
                     <button type="button" onClick={onToggle}>
                         {isBrowsing ? <><X size={16} />전체 연혁</> : <><LayoutGrid size={16} />실적 모아보기</>}
@@ -107,11 +176,11 @@ export function ProjectBrowser({ year, query, isBrowsing, onYear, onSearch, onTo
             </div>
             {isBrowsing && (
                 <>
-                    <div className="cy-history-matches" role="status">
-                        <ArrowDownRight size={18} /> {matches.length ? `공사 현장 ${matches.length}곳` : '조건에 맞는 현장이 없습니다. 연도나 검색어를 바꿔 보세요.'}
-                    </div>
+                    {!matches.length && <p className="cy-history-matches" role="status">
+                        조건에 맞는 현장이 없습니다. 연도나 검색어를 바꿔 보세요.
+                    </p>}
                     <div className="cy-history-grid">
-                        {matches.map(project => <SiteCard key={project.id} project={project} onOpen={onOpen} />)}
+                        {matches.map(project => <SiteCard key={project.id} project={project} onOpen={item => onOpen(item, matches)} />)}
                     </div>
                 </>
             )}
@@ -119,13 +188,26 @@ export function ProjectBrowser({ year, query, isBrowsing, onYear, onSearch, onTo
     );
 }
 
-export function ProjectDetails({ project, dark, onClose }: { project: HistoryProject; dark: boolean; onClose: () => void }) {
+interface ProjectDetailsProps {
+    project: HistoryProject;
+    group?: HistoryProject[];
+    dark: boolean;
+    onClose: () => void;
+}
+
+export function ProjectDetails({ project: initial, group = historyProjects, dark, onClose }: ProjectDetailsProps) {
     const dialog = React.useRef<HTMLDialogElement>(null);
     const [photo, setPhoto] = React.useState(0);
     const [expanded, setExpanded] = React.useState(false);
-    const startTouch = React.useRef<React.Touch | null>(null);
+    const [project, setProject] = React.useState(initial);
+    const changeProject = (step: number) => {
+        setProject(current => group[(group.indexOf(current) + group.length + step) % group.length]);
+        setPhoto(0);
+        if (dialog.current) dialog.current.scrollTop = 0;
+    };
     const photoUrl = photoPath(project.photos[photo]);
     const changePhoto = (step: number) => setPhoto(current => (current + project.photos.length + step) % project.photos.length);
+    const swipe = usePhotoSwipe(changePhoto);
     const period = project.period.replace('00월', '(월 미상)');
     const fields = [
         ['공사기간', period], ['위치', project.location], ['시공사', project.contractor],
@@ -167,18 +249,8 @@ export function ProjectDetails({ project, dark, onClose }: { project: HistoryPro
                 </header>
                 <div className="cy-history-detail">
                     <div className="cy-history-viewer">
-                        <div className="cy-history-photo"
-                            onTouchStart={e => { startTouch.current = e.touches.length === 1 ? e.touches[0] : null; }}
-                            onTouchCancel={() => { startTouch.current = null; }}
-                            onTouchEnd={e => {
-                                const start = startTouch.current;
-                                startTouch.current = null;
-                                if (!start || !e.changedTouches.length) return;
-                                const dx = e.changedTouches[0].clientX - start.clientX;
-                                const dy = e.changedTouches[0].clientY - start.clientY;
-                                if (Math.abs(dx) > Math.max(55, Math.abs(dy))) changePhoto(dx < 0 ? 1 : -1);
-                            }}>
-                            <img key={photo} src={photoUrl} alt={`${project.name} 사진 ${photo + 1}`} />
+                        <div className="cy-history-photo" {...swipe}>
+                            <img key={photoUrl} src={photoUrl} alt={`${project.name} 사진 ${photo + 1}`} />
                             <button type="button" className="cy-history-prev" aria-label="이전 사진" onClick={() => changePhoto(-1)}><ChevronLeft /></button>
                             <button type="button" className="cy-history-next" aria-label="다음 사진" onClick={() => changePhoto(1)}><ChevronRight /></button>
                             <button type="button" className="cy-history-expand" aria-label={expanded ? '사진 축소' : '사진 확대'}
@@ -196,11 +268,15 @@ export function ProjectDetails({ project, dark, onClose }: { project: HistoryPro
                             ))}
                         </div>
                     </div>
-                    <div className="cy-history-facts">
-                        <h2 id="cy-site-title">{project.name}</h2>
+                    <div className="cy-history-facts" key={project.id}>
+                        <h2 aria-live="polite" id="cy-site-title">{project.name}</h2>
                         <dl>{fields.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
                     </div>
                 </div>
+                {group.length > 1 && !expanded && <nav className="cy-history-jump" aria-label="다른 현장 보기">
+                    <button type="button" onClick={() => changeProject(-1)}><ChevronLeft size={17} /> 이전 현장</button>
+                    <button type="button" onClick={() => changeProject(1)}>다음 현장 <ChevronRight size={17} /></button>
+                </nav>}
             </div>
         </dialog>,
         document.body,

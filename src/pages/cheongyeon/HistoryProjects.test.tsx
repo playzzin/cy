@@ -2,10 +2,12 @@ import React from 'react';
 import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { findProjects, historyProjects, periodLabel, photoCount, photoPath, projectYears, projectsInYear } from './historyProjectData';
-import { ProjectBrowser, ProjectDetails, YearProjects } from './HistoryProjects';
+import { ProjectBrowser, ProjectDetails, ProjectSpotlight, YearProjects } from './HistoryProjects';
+
+jest.mock('framer-motion', () => ({ useInView: () => true, useReducedMotion: () => false }));
 
 const site = (id: number) => historyProjects.find(project => project.id === id)!;
 
@@ -26,6 +28,32 @@ test('29개 현장의 여섯 항목과 서로 다른 원본 사진 58장을 보�
     }
 });
 
+test('회사연혁 및 공사실적 제목 아래에서 대표 현장 재생을 멈추고 선택한 현장을 연다', () => {
+    jest.useFakeTimers();
+    try {
+        const props = { onExplore: jest.fn(), onOpen: jest.fn() };
+        const view = render(<ProjectSpotlight {...props} paused={false} />);
+        expect(screen.getByRole('heading', { name: '청연ENG 회사연혁 및 공사실적' })).toBeVisible();
+        const cover = screen.getByRole('button', { name: /상세 보기/ });
+        const first = cover.getAttribute('aria-label');
+        act(() => { jest.advanceTimersByTime(8000); });
+        const next = cover.getAttribute('aria-label');
+        expect(next).not.toBe(first);
+        fireEvent.click(screen.getByRole('button', { name: '사진 자동 재생 멈춤' }));
+        act(() => { jest.advanceTimersByTime(16000); });
+        expect(cover).toHaveAttribute('aria-label', next);
+        fireEvent.click(screen.getByRole('button', { name: '이전 현장' }));
+        expect(cover).toHaveAttribute('aria-label', first);
+        fireEvent.click(cover);
+        expect(props.onOpen).toHaveBeenCalledWith(site(7));
+        fireEvent.click(screen.getByRole('button', { name: '연혁 둘러보기' }));
+        expect(props.onExplore).toHaveBeenCalled();
+        view.unmount();
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
 test('일반 연혁에는 착공 연도에만 한 번씩, 공사기간 조회에는 시작·종료 연도를 모두 포함한다', () => {
     const onOpen = jest.fn();
     const onYear = jest.fn();
@@ -43,7 +71,8 @@ test('일반 연혁에는 착공 연도에만 한 번씩, 공사기간 조회에
     expect(projectsInYear(2019)).not.toContain(site(1));
     expect(projectsInYear(2029)).toEqual(expect.arrayContaining([site(27), site(29)]));
     expect(projectYears).toEqual(Array.from({ length: 15 }, (_, i) => 2015 + i));
-    fireEvent.click(screen.getByRole('button', { name: '2017년 공사 현장 5곳 보기' }));
+    expect(screen.queryByText(/착공 현장|\d+곳/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '2017년 공사 현장 보기' }));
     expect(onYear).toHaveBeenCalledWith(2017);
 });
 
@@ -61,7 +90,11 @@ test('지역·시공사·협력사·이전 현장명으로 찾고 자료의 미�
 test('실적 모아보기에서 검색과 연도 선택, 결과 없음, 전체 연혁으로 복귀를 제공한다', () => {
     const props = { onSearch: jest.fn(), onYear: jest.fn(), onOpen: jest.fn(), onToggle: jest.fn(), isBrowsing: true };
     const view = render(<ProjectBrowser {...props} year={null} query="" />);
-    expect(screen.getByRole('status')).toHaveTextContent('29곳');
+    expect(screen.getAllByRole('button', { name: /공사 실적 상세 보기/ })).toHaveLength(29);
+    expect(screen.queryByText(/\d+곳/)).not.toBeInTheDocument();
+    view.rerender(<ProjectBrowser {...props} year={2015} query="" />);
+    fireEvent.click(screen.getByRole('button', { name: `${site(1).name} 공사 실적 상세 보기` }));
+    expect(props.onOpen).toHaveBeenCalledWith(site(1), [site(1), site(2)]);
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: '서울역' } });
     expect(props.onSearch).toHaveBeenCalledWith('서울역');
     fireEvent.change(screen.getByRole('combobox'), { target: { value: '2029' } });
@@ -81,7 +114,7 @@ test('상세에서 두 사진을 전환·확대하고 현장 항목 전체를 �
     proto.showModal = function () { this.setAttribute('open', ''); };
     proto.close = function () { this.removeAttribute('open'); };
     try {
-        const { unmount } = render(<ProjectDetails project={project} dark onClose={close} />);
+        const { unmount } = render(<ProjectDetails project={project} group={[project, site(29)]} dark onClose={close} />);
         const dialog = screen.getByRole('dialog', { name: project.name });
         for (const text of [project.location, project.contractor, project.partner, project.scale, '2023년 (월 미상) ~ 2025년 06월']) {
             expect(dialog).toHaveTextContent(text);
@@ -97,6 +130,14 @@ test('상세에서 두 사진을 전환·확대하고 현장 항목 전체를 �
         fireEvent.click(screen.getByRole('button', { name: '사진 확대' }));
         expect(dialog).toHaveClass('is-expanded');
         fireEvent.keyDown(dialog, { key: 'ArrowLeft' });
+        checkPhoto(0);
+        fireEvent.click(screen.getByRole('button', { name: '사진 축소' }));
+        fireEvent.click(screen.getByRole('button', { name: '다음 사진' }));
+        fireEvent.click(screen.getByRole('button', { name: '다음 현장' }));
+        expect(dialog).toHaveAccessibleName(site(29).name);
+        expect(screen.getByRole('link', { name: '원본 열기' })).toHaveAttribute('href', photoPath(site(29).photos[0]));
+        fireEvent.click(screen.getByRole('button', { name: '이전 현장' }));
+        expect(dialog).toHaveAccessibleName(project.name);
         checkPhoto(0);
         fireEvent.click(screen.getByRole('button', { name: '상세 닫기' }));
         expect(close).toHaveBeenCalled();
