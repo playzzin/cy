@@ -198,6 +198,7 @@ const LibraryGuideViewer = React.lazy(() => import('./pages/structure/LibraryGui
 const OrganizationChartPage = React.lazy(() => import('./pages/structure/OrganizationChartPage'));
 const DesignManagementPage = React.lazy(() => import('./pages/design/DesignManagementCodeitPage'));
 const CheongyeonOrgChartPage = React.lazy(() => import('./pages/cheongyeon/CheongyeonOrgChartPage'));
+const PublicOrganization = React.lazy(() => import('./pages/cheongyeon/PublicOrganization'));
 const CheongyeonGreetingPage = React.lazy(() => import('./pages/cheongyeon/CheongyeonGreetingPage'));
 const CheongyeonDirectionsPage = React.lazy(() => import('./pages/cheongyeon/CheongyeonDirectionsPage'));
 const CheongyeonHome = React.lazy(() => import('./pages/cheongyeon/CheongyeonHome'));
@@ -292,6 +293,9 @@ const App: React.FC = () => {
           <Route element={<PublicCompanySite />}>
             <Route path="/" element={<CheongyeonHome publicView />} />
             <Route path="/company/greeting" element={<CheongyeonGreetingPage />} />
+            <Route path="/company/organization" element={<PublicOrganization />} />
+            <Route path="/company/business" element={<DesignManagementPage publicView />} />
+            <Route path="/company/projects" element={<CheongyeonHistoryPage portfolio />} />
             <Route path="/company/history" element={<CheongyeonHistoryPage />} />
             <Route path="/company/philosophy" element={<CheongyeonPhilosophyPage />} />
             <Route path="/company/tech-vision" element={<CheongyeonTechVisionPage />} />

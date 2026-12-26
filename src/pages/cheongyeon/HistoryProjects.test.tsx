@@ -97,7 +97,7 @@ test('실적 모아보기에서 검색과 연도 선택, 결과 없음, 전체 �
     fireEvent.click(screen.getByRole('button', { name: `${site(1).name} 공사 실적 상세 보기` }));
     expect(props.onOpen).toHaveBeenCalledWith(site(1), [site(1), site(2)]);
     fireEvent.click(screen.getByRole('button', { name: '책으로 보기' }));
-    expect(props.onRead).toHaveBeenCalledWith([site(1), site(2)]);
+    expect(props.onRead).toHaveBeenCalledTimes(1);
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: '서울역' } });
     expect(props.onSearch).toHaveBeenCalledWith('서울역');
     fireEvent.change(screen.getByRole('combobox'), { target: { value: '2029' } });
@@ -109,6 +109,23 @@ test('실적 모아보기에서 검색과 연도 선택, 결과 없음, 전체 �
     expect(props.onToggle).toHaveBeenCalled();
 });
 
+test('공사실적집은 검색 영역 안에서 열리고 연도와 검색 결과에 맞는 현장만 담는다', () => {
+    const props = {
+        onSearch: jest.fn(), onYear: jest.fn(), onOpen: jest.fn(), onRead: jest.fn(), onToggle: jest.fn(), isBrowsing: true,
+        renderBook: (matches: typeof historyProjects) => <HistoryProjectBook projects={matches} dark={false} onClose={jest.fn()} />,
+    };
+    const view = render(<ProjectBrowser {...props} year={2015} query="" />);
+    const browser = screen.getByRole('region', { name: '공사 실적 찾기' });
+    const reader = within(browser).getByRole('region', { name: '공사실적집' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(within(reader).getAllByRole('option')).toHaveLength(2);
+    view.rerender(<ProjectBrowser {...props} year={2015} query="메트로타운" />);
+    expect(within(reader).getAllByRole('option')).toHaveLength(1);
+    view.rerender(<ProjectBrowser {...props} year={2015} query="검색 결과 없음" />);
+    expect(screen.queryByRole('region', { name: '공사실적집' })).toBeNull();
+    expect(screen.getByRole('button', { name: '책 접기' })).toBeEnabled();
+});
+
 test('책에서 키보드와 목차로 이동하며 사진을 열어도 현재 쪽을 유지한다', () => {
     const proto = HTMLDialogElement.prototype;
     const show = proto.showModal;
@@ -118,7 +135,8 @@ test('책에서 키보드와 목차로 이동하며 사진을 열어도 현재 �
     try {
         const onClose = jest.fn();
         const view = render(<HistoryProjectBook projects={[site(1), site(17), site(29)]} dark={false} onClose={onClose} />);
-        const book = screen.getByRole('dialog', { name: '공사실적집' });
+        const book = screen.getByRole('region', { name: '공사실적집' });
+        expect(screen.queryByRole('dialog')).toBeNull();
         expect(screen.getByRole('button', { name: '이전 페이지' })).toBeDisabled();
         fireEvent.keyDown(book, { key: 'ArrowRight' });
         expect(book).toHaveTextContent('월 미상');

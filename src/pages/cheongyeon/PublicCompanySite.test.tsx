@@ -11,6 +11,8 @@ import { dailyReportService } from '../../services/dailyReportService';
 import PublicCompanySite from './PublicCompanySite';
 import CheongyeonHome from './CheongyeonHome';
 import CheongyeonDirectionsPage from './CheongyeonDirectionsPage';
+import PublicOrganization from './PublicOrganization';
+import { publicCompanyPages } from '../../constants/publicCompanyPages';
 
 jest.mock('../../contexts/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../utils/devAdminSession', () => ({ isDevAdminAllowed: () => false }));
@@ -46,6 +48,9 @@ function openSite(path = '/') {
             <Routes>
                 <Route element={<PublicCompanySite />}>
                     <Route path="/" element={<CheongyeonHome publicView />} />
+                    <Route path="/company/organization" element={<PublicOrganization />} />
+                    <Route path="/company/business" element={<LocationProbe />} />
+                    <Route path="/company/projects" element={<LocationProbe />} />
                     <Route path="/company/directions" element={<CheongyeonDirectionsPage publicView />} />
                 </Route>
                 <Route path="/login" element={<Login />} />
@@ -80,7 +85,39 @@ it('주소를 직접 입력한 로그인도 직전 회사 사이트 대신 업�
     expect(google).toHaveBeenCalledWith({ remember: true, returnPath: '/dashboard?entry=erp' });
 });
 
-it.each(['/cheongyeon/organization', '/dashboard2', '/payroll/monthly-wage?month=12#summary'])(
+it('공개 조직도는 회사 메뉴에서 역할을 선택하고 업무 자료 없이 사업영역으로 이동한다', () => {
+    openSite();
+    const paths = screen.getAllByRole('link').map(link => link.getAttribute('href'));
+    expect(paths).toEqual(expect.arrayContaining(publicCompanyPages.map(item => item.path)));
+    fireEvent.click(screen.getByRole('link', { name: '조직도' }));
+    expect(screen.getByRole('heading', { name: '조직도' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /자재 관리/ }));
+    expect(screen.getByRole('heading', { name: '자재 관리' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: '자재임대 보기' }));
+    expect(screen.getByText('/company/business?module=material-rental')).toBeInTheDocument();
+    expect(companyService.getMyCompanyInfo).not.toHaveBeenCalled();
+    expect(dailyReportService.getReports).not.toHaveBeenCalled();
+});
+
+it.each([
+    ['/cheongyeon/organization', '조직도'],
+    ['/gallery/projects', '/company/projects'],
+    ['/design/management?module=partner-network', '/company/business?module=partner-network'],
+])('비회원이 기존 사이트 주소 %s를 열면 공개 화면만 표시한다', (path, name) => {
+    openSite(path);
+    expect(name === '조직도' ? screen.getByRole('heading', { name }) : screen.getByText(name)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Google로 로그인' })).toBeNull();
+});
+
+it.each(['/cheongyeon/organization', '/gallery/projects', '/design/management'])(
+    '로그인한 사용자는 기존 %s 업무 화면을 유지한다', path => {
+        (useAuth as jest.Mock).mockReturnValue({ loading: false, currentUser: { uid: 'member' } });
+        openSite(path);
+        expect(screen.getByText(path)).toBeInTheDocument();
+    },
+);
+
+it.each(['/dashboard2', '/payroll/monthly-wage?month=12#summary', '/dashboard', '/site/management', '/reports/daily'])(
     '로그인이 필요한 %s 는 인증 후 원래 경로로 돌아간다', path => {
         openSite(path);
         fireEvent.click(screen.getByRole('button', { name: 'Google로 로그인' }));

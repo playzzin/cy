@@ -44,9 +44,10 @@ type Props = {
     paused: boolean;
     reducedMotion: boolean;
     onSelect: (id: string) => void;
+    publicView?: boolean;
 };
 
-const BusinessMotionStory: React.FC<Props> = ({ module: chapter, paused, reducedMotion, onSelect }) => {
+const BusinessMotionStory: React.FC<Props> = ({ module: chapter, paused, reducedMotion, onSelect, publicView }) => {
     const [step, setStep] = useState(0);
     const [reel, setReel] = useState(false);
     const previousStep = useRef(0);
@@ -274,7 +275,9 @@ const BusinessMotionStory: React.FC<Props> = ({ module: chapter, paused, reduced
                             : <div className="cy-story-gallery"><div className="cy-story-gallery-grid">{module.gallery.map(item => <figure key={item.title}><div><FieldStill shot={shots[module.id][item.step]} alt={item.title} /><span>{item.label}</span></div><figcaption>{item.title}</figcaption></figure>)}</div><p>사업 이해를 돕기 위해 AI로 제작한 참고 이미지입니다.</p></div>}
                     </div>
                 </div>}
-                <Link to={MODULE_LINKS[module.id].to} className="cy-story-workspace-link">{MODULE_LINKS[module.id].label}<FontAwesomeIcon icon={faArrowRight} /></Link>
+                <Link to={publicView ? '/company/projects' : MODULE_LINKS[module.id].to} className="cy-story-workspace-link">
+                    {publicView ? '프로젝트 보기' : MODULE_LINKS[module.id].label}<FontAwesomeIcon icon={faArrowRight} />
+                </Link>
             </div>
             <dl className="cy-story-metrics">{module.stats.map((stat, i) => <div key={stat.label} style={{ '--piece-order': i } as React.CSSProperties}><dt>{stat.label}</dt><dd>{stat.value}</dd><span>{stat.helper}</span></div>)}</dl>
         </div>
