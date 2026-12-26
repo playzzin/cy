@@ -30,10 +30,14 @@ export function matchesOrganizationQuery(value: string, query: string): boolean 
     const initialCandidate = normalized(initials(candidate));
     return normalized(query).split(/\s+/).filter(Boolean).every(term => candidate.includes(term) || initialCandidate.includes(term));
 }
-export const teamMatches = (team: OrganizationTeam, query: string): boolean => matchesOrganizationQuery([
-    team.name, team.leaderLabel, text(team.source.type), ...team.sites.map(site => site.name),
-    ...team.members.map(worker => worker.name + ' ' + workerRole(worker)),
-].join(' '), query);
+export const teamMatches = (team: OrganizationTeam, query: string): boolean => {
+    const number = /^(\d+)\s*팀$/.exec(query.trim());
+    if (number && /^\d+팀$/.test(team.name)) return team.name === number[1] + '팀';
+    return matchesOrganizationQuery([
+        team.name, team.leaderLabel, text(team.source.type), ...team.sites.map(site => site.name),
+        ...team.members.map(worker => worker.name + ' ' + workerRole(worker)),
+    ].join(' '), query);
+};
 
 function linkedSites(team: Team, members: Worker[], teams: Team[], sites: Site[]): OrganizationSite[] {
     const result = new Map<string, OrganizationSite>();

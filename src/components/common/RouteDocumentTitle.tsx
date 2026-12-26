@@ -6,7 +6,12 @@ import { ALLIANCE_SITE_NAME, INVESTMENT_LABEL, INVESTMENT_PATH } from '../../con
 const SITE_TITLE = '청연ENG ERP';
 const pageNames: Record<string, string> = {
     '/activity': '활동 내역',
-    '/': '로그인',
+    '/': '청연이엔지 회사소개',
+    '/company/greeting': '대표 인사말',
+    '/company/history': '회사연혁 및 공사실적',
+    '/company/philosophy': '경영철학',
+    '/company/tech-vision': '기술 비전',
+    '/company/directions': '오시는 길',
     '/login': '로그인',
     '/homepage/client': '홈페이지 제작 진행 현황',
     '/construction-plans': '시공계획서',

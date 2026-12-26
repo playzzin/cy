@@ -278,6 +278,17 @@ it('ERP에서 CRA를 열면 낮 테마를 기본으로 사용하고 ERP로 복�
     expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
 });
 
+it('공개 사이트의 ERP 로그인은 마지막 CRA 모드에서 직책에 맞는 ERP로 진입한다', async () => {
+    localStorage.setItem(getMenuModeStorageKey('cy_current_site', 'leader-account'), 'test');
+    localStorage.setItem(getMenuModeStorageKey('cy_site_manual', 'leader-account'), 'true');
+    render(<MemoryRouter initialEntries={['/dashboard?entry=erp']}><DashboardLayout><MenuProbe /></DashboardLayout></MemoryRouter>);
+    await waitFor(() => expect(screen.getByTestId('menu-mode')).toHaveTextContent('pos_leader'));
+    expect(screen.getByTestId('path')).toHaveTextContent(/^\/dashboard$/);
+    fireEvent.click(screen.getByRole('button', { name: '청연 CRA' }));
+    expect(screen.getByTestId('path')).toHaveTextContent('/dashboard2');
+    expect(screen.getByTestId('menu-mode')).toHaveTextContent('test');
+});
+
 it('CRA에서 선택한 밤 테마는 다시 접속해도 유지된다', async () => {
     localStorage.setItem(getMenuModeStorageKey('cy_current_site', 'leader-account'), 'test');
     localStorage.setItem(getMenuModeStorageKey('cy_site_manual', 'leader-account'), 'true');
