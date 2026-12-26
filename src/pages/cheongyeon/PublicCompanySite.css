@@ -36,10 +36,11 @@
 .cy-public-header :focus-visible { outline: 3px solid #2085c8; outline-offset: 2px; }
 .cy-public-header .cy-public-brand { font-size: 24px; font-weight: 900; letter-spacing: -.06em; gap: 3px; }
 .cy-public-brand span { color: #00796f; font-weight: 800; letter-spacing: -.045em; }
-.cy-public-bar nav { display: flex; gap: clamp(14px, 1.9vw, 29px); }
+.cy-public-bar nav { display: flex; gap: clamp(14px, 1.5vw, 22px); }
 .cy-public-bar nav a { font-size: 15px; font-weight: 670; letter-spacing: -.035em; }
 .cy-public-bar nav a:is(:hover, [aria-current]) { color: #05766b; }
 .cy-public-bar nav a[aria-current] { box-shadow: inset 0 -2px #07847b; }
+.cy-public-site #business-detail { scroll-margin-top: calc(var(--header-height) + 12px); }
 .cy-public-header .cy-public-login {
     border-radius: 10px;
     background: #10334e;

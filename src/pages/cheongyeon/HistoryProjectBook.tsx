@@ -1,9 +1,9 @@
 import React from 'react';
-import { createPortal } from 'react-dom';
 import { BookOpen, ChevronLeft, ChevronRight, List, Maximize2, X } from 'lucide-react';
 import { useReducedMotion } from 'framer-motion';
 import { photoPath, type HistoryProject } from './historyProjectData';
-import { ProjectDetails, projectFacts, useHistoryDialog, usePhotoSwipe } from './HistoryProjects';
+import { ProjectDetails, projectFacts } from './HistoryProjects';
+import { usePhotoSwipe } from './usePhotoSwipe';
 import './HistoryProjectBook.css';
 
 interface BookProps {
@@ -42,9 +42,7 @@ function Spread({ project, onZoom }: { project: HistoryProject; onZoom?: (photo:
 }
 
 export default function HistoryProjectBook({ projects, dark, onClose }: BookProps) {
-    const dialog = useHistoryDialog();
     const reduced = useReducedMotion();
-    const viewport = React.useRef<HTMLDivElement>(null);
     const [zoom, setZoom] = React.useState<number | null>(null);
     const [{ index, previous }, setPage] = React.useState({ index: 0, previous: -1 });
     const project = projects[index];
@@ -53,16 +51,19 @@ export default function HistoryProjectBook({ projects, dark, onClose }: BookProp
     const go = (next: number) => {
         if (next === index || next < 0 || next > last) return;
         setPage({ index: next, previous: reduced ? -1 : index });
-        if (viewport.current) viewport.current.scrollTop = 0;
     };
     const swipe = usePhotoSwipe<HTMLDivElement>(step => go(index + step));
 
-    return createPortal(
+    return (
         <>
-            <dialog ref={dialog} className="cy-book" data-dark={dark} aria-label="공사실적집"
-                onCancel={event => { event.preventDefault(); onClose(); }}
+            <section tabIndex={-1} className="cy-book" data-dark={dark} aria-label="공사실적집"
                 onKeyDown={event => {
                     if (event.target instanceof HTMLSelectElement || event.altKey || event.ctrlKey || event.metaKey) return;
+                    if (event.key === 'Escape') {
+                        event.preventDefault();
+                        onClose();
+                        return;
+                    }
                     const destinations: Record<string, number> = {
                         ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: last,
                     };
@@ -72,7 +73,7 @@ export default function HistoryProjectBook({ projects, dark, onClose }: BookProp
                     }
                 }}>
                 <div className="cy-book-bar">
-                    <h1><BookOpen size={21} /> 공사실적집</h1>
+                    <h3><BookOpen size={21} /> 공사실적집</h3>
                     <button type="button" className="cy-book-close" aria-label="책 닫기" onClick={onClose}><X /></button>
                     <label className="cy-book-index">
                         <List size={17} /> 목차
@@ -83,7 +84,7 @@ export default function HistoryProjectBook({ projects, dark, onClose }: BookProp
                         </select>
                     </label>
                 </div>
-                <div className="cy-book-viewport" ref={viewport}>
+                <div className="cy-book-viewport">
                     <div className="cy-book-binding" {...swipe}>
                         <div className="cy-book-pages" key={index} data-turn={previous < 0 ? 'none' : previous < index ? 'next' : 'back'}
                             onAnimationEnd={event => {
@@ -105,8 +106,8 @@ export default function HistoryProjectBook({ projects, dark, onClose }: BookProp
                         다음 <ChevronRight />
                     </button>
                 </nav>
-            </dialog>
+            </section>
             {zoom !== null && <ProjectDetails project={project} group={[project]} initialPhoto={zoom} dark={dark} onClose={() => setZoom(null)} />}
-        </>, document.body,
+        </>
     );
 }

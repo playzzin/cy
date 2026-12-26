@@ -335,7 +335,8 @@ const Header: React.FC<HeaderProps> = ({
     const handleLogout = async () => {
         try {
             await logout();
-            navigate('/login');
+            // Sign-out can unmount this header before the router finishes its private-route redirect.
+            if (!isDevPreviewFrame) window.location.replace('/');
         } catch (error) {
             console.error("Failed to log out", error);
         }

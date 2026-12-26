@@ -5,54 +5,21 @@ import { ArrowDown, ArrowUpRight, BookOpen, ChevronLeft, ChevronRight, Images, L
 import {
     findProjects, historyProjects, periodLabel, photoPath, projectYears, projectsInYear, type HistoryProject,
 } from './historyProjectData';
+import { usePhotoSwipe } from './usePhotoSwipe';
 import './HistoryProjects.css';
 
 type OpenProject = { onOpen: (project: HistoryProject, group?: HistoryProject[]) => void };
 
-export function usePhotoSwipe<T extends HTMLElement>(move: (step: number) => void) {
-    const ref = React.useRef<T>(null);
-    const startTouch = React.useRef<React.Touch | null>(null);
-    React.useEffect(() => {
-        const viewer = ref.current!;
-        // Chrome이 가로 넘김을 관성 스크롤로 처리하면 직후의 확대 탭을 무시한다.
-        // 사진 영역의 가로 동작만 직접 처리하고 세로 스크롤과 두 손가락 확대는 유지한다.
-        const handleMove = (event: TouchEvent) => {
-            const start = startTouch.current;
-            if (!start || event.touches.length !== 1 || !event.cancelable) return;
-            const touch = event.touches[0];
-            if (Math.abs(touch.clientX - start.clientX) > Math.abs(touch.clientY - start.clientY)) {
-                event.preventDefault();
-            }
-        };
-        viewer.addEventListener('touchmove', handleMove, { passive: false });
-        return () => viewer.removeEventListener('touchmove', handleMove);
-    }, []);
-    return {
-        ref,
-        onTouchStart(e: React.TouchEvent) {
-            startTouch.current = e.touches.length === 1 ? e.touches[0] : null;
-        },
-        onTouchCancel() { startTouch.current = null; },
-        onTouchEnd(e: React.TouchEvent) {
-            const start = startTouch.current;
-            startTouch.current = null;
-            if (!start || !e.changedTouches.length) return;
-            const dx = e.changedTouches[0].clientX - start.clientX;
-            const dy = e.changedTouches[0].clientY - start.clientY;
-            if (Math.abs(dx) > Math.max(55, Math.abs(dy))) move(dx < 0 ? 1 : -1);
-        },
-    };
-}
-
 interface SpotlightProps extends OpenProject {
     onExplore: () => void;
     paused: boolean;
+    portfolio?: boolean;
 }
 
 const interval = 7500;
 const featured = historyProjects.find(project => project.id === 7) ?? historyProjects[0];
 
-export function ProjectSpotlight({ onOpen, onExplore, paused }: SpotlightProps) {
+export function ProjectSpotlight({ onOpen, onExplore, paused, portfolio }: SpotlightProps) {
     const container = React.useRef<HTMLElement>(null);
     const inView = useInView(container, { amount: 0.35 });
     const reduced = useReducedMotion();
@@ -85,9 +52,9 @@ export function ProjectSpotlight({ onOpen, onExplore, paused }: SpotlightProps) 
             }
         }}>
             <div className="cy-history-intro">
-                <h1><small>청연ENG</small> 회사연혁 및 <span>공사실적</span></h1>
-                <button type="button" onClick={onExplore} aria-label="연혁 둘러보기">
-                    <span>연혁 <span>둘러</span>보기</span> <ArrowDown size={16} />
+                    <h1><small>청연ENG</small> {portfolio ? '프로젝트' : <>회사연혁 및 <span>공사실적</span></>}</h1>
+                    <button type="button" onClick={onExplore} aria-label={portfolio ? '프로젝트 둘러보기' : '연혁 둘러보기'}>
+                        <span>{portfolio ? '현장' : '연혁'} <span>둘러</span>보기</span> <ArrowDown size={16} />
                 </button>
             </div>
             <button type="button" className="cy-history-cover" onClick={() => onOpen(project)}
@@ -167,10 +134,12 @@ interface BrowserProps extends OpenProject {
     onYear: (year: number | null) => void;
     onSearch: (query: string) => void;
     onToggle: () => void;
-    onRead: (projects: HistoryProject[]) => void;
+    onRead: () => void;
+    renderBook?: (projects: HistoryProject[]) => React.ReactNode;
+    portfolio?: boolean;
 }
 
-export function ProjectBrowser({ year, query, isBrowsing, onYear, onSearch, onToggle, onOpen, onRead }: BrowserProps) {
+export function ProjectBrowser({ year, query, isBrowsing, onYear, onSearch, onToggle, onOpen, onRead, renderBook, portfolio }: BrowserProps) {
     const matches = isBrowsing ? findProjects(year, query) : historyProjects;
     return (
         <section className="cy-history-browser" aria-label="공사 실적 찾기">
@@ -178,11 +147,11 @@ export function ProjectBrowser({ year, query, isBrowsing, onYear, onSearch, onTo
                 <div>
                     <div className="cy-history-title">
                         <h2>{isBrowsing ? `${year ? year + '년' : '전체'} 공사실적` : '연도별 기록'}</h2>
-                        <button type="button" onClick={() => onRead(matches)} disabled={!matches.length} aria-haspopup="dialog">
-                            <BookOpen size={17} /> 책으로 보기
+                        <button type="button" onClick={onRead} disabled={!matches.length && !renderBook} aria-expanded={Boolean(renderBook)}>
+                            <BookOpen size={17} /> {renderBook ? '책 접기' : '책으로 보기'}
                         </button>
                     </div>
-                    <p>{isBrowsing ? '선택한 연도에 걸친 공사와 예정 기간을 포함합니다.' : '착공 연도순으로 정리했습니다. 사진을 눌러 현장 정보를 확인하세요.'}</p>
+                    <p>{renderBook ? '책장을 좌우로 넘기거나 목차에서 현장을 선택하세요.' : isBrowsing ? '선택한 연도에 걸친 공사와 예정 기간을 포함합니다.' : '착공 연도순으로 정리했습니다. 사진을 눌러 현장 정보를 확인하세요.'}</p>
                 </div>
                 <div className="cy-history-controls">
                     <label>
@@ -195,19 +164,16 @@ export function ProjectBrowser({ year, query, isBrowsing, onYear, onSearch, onTo
                         {projectYears.map(y => <option key={y} value={y}>{y}년</option>)}
                     </select>
                     <button type="button" onClick={onToggle}>
-                        {isBrowsing ? <><X size={16} />전체 연혁</> : <><LayoutGrid size={16} />실적 모아보기</>}
+                        {isBrowsing ? <><X size={16} />{portfolio ? '검색 초기화' : '전체 연혁'}</> : <><LayoutGrid size={16} />실적 모아보기</>}
                     </button>
                 </div>
             </div>
-            {isBrowsing && (
-                <>
-                    {!matches.length && <p className="cy-history-matches" role="status">
-                        조건에 맞는 현장이 없습니다. 연도나 검색어를 바꿔 보세요.
-                    </p>}
-                    <div className="cy-history-grid">
-                        {matches.map(project => <SiteCard key={project.id} project={project} onOpen={item => onOpen(item, matches)} />)}
-                    </div>
-                </>
+            {!matches.length ? (
+                <p className="cy-history-matches" role="status">조건에 맞는 현장이 없습니다. 연도나 검색어를 바꿔 보세요.</p>
+            ) : renderBook ? renderBook(matches) : isBrowsing && (
+                <div className="cy-history-grid">
+                    {matches.map(project => <SiteCard key={project.id} project={project} onOpen={item => onOpen(item, matches)} />)}
+                </div>
             )}
         </section>
     );
