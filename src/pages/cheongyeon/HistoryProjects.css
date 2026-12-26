@@ -215,24 +215,28 @@ body:has(.cy-history-dialog[open]) { overflow: hidden; }
     .cy-history-spotlight-nav { right: 12px; gap: 3px; }
 }
 @container (max-width: 740px) {
-    .cy-history-spotlight { height: 370px; border-radius: 19px; }
-    .cy-history-intro { align-self: stretch; margin: 23px 0 18px 20px; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; }
-    .cy-history-intro h1 { font-size: clamp(32px, 9cqw, 44px); }
+    .cy-history-spotlight {
+        height: 370px; border-radius: 19px; padding: 23px 15px 18px 20px;
+        grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 1fr auto; column-gap: 10px;
+    }
+    .cy-history-intro { display: contents; }
+    .cy-history-intro h1 { grid-column: 1 / -1; align-self: start; z-index: 1; font-size: clamp(32px, 9cqw, 44px); animation: cy-rise .6s both; }
     .cy-history-intro h1 small { font-size: 14px; margin-bottom: 12px; gap: 8px; }
     .cy-history-intro h1 small::before { width: 22px; }
-    .cy-history-intro button { font-size: 13px; padding: 9px 12px; gap: 5px; }
+    .cy-history-intro button { grid-area: 2 / 1; z-index: 1; justify-self: start; max-width: 100%; margin: 0; font-size: 13px; padding: 9px 12px; gap: 5px; }
     .cy-history .cy-history-cover { inset: 0; }
     .cy-history-cover::after { background: linear-gradient(140deg, #041830ed, transparent 66%), linear-gradient(0deg, #04152c, #03152a9c 34%, transparent 65%); }
     .cy-history-cover-label { left: 20px; right: 16px; bottom: 78px; }
     .cy-history-cover-label small { font-size: 13px; }
     .cy-history-cover-label strong { margin-top: 3px; }
     .cy-history-cover-link { top: 16px; right: 15px; }
-    .cy-history-spotlight-nav { bottom: 18px; right: 15px; }
+    .cy-history-spotlight-nav { position: relative; grid-area: 2 / 2; inset: auto; z-index: 1; }
     .cy-history-browser { margin-top: 6px; }
     .cy-history-toolbar { padding: 16px 0; }
     .cy-history-controls label { flex-basis: 100%; }
     .cy-history-controls input { font-size: 16px; }
-    .cy-history-controls :is(select,button) { flex: 1; }
+    .cy-history-controls select { flex: 1 0 auto; min-width: 104px; }
+    .cy-history-controls button { flex: 1 0 auto; white-space: nowrap; }
     .cy-history-rail button { flex-basis: 59px; font-size: 14px; }
     .cy-history-years > button { width: 30px; }
     .cy-history-track { margin-top: 24px; }
@@ -253,6 +257,13 @@ body:has(.cy-history-dialog[open]) { overflow: hidden; }
     .cy-history-name svg { display: none; }
     .cy-history-frame { aspect-ratio: 1.4; border-radius: 11px; }
     .cy-history-dates { font-size: 12px; }
+}
+@container (max-width: 360px) {
+    .cy-history-spotlight { padding-inline: 12px; }
+    .cy-history-intro button { padding-inline: 7px; gap: 3px; }
+    .cy-history-intro button span span { display: none; }
+    .cy-history-cover-label { left: 14px; }
+    .cy-history-controls :is(select,button) { padding-inline: 8px; gap: 5px; }
 }
 @media (max-width: 767px) {
     .cy-history-detail { grid-template-columns: minmax(0,1fr); }

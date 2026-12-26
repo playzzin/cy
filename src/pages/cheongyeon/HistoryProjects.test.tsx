@@ -125,6 +125,16 @@ test('상세에서 두 사진을 전환·확대하고 현장 항목 전체를 �
             expect(screen.getByRole('link', { name: '원본 열기' })).toHaveAttribute('href', url);
         };
         checkPhoto(0);
+        const image = screen.getByAltText(`${project.name} 사진 1`);
+        fireEvent.touchStart(image, { touches: [{ clientX: 200, clientY: 150 }] });
+        expect(fireEvent.touchMove(image, { touches: [{ clientX: 196, clientY: 90 }] })).toBe(true);
+        fireEvent.touchEnd(image, { changedTouches: [{ clientX: 195, clientY: 45 }] });
+        checkPhoto(0);
+        fireEvent.touchStart(image, { touches: [{ clientX: 200, clientY: 150 }] });
+        expect(fireEvent.touchMove(image, { touches: [{ clientX: 180, clientY: 150 }] })).toBe(false);
+        fireEvent.touchEnd(image, { changedTouches: [{ clientX: 80, clientY: 150 }] });
+        checkPhoto(1);
+        fireEvent.click(screen.getByRole('button', { name: '이전 사진' }));
         fireEvent.click(screen.getByRole('button', { name: '다음 사진' }));
         checkPhoto(1);
         fireEvent.click(screen.getByRole('button', { name: '사진 확대' }));

@@ -9,9 +9,26 @@ import './HistoryProjects.css';
 
 type OpenProject = { onOpen: (project: HistoryProject, group?: HistoryProject[]) => void };
 
-function usePhotoSwipe(move: (step: number) => void) {
+function usePhotoSwipe<T extends HTMLElement>(move: (step: number) => void) {
+    const ref = React.useRef<T>(null);
     const startTouch = React.useRef<React.Touch | null>(null);
+    React.useEffect(() => {
+        const viewer = ref.current!;
+        // Chrome이 가로 넘김을 관성 스크롤로 처리하면 직후의 확대 탭을 무시한다.
+        // 사진 영역의 가로 동작만 직접 처리하고 세로 스크롤과 두 손가락 확대는 유지한다.
+        const handleMove = (event: TouchEvent) => {
+            const start = startTouch.current;
+            if (!start || event.touches.length !== 1 || !event.cancelable) return;
+            const touch = event.touches[0];
+            if (Math.abs(touch.clientX - start.clientX) > Math.abs(touch.clientY - start.clientY)) {
+                event.preventDefault();
+            }
+        };
+        viewer.addEventListener('touchmove', handleMove, { passive: false });
+        return () => viewer.removeEventListener('touchmove', handleMove);
+    }, []);
     return {
+        ref,
         onTouchStart(e: React.TouchEvent) {
             startTouch.current = e.touches.length === 1 ? e.touches[0] : null;
         },
@@ -52,7 +69,7 @@ export function ProjectSpotlight({ onOpen, onExplore, paused }: SpotlightProps) 
             previous: current,
         }));
     }, []);
-    const swipe = usePhotoSwipe(move);
+    const swipe = usePhotoSwipe<HTMLButtonElement>(move);
 
     React.useEffect(() => {
         if (!playing) return;
@@ -69,7 +86,9 @@ export function ProjectSpotlight({ onOpen, onExplore, paused }: SpotlightProps) 
         }}>
             <div className="cy-history-intro">
                 <h1><small>청연ENG</small> 회사연혁 및 <span>공사실적</span></h1>
-                <button type="button" onClick={onExplore}>연혁 둘러보기 <ArrowDown size={16} /></button>
+                <button type="button" onClick={onExplore} aria-label="연혁 둘러보기">
+                    <span>연혁 <span>둘러</span>보기</span> <ArrowDown size={16} />
+                </button>
             </div>
             <button type="button" className="cy-history-cover" onClick={() => onOpen(project)}
                 onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}
@@ -207,7 +226,7 @@ export function ProjectDetails({ project: initial, group = historyProjects, dark
     };
     const photoUrl = photoPath(project.photos[photo]);
     const changePhoto = (step: number) => setPhoto(current => (current + project.photos.length + step) % project.photos.length);
-    const swipe = usePhotoSwipe(changePhoto);
+    const swipe = usePhotoSwipe<HTMLDivElement>(changePhoto);
     const period = project.period.replace('00월', '(월 미상)');
     const fields = [
         ['공사기간', period], ['위치', project.location], ['시공사', project.contractor],
