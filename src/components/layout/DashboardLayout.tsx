@@ -60,22 +60,25 @@ const getPositionSiteKey = (positionId: string): string =>
 
 const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) => {
     const { currentUser } = useAuth();
+    const location = useLocation();
     const [isMobile, setIsMobile] = useState(false);
     const navigationType = useNavigationType();
     const [isBottomPanelOpen, setIsBottomPanelOpen] = useState(false);
     const [activeQuickTool, setActiveQuickTool] = useState<QuickTool>('calculator');
     const [isPositionPanelOpen, setIsPositionPanelOpen] = useState(false);
-    // 사이트 모드를 localStorage에서 복원하여 수동 변경 시 유지되도록 함
-    const [currentSite, setCurrentSite] = useState(() => {
+    // 공개 사이트에서 ERP로 들어올 때만 저장된 회사 사이트 대신 기존 직책별 메뉴를 복원한다.
+    const [initialSite] = useState(() => {
         const saved = localStorage.getItem(getMenuModeStorageKey('cy_current_site', currentUser?.uid));
-        return saved || 'admin';
+        const enterErp = location.pathname === '/dashboard' && new URLSearchParams(location.search).get('entry') === 'erp';
+        if (enterErp && saved && SITE_HOME_PATHS[saved]) return { key: 'admin', manual: false };
+        const manual = localStorage.getItem(getMenuModeStorageKey('cy_site_manual', currentUser?.uid)) === 'true';
+        return { key: saved || 'admin', manual };
     });
+    const [currentSite, setCurrentSite] = useState(initialSite.key);
+    const [userManuallyChangedSite, setUserManuallyChangedSite] = useState(initialSite.manual);
     const [currentPosition, setCurrentPosition] = useState(() => {
         if (isDevPreviewFrame) return getDevPreviewSession()?.positionId || 'full';
         return localStorage.getItem(getMenuModeStorageKey('cy_current_position', currentUser?.uid)) || 'full';
-    });
-    const [userManuallyChangedSite, setUserManuallyChangedSite] = useState(() => {
-        return localStorage.getItem(getMenuModeStorageKey('cy_site_manual', currentUser?.uid)) === 'true';
     });
     const [userManuallyChangedPosition, setUserManuallyChangedPosition] = useState(() => {
         if (isDevPreviewFrame) return true;
@@ -96,7 +99,6 @@ const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) =>
 
     const autoAppliedPositionForUserRef = useRef('');
 
-    const location = useLocation();
     const isCompanySite = currentSite === 'test' || location.pathname === SITE_HOME_PATHS.test;
     const isDarkMode = resolveDarkModePreference(themePreference, !isCompanySite);
     const { isOpen: isMobileOpen, setOpen: setIsMobileOpen, navigateFromMenu: navigateSync } = useMobileSidebarHistory(isMobile);
