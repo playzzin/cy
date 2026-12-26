@@ -21,6 +21,8 @@ import {
     faUsers
 } from '@fortawesome/free-solid-svg-icons';
 import { useSiteMode } from '../../contexts/SiteModeContext';
+import { historyProjects, photoCount, type HistoryProject } from './historyProjectData';
+import { ProjectBrowser, ProjectDetails, ProjectSpotlight, YearProjects } from './HistoryProjects';
 
 type HistoryItem = {
     year: number;
@@ -32,6 +34,14 @@ type HistoryItem = {
 };
 
 const HISTORY_ITEMS: HistoryItem[] = [
+    {
+        year: 2015,
+        title: '안산 두 현장의 착공',
+        summary: '2016년 법인 설립에 앞서 공사를 시작한 두 현장입니다. 모두 2018년까지 공사가 이어졌습니다.',
+        details: historyProjects.filter(site => site.startYear === 2015).map(site => `${site.startMonth}월 · ${site.name}`),
+        icon: faCity,
+        accent: 'from-sky-500 to-indigo-500'
+    },
     {
         year: 2016,
         title: '법인 설립 및 기반 구축',
@@ -146,14 +156,6 @@ const heroChildVariants: Variants = {
     }
 };
 
-const TIMELINE_PREVIEW_POINTS = [
-    { x: 18, y: 118 },
-    { x: 86, y: 92 },
-    { x: 152, y: 104 },
-    { x: 218, y: 56 },
-    { x: 286, y: 34 }
-];
-
 const FLOATING_PARTICLES = [
     { top: '12%', left: '8%', size: 10, duration: 11 },
     { top: '24%', left: '78%', size: 14, duration: 16 },
@@ -166,6 +168,23 @@ const FLOATING_PARTICLES = [
 const CheongyeonHistoryPage: React.FC = () => {
     const { isDarkMode } = useSiteMode();
     const timelineRef = React.useRef<HTMLDivElement | null>(null);
+    const browserRef = React.useRef<HTMLDivElement>(null);
+    const [selected, setSelected] = React.useState<HistoryProject | null>(null);
+    const [year, setYear] = React.useState<number | null>(null);
+    const [query, setQuery] = React.useState('');
+    const [gallery, setGallery] = React.useState(false);
+    const browsing = gallery || year !== null || Boolean(query.trim());
+
+    const openYear = (value: number) => {
+        setYear(value);
+        browserRef.current?.scrollIntoView({ block: 'start' });
+        browserRef.current?.focus({ preventScroll: true });
+    };
+    const toggleGallery = () => {
+        setYear(null);
+        setQuery('');
+        setGallery(!browsing);
+    };
 
     const { scrollYProgress } = useScroll();
     const pageProgress = useSpring(scrollYProgress, {
@@ -192,16 +211,16 @@ const CheongyeonHistoryPage: React.FC = () => {
     const firstYear = HISTORY_ITEMS[0]?.year ?? 0;
     const lastYear = HISTORY_ITEMS[HISTORY_ITEMS.length - 1]?.year ?? 0;
     const statCards = [
-        { label: '기록 연도', value: `${firstYear} - ${lastYear}` },
-        { label: '핵심 이정표', value: `${HISTORY_ITEMS.length} milestones` },
-        { label: '성장 축', value: '시공 · 안전 · 운영' }
+        { label: '연혁', value: `${firstYear} – ${lastYear}` },
+        { label: '공사 실적', value: `${historyProjects.length}곳` },
+        { label: '현장 사진', value: `${photoCount}장` }
     ];
 
     const [activeTimelineYear, setActiveTimelineYear] = React.useState(firstYear);
 
     React.useEffect(() => {
         const root = timelineRef.current;
-        if (!root || typeof window === 'undefined') return;
+        if (browsing || !root || typeof window === 'undefined') return;
 
         const items = Array.from(root.querySelectorAll<HTMLElement>('[data-history-year]'));
         if (!items.length) return;
@@ -234,19 +253,19 @@ const CheongyeonHistoryPage: React.FC = () => {
         };
 
         requestUpdate();
-        window.addEventListener('scroll', requestUpdate, { passive: true });
+        window.addEventListener('scroll', requestUpdate, { passive: true, capture: true });
         window.addEventListener('resize', requestUpdate);
 
         return () => {
             if (frameId) window.cancelAnimationFrame(frameId);
-            window.removeEventListener('scroll', requestUpdate);
+            window.removeEventListener('scroll', requestUpdate, true);
             window.removeEventListener('resize', requestUpdate);
         };
-    }, [firstYear]);
+    }, [firstYear, browsing]);
 
     return (
-        <div
-            className={`relative min-h-screen overflow-hidden ${
+        <div data-dark={isDarkMode}
+            className={`cy-history relative min-h-screen overflow-hidden ${
                 isDarkMode ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900'
             }`}
             style={{ fontFamily: 'var(--cy-font-family)' }}
@@ -319,14 +338,14 @@ const CheongyeonHistoryPage: React.FC = () => {
                 ))}
             </div>
 
-            <main className="relative z-10 mx-auto max-w-6xl px-6 py-12 md:px-8 md:py-16">
+            <div className="relative z-10 mx-auto max-w-6xl px-4 py-6 md:px-8 md:py-10">
                 <motion.header
                     variants={heroVariants}
                     initial="hidden"
                     animate="visible"
-                    className="mb-14 md:mb-20"
+                    className="mb-7 md:mb-10"
                 >
-                    <div className="grid gap-10 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
+                    <div className="cy-history-hero">
                         <div>
                             <motion.div
                                 variants={heroChildVariants}
@@ -343,7 +362,7 @@ const CheongyeonHistoryPage: React.FC = () => {
 
                             <motion.h1
                                 variants={heroChildVariants}
-                                className={`mt-5 text-4xl font-black md:text-6xl ${
+                                className={`mt-5 text-3xl font-black md:text-5xl ${
                                     isDarkMode ? 'text-white' : 'text-slate-900'
                                 }`}
                             >
@@ -356,13 +375,12 @@ const CheongyeonHistoryPage: React.FC = () => {
                                     isDarkMode ? 'text-slate-300' : 'text-slate-600'
                                 }`}
                             >
-                                2016년부터 현재까지, 청연ENG가 쌓아온 성장의 흐름을 연도별로 정리했습니다.
-                                시공 역량, 안전 운영, 디지털 전환, 그리고 조직 확장까지 이어진 시간을 한눈에 볼 수 있도록 구성했습니다.
+                                청연ENG의 주요 이정표와 현장별 공사 기록을 연도별로 살펴보세요.
                             </motion.p>
 
                             <motion.div
                                 variants={heroChildVariants}
-                                className="mt-8 flex flex-wrap gap-3"
+                                className="cy-history-stats mt-6 grid grid-cols-3 gap-2"
                             >
                                 {statCards.map((card, index) => (
                                     <motion.div
@@ -393,112 +411,17 @@ const CheongyeonHistoryPage: React.FC = () => {
                             </motion.div>
                         </div>
 
-                        <motion.div
-                            variants={heroChildVariants}
-                            whileHover={{ y: -6, scale: 1.01 }}
-                            className={`relative overflow-hidden rounded-[32px] border p-6 ${
-                                isDarkMode
-                                    ? 'border-white/[0.12] bg-white/[0.05] shadow-[0_20px_80px_rgba(8,15,28,0.45)]'
-                                    : 'border-slate-200 bg-white/90 shadow-[0_20px_60px_rgba(148,163,184,0.18)]'
-                            }`}
-                        >
-                            <motion.div
-                                className="absolute -right-8 -top-8 h-28 w-28 rounded-full bg-cyan-400/20 blur-3xl"
-                                animate={{ scale: [1, 1.22, 1], opacity: [0.18, 0.34, 0.18] }}
-                                transition={{ duration: 7, repeat: Infinity, ease: 'easeInOut' }}
-                            />
-                            <motion.div
-                                className="absolute -bottom-10 left-10 h-28 w-28 rounded-full bg-fuchsia-400/15 blur-3xl"
-                                animate={{ scale: [1, 1.16, 0.96, 1], opacity: [0.16, 0.26, 0.16] }}
-                                transition={{ duration: 8.5, repeat: Infinity, ease: 'easeInOut' }}
-                            />
-
-                            <div className="relative">
-                                <div className="flex items-center justify-between gap-4">
-                                    <div>
-                                        <p className={`text-[11px] font-semibold uppercase tracking-[0.24em] ${isDarkMode ? 'text-cyan-200/80' : 'text-cyan-700'}`}>
-                                            Timeline Pulse
-                                        </p>
-                                        <h2 className={`mt-2 text-2xl font-black ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>
-                                            성장 흐름 미리보기
-                                        </h2>
-                                    </div>
-                                    <div className={`rounded-full px-3 py-1 text-xs font-bold ${isDarkMode ? 'bg-white/10 text-slate-200' : 'bg-slate-100 text-slate-700'}`}>
-                                        {HISTORY_ITEMS.length} stages
-                                    </div>
-                                </div>
-
-                                <div className={`mt-6 rounded-[28px] border p-4 ${isDarkMode ? 'border-white/10 bg-slate-950/65' : 'border-slate-200 bg-slate-50/90'}`}>
-                                    <svg viewBox="0 0 304 152" className="h-44 w-full">
-                                        <defs>
-                                            <linearGradient id="historyPreviewStroke" x1="0%" y1="0%" x2="100%" y2="0%">
-                                                <stop offset="0%" stopColor="#22d3ee" />
-                                                <stop offset="52%" stopColor="#a855f7" />
-                                                <stop offset="100%" stopColor="#fb7185" />
-                                            </linearGradient>
-                                        </defs>
-                                        <motion.path
-                                            d="M 18 118 C 48 110, 54 86, 86 92 S 126 110, 152 104 S 190 72, 218 56 S 258 44, 286 34"
-                                            fill="none"
-                                            stroke="url(#historyPreviewStroke)"
-                                            strokeWidth="4"
-                                            strokeLinecap="round"
-                                            initial={{ pathLength: 0, opacity: 0.45 }}
-                                            animate={{ pathLength: 1, opacity: 1 }}
-                                            transition={{ duration: 1.9, ease: 'easeInOut' }}
-                                        />
-                                        {TIMELINE_PREVIEW_POINTS.map((point, index) => (
-                                            <g key={`${point.x}-${point.y}`}>
-                                                <motion.circle
-                                                    cx={point.x}
-                                                    cy={point.y}
-                                                    r="11"
-                                                    fill={isDarkMode ? 'rgba(255,255,255,0.08)' : 'rgba(14,165,233,0.14)'}
-                                                    animate={{ scale: [1, 1.35, 1], opacity: [0.25, 0.65, 0.25] }}
-                                                    transition={{
-                                                        duration: 2.8,
-                                                        repeat: Infinity,
-                                                        ease: 'easeInOut',
-                                                        delay: index * 0.28
-                                                    }}
-                                                    style={{ transformOrigin: `${point.x}px ${point.y}px` }}
-                                                />
-                                                <circle
-                                                    cx={point.x}
-                                                    cy={point.y}
-                                                    r="5.5"
-                                                    fill={isDarkMode ? '#fff' : '#0f172a'}
-                                                    stroke={isDarkMode ? 'transparent' : '#fff'}
-                                                    strokeWidth={isDarkMode ? 0 : 3}
-                                                />
-                                            </g>
-                                        ))}
-                                    </svg>
-
-                                    <div className="mt-3 grid grid-cols-5 gap-2 text-center text-[11px] font-semibold">
-                                        {[2016, 2018, 2020, 2023, 2026].map((year, index) => (
-                                            <motion.div
-                                                key={year}
-                                                animate={{ y: [0, -3, 0] }}
-                                                transition={{
-                                                    duration: 4.2,
-                                                    repeat: Infinity,
-                                                    ease: 'easeInOut',
-                                                    delay: index * 0.24
-                                                }}
-                                                className={isDarkMode ? 'text-slate-300' : 'text-slate-600'}
-                                            >
-                                                {year}
-                                            </motion.div>
-                                        ))}
-                                    </div>
-                                </div>
-                            </div>
+                        <motion.div variants={heroChildVariants}>
+                            <ProjectSpotlight onOpen={setSelected} />
                         </motion.div>
                     </div>
                 </motion.header>
 
-                <div ref={timelineRef} className="relative">
+                <div ref={browserRef} className="cy-history-browse" tabIndex={-1}>
+                    <ProjectBrowser year={year} query={query} isBrowsing={browsing} onYear={setYear}
+                        onSearch={setQuery} onToggle={toggleGallery} onOpen={setSelected} />
+                </div>
+                <div ref={timelineRef} className="relative" hidden={browsing}>
                     <div className={`absolute left-4 top-0 h-full w-px md:left-1/2 md:-translate-x-1/2 ${isDarkMode ? 'bg-white/10' : 'bg-slate-300/90'}`} />
                     <motion.div
                         className="absolute left-4 top-0 h-full w-[3px] origin-top rounded-full bg-gradient-to-b from-cyan-400 via-violet-400 to-orange-400 md:left-1/2 md:-translate-x-1/2"
@@ -508,14 +431,13 @@ const CheongyeonHistoryPage: React.FC = () => {
                     <div className="space-y-8 md:space-y-12">
                         {HISTORY_ITEMS.map((item, index) => {
                             const isLeft = index % 2 === 0;
-                            const yearGhostClass = isDarkMode ? 'text-white/[0.05]' : 'text-[#d8e2ee]';
                             const isActive = activeTimelineYear === item.year;
 
                             return (
                                 <motion.article
                                     key={item.year}
                                     data-history-year={item.year}
-                                    initial={{
+                                    initial={index === 0 ? false : {
                                         opacity: 0,
                                         x: isLeft ? -84 : 84,
                                         y: 44,
@@ -531,16 +453,16 @@ const CheongyeonHistoryPage: React.FC = () => {
                                         scale: 1,
                                         filter: 'blur(0px)'
                                     }}
-                                    viewport={{ once: true, amount: 0.24 }}
+                                    viewport={{ once: true, amount: 0.04 }}
                                     transition={{
                                         duration: 0.8,
                                         ease: [0.22, 1, 0.36, 1],
                                         delay: Math.min(index * 0.06, 0.28)
                                     }}
-                                    className="relative"
+                                    className="relative cy-history-entry"
                                 >
                                     <motion.div
-                                        className={`absolute left-4 top-10 z-20 h-6 w-6 -translate-y-1/2 overflow-visible rounded-full border-4 md:left-1/2 md:-translate-x-1/2 ${
+                                        className={`absolute left-4 top-10 z-20 h-6 w-6 -mt-3 overflow-visible rounded-full border-4 md:left-1/2 md:-ml-3 ${
                                             isDarkMode ? 'border-white/20 bg-slate-950' : 'border-slate-300 bg-white'
                                         }`}
                                         initial={false}
@@ -593,10 +515,10 @@ const CheongyeonHistoryPage: React.FC = () => {
                                         <span className="absolute left-1/2 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.75)]" />
                                     </motion.div>
 
-                                    <div className={`grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-10 ${isLeft ? '' : 'md:[&>div:first-child]:order-2'}`}>
-                                        <div className={isLeft ? 'md:pr-14' : 'md:pl-14'}>
+                                    <div className={`cy-history-pair ${isLeft ? '' : 'cy-history-reverse'}`}>
+                                        <div>
                                             <motion.div
-                                                whileHover={{ y: -10, scale: 1.015 }}
+                                                whileHover={{ y: -3, scale: 1.005 }}
                                                 transition={{ duration: 0.24 }}
                                                 className={`group relative overflow-hidden rounded-[30px] border p-6 shadow-xl backdrop-blur-sm md:p-7 ${
                                                     isDarkMode
@@ -715,43 +637,15 @@ const CheongyeonHistoryPage: React.FC = () => {
                                             </motion.div>
                                         </div>
 
-                                        <div className="relative hidden md:block">
-                                            <motion.div
-                                                initial={{ opacity: 0, x: isLeft ? 24 : -24 }}
-                                                whileInView={{ opacity: 1, x: 0 }}
-                                                viewport={{ once: true, amount: 0.4 }}
-                                                transition={{ duration: 0.8, ease: 'easeOut', delay: 0.12 }}
-                                                className={`absolute top-1/2 -translate-y-1/2 text-[7rem] font-black tracking-normal ${yearGhostClass} ${
-                                                    isLeft ? 'left-10' : 'right-10'
-                                                }`}
-                                            >
-                                                <span>{item.year}</span>
-                                                <motion.span
-                                                    className={`pointer-events-none absolute inset-0 bg-gradient-to-r ${item.accent} bg-clip-text text-transparent opacity-0 drop-shadow-[0_0_30px_rgba(34,211,238,0.22)]`}
-                                                    initial={false}
-                                                    animate={{ opacity: isActive ? isDarkMode ? 0.34 : 0.46 : 0 }}
-                                                    transition={{ duration: 0.5, ease: 'easeOut' }}
-                                                >
-                                                    {item.year}
-                                                </motion.span>
-                                            </motion.div>
-                                            <motion.div
-                                                initial={{ opacity: 0, scaleX: 0 }}
-                                                whileInView={{ opacity: 1, scaleX: 1 }}
-                                                viewport={{ once: true, amount: 0.4 }}
-                                                transition={{ duration: 0.6, ease: 'easeOut', delay: 0.16 }}
-                                                className={`absolute top-10 h-px w-24 bg-gradient-to-r ${
-                                                    isLeft ? `${item.accent} left-0 origin-left` : `${item.accent} right-0 origin-right`
-                                                }`}
-                                            />
-                                        </div>
+                                        <YearProjects year={item.year} onOpen={setSelected} onYear={openYear} />
                                     </div>
                                 </motion.article>
                             );
                         })}
                     </div>
                 </div>
-            </main>
+            </div>
+            {selected && <ProjectDetails project={selected} dark={isDarkMode} onClose={() => setSelected(null)} />}
         </div>
     );
 };
