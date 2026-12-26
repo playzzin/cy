@@ -6,6 +6,8 @@ export const LEGACY_INVESTMENT_LABEL = '투자모집';
 export const INVESTMENT_PATH = '/alliance/investment';
 export const INVESTMENT_MENU = { id: 'alliance-investment', text: INVESTMENT_LABEL, icon: 'fa-building', path: INVESTMENT_PATH };
 
+export const ERP_ENTRY_PATH = '/dashboard?entry=erp';
+
 export const SITE_HOME_PATHS: Readonly<Record<string, string | undefined>> = {
     test: '/dashboard2',
     nation: '/dashboard3',

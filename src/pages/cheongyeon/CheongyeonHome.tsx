@@ -13,14 +13,16 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { motion, useReducedMotion } from 'framer-motion';
 import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { dailyReportService, DailyReport } from '../../services/dailyReportService';
-import { companyService } from '../../services/companyService';
+import type { DailyReport } from '../../services/dailyReportService';
+import { Link } from 'react-router-dom';
+import { historyProjects, photoPath } from './historyProjectData';
 import { useSiteMode } from '../../contexts/SiteModeContext';
 import CompanyHeroMark from './components/CompanyHeroMark';
 import './CheongyeonHome.css';
 import logoConstruction from '../../assets/logo_construction.jpg';
 import ceoPortrait from '../../assets/ceo_portrait.png';
 
+const featuredProject = historyProjects.find(project => project.id === 2) ?? historyProjects[0];
 const dashboard2HeroVideoId = 'itZAJ91VXLM';
 const dashboard2HeroVideoThumbnailUrl = `https://i.ytimg.com/vi/${dashboard2HeroVideoId}/hqdefault.jpg`;
 
@@ -631,7 +633,7 @@ const AnimatedNumber: React.FC<AnimatedNumberProps> = ({ value, decimals = 0, su
     return <span ref={numberRef} className={className}>{formatNumber(display, decimals)}{suffix}</span>;
 };
 
-const CheongyeonHome: React.FC = () => {
+const CheongyeonHome: React.FC<{ publicView?: boolean }> = ({ publicView = false }) => {
     const { isDarkMode, changeSite } = useSiteMode();
     const shouldReduceMotion = useReducedMotion();
     const [snapshot, setSnapshot] = useState<DashboardSnapshot>(defaultSnapshot);
@@ -684,12 +686,13 @@ const CheongyeonHome: React.FC = () => {
     }, []);
 
     useEffect(() => {
+        if (publicView) return;
         const revealTimer = window.setTimeout(() => {
             setIsDashboard2HeroVideoVisible(true);
         }, 5000);
 
         return () => window.clearTimeout(revealTimer);
-    }, []);
+    }, [publicView]);
 
     useEffect(() => {
         const element = chartRef.current;
@@ -765,6 +768,7 @@ const CheongyeonHome: React.FC = () => {
     }, [chartAnimationKey, shouldReduceMotion, snapshot.trend.length]);
 
     useEffect(() => {
+        if (publicView) return;
         let cancelled = false;
 
         const loadDashboard = async () => {
@@ -772,6 +776,11 @@ const CheongyeonHome: React.FC = () => {
             setLoadError('');
 
             try {
+                const [{ dailyReportService }, { companyService }] = await Promise.all([
+                    import('../../services/dailyReportService'),
+                    import('../../services/companyService'),
+                ]);
+                if (cancelled) return;
                 const today = new Date();
                 const recentStart = new Date(today);
                 recentStart.setDate(today.getDate() - 30);
@@ -816,7 +825,7 @@ const CheongyeonHome: React.FC = () => {
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [publicView]);
 
     const heroStats = useMemo(() => [
         {
@@ -949,10 +958,16 @@ const CheongyeonHome: React.FC = () => {
                     <div className="relative mx-auto max-w-[1180px]">
                         <div className="company-intro-bar">
                             <p>청연이엔지 회사소개</p>
-                            <button type="button" className="company-erp-entry" onClick={() => changeSite('admin')}>
-                                ERP 접속
-                                <FontAwesomeIcon icon={faArrowRight} aria-hidden="true" />
-                            </button>
+                            {publicView ? (
+                                <Link className="company-erp-entry" to="/company/history">
+                                    공사실적 보기 <FontAwesomeIcon icon={faArrowRight} aria-hidden="true" />
+                                </Link>
+                            ) : (
+                                <button type="button" className="company-erp-entry" onClick={() => changeSite('admin')}>
+                                    ERP 접속
+                                    <FontAwesomeIcon icon={faArrowRight} aria-hidden="true" />
+                                </button>
+                            )}
                         </div>
                         <div className="company-intro-media">
                             <CompanyHeroMark />
@@ -962,23 +977,34 @@ const CheongyeonHome: React.FC = () => {
                                 transition={{ duration: shouldReduceMotion ? 0 : 0.8, delay: 0.18 }}
                                 className="relative aspect-video w-full overflow-hidden bg-[#080c16]"
                             >
-                                <img
-                                    src={dashboard2HeroVideoThumbnailUrl}
-                                    alt=""
-                                    aria-hidden="true"
-                                    className="absolute inset-0 h-full w-full object-cover"
-                                />
-                                <iframe
-                                    src={dashboard2HeroVideoUrl}
-                                    title="청연 대시보드 소개 영상"
-                                    className={`pointer-events-none absolute left-1/2 top-1/2 h-[130%] w-[130%] max-w-none -translate-x-1/2 -translate-y-1/2 border-0 transition-opacity duration-500 ${
-                                        isDashboard2HeroVideoVisible ? 'opacity-100' : 'opacity-0'
-                                    }`}
-                                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                                    referrerPolicy="strict-origin-when-cross-origin"
-                                    tabIndex={-1}
-                                    aria-hidden="true"
-                                />
+                                {publicView ? (
+                                    <figure className="absolute inset-0">
+                                        <img src={photoPath(featuredProject.photos[0])} alt="" className="h-full w-full object-cover" />
+                                        <figcaption className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 to-transparent px-5 pb-4 pt-12 text-sm font-bold text-white md:px-7 md:pb-6 md:text-lg">
+                                            {featuredProject.name}
+                                        </figcaption>
+                                    </figure>
+                                ) : (
+                                    <>
+                                        <img
+                                            src={dashboard2HeroVideoThumbnailUrl}
+                                            alt=""
+                                            aria-hidden="true"
+                                            className="absolute inset-0 h-full w-full object-cover"
+                                        />
+                                        <iframe
+                                            src={dashboard2HeroVideoUrl}
+                                            title="청연 대시보드 소개 영상"
+                                            className={`pointer-events-none absolute left-1/2 top-1/2 h-[130%] w-[130%] max-w-none -translate-x-1/2 -translate-y-1/2 border-0 transition-opacity duration-500 ${
+                                                isDashboard2HeroVideoVisible ? 'opacity-100' : 'opacity-0'
+                                            }`}
+                                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                                            referrerPolicy="strict-origin-when-cross-origin"
+                                            tabIndex={-1}
+                                            aria-hidden="true"
+                                        />
+                                    </>
+                                )}
                             </motion.div>
                         </div>
 
@@ -1001,6 +1027,7 @@ const CheongyeonHome: React.FC = () => {
                                 청연이엔지는 시공 실행력과 데이터 운영 시스템을 함께 설계해 현장 기록, 인력 배치, 협력사 흐름을 하나의 기준으로 연결합니다.
                             </motion.p>
 
+                            {!publicView && (
                             <motion.div variants={revealVariant} className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
                                 {heroStats.map((stat) => (
                                     <div key={stat.label} className="rounded-[8px] border border-[#dbe3ef] bg-white px-5 py-4 shadow-[0_16px_40px_rgba(15,23,42,0.06)]">
@@ -1012,10 +1039,12 @@ const CheongyeonHome: React.FC = () => {
                                     </div>
                                 ))}
                             </motion.div>
+                            )}
                         </motion.div>
                     </div>
                 </div>
 
+                {!publicView && (
                 <motion.div
                     initial={shouldReduceMotion ? false : 'hidden'}
                     whileInView="visible"
@@ -1251,6 +1280,7 @@ const CheongyeonHome: React.FC = () => {
                         </motion.div>
                     </div>
                 </motion.div>
+                )}
 
                 <motion.div
                     initial={shouldReduceMotion ? false : 'hidden'}
@@ -1349,6 +1379,7 @@ const CheongyeonHome: React.FC = () => {
                         </div>
                     </motion.div>
 
+                    {!publicView && (<>
                     <div className="mt-10 grid grid-cols-1 gap-4 md:grid-cols-3">
                         {heroStats.map((stat) => (
                             <motion.div key={stat.label} variants={revealVariant} whileHover={shouldReduceMotion ? undefined : { y: -6 }} className="rounded-[8px] border border-[#e8eaf1] bg-[#ffffff] px-6 py-5 text-left shadow-[0_18px_45px_rgba(21,27,45,0.06)]">
@@ -1415,6 +1446,7 @@ const CheongyeonHome: React.FC = () => {
                             )}
                         </div>
                     </motion.div>
+                    </>)}
                 </motion.div>
             </section>
 
@@ -1555,6 +1587,7 @@ const CheongyeonHome: React.FC = () => {
                         </div>
                     </motion.div>
 
+                    {!publicView && (<>
                     <motion.div variants={revealVariant} className="mt-12 grid grid-cols-1 gap-4 md:grid-cols-3">
                         {summaryCards.map((card) => (
                             <motion.div key={card.label} whileHover={shouldReduceMotion ? undefined : { y: -6 }} className="flex items-center gap-4 rounded-[8px] border border-[#eef0f6] bg-white p-5 shadow-[0_14px_36px_rgba(21,27,45,0.05)]">
@@ -1613,6 +1646,7 @@ const CheongyeonHome: React.FC = () => {
                             {loadError}
                         </motion.div>
                     )}
+                    </>)}
                 </motion.div>
             </section>
 
@@ -1691,11 +1725,13 @@ const CheongyeonHome: React.FC = () => {
                             <div className="mt-1 text-sm font-semibold text-[#475569]">기술과 현장을 연결하는 운영 파트너</div>
                         </div>
                     </div>
+                    {!publicView && (
                     <div className="grid grid-cols-1 gap-3 text-sm font-semibold text-[#475569] md:grid-cols-3">
                         <span>{formatBusinessNumber(companyProfile.businessNumber)}</span>
                         <span>{companyProfile.phone || '연락처 확인 중'}</span>
                         <span className="md:text-right">{companyProfile.address || '주소 확인 중'}</span>
                     </div>
+                    )}
                 </div>
             </footer>
         </div>

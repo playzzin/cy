@@ -39,7 +39,14 @@ const Avatar: React.FC<{ worker: Worker }> = ({ worker }) => {
 
 const CheongyeonOrgChartPage: React.FC = () => {
     const { data, loading, error, siteError, updatedAt, refresh } = useOrganizationTree();
-    const groups = useMemo(() => data ? buildOrganization(data, !siteError) : [], [data, siteError]);
+    // Number the complete company roster before filtering. Keep the original team IDs and source records for all links.
+    const groups = useMemo(() => {
+        if (!data) return [];
+        return buildOrganization(data, !siteError).map(company => ({
+            ...company,
+            teams: company.teams.map((team, index) => ({ ...team, name: `${index + 1}팀` })),
+        }));
+    }, [data, siteError]);
     const [companyId, setCompanyId] = useState('');
     const [query, setQuery] = useState('');
     const [status, setStatus] = useState('all');
@@ -145,7 +152,7 @@ const CheongyeonOrgChartPage: React.FC = () => {
     const teamCard = (team: OrganizationTeam) => (
         <button type="button" className={'cy-org-team ' + (selected?.id === team.id ? 'is-selected ' : '') + (!filtered.matchedIds.has(team.id) ? 'is-context' : '')}
             style={{ '--org-team-color': organizationTeamColor(team) } as React.CSSProperties}
-            onClick={event => selectTeam(team, event.currentTarget)} aria-pressed={selected?.id === team.id} aria-label={team.name + ' 팀 상세 보기'}>
+            onClick={event => selectTeam(team, event.currentTarget)} aria-pressed={selected?.id === team.id} aria-label={team.name + ' 상세 보기'}>
             <span className="cy-org-team-top"><span className={'cy-org-status status-' + text(team.source.status)}>{teamStatus(team.source.status)}</span>
                 {!filtered.matchedIds.has(team.id) && <span className="cy-org-context">상위 팀</span>}
                 {team.issues.length > 0 && <span className="cy-org-alert-dot" title={team.issues.join(' · ')}><FontAwesomeIcon icon={faCircleExclamation} /><span className="cy-org-sr">정보 확인 필요</span></span>}
@@ -222,7 +229,7 @@ const CheongyeonOrgChartPage: React.FC = () => {
                 </div>
                 <div className="cy-org-toolbar">
                     <label className="cy-org-search"><FontAwesomeIcon icon={faMagnifyingGlass} /><input type="search" value={query} onChange={event => setQuery(event.target.value)}
-                        placeholder="팀·이름·직무·현장 검색 (초성 가능)" aria-label="팀, 구성원, 직무 또는 현장 검색" />{query && <button onClick={() => setQuery('')} aria-label="검색어 지우기"><FontAwesomeIcon icon={faXmark} /></button>}</label>
+                        placeholder="팀 번호·이름·직무·현장 검색 (초성 가능)" aria-label="팀, 구성원, 직무 또는 현장 검색" />{query && <button onClick={() => setQuery('')} aria-label="검색어 지우기"><FontAwesomeIcon icon={faXmark} /></button>}</label>
                     <label className="cy-org-status-select"><span>팀 상태</span><select aria-label="팀 상태" value={status} onChange={event => setStatus(event.target.value)}>
                         <option value="all">모든 상태</option><option value="active">운영 중</option><option value="waiting">대기</option><option value="closed">종료</option>
                     </select></label>
@@ -253,7 +260,7 @@ const CheongyeonOrgChartPage: React.FC = () => {
                                 <ul className="cy-org-forest" hidden={view === 'orbit' || view === 'leaders'} aria-label="회사별 팀 관계">{(related.get(null) || []).map(branch)}</ul>
                             </> : <div className="cy-org-table-scroll"><table className="cy-org-table"><caption className="cy-org-sr">검색 조건에 맞는 팀 목록</caption><thead><tr><th scope="col">팀 / 팀장</th><th scope="col">상위 팀</th><th scope="col">상태</th><th scope="col">구성원</th><th scope="col">담당 현장</th><th scope="col"><span className="cy-org-sr">정보 상태</span></th></tr></thead>
                                 <tbody>{filtered.matched.map(team => <tr key={team.id} className={selected?.id === team.id ? 'is-selected' : ''}>
-                                    <th scope="row"><button onClick={event => selectTeam(team, event.currentTarget)} aria-label={team.name + ' 팀 상세 보기'}>{team.name}<small>{team.leaderLabel}</small></button></th>
+                                    <th scope="row"><button onClick={event => selectTeam(team, event.currentTarget)} aria-label={team.name + ' 상세 보기'}>{team.name}<small>{team.leaderLabel}</small></button></th>
                                     <td>{teams.find(parent => parent.id === team.parentId)?.name || '회사 직속'}</td><td><span className={'cy-org-status status-' + text(team.source.status)}>{teamStatus(team.source.status)}</span></td>
                                     <td>{team.members.length}명</td><td>{siteError ? '확인 불가' : team.sites.length + '곳'}</td><td>{team.issues.length > 0 && <span className="cy-org-table-issue">확인 필요</span>}</td>
                                 </tr>)}</tbody></table></div>}
