@@ -176,7 +176,7 @@
     border: 0; border-radius: 22px; color: var(--history-ink); background: var(--history-surface); box-shadow: 0 28px 90px #050c2070;
 }
 .cy-history-dialog::backdrop { background: #040e20bc; backdrop-filter: blur(5px); }
-body:has(.cy-history-dialog[open], .cy-book[open]) { overflow: hidden; }
+body:has(.cy-history-dialog[open]) { overflow: hidden; }
 .cy-history-dialog header { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px 10px 24px; z-index: 5; position: sticky; top: 0; background: var(--history-surface); }
 .cy-history-dialog header span { display: flex; align-items: center; gap: 8px; font-weight: 750; color: var(--history-accent); }
 .cy-history-dialog header a { display: flex; align-items: center; gap: 4px; margin-left: auto; font-weight: 650; font-size: 14px; padding: 10px 12px; color: var(--history-accent); }

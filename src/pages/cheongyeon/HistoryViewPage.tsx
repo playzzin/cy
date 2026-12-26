@@ -211,7 +211,7 @@ function HistoryTimeline({ onYear, onOpen }: { onYear: (year: number) => void; o
     );
 }
 
-const CheongyeonHistoryPage: React.FC = () => {
+const CheongyeonHistoryPage: React.FC<{ portfolio?: boolean }> = ({ portfolio = false }) => {
     const { isDarkMode } = useSiteMode();
     const reduced = useReducedMotion();
     const browserRef = React.useRef<HTMLDivElement>(null);
@@ -219,11 +219,26 @@ const CheongyeonHistoryPage: React.FC = () => {
     const [year, setYear] = React.useState<number | null>(null);
     const [query, setQuery] = React.useState('');
     const [gallery, setGallery] = React.useState(false);
-    const [book, setBook] = React.useState<HistoryProject[] | null>(null);
-    const browsing = gallery || year !== null || Boolean(query.trim());
+    const [book, setBook] = React.useState(false);
+    const browsing = portfolio || gallery || year !== null || Boolean(query.trim());
     const openProject = (project: HistoryProject, group?: HistoryProject[]) => setSelected({ project, group });
 
+    React.useEffect(() => {
+        if (!book) return;
+        const reader = browserRef.current?.querySelector<HTMLElement>('.cy-book');
+        reader?.focus({ preventScroll: true });
+        reader?.scrollIntoView?.({ block: 'start', behavior: reduced ? 'instant' : 'smooth' });
+    }, [book, reduced]);
+
+    const closeBook = () => {
+        setBook(false);
+        const section = browserRef.current;
+        section?.querySelector<HTMLButtonElement>('.cy-history-title button')?.focus({ preventScroll: true });
+        section?.scrollIntoView?.({ block: 'start', behavior: reduced ? 'instant' : 'smooth' });
+    };
+
     const browse = (filter: number | null, showGallery: boolean) => {
+        setBook(false);
         setYear(filter);
         setQuery('');
         setGallery(showGallery);
@@ -236,15 +251,18 @@ const CheongyeonHistoryPage: React.FC = () => {
         <MotionConfig reducedMotion="user">
             <div data-dark={isDarkMode} className="cy-history">
                 <div className="cy-history-inner">
-                    <ProjectSpotlight onOpen={openProject} onExplore={() => browse(null, false)} paused={Boolean(selected || book)} />
+                    <ProjectSpotlight onOpen={openProject} onExplore={() => browse(null, false)} paused={Boolean(selected || book)} portfolio={portfolio} />
                     <div ref={browserRef} className="cy-history-browse" tabIndex={-1}>
-                        <ProjectBrowser year={year} query={query} isBrowsing={browsing} onYear={setYear}
-                            onSearch={setQuery} onToggle={() => browse(null, !browsing)} onOpen={openProject} onRead={setBook} />
+                        <ProjectBrowser year={year} query={query} isBrowsing={browsing} onYear={setYear} portfolio={portfolio}
+                            onSearch={setQuery} onToggle={() => browse(null, !browsing)} onOpen={openProject}
+                            onRead={book ? closeBook : () => setBook(true)}
+                            renderBook={book ? matches => (
+                                <HistoryProjectBook key={JSON.stringify([year, query])} projects={matches} dark={isDarkMode} onClose={closeBook} />
+                            ) : undefined} />
                     </div>
-                    {!browsing && <HistoryTimeline onOpen={openProject} onYear={value => browse(value, true)} />}
+                    {!browsing && !book && <HistoryTimeline onOpen={openProject} onYear={value => browse(value, true)} />}
                 </div>
                 {selected && <ProjectDetails {...selected} dark={isDarkMode} onClose={() => setSelected(null)} />}
-                {book && <HistoryProjectBook projects={book} dark={isDarkMode} onClose={() => setBook(null)} />}
             </div>
         </MotionConfig>
     );

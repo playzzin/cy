@@ -20,6 +20,16 @@ const open = (search = '') => render(
     </MemoryRouter>
 );
 beforeEach(() => { Element.prototype.scrollIntoView = jest.fn(); });
+it('공개 사업영역은 내부 자재 내역을 열지 않고 공개 프로젝트로 연결한다', () => {
+    render(
+        <MemoryRouter initialEntries={['/company/business?module=material-rental']}>
+            <DesignManagementCodeitPage publicView />
+        </MemoryRouter>,
+    );
+    expect(screen.getByRole('link', { name: '프로젝트 보기' })).toHaveAttribute('href', '/company/projects');
+    expect(screen.getByRole('link', { name: '청연ENG' })).toHaveAttribute('href', '/');
+    expect(screen.queryByRole('link', { name: '자재 입출고 보기' })).toBeNull();
+});
 afterEach(() => { jest.useRealTimers(); });
 const action = (title: string) => screen.getByRole('button', { name: title });
 

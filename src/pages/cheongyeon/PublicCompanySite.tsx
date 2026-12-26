@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { LockKeyhole, LogIn, Menu, X } from 'lucide-react';
+import { LogIn, Menu, X } from 'lucide-react';
+import { publicCompanyPages } from '../../constants/publicCompanyPages';
 import { useAuth } from '../../contexts/AuthContext';
 import { ERP_ENTRY_PATH } from '../../constants/siteModes';
 import { SiteModeProvider } from '../../contexts/SiteModeContext';
@@ -9,15 +10,6 @@ import { isDevPreviewFrame } from '../../utils/devPreviewRuntime';
 import Login from '../../components/auth/Login';
 import AppIntroScreen from '../../components/common/AppIntroScreen';
 import './PublicCompanySite.css';
-
-const pages = [
-    ['/', '회사소개'],
-    ['/company/greeting', '대표 인사말'],
-    ['/company/history', '연혁·공사실적'],
-    ['/company/philosophy', '경영철학'],
-    ['/company/tech-vision', '기술 비전'],
-    ['/company/directions', '오시는 길'],
-];
 
 // This shell deliberately has no ERP menu subscription, employee directory or notification provider.
 export default function PublicCompanySite() {
@@ -86,14 +78,11 @@ export default function PublicCompanySite() {
                             aria-label={open ? '사이트 메뉴 닫기' : '사이트 메뉴 열기'} aria-controls="cy-public-menu"
                             onClick={() => setOpen(value => !value)}>{open ? <X /> : <Menu />}</button>
                         <nav id="cy-public-menu" aria-label="청연이엔지 사이트" data-open={open} onClick={() => setOpen(false)}>
-                            {pages.map(([path, label]) => (
+                            {publicCompanyPages.map(({ path, label }) => (
                                 <NavLink key={path} to={path} end state={path === '/' ? { viewCompany: true } : undefined}>
                                     {label}
                                 </NavLink>
                             ))}
-                            <Link to="/cheongyeon/organization">
-                                조직도{!currentUser && <><LockKeyhole size={14} /><span className="sr-only">로그인 필요</span></>}
-                            </Link>
                         </nav>
                         <Link className="cy-public-login" to={entry}>
                             <LogIn size={17} />{currentUser ? 'ERP 접속' : 'ERP 로그인'}

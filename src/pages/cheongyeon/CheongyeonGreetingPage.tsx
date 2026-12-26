@@ -1,9 +1,10 @@
 import React from 'react';
-import { ArrowDown, ArrowUp, ArrowUpRight, Plus } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpRight, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { useReducedMotion } from 'framer-motion';
 import { useSiteMode } from '../../contexts/SiteModeContext';
 import portrait from '../../assets/ceo_portrait.png';
 import { historyProjects, photoPath } from './historyProjectData';
+import { usePhotoSwipe } from './usePhotoSwipe';
 import './CheongyeonGreetingPage.css';
 
 const career = [
@@ -26,6 +27,8 @@ export default function CheongyeonGreetingPage() {
     const root = React.useRef<HTMLDivElement>(null);
     const [active, setActive] = React.useState(0);
     const site = historyProjects.find(item => item.id === principles[active].siteId)!;
+    const move = (step: number) => setActive(current => (current + step + principles.length) % principles.length);
+    const swipe = usePhotoSwipe<HTMLElement>(move);
 
     React.useEffect(() => {
         if (reduced || typeof IntersectionObserver === 'undefined') return;
@@ -51,9 +54,18 @@ export default function CheongyeonGreetingPage() {
         <div className="cy-ceo" ref={root} data-dark={isDarkMode}>
             <div className="cy-ceo-content">
                 <header className="cy-ceo-hero" tabIndex={-1} id="ceo-top">
+                    <svg className="cy-ceo-lines" viewBox="0 0 600 500" preserveAspectRatio="none" aria-hidden="true">
+                        <path pathLength="1" d="M0 146 188 55 450 174V500 M188 55V500 M320 500V215L490 136 600 188 M490 136V500" />
+                        <path pathLength="1" d="M0 214 188 123 450 242 M0 282 188 191 450 310 M0 350 188 259 450 378 M0 418 188 327 450 446" />
+                        <path pathLength="1" d="M320 500 490 414 600 466 M320 432 490 346 600 398 M320 364 490 278 600 330 M320 296 490 210 600 262" />
+                    </svg>
                     <div className="cy-ceo-copy">
                         <h1>대표이사 인사말</h1>
-                        <p>신뢰는 <br /><em>투명한 운영</em>에서<br /> 시작됩니다.</p>
+                        <p>
+                            <span><span>신뢰는 </span></span>
+                            <span><span><em>투명한 운영</em>에서 </span></span>
+                            <span><span>시작됩니다.</span></span>
+                        </p>
                         <div>주식회사 청연이엔지 대표이사 <strong>이재욱</strong></div>
                     </div>
                     <img src={portrait} alt="주식회사 청연이엔지 이재욱 대표이사" />
@@ -102,9 +114,26 @@ export default function CheongyeonGreetingPage() {
                             </div>
                         ))}
                     </div>
-                    <figure data-reveal>
+                    <figure data-reveal {...swipe} onKeyDown={event => {
+                        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                        event.preventDefault();
+                        move(event.key === 'ArrowLeft' ? -1 : 1);
+                    }}>
                         <img key={site.id} src={photoPath(site.photos[0])} alt="" loading="lazy" />
-                        <figcaption>공사실적 · {site.name}</figcaption>
+                        <div className="cy-ceo-controls">
+                            <button type="button" aria-label="이전 경영철학" onClick={() => move(-1)}><ChevronLeft size={19} /></button>
+                            <span aria-hidden>0{active + 1} / 0{principles.length}</span>
+                            <button type="button" aria-label="다음 경영철학" onClick={() => move(1)}><ChevronRight size={19} /></button>
+                        </div>
+                        <figcaption aria-live="polite" aria-atomic="true">
+                            <div key={site.id}>
+                                <strong>{principles[active].title}</strong>
+                                <span>공사실적 · {site.name}</span>
+                            </div>
+                            <div className="cy-ceo-steps" aria-hidden="true">
+                                {principles.map((item, i) => <i key={item.title} data-current={i === active} />)}
+                            </div>
+                        </figcaption>
                     </figure>
                 </section>
                 <button type="button" className="cy-ceo-top" onClick={() => jump('ceo-top')}>맨 위로 <ArrowUp size={17} /></button>
