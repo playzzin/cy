@@ -151,7 +151,7 @@ export default function TeamOrbit({ company, teams, focusedId, onFocus, onOpen, 
                                     <b>{labelIndex(index)}</b>
                                 </div>
                                 <div className="orbit-title">
-                                    <span className="orbit-emblem" aria-hidden="true">{Array.from(team.name)[0]}</span>
+                                    <span className="orbit-emblem" aria-hidden="true">{team.name.replace(/팀$/, '')}</span>
                                     <div><strong>{team.name}</strong><span>{team.leaderLabel}</span></div>
                                 </div>
                                 <div className="orbit-totals">
@@ -181,7 +181,7 @@ export default function TeamOrbit({ company, teams, focusedId, onFocus, onOpen, 
                             }}>
                             {center && <><FlipHorizontal2 />{back ? '앞면 보기' : '뒤집기'}</>}
                         </button>
-                        {center && <button type="button" className="orbit-open" aria-label={team.name + ' 팀 상세 보기'}
+                        {center && <button type="button" className="orbit-open" aria-label={team.name + ' 상세 보기'}
                             onClick={event => { setPaused(true); onOpen(team, event.currentTarget); }}>팀 상세 <ArrowUpRight /></button>}
                     </div>
                 </div>;

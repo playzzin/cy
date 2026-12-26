@@ -6,6 +6,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { findProjects, historyProjects, periodLabel, photoCount, photoPath, projectYears, projectsInYear } from './historyProjectData';
 import { ProjectBrowser, ProjectDetails, ProjectSpotlight, YearProjects } from './HistoryProjects';
+import HistoryProjectBook from './HistoryProjectBook';
 
 jest.mock('framer-motion', () => ({ useInView: () => true, useReducedMotion: () => false }));
 
@@ -88,21 +89,52 @@ test('지역·시공사·협력사·이전 현장명으로 찾고 자료의 미�
 });
 
 test('실적 모아보기에서 검색과 연도 선택, 결과 없음, 전체 연혁으로 복귀를 제공한다', () => {
-    const props = { onSearch: jest.fn(), onYear: jest.fn(), onOpen: jest.fn(), onToggle: jest.fn(), isBrowsing: true };
+    const props = { onSearch: jest.fn(), onYear: jest.fn(), onOpen: jest.fn(), onRead: jest.fn(), onToggle: jest.fn(), isBrowsing: true };
     const view = render(<ProjectBrowser {...props} year={null} query="" />);
     expect(screen.getAllByRole('button', { name: /공사 실적 상세 보기/ })).toHaveLength(29);
     expect(screen.queryByText(/\d+곳/)).not.toBeInTheDocument();
     view.rerender(<ProjectBrowser {...props} year={2015} query="" />);
     fireEvent.click(screen.getByRole('button', { name: `${site(1).name} 공사 실적 상세 보기` }));
     expect(props.onOpen).toHaveBeenCalledWith(site(1), [site(1), site(2)]);
+    fireEvent.click(screen.getByRole('button', { name: '책으로 보기' }));
+    expect(props.onRead).toHaveBeenCalledWith([site(1), site(2)]);
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: '서울역' } });
     expect(props.onSearch).toHaveBeenCalledWith('서울역');
     fireEvent.change(screen.getByRole('combobox'), { target: { value: '2029' } });
     expect(props.onYear).toHaveBeenCalledWith(2029);
     view.rerender(<ProjectBrowser {...props} year={2016} query="서울역" />);
     expect(screen.getByRole('status')).toHaveTextContent('조건에 맞는 현장이 없습니다');
+    expect(screen.getByRole('button', { name: '책으로 보기' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: '전체 연혁' }));
     expect(props.onToggle).toHaveBeenCalled();
+});
+
+test('책에서 키보드와 목차로 이동하며 사진을 열어도 현재 쪽을 유지한다', () => {
+    const proto = HTMLDialogElement.prototype;
+    const show = proto.showModal;
+    const close = proto.close;
+    proto.showModal = function () { this.setAttribute('open', ''); };
+    proto.close = function () { this.removeAttribute('open'); };
+    try {
+        const onClose = jest.fn();
+        const view = render(<HistoryProjectBook projects={[site(1), site(17), site(29)]} dark={false} onClose={onClose} />);
+        const book = screen.getByRole('dialog', { name: '공사실적집' });
+        expect(screen.getByRole('button', { name: '이전 페이지' })).toBeDisabled();
+        fireEvent.keyDown(book, { key: 'ArrowRight' });
+        expect(book).toHaveTextContent('월 미상');
+        fireEvent.click(screen.getByRole('button', { name: /사진 2 크게 보기/ }));
+        expect(screen.getByRole('link', { name: '원본 열기' })).toHaveAttribute('href', photoPath(site(17).photos[1]));
+        fireEvent.click(screen.getByRole('button', { name: '상세 닫기' }));
+        expect(screen.getByRole('heading', { name: site(17).name })).toBeInTheDocument();
+        fireEvent.change(screen.getByRole('combobox', { name: '공사실적 목차' }), { target: { value: '2' } });
+        expect(screen.getByRole('button', { name: '다음 페이지' })).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: '책 닫기' }));
+        expect(onClose).toHaveBeenCalledTimes(1);
+        view.unmount();
+    } finally {
+        proto.showModal = show;
+        proto.close = close;
+    }
 });
 
 test('상세에서 두 사진을 전환·확대하고 현장 항목 전체를 확인한다', () => {

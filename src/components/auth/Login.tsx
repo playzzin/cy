@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import { ERP_ENTRY_PATH } from '../../constants/siteModes';
 import { enableDevAdminSession, isDevAdminAllowed } from '../../utils/devAdminSession';
 import { getGoogleAuthErrorMessage } from '../../utils/firebaseAuthError';
 import { normalizeLoginReturnPath, readGoogleLoginRedirect } from '../../utils/googleLoginRedirect';
@@ -15,7 +16,7 @@ const Login: React.FC = () => {
     const from = locationState?.from;
     if (typeof from === 'string') return normalizeLoginReturnPath(from);
     if (from) return normalizeLoginReturnPath(`${from.pathname || '/dashboard'}${from.search || ''}${from.hash || ''}`);
-    return redirectReturnPath || '/dashboard';
+    return redirectReturnPath || ERP_ENTRY_PATH;
   }, [locationState, redirectReturnPath]);
   const { currentUser, loading: authLoading, authError, login, loginWithGoogle } = useAuth();
   const [email, setEmail] = useState('');

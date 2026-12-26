@@ -74,6 +74,13 @@
 .cy-history-browser { margin: 16px 0 0; color: var(--history-ink); }
 .cy-history-toolbar, .cy-history-year-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .cy-history-toolbar { padding: 18px 0; }
+.cy-history-title { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
+.cy-history-title button {
+    display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 13px;
+    color: var(--history-accent); background: var(--history-tint); border-radius: 10px; font-weight: 720; font-size: 14px;
+}
+.cy-history-title button:hover { box-shadow: inset 0 0 0 1px var(--history-accent); }
+.cy-history-title button:disabled { opacity: .5; cursor: default; }
 .cy-history-toolbar h2 { margin: 0; font-size: 21px; line-height: 1.25; font-weight: 800; letter-spacing: -.035em; }
 .cy-history-toolbar p { margin: 6px 0 0; color: var(--history-muted); font-size: 13px; line-height: 1.5; }
 .cy-history-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -169,7 +176,7 @@
     border: 0; border-radius: 22px; color: var(--history-ink); background: var(--history-surface); box-shadow: 0 28px 90px #050c2070;
 }
 .cy-history-dialog::backdrop { background: #040e20bc; backdrop-filter: blur(5px); }
-body:has(.cy-history-dialog[open]) { overflow: hidden; }
+body:has(.cy-history-dialog[open], .cy-book[open]) { overflow: hidden; }
 .cy-history-dialog header { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px 10px 24px; z-index: 5; position: sticky; top: 0; background: var(--history-surface); }
 .cy-history-dialog header span { display: flex; align-items: center; gap: 8px; font-weight: 750; color: var(--history-accent); }
 .cy-history-dialog header a { display: flex; align-items: center; gap: 4px; margin-left: auto; font-weight: 650; font-size: 14px; padding: 10px 12px; color: var(--history-accent); }

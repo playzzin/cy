@@ -1,7 +1,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { useInView, useReducedMotion } from 'framer-motion';
-import { ArrowDown, ArrowUpRight, ChevronLeft, ChevronRight, Images, LayoutGrid, Maximize2, Minimize2, Pause, Play, Search, X } from 'lucide-react';
+import { ArrowDown, ArrowUpRight, BookOpen, ChevronLeft, ChevronRight, Images, LayoutGrid, Maximize2, Minimize2, Pause, Play, Search, X } from 'lucide-react';
 import {
     findProjects, historyProjects, periodLabel, photoPath, projectYears, projectsInYear, type HistoryProject,
 } from './historyProjectData';
@@ -9,7 +9,7 @@ import './HistoryProjects.css';
 
 type OpenProject = { onOpen: (project: HistoryProject, group?: HistoryProject[]) => void };
 
-function usePhotoSwipe<T extends HTMLElement>(move: (step: number) => void) {
+export function usePhotoSwipe<T extends HTMLElement>(move: (step: number) => void) {
     const ref = React.useRef<T>(null);
     const startTouch = React.useRef<React.Touch | null>(null);
     React.useEffect(() => {
@@ -167,15 +167,21 @@ interface BrowserProps extends OpenProject {
     onYear: (year: number | null) => void;
     onSearch: (query: string) => void;
     onToggle: () => void;
+    onRead: (projects: HistoryProject[]) => void;
 }
 
-export function ProjectBrowser({ year, query, isBrowsing, onYear, onSearch, onToggle, onOpen }: BrowserProps) {
-    const matches = isBrowsing ? findProjects(year, query) : [];
+export function ProjectBrowser({ year, query, isBrowsing, onYear, onSearch, onToggle, onOpen, onRead }: BrowserProps) {
+    const matches = isBrowsing ? findProjects(year, query) : historyProjects;
     return (
         <section className="cy-history-browser" aria-label="공사 실적 찾기">
             <div className="cy-history-toolbar">
                 <div>
-                    <h2>{isBrowsing ? `${year ? year + '년' : '전체'} 공사실적` : '연도별 기록'}</h2>
+                    <div className="cy-history-title">
+                        <h2>{isBrowsing ? `${year ? year + '년' : '전체'} 공사실적` : '연도별 기록'}</h2>
+                        <button type="button" onClick={() => onRead(matches)} disabled={!matches.length} aria-haspopup="dialog">
+                            <BookOpen size={17} /> 책으로 보기
+                        </button>
+                    </div>
                     <p>{isBrowsing ? '선택한 연도에 걸친 공사와 예정 기간을 포함합니다.' : '착공 연도순으로 정리했습니다. 사진을 눌러 현장 정보를 확인하세요.'}</p>
                 </div>
                 <div className="cy-history-controls">
@@ -210,13 +216,35 @@ export function ProjectBrowser({ year, query, isBrowsing, onYear, onSearch, onTo
 interface ProjectDetailsProps {
     project: HistoryProject;
     group?: HistoryProject[];
+    initialPhoto?: number;
     dark: boolean;
     onClose: () => void;
 }
 
-export function ProjectDetails({ project: initial, group = historyProjects, dark, onClose }: ProjectDetailsProps) {
+export function useHistoryDialog() {
     const dialog = React.useRef<HTMLDialogElement>(null);
-    const [photo, setPhoto] = React.useState(0);
+    React.useEffect(() => {
+        const element = dialog.current!;
+        const previous = document.activeElement;
+        element.showModal();
+        return () => {
+            element.close();
+            if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+        };
+    }, []);
+    return dialog;
+}
+
+export function projectFacts(project: HistoryProject) {
+    return [
+        ['공사기간', project.period.replace('00월', '(월 미상)')], ['위치', project.location],
+        ['시공사', project.contractor], ['협력사', project.partner], ['단지규모', project.scale],
+    ];
+}
+
+export function ProjectDetails({ project: initial, group = historyProjects, initialPhoto = 0, dark, onClose }: ProjectDetailsProps) {
+    const dialog = useHistoryDialog();
+    const [photo, setPhoto] = React.useState(initialPhoto);
     const [expanded, setExpanded] = React.useState(false);
     const [project, setProject] = React.useState(initial);
     const changeProject = (step: number) => {
@@ -227,21 +255,7 @@ export function ProjectDetails({ project: initial, group = historyProjects, dark
     const photoUrl = photoPath(project.photos[photo]);
     const changePhoto = (step: number) => setPhoto(current => (current + project.photos.length + step) % project.photos.length);
     const swipe = usePhotoSwipe<HTMLDivElement>(changePhoto);
-    const period = project.period.replace('00월', '(월 미상)');
-    const fields = [
-        ['공사기간', period], ['위치', project.location], ['시공사', project.contractor],
-        ['협력사', project.partner], ['단지규모', project.scale],
-    ];
-
-    React.useEffect(() => {
-        const element = dialog.current!;
-        const previous = document.activeElement;
-        element.showModal();
-        return () => {
-            element.close();
-            if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
-        };
-    }, []);
+    const fields = projectFacts(project);
 
     return createPortal(
         <dialog ref={dialog} className={`cy-history-dialog${expanded ? ' is-expanded' : ''}`} data-dark={dark}

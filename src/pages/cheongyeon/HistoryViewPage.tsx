@@ -18,6 +18,7 @@ import {
 import { useSiteMode } from '../../contexts/SiteModeContext';
 import { historyProjects, type HistoryProject } from './historyProjectData';
 import { ProjectBrowser, ProjectDetails, ProjectSpotlight, YearProjects } from './HistoryProjects';
+import HistoryProjectBook from './HistoryProjectBook';
 
 type HistoryItem = {
     year: number;
@@ -218,6 +219,7 @@ const CheongyeonHistoryPage: React.FC = () => {
     const [year, setYear] = React.useState<number | null>(null);
     const [query, setQuery] = React.useState('');
     const [gallery, setGallery] = React.useState(false);
+    const [book, setBook] = React.useState<HistoryProject[] | null>(null);
     const browsing = gallery || year !== null || Boolean(query.trim());
     const openProject = (project: HistoryProject, group?: HistoryProject[]) => setSelected({ project, group });
 
@@ -234,14 +236,15 @@ const CheongyeonHistoryPage: React.FC = () => {
         <MotionConfig reducedMotion="user">
             <div data-dark={isDarkMode} className="cy-history">
                 <div className="cy-history-inner">
-                    <ProjectSpotlight onOpen={openProject} onExplore={() => browse(null, false)} paused={Boolean(selected)} />
+                    <ProjectSpotlight onOpen={openProject} onExplore={() => browse(null, false)} paused={Boolean(selected || book)} />
                     <div ref={browserRef} className="cy-history-browse" tabIndex={-1}>
                         <ProjectBrowser year={year} query={query} isBrowsing={browsing} onYear={setYear}
-                            onSearch={setQuery} onToggle={() => browse(null, !browsing)} onOpen={openProject} />
+                            onSearch={setQuery} onToggle={() => browse(null, !browsing)} onOpen={openProject} onRead={setBook} />
                     </div>
                     {!browsing && <HistoryTimeline onOpen={openProject} onYear={value => browse(value, true)} />}
                 </div>
                 {selected && <ProjectDetails {...selected} dark={isDarkMode} onClose={() => setSelected(null)} />}
+                {book && <HistoryProjectBook projects={book} dark={isDarkMode} onClose={() => setBook(null)} />}
             </div>
         </MotionConfig>
     );

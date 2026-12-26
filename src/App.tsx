@@ -9,6 +9,7 @@ import Login from './components/auth/Login';
 import AppIntroScreen from './components/common/AppIntroScreen';
 import AnalyticsRouteTracker from './components/analytics/AnalyticsRouteTracker';
 import RouteDocumentTitle from './components/common/RouteDocumentTitle';
+import PublicCompanySite from './pages/cheongyeon/PublicCompanySite';
 import { INVESTMENT_PATH } from './constants/siteModes';
 import DevPreviewFrameBridge from './components/developer/DevPreviewFrameBridge';
 import { isDevPreviewFrame } from './utils/devPreviewRuntime';
@@ -287,7 +288,14 @@ const App: React.FC = () => {
         <React.Suspense fallback={<AppIntroScreen />}>
           <Routes>
           {/* Public Routes */}
-          <Route path="/" element={<Login />} />
+          <Route element={<PublicCompanySite />}>
+            <Route path="/" element={<CheongyeonHome publicView />} />
+            <Route path="/company/greeting" element={<CheongyeonGreetingPage />} />
+            <Route path="/company/history" element={<CheongyeonHistoryPage />} />
+            <Route path="/company/philosophy" element={<CheongyeonPhilosophyPage />} />
+            <Route path="/company/tech-vision" element={<CheongyeonTechVisionPage />} />
+            <Route path="/company/directions" element={<CheongyeonDirectionsPage publicView />} />
+          </Route>
           <Route path="/login" element={<Login />} />
           <Route path="/homepage/client/:requestId" element={<HomepageClientProgressPage />} />
           <Route path="/company/landing" element={<CompanyLandingPage />} />

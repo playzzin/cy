@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faBuilding, faLocationDot, faTrainSubway, faCarSide, faRoute, faCopy } from '@fortawesome/free-solid-svg-icons';
 import { useSiteMode } from '../../contexts/SiteModeContext';
-import { companyService } from '../../services/companyService';
 
 const OFFICE_ADDRESS = '경기도 안산시 단원구 초지로 116, 미강프라자 306호';
 const DEST_NAME = '미강프라자 306호';
@@ -30,14 +29,17 @@ const GoogleMapEmbed: React.FC = () => (
     </div>
 );
 
-const CheongyeonDirectionsPage: React.FC = () => {
+const CheongyeonDirectionsPage: React.FC<{ publicView?: boolean }> = ({ publicView = false }) => {
     const { isDarkMode } = useSiteMode();
     const [companyPhone, setCompanyPhone] = useState('대표번호 확인중...');
 
     useEffect(() => {
+        if (publicView) return;
         let mounted = true;
         (async () => {
             try {
+                const { companyService } = await import('../../services/companyService');
+                if (!mounted) return;
                 const myCompany = await companyService.getMyCompanyInfo();
                 const phone = myCompany?.phone?.trim();
                 if (!mounted) return;
@@ -50,7 +52,7 @@ const CheongyeonDirectionsPage: React.FC = () => {
         return () => {
             mounted = false;
         };
-    }, []);
+    }, [publicView]);
 
     const openNavigation = (deepLink: string, fallbackUrl: string) => {
         const isMobile = /Android|iPhone|iPad|iPod|Windows Phone/i.test(navigator.userAgent);
@@ -272,9 +274,9 @@ const CheongyeonDirectionsPage: React.FC = () => {
                                     <p className="text-sm md:text-base text-slate-300 leading-relaxed">
                                         방문 전 지도앱에서 "경기도 안산시 단원구 초지로 116"을 검색하시면 가장 정확한 현재 교통 상황 기준 안내를 받으실 수 있습니다.
                                     </p>
-                                    <p className="text-sm md:text-base text-emerald-300 font-semibold">
+                                    {!publicView && <p className="text-sm md:text-base text-emerald-300 font-semibold">
                                         대표번호 : {companyPhone}
-                                    </p>
+                                    </p>}
                                 </div>
                                 <div className="pt-1">
                                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
@@ -377,8 +379,7 @@ const CheongyeonDirectionsPage: React.FC = () => {
                                 </div>
                                 <div className="text-sm text-slate-300 md:text-right font-semibold">
                                     ㆍ주소 : {OFFICE_ADDRESS}
-                                    <br />
-                                    ㆍ대표번호 : {companyPhone}
+                                    {!publicView && <><br />ㆍ대표번호 : {companyPhone}</>}
                                 </div>
                             </div>
                     </section>
