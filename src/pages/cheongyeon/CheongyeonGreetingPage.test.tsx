@@ -27,3 +27,14 @@ it('경영철학을 펼치면 해당 설명과 현장 사진이 함께 바뀐다
     expect(screen.getByText(/^공사실적 · /)).not.toHaveTextContent(earlier!);
     expect(screen.getByRole('button', { name: '투명한 운영' })).toHaveAttribute('aria-expanded', 'false');
 });
+
+it('경영철학 사진의 버튼과 방향키로 첫 항목과 마지막 항목을 순환한다', () => {
+    render(<CheongyeonGreetingPage />);
+    const previous = screen.getByRole('button', { name: '이전 경영철학' });
+    fireEvent.click(previous);
+    expect(screen.getByRole('button', { name: '협력사와의 상생' })).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.keyDown(previous, { key: 'ArrowRight' });
+    expect(screen.getByRole('button', { name: '투명한 운영' })).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(screen.getByRole('button', { name: '다음 경영철학' }));
+    expect(screen.getByRole('button', { name: '공기와 품질에 대한 책임' })).toHaveAttribute('aria-expanded', 'true');
+});

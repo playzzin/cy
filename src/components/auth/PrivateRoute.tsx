@@ -1,6 +1,7 @@
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import { publicCompanyPath } from '../../constants/publicCompanyPages';
 import AppIntroScreen from '../common/AppIntroScreen';
 
 interface PrivateRouteProps {
@@ -16,6 +17,12 @@ const PrivateRoute: React.FC<PrivateRouteProps> = ({ children }) => {
     }
 
     if (!currentUser) {
+        const publicPath = publicCompanyPath(location.pathname);
+        if (publicPath) {
+            const module = new URLSearchParams(location.search).get('module');
+            const search = publicPath === '/company/business' && module ? '?' + new URLSearchParams({ module }) : '';
+            return <Navigate to={publicPath + search} replace />;
+        }
         const from = `${location.pathname}${location.search}${location.hash}`;
         return <Navigate to="/login" replace state={{ from }} />;
     }
