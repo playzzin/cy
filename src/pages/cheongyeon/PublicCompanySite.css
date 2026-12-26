@@ -1,5 +1,6 @@
 .cy-public-site {
-    --header-height: 74px;
+    --cy-bar-height: 74px;
+    --header-height: calc(var(--cy-bar-height) + var(--cy-notice-height));
     min-height: 100vh;
     color: #14293d;
     background: #f5f8fa;
@@ -7,14 +8,14 @@
 }
 .cy-public-header {
     position: sticky;
-    top: 0;
+    top: var(--cy-notice-height);
     z-index: 30;
     background: #fffffffa;
     border-bottom: 1px solid #dce6ee;
 }
 .cy-public-bar {
     display: flex;
-    height: calc(var(--header-height) - 1px);
+    height: calc(var(--cy-bar-height) - 1px);
     align-items: center;
     justify-content: space-between;
     gap: 16px;
@@ -51,7 +52,7 @@
 .cy-public-header .cy-public-login:hover { background: #076f69; }
 .cy-public-toggle { display: none; }
 @media (max-width: 1060px) {
-    .cy-public-site { --header-height: 64px; }
+    .cy-public-site { --cy-bar-height: 64px; }
     .cy-public-bar { gap: 8px; padding: 0 12px 0 18px; }
     .cy-public-header .cy-public-brand { font-size: 21px; }
     .cy-public-header .cy-public-login { margin-left: auto; font-size: 14px; padding: 0 13px; }

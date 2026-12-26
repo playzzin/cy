@@ -26,10 +26,23 @@ export default function PublicCompanySite() {
     const navigate = useNavigate();
     const [returning] = useState(() => Boolean(readGoogleLoginRedirect()));
     const [open, setOpen] = useState(false);
+    const [noticeHeight, setNoticeHeight] = useState(0);
     const toggle = useRef<HTMLButtonElement>(null);
     const header = useRef<HTMLElement>(null);
     const entry = currentUser ? erpPath : '/login';
     const loginState = currentUser ? undefined : { from: erpPath };
+
+    // The development/staging notice above the router can wrap onto a second line.
+    React.useLayoutEffect(() => {
+        const notice = document.querySelector<HTMLElement>('#root > [role="note"]');
+        if (!notice) return;
+        const measure = () => setNoticeHeight(notice.offsetHeight);
+        measure();
+        if (typeof ResizeObserver === 'undefined') return;
+        const observer = new ResizeObserver(measure);
+        observer.observe(notice);
+        return () => observer.disconnect();
+    }, []);
 
     useEffect(() => {
         setOpen(false);
@@ -65,7 +78,7 @@ export default function PublicCompanySite() {
         <SiteModeProvider currentSite="test" effectiveSite="test" siteData={null} currentSiteData={null}
             currentPosition="" currentPositionData={null} positions={[]} changePosition={() => {}}
             changeSite={() => navigate(entry, { state: loginState })} isDarkMode={false} toggleDarkMode={() => {}}>
-            <div className="cy-public-site">
+            <div className="cy-public-site" style={{ '--cy-notice-height': noticeHeight + 'px' } as React.CSSProperties}>
                 <header className="cy-public-header" ref={header}>
                     <div className="cy-public-bar">
                         <Link to="/" state={{ viewCompany: true }} onClick={() => setOpen(false)}
