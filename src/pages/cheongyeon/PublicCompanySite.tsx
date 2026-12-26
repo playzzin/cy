@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { LockKeyhole, LogIn, Menu, X } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { ERP_ENTRY_PATH } from '../../constants/siteModes';
 import { SiteModeProvider } from '../../contexts/SiteModeContext';
 import { readGoogleLoginRedirect } from '../../utils/googleLoginRedirect';
 import { isDevPreviewFrame } from '../../utils/devPreviewRuntime';
@@ -9,7 +10,6 @@ import Login from '../../components/auth/Login';
 import AppIntroScreen from '../../components/common/AppIntroScreen';
 import './PublicCompanySite.css';
 
-const erpPath = '/dashboard?entry=erp';
 const pages = [
     ['/', '회사소개'],
     ['/company/greeting', '대표 인사말'],
@@ -29,8 +29,7 @@ export default function PublicCompanySite() {
     const [noticeHeight, setNoticeHeight] = useState(0);
     const toggle = useRef<HTMLButtonElement>(null);
     const header = useRef<HTMLElement>(null);
-    const entry = currentUser ? erpPath : '/login';
-    const loginState = currentUser ? undefined : { from: erpPath };
+    const entry = currentUser ? ERP_ENTRY_PATH : '/login';
 
     // The development/staging notice above the router can wrap onto a second line.
     React.useLayoutEffect(() => {
@@ -71,13 +70,13 @@ export default function PublicCompanySite() {
     if (pathname === '/') {
         if (returning || state?.from || isDevPreviewFrame) return <Login />;
         if (loading) return <AppIntroScreen message="로그인 상태를 확인하는 중" />;
-        if (currentUser && !state?.viewCompany) return <Navigate to={erpPath} replace />;
+        if (currentUser && !state?.viewCompany) return <Navigate to={ERP_ENTRY_PATH} replace />;
     }
 
     return (
         <SiteModeProvider currentSite="test" effectiveSite="test" siteData={null} currentSiteData={null}
             currentPosition="" currentPositionData={null} positions={[]} changePosition={() => {}}
-            changeSite={() => navigate(entry, { state: loginState })} isDarkMode={false} toggleDarkMode={() => {}}>
+            changeSite={() => navigate(entry)} isDarkMode={false} toggleDarkMode={() => {}}>
             <div className="cy-public-site" style={{ '--cy-notice-height': noticeHeight + 'px' } as React.CSSProperties}>
                 <header className="cy-public-header" ref={header}>
                     <div className="cy-public-bar">
@@ -96,7 +95,7 @@ export default function PublicCompanySite() {
                                 조직도{!currentUser && <><LockKeyhole size={14} /><span className="sr-only">로그인 필요</span></>}
                             </Link>
                         </nav>
-                        <Link className="cy-public-login" to={entry} state={loginState}>
+                        <Link className="cy-public-login" to={entry}>
                             <LogIn size={17} />{currentUser ? 'ERP 접속' : 'ERP 로그인'}
                         </Link>
                     </div>

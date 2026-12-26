@@ -74,6 +74,12 @@ it('공개 홈의 ERP 로그인은 업무 대시보드로 복귀하도록 요청
     expect(google).toHaveBeenCalledWith({ remember: true, returnPath: '/dashboard?entry=erp' });
 });
 
+it('주소를 직접 입력한 로그인도 직전 회사 사이트 대신 업무 대시보드로 복귀한다', () => {
+    openSite('/login');
+    fireEvent.click(screen.getByRole('button', { name: 'Google로 로그인' }));
+    expect(google).toHaveBeenCalledWith({ remember: true, returnPath: '/dashboard?entry=erp' });
+});
+
 it.each(['/cheongyeon/organization', '/dashboard2', '/payroll/monthly-wage?month=12#summary'])(
     '로그인이 필요한 %s 는 인증 후 원래 경로로 돌아간다', path => {
         openSite(path);
@@ -82,9 +88,9 @@ it.each(['/cheongyeon/organization', '/dashboard2', '/payroll/monthly-wage?month
     },
 );
 
-it('로그인 상태에서 루트에 접속하면 ERP를 바로 연다', () => {
+it.each(['/', '/login'])('로그인 상태에서 %s에 접속하면 ERP를 바로 연다', path => {
     (useAuth as jest.Mock).mockReturnValue({ loading: false, currentUser: { uid: 'member' } });
-    openSite();
+    openSite(path);
     expect(screen.getByText('/dashboard?entry=erp')).toBeInTheDocument();
 });
 
