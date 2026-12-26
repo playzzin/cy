@@ -369,7 +369,7 @@ it('starts with a stationary team card when reduced motion is enabled', async ()
 it('회사별 번호가 필터와 상세에서 유지되고 원본 팀명과 연결 ID는 변경하지 않는다', async () => {
     const state = ready();
     state.data.teams.push(...Array.from({ length: 9 }, (_, i) => ({
-        id: 'extra' + i, name: '추가팀' + i, type: '시공팀', companyId: 'c1', status: 'active',
+        id: 'extra' + i, name: '추가팀' + i, type: '시공팀', companyId: 'c1', status: 'active' as const,
     })));
     mockHook.mockReturnValue(state);
     render(<CheongyeonOrgChartPage />);
