@@ -45,7 +45,7 @@ const FieldCallScene = () => <g className="cy-request-scene">
     <g className="cy-call-received"><rect x="597" y="383" width="294" height="69" rx="10" fill="#123d43" stroke="#75d8be" /><text x="614" y="409" fill="#b5f3de" fontSize="16" fontWeight="700">인력 요청 접수 완료</text><text x="614" y="432" fill="#9ac9ce" fontSize="14">공종 비계  ·  투입 내일  ·  팀 단위</text></g>
 </g>;
 
-const CANDIDATES = [{ id: 'A', trade: '골조팀', fit: '다른 공종', selected: false }, { id: 'B', trade: '비계팀', fit: '공종 · 일정 일치', selected: true }, { id: 'C', trade: '마감팀', fit: '다른 공종', selected: false }];
+const CANDIDATES = [{ id: 'A', trade: '골조', fit: '다른 공종', selected: false }, { id: 'B', trade: '비계', fit: '공종 · 일정 일치', selected: true }, { id: 'C', trade: '마감', fit: '다른 공종', selected: false }];
 const OfficeMatchingScene = () => <g className="cy-request-scene">
     <text x="49" y="35" fill="#93bad2" fontSize="12" letterSpacing="2">OFFICE MATCHING / THE RIGHT TEAM</text><text x="910" y="35" textAnchor="end" fill="#7193ad" fontSize="11">현장 요청에 맞춘 팀 매칭 예시</text>
     <rect x="49" y="67" width="348" height="406" rx="18" fill="#0a2236bc" stroke="#37677e" />
@@ -58,15 +58,15 @@ const OfficeMatchingScene = () => <g className="cy-request-scene">
     {CANDIDATES.map((team, i) => <g key={team.id} transform={`translate(552 ${72 + i * 124})`} className={`cy-match-candidate ${team.selected ? 'is-selected' : 'is-other'}`} style={{ '--candidate-order': i } as React.CSSProperties} data-match-candidate={team.id}>
         <rect className="cy-match-card" width="360" height="105" rx="14" fill="#102c41" stroke={team.selected ? '#91e5c6' : '#3c6178'} />
         <MotionSprite moduleId="manpower-supply" tile={i === 1 ? 1 : 2} x={20} y={16} width={34} height={71} />
-        <text x="76" y="37" fill="#d2e9f5" fontSize="19" fontWeight="700">{team.id}팀 · {team.trade}</text><text x="76" y="65" fill={team.selected ? '#9ee4cd' : '#789bb4'} fontSize="14">{team.fit}</text>
-        {team.selected && <g className="cy-match-confirmed"><circle cx="320" cy="51" r="20" fill="#1d4e4a" stroke="#a0edcf" /><path d="m310 51 7 7 14-15" stroke="#b7ffe0" strokeWidth="3" /><text x="76" y="88" fill="#b7ffe0" fontSize="13">B팀 매칭 확정</text></g>}
+        <text x="76" y="37" fill="#d2e9f5" fontSize="19" fontWeight="700">{i + 1}팀 · {team.trade}</text><text x="76" y="65" fill={team.selected ? '#9ee4cd' : '#789bb4'} fontSize="14">{team.fit}</text>
+        {team.selected && <g className="cy-match-confirmed"><circle cx="320" cy="51" r="20" fill="#1d4e4a" stroke="#a0edcf" /><path d="m310 51 7 7 14-15" stroke="#b7ffe0" strokeWidth="3" /><text x="76" y="88" fill="#b7ffe0" fontSize="13">2팀 매칭 확정</text></g>}
     </g>)}
     <g className="cy-match-result"><rect x="552" y="454" width="360" height="32" rx="16" fill="#123c3c" /><text x="732" y="475" textAnchor="middle" fill="#b1eed8" fontSize="14">요청 접수 → 팀 매칭 → 안전 확인 후 배치</text></g>
 </g>;
 
 export const WorkforceRequestDetails = ({ step }: { step: number }) => <div className="cy-request-summary" role="group" aria-label={step === 0 ? '현장 전화 요청 흐름' : '사무실 팀 매칭 흐름'}>
     <span>현장 요청 예시 · 비계 작업 / 내일 투입</span>
-    <p>{step === 0 ? '현장 담당자 전화 → 청연 사무실 수신 → 공종·투입일·필요 팀 접수' : '사무실 담당자 검토 → 공종·가용 일정 비교 → 비계 B팀 매칭 확정'}</p>
+    <p>{step === 0 ? '현장 담당자 전화 → 청연 사무실 수신 → 공종·투입일·필요 팀 접수' : '사무실 담당자 검토 → 공종·가용 일정 비교 → 2팀 매칭 확정'}</p>
 </div>;
 
 export default function WorkforceRequestScene({ step }: { step: number }) { return step === 0 ? <FieldCallScene /> : <OfficeMatchingScene />; }

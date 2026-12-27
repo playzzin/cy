@@ -20,19 +20,23 @@ afterEach(() => {
     jest.restoreAllMocks();
 });
 
-it('현장 앱 기록과 웹 문서를 5초씩 차례로 보여주고 처음으로 돌아온다', () => {
+it('현장 앱 기록과 웹 문서를 6초씩 차례로 보여주고 처음으로 돌아온다', () => {
     render(<CompanyOperations />);
-    for (const [title, entry, result] of [
-        ['사업계획서', '5일 × 6명', '30공수'],
-        ['거래명세서', '수직재 120개', '1,200,000원'],
-        ['급여명세서', '20공수', '3,840,000원'],
-        ['세금계산서', '자재 납품 1건', '1,320,000원'],
-        ['노임청구서', '6명 × 5일', '6,000,000원'],
+    for (const [title, entry, result, recipient, action] of [
+        ['사업계획서', '5일 × 6명', '30공수', '건설사', '착공 계획 제출'],
+        ['견적의뢰서', '수직재 120개', '30일', '임대사', '임대 견적 의뢰'],
+        ['거래명세서', '수직재 120개', '1,200,000원', '임대사', '입고 내역 회신'],
+        ['작업일보', '1팀 6명', '6공수', '건설사', '작업 실적 보고'],
+        ['노임청구서', '6명 × 5일', '6,000,000원', '건설사', '노무비 청구'],
+        ['세금계산서', '공사 1건', '6,600,000원', '건설사', '세금계산서 전달'],
+        ['임대료정산서', '수직재 120개', '1,320,000원', '임대사', '임대료 지급'],
+        ['급여명세서', '20공수', '3,840,000원', '근로자', '급여 지급'],
     ]) {
         expect(button(title)).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByRole('group', { name: '현장 앱 기록' })).toHaveTextContent(entry);
         expect(screen.getByRole('group', { name: '본사 웹 문서' })).toHaveTextContent(result);
-        advance(5000);
+        expect(screen.getByRole('group', { name: '서류 전달 결과' })).toHaveTextContent(recipient + action);
+        advance(6000);
     }
     expect(button('사업계획서')).toHaveAttribute('aria-pressed', 'true');
 });
@@ -53,21 +57,23 @@ it('일시정지, 화면 밖, 탭 전환 중에는 재생 시간을 소모하지
     advance(6000);
     hidden.mockReturnValue(false);
     fireEvent(document, new Event('visibilitychange'));
-    advance(2999);
+    advance(3999);
     expect(button('사업계획서')).toHaveAttribute('aria-pressed', 'true');
     advance(1);
-    expect(button('거래명세서')).toHaveAttribute('aria-pressed', 'true');
+    expect(button('견적의뢰서')).toHaveAttribute('aria-pressed', 'true');
 });
 
 it('배차방, 3개 경로와 차량별 인원을 맞추고 도착 후 배차를 다시 시작한다', () => {
     render(<CompanyOperations />);
-    const map = screen.getByRole('img', { name: /배차지에서/ });
+    const map = screen.getByRole('img', { name: /협력사에 요청한 5명/ });
     const list = screen.getByRole('list', { name: '차량별 탑승 인원' });
     expect(list).toHaveTextContent(/1호차.*A 현장 · 6명.*2호차.*B 현장 · 5명.*3호차.*C 현장 · 4명/);
     expect(screen.getByText('총 15명')).toBeInTheDocument();
-    for (const [i, text] of ['필요합니다', '배정했습니다', '출발했습니다', '전원 도착'].entries()) {
+    for (const [i, text] of ['필요합니다', '지원합니다', '배정했습니다', '출발했습니다', '전원 도착'].entries()) {
         expect(map).toHaveAttribute('data-stage', String(i));
-        expect(screen.getByText(new RegExp(text))).toBeVisible();
+        expect(screen.getAllByText(new RegExp(text)).some(node => node.tagName === 'P')).toBe(true);
+        expect(screen.queryByText('출역 15명') !== null).toBe(i === 4);
+        expect(map.getAttribute('aria-label')?.includes('2명과 3명이 합류')).toBe(i === 1);
         advance(3400);
     }
     expect(map).toHaveAttribute('data-stage', '0');
@@ -77,14 +83,15 @@ it('서류를 직접 고르면 선택한 예시만 멈추고 배차는 계속 �
     render(<CompanyOperations />);
     advance(1500);
     fireEvent.click(button('급여명세서'));
-    advance(5000);
+    advance(1900);
+    advance(3400);
     expect(button('급여명세서')).toHaveAttribute('aria-pressed', 'true');
     expect(button('배차 확정')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(button('서류 자동화 재생'));
-    advance(4999);
+    advance(5999);
     expect(button('급여명세서')).toHaveAttribute('aria-pressed', 'true');
     advance(1);
-    expect(button('세금계산서')).toHaveAttribute('aria-pressed', 'true');
+    expect(button('사업계획서')).toHaveAttribute('aria-pressed', 'true');
 });
 
 it('동작 줄이기 설정에서는 시간 경과 없이 각 장면을 직접 선택할 수 있다', () => {
@@ -92,8 +99,8 @@ it('동작 줄이기 설정에서는 시간 경과 없이 각 장면을 직접 �
     render(<CompanyOperations />);
     expect(screen.queryByRole('button', { name: /일시정지|재생/ })).toBeNull();
     fireEvent.click(button('노임청구서'));
-    fireEvent.click(button('도착 확인'));
+    fireEvent.click(button('출역 확인'));
     advance(8700);
-    expect(screen.getByText('6,000,000원')).toBeInTheDocument();
-    expect(button('도착 확인')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('group', { name: '본사 웹 문서' })).toHaveTextContent('6,000,000원');
+    expect(button('출역 확인')).toHaveAttribute('aria-pressed', 'true');
 });

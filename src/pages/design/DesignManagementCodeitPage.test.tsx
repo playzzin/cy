@@ -108,8 +108,8 @@ it('현장 전화 접수 후 사무실에서 요청 조건에 맞는 팀을 매�
     expect(action('1단계 현장 전화 요청')).toHaveAttribute('aria-pressed', 'true');
     act(() => { jest.advanceTimersByTime(1); });
     expect(action('2단계 사무실 팀 매칭')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('group', { name: '사무실 팀 매칭 흐름' })).toHaveTextContent('비계 B팀 매칭 확정');
-    expect(within(screen.getByRole('img', { name: /사무실 팀 매칭 모션 그래픽/ })).getByText('B팀 매칭 확정')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '사무실 팀 매칭 흐름' })).toHaveTextContent('2팀 매칭 확정');
+    expect(within(screen.getByRole('img', { name: /사무실 팀 매칭 모션 그래픽/ })).getByText('2팀 매칭 확정')).toBeInTheDocument();
     act(() => { jest.advanceTimersByTime(WORKFORCE_ACTION_DURATION); });
     expect(action('3단계 안전 조회')).toHaveAttribute('aria-pressed', 'true');
 });
@@ -195,15 +195,15 @@ it('세 팀이 서로 다른 현장으로 배치되고 근로자 지급 대상�
     fireEvent.click(action('4단계 현장별 팀 배치'));
     const dispatch = screen.getByRole('group', { name: '팀별 현장 배치 흐름' });
     expect(within(dispatch).getAllByRole('listitem').map(item => item.textContent)).toEqual([
-        'A팀A 현장 · 골조 작업팀 단위 배치 · 출역 기록',
-        'B팀B 현장 · 비계 작업팀 단위 배치 · 출역 기록',
-        'C팀C 현장 · 마감 작업팀 단위 배치 · 출역 기록',
+        '1팀A 현장 · 골조 작업팀 단위 배치 · 출역 기록',
+        '2팀B 현장 · 비계 작업팀 단위 배치 · 출역 기록',
+        '3팀C 현장 · 마감 작업팀 단위 배치 · 출역 기록',
     ]);
     fireEvent.click(action('다음 액션'));
     const payroll = screen.getByRole('group', { name: '팀별 노무비 지급 흐름' });
     expect(within(payroll).getAllByText('근로자 노무비 지급')).toHaveLength(3);
     const scene = screen.getByRole('img', { name: /노무비 지급 모션 그래픽/ });
-    ['A', 'B', 'C'].forEach(team => expect(within(scene).getByText(`${team}팀 근로자`)).toBeInTheDocument());
+    [1, 2, 3].forEach(team => expect(within(scene).getByText(`${team}팀 근로자`)).toBeInTheDocument());
     expect(within(screen.getByRole('list', { name: '선택한 액션의 동작 순서' })).getAllByRole('listitem').map(item => item.textContent)).toEqual(['공수 확인·승인', '팀별 노무비 지급', '지급 완료']);
 });
 

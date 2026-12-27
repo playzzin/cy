@@ -18,6 +18,8 @@ import { dailyReportService, DailyReport, DailyReportWorker } from '../../servic
 import materialService from '../../services/materialService';
 import { InboundTransaction, OutboundTransaction } from '../../types/materials';
 import { currentGeneration, findSiteAerial } from './siteAerials';
+import { useOptionalSiteMode } from '../../contexts/SiteModeContext';
+import { craTeamLabels, fetchCraTeams, type TeamLabel } from '../cheongyeon/craTeamLabels';
 import SiteProjectImage from './SiteProjectImage';
 
 // ----------------------------------------------------------------------
@@ -25,6 +27,7 @@ import SiteProjectImage from './SiteProjectImage';
 // ----------------------------------------------------------------------
 
 interface SiteDetailModalProps {
+    teamLabel: TeamLabel;
     site: Site;
     onClose: () => void;
 }
@@ -34,6 +37,7 @@ interface WorkerSummary {
     name: string;
     role: string;
     teamName: string;
+    teamId?: string;
     totalManDay: number;
     lastWorkDate: string;
     companyName: string; // 소속 회사 (협력사 등)
@@ -94,7 +98,7 @@ const getPrioritySiteImageCount = (): number => {
 // Component: SiteDetailModal (Dark Theme)
 // ----------------------------------------------------------------------
 
-const SiteDetailModal: React.FC<SiteDetailModalProps> = ({ site, onClose }) => {
+const SiteDetailModal: React.FC<SiteDetailModalProps> = ({ site, onClose, teamLabel }) => {
     const [activeTab, setActiveTab] = useState<'overview' | 'materials' | 'reports' | 'workcontent'>('overview');
     const [loading, setLoading] = useState(false);
 
@@ -224,6 +228,7 @@ const SiteDetailModal: React.FC<SiteDetailModalProps> = ({ site, onClose }) => {
                             name: w.name,
                             role: w.role || '',
                             teamName: resolvedTeamName,
+                            teamId: w.workerTeamId || (w.workerTeamName ? undefined : workerMaster?.teamId || report.teamId),
                             totalManDay: manDay,
                             lastWorkDate: report.date || '',
                             companyName: resolvedCompanyName,
@@ -351,7 +356,7 @@ const SiteDetailModal: React.FC<SiteDetailModalProps> = ({ site, onClose }) => {
                                                 </span>
                                             </td>
                                             <td className="px-6 py-3.5 whitespace-nowrap">{worker.companyName}</td>
-                                            <td className="px-6 py-3.5 whitespace-nowrap text-slate-500">{worker.teamName}</td>
+                                            <td className="px-6 py-3.5 whitespace-nowrap text-slate-500">{teamLabel(worker.teamId, worker.teamName) || '-'}</td>
                                             <td className="px-6 py-3.5 whitespace-nowrap text-right text-indigo-400 font-bold">{worker.totalManDay.toFixed(1)}</td>
                                             <td className="px-6 py-3.5 whitespace-nowrap text-right text-slate-500">{worker.lastWorkDate}</td>
                                         </tr>
@@ -403,7 +408,7 @@ const SiteDetailModal: React.FC<SiteDetailModalProps> = ({ site, onClose }) => {
                                     return (
                                         <tr key={report.id || `${report.date}-${idx}`} className="hover:bg-slate-700/30 transition-colors border-b border-slate-700/50 last:border-0 align-top">
                                             <td className="px-6 py-3.5 whitespace-nowrap text-slate-300 font-medium">{report.date || '-'}</td>
-                                            <td className="px-6 py-3.5 whitespace-nowrap text-slate-400">{report.teamName || '-'}</td>
+                                            <td className="px-6 py-3.5 whitespace-nowrap text-slate-400">{teamLabel(report.teamId, report.teamName) || '-'}</td>
                                             <td className="px-6 py-3.5 text-slate-200 leading-relaxed break-keep">{content}</td>
                                         </tr>
                                     );
@@ -553,7 +558,7 @@ const SiteDetailModal: React.FC<SiteDetailModalProps> = ({ site, onClose }) => {
                                             <dt className="text-sm text-slate-500">총 출력공수</dt>
                                             <dd className="text-sm font-medium text-indigo-300">{totalOutputManDay.toFixed(1)}</dd>
                                             <dt className="text-sm text-slate-500">담당 팀</dt>
-                                            <dd className="text-sm font-medium text-slate-300">{site.responsibleTeamName || '-'}</dd>
+                                            <dd className="text-sm font-medium text-slate-300">{teamLabel(site.responsibleTeamId, site.responsibleTeamName) || '-'}</dd>
                                             <dt className="text-sm text-slate-500">시공사</dt>
                                             <dd className="text-sm font-medium text-slate-300">{getContractorDisplayName(site)}</dd>
                                             <dt className="text-sm text-slate-500">발주사</dt>
@@ -599,6 +604,17 @@ const isClosedSite = (site: Site): boolean => {
 const SiteManagementPageBase: React.FC<SiteManagementPageProps> = ({ closedOnly = false }) => {
     const [searchParams] = useSearchParams();
     const [sites, setSites] = useState<Site[]>([]);
+    const cra = useOptionalSiteMode()?.currentSite === 'test';
+    const [directory, setDirectory] = useState<Awaited<ReturnType<typeof fetchCraTeams>>>([]);
+    useEffect(() => {
+        if (!cra) return;
+        let active = true;
+        void fetchCraTeams().then(rows => { if (active) setDirectory(rows); });
+        return () => { active = false; };
+    }, [cra]);
+    const teamLabel = useMemo<TeamLabel>(() => cra
+        ? craTeamLabels(directory, sites.map(site => ({ id: site.responsibleTeamId, name: site.responsibleTeamName })))
+        : (_, name) => name || '', [cra, directory, sites]);
     const [aerialsOnly, setAerialsOnly] = useState(false);
     const [keyword, setKeyword] = useState('');
     const [loading, setLoading] = useState(true);
@@ -738,11 +754,11 @@ const SiteManagementPageBase: React.FC<SiteManagementPageProps> = ({ closedOnly 
         const query = keyword.trim().toLowerCase().replace(/\s+/g, '');
         return projects.filter(({ site, aerial }) =>
             (!aerialsOnly || aerial) && (!query || [
-                site.name, site.code, site.address, site.responsibleTeamName, site.companyName,
+                site.name, site.code, site.address, teamLabel(site.responsibleTeamId, site.responsibleTeamName), site.companyName,
                 site.constructorCompanyName, site.partnerName, aerial?.title, aerial?.address,
             ].some(value => value?.toLowerCase().replace(/\s+/g, '').includes(query)))
         );
-    }, [projects, keyword, aerialsOnly]);
+    }, [projects, keyword, aerialsOnly, teamLabel]);
 
     return (
         <div className="min-h-screen bg-slate-900 p-6 md:p-10 flex flex-col">
@@ -834,7 +850,7 @@ const SiteManagementPageBase: React.FC<SiteManagementPageProps> = ({ closedOnly 
                                         <div className="flex items-center gap-2 text-xs text-slate-400 leading-4">
                                             <div className="w-3.5 text-center text-slate-500"><FontAwesomeIcon icon={faHardHat} /></div>
                                             <span>
-                                                담당팀: {site.responsibleTeamName || '미지정'}
+                                                담당팀: {teamLabel(site.responsibleTeamId, site.responsibleTeamName) || '미지정'}
                                                 {' '}| 시공사: {getContractorDisplayName(site)}
                                             </span>
                                         </div>
@@ -863,7 +879,7 @@ const SiteManagementPageBase: React.FC<SiteManagementPageProps> = ({ closedOnly 
             {/* Modal */}
             <AnimatePresence>
                 {selectedSite && (
-                    <SiteDetailModal site={selectedSite} onClose={() => setSelectedSite(null)} />
+                    <SiteDetailModal site={selectedSite} teamLabel={teamLabel} onClose={() => setSelectedSite(null)} />
                 )}
             </AnimatePresence>
         </div>
