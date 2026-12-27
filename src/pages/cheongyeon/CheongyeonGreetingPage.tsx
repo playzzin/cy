@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { ArrowDown, ArrowUp, ArrowUpRight, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { useReducedMotion } from 'framer-motion';
 import { useSiteMode } from '../../contexts/SiteModeContext';
@@ -14,16 +15,23 @@ const career = [
     ['상생 관리', '근로 기록·정산 및 협력사 운영', '근로 기록을 정산 근거와 대조하고 협력사와 지급 기준을 공유해 임금 사고를 예방합니다.'],
 ];
 
+const vision = [
+    ['하나의 기록으로 연결하는 현장', '청연 ERP에서 팀 배치와 출역을 기록하고 공정, 계약, 급여 정산까지 연결합니다. 현장과 사무실이 같은 내역을 보며 변경 사항을 확인합니다.'],
+    ['자재 한 점까지 따라가는 이력', '현장마다 자재의 입출고와 재고를 대조합니다. QR 코드로 반입부터 회수까지 이력을 이어 자재 분실과 불필요한 재구매를 줄여 나가겠습니다.'],
+    ['현장에 맞는 협력과 견적', '공사 규모와 일정에 맞춰 협력사와 인력, 장비를 배치합니다. 실제 투입 기록을 다음 공사의 물량과 단가 산정에 반영하고 견적의 근거를 설명하겠습니다.'],
+];
+
 const principles = [
     { title: '투명한 운영', text: '현장과 사무실이 같은 작업 기록을 봅니다. 발주처와 협력사, 근로자가 공정과 정산의 근거를 확인할 수 있도록 하겠습니다.', siteId: 7 },
     { title: '공기와 품질에 대한 책임', text: '작업이 지연될 수 있는 구간을 미리 찾아 공정을 조정합니다. 약속한 기한을 지키고 마지막 마감까지 직접 확인하겠습니다.', siteId: 6 },
-    { title: '사람과 안전', text: '작업에 앞서 위험 요소를 점검합니다. 일한 날짜와 시간을 정확히 기록하고 임금이 약속대로 지급되는지 살피겠습니다.', siteId: 8 },
+    { title: '사람과 안전', text: '작업에 앞서 위험 요소를 점검하고, 근로자의 휴식과 복지를 챙깁니다. 일한 날짜와 시간을 정확히 기록하고 임금이 약속대로 지급되는지 살피겠습니다.', siteId: 8 },
     { title: '협력사와의 상생', text: '자체팀과 협력사팀이 작업 순서와 안전 기준을 함께 정합니다. 공정이 바뀌면 담당자와 작업 범위를 다시 확인하겠습니다.', siteId: 29 },
 ];
 
 export default function CheongyeonGreetingPage() {
     const { isDarkMode } = useSiteMode();
     const reduced = useReducedMotion();
+    const { hash } = useLocation();
     const root = React.useRef<HTMLDivElement>(null);
     const [active, setActive] = React.useState(0);
     const site = historyProjects.find(item => item.id === principles[active].siteId)!;
@@ -43,6 +51,16 @@ export default function CheongyeonGreetingPage() {
         root.current?.querySelectorAll('[data-reveal]').forEach(node => observer.observe(node));
         return () => observer.disconnect();
     }, [reduced]);
+
+    React.useEffect(() => {
+        if (hash !== '#ceo-values' && hash !== '#ceo-vision') return;
+        const frame = requestAnimationFrame(() => {
+            const section = root.current?.querySelector<HTMLElement>(hash);
+            section?.focus({ preventScroll: true });
+            section?.scrollIntoView?.({ block: 'start' });
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [hash]);
 
     const jump = (id: string) => {
         const section = root.current?.querySelector<HTMLElement>(`#${id}`);
@@ -73,6 +91,7 @@ export default function CheongyeonGreetingPage() {
                         <button onClick={() => jump('ceo-letter')}>인사말 <ArrowDown /></button>
                         <button onClick={() => jump('ceo-career')}>대표 이력 <ArrowDown /></button>
                         <button onClick={() => jump('ceo-values')}>경영철학 <ArrowDown /></button>
+                        <button onClick={() => jump('ceo-vision')}>기술비전 <ArrowDown /></button>
                     </nav>
                 </header>
 
@@ -102,6 +121,7 @@ export default function CheongyeonGreetingPage() {
                 <section id="ceo-values" tabIndex={-1} className="cy-ceo-values" aria-labelledby="values-title">
                     <div>
                         <h2 id="values-title" data-reveal><small>03</small>경영철학</h2>
+                        <p className="cy-ceo-motto" data-reveal>신용 · 안전 · 기술</p>
                         {principles.map(({ title, text }, index) => (
                             <div className="cy-ceo-principle" key={title} data-reveal>
                                 <h3><button type="button" aria-expanded={index === active} aria-disabled={index === active}
@@ -135,6 +155,18 @@ export default function CheongyeonGreetingPage() {
                             </div>
                         </figcaption>
                     </figure>
+                </section>
+                <section id="ceo-vision" className="cy-ceo-section" tabIndex={-1} aria-labelledby="vision-title">
+                    <h2 id="vision-title" data-reveal><small>04</small>기술비전</h2>
+                    <div className="cy-ceo-vision">
+                        {vision.map(([title, description]) => (
+                            <article key={title} data-reveal>
+                                <h3>{title}</h3>
+                                <p>{description}</p>
+                            </article>
+                        ))}
+                        <Link to="/estimate/request">견적 문의하기 <ArrowUpRight size={18} /></Link>
+                    </div>
                 </section>
                 <button type="button" className="cy-ceo-top" onClick={() => jump('ceo-top')}>맨 위로 <ArrowUp size={17} /></button>
             </div>
