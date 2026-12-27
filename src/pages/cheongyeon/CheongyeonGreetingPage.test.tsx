@@ -7,17 +7,18 @@ import CheongyeonGreetingPage from './CheongyeonGreetingPage';
 jest.mock('../../contexts/SiteModeContext', () => ({ useSiteMode: () => ({ isDarkMode: false }) }));
 jest.mock('framer-motion', () => ({ useReducedMotion: () => true }));
 
-it('대표 사진과 인사말, 실제 이력과 경영철학을 탭 없이 한 화면에 제공한다', () => {
+it('대표 소개는 인사말·경영철학·기술비전만 차례로 보여주고 이력과 견적 문의는 제외한다', () => {
     render(<MemoryRouter><CheongyeonGreetingPage /></MemoryRouter>);
     expect(screen.getByRole('img', { name: /이재욱 대표이사/ })).toBeVisible();
-    for (const name of [/인사말$/, /대표 이력$/, /경영철학$/, /기술비전$/]) {
+    for (const name of [/01\s*인사말$/, /02\s*경영철학$/, /03\s*기술비전$/]) {
         expect(screen.getByRole('region', { name })).toBeVisible();
     }
     expect(screen.getByText(/청연 ERP에서/)).toBeVisible();
-    expect(screen.getByRole('link', { name: '견적 문의하기' })).toHaveAttribute('href', '/estimate/request');
+    expect(screen.queryByRole('link', { name: /견적 문의/ })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^(인사말|경영철학|기술비전)$/ })).toHaveLength(3);
     expect(screen.queryByRole('tab')).toBeNull();
-    expect(document.body).not.toHaveTextContent(/대표브랜드|대표이력서|대표소개서/);
-    expect(screen.getByText('근로 기록·정산 및 협력사 운영')).toBeVisible();
+    expect(document.body).not.toHaveTextContent(/대표브랜드|대표\s*이력|대표소개서|견적\s*문의/);
+    expect(screen.queryByText('근로 기록·정산 및 협력사 운영')).toBeNull();
 });
 
 it('경영철학을 펼치면 해당 설명과 현장 사진이 함께 바뀐다', () => {

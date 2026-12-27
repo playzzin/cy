@@ -1,5 +1,5 @@
 import React from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { ArrowDown, ArrowUp, ArrowUpRight, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { useReducedMotion } from 'framer-motion';
 import { useSiteMode } from '../../contexts/SiteModeContext';
@@ -7,13 +7,6 @@ import portrait from '../../assets/ceo_portrait.png';
 import { historyProjects, photoPath } from './historyProjectData';
 import { usePhotoSwipe } from './usePhotoSwipe';
 import './CheongyeonGreetingPage.css';
-
-const career = [
-    ['현재', '주식회사 청연이엔지 대표이사', '경영 전략을 수립하고 현장 운영과 안전관리, 협력사와의 업무를 총괄합니다.'],
-    ['운영 총괄', '전사 사무관리 체계 구축·운영', '계약부터 공정, 인력 배치, 출역, 정산까지 사무실과 현장의 기록을 연결합니다.'],
-    ['현장 관리', '실시간 현장관리 및 책임 시공', '작업 진척도와 안전 정보를 확인하며 시공 품질과 공사 기한, 마감 상태를 관리합니다.'],
-    ['상생 관리', '근로 기록·정산 및 협력사 운영', '근로 기록을 정산 근거와 대조하고 협력사와 지급 기준을 공유해 임금 사고를 예방합니다.'],
-];
 
 const vision = [
     ['하나의 기록으로 연결하는 현장', '청연 ERP에서 팀 배치와 출역을 기록하고 공정, 계약, 급여 정산까지 연결합니다. 현장과 사무실이 같은 내역을 보며 변경 사항을 확인합니다.'],
@@ -89,7 +82,6 @@ export default function CheongyeonGreetingPage() {
                     <img src={portrait} alt="주식회사 청연이엔지 이재욱 대표이사" />
                     <nav aria-label="대표 소개 바로가기">
                         <button onClick={() => jump('ceo-letter')}>인사말 <ArrowDown /></button>
-                        <button onClick={() => jump('ceo-career')}>대표 이력 <ArrowDown /></button>
                         <button onClick={() => jump('ceo-values')}>경영철학 <ArrowDown /></button>
                         <button onClick={() => jump('ceo-vision')}>기술비전 <ArrowDown /></button>
                     </nav>
@@ -106,21 +98,9 @@ export default function CheongyeonGreetingPage() {
                     </div>
                 </section>
 
-                <section id="ceo-career" tabIndex={-1} className="cy-ceo-section" aria-labelledby="career-title">
-                    <h2 id="career-title" data-reveal><small>02</small>대표 이력</h2>
-                    <ol className="cy-ceo-career">
-                        {career.map(([label, title, description]) => (
-                            <li key={label} data-reveal>
-                                <span>{label}</span>
-                                <div><h3>{title}</h3><p>{description}</p></div>
-                            </li>
-                        ))}
-                    </ol>
-                </section>
-
                 <section id="ceo-values" tabIndex={-1} className="cy-ceo-values" aria-labelledby="values-title">
                     <div>
-                        <h2 id="values-title" data-reveal><small>03</small>경영철학</h2>
+                        <h2 id="values-title" data-reveal><small>02</small>경영철학</h2>
                         <p className="cy-ceo-motto" data-reveal>신용 · 안전 · 기술</p>
                         {principles.map(({ title, text }, index) => (
                             <div className="cy-ceo-principle" key={title} data-reveal>
@@ -157,7 +137,7 @@ export default function CheongyeonGreetingPage() {
                     </figure>
                 </section>
                 <section id="ceo-vision" className="cy-ceo-section" tabIndex={-1} aria-labelledby="vision-title">
-                    <h2 id="vision-title" data-reveal><small>04</small>기술비전</h2>
+                    <h2 id="vision-title" data-reveal><small>03</small>기술비전</h2>
                     <div className="cy-ceo-vision">
                         {vision.map(([title, description]) => (
                             <article key={title} data-reveal>
@@ -165,7 +145,6 @@ export default function CheongyeonGreetingPage() {
                                 <p>{description}</p>
                             </article>
                         ))}
-                        <Link to="/estimate/request">견적 문의하기 <ArrowUpRight size={18} /></Link>
                     </div>
                 </section>
                 <button type="button" className="cy-ceo-top" onClick={() => jump('ceo-top')}>맨 위로 <ArrowUp size={17} /></button>

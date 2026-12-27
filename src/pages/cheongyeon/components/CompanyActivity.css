@@ -27,6 +27,14 @@
 .cy-live-stats > div + div { border-left: 1px solid #dee6f0; }
 .cy-live-stats dt { color: #466079; font-weight: 650; font-size: 16px; }
 .cy-live-stats dd, .cy-live-year strong, .cy-day-value b { display: block; font-size: clamp(30px,4cqw,48px); font-weight: 850; letter-spacing: -.045em; line-height: 1.35; }
+.cy-live-number { display: inline-block; position: relative; white-space: nowrap; }
+.cy-live-number [data-count] { position: absolute; inset: 0 auto auto 0; }
+.cy-live-number [data-count]::before { content: attr(data-count); }
+.cy-live-number [data-count] + span { opacity: 0; }
+.cy-stat-trend { width: 100%; height: 21px; margin-top: 11px; display: block; fill: #adc8ee; }
+.cy-stat-trend [data-last=true] { fill: #1e68c7; }
+.cy-live-stats div:nth-child(even) .cy-stat-trend { fill: #a1ded7; }
+.cy-live-stats div:nth-child(even) [data-last=true] { fill: #0e867c; }
 .cy-live small { font-size: 15px; font-weight: 650; margin-left: 5px; letter-spacing: -.025em; }
 .cy-period-head { margin: 34px 0 16px; font-weight: 700; font-size: 16px; }
 .cy-period-keys, .cy-metric-keys { display: flex; padding: 4px; border-radius: 12px; gap: 2px; background: #e3eaf4; }
@@ -34,23 +42,36 @@
 .cy-period-keys button[aria-pressed=true] { background: white; color: #134d9e; box-shadow: 0 2px 5px #10203014; }
 .cy-live-charts { display: grid; grid-template-columns: minmax(0,1.93fr) minmax(0,1fr); gap: 18px; }
 .cy-live-ring, .cy-live-year, .cy-live-series { padding: clamp(20px,3cqw,35px); }
-.cy-live-series { color: #fff; background: linear-gradient(134deg,#173b5d,#0d2037); }
-.cy-metric-keys { background: #071f37; color: #c4dbed; }
-.cy-metric-keys button[aria-pressed=true] { background: #73ebd7; color: #102c41; }
-.cy-day-value { display: flex; align-items: baseline; gap: 14px; color: #c4d6ed; font-size: 14px; margin: 20px 0; min-height: 48px; }
+.cy-live-series { color: #fff; background: radial-gradient(ellipse at 90% 5%, #204666, transparent 65%), linear-gradient(135deg,#163755,#0b1f36); }
+.cy-live-subhead { min-height: 44px; gap: 6px; }
+.cy-live .cy-chart-control {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    min-height: 44px; font-size: 13px; font-weight: 700; white-space: nowrap; color: #1f579e;
+}
+.cy-live-series .cy-chart-control { color: #d5edff; }
+.cy-chart-control > span { display: grid; place-items: center; position: relative; width: 28px; height: 28px; }
+.cy-chart-control svg:first-child { width: 100%; height: 100%; position: absolute; inset: 0; fill: none; stroke: currentColor; stroke-width: 2px; transform: rotate(-90deg); }
+.cy-chart-control svg:last-child { fill: currentColor; }
+.cy-tour-clock { stroke-dasharray: 1; stroke-linecap: round; }
+.cy-live-series .cy-tour-clock { stroke: var(--series); }
+.cy-metric-keys { background: #071f37; color: #c4dbed; width: 100%; margin-top: 9px; }
+.cy-live .cy-metric-keys button { flex: 1; min-height: 42px; white-space: nowrap; padding-inline: 4px; }
+.cy-metric-keys button[aria-pressed=true] { background: var(--series); color: #102c41; }
+.cy-day-value { display: flex; align-items: baseline; gap: 14px; color: #c4d6ed; font-size: 14px; margin: 14px 0 18px; min-height: 48px; }
 .cy-day-value b { color: #fff; font-size: 34px; }
 .cy-live .cy-chart-empty { display: grid; place-items: center; height: 270px; font-size: 16px; }
 .cy-plot { position: relative; height: 178px; margin: 12px 8px 14px 41px; }
+.cy-series-data { position: absolute; inset: 0; pointer-events: none; }
 .cy-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.cy-plot input { position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: crosshair; }
+.cy-plot input { position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: crosshair; touch-action: pan-y; }
 .cy-plot-grid { position: absolute; inset-inline: 0; height: 1px; background: #abcbe326; }
 .cy-plot-grid span { font-size: 12px; position: absolute; right: calc(100% + 11px); top: -.75em; color: #bcd0e5; }
-.cy-plot-marker { position: absolute; bottom: 0; transform: translateX(-50%); background: #91fbe211; border-radius: 4px 4px 0 0; }
-.cy-plot-marker::before { content: ''; display: block; position: absolute; top: 0; left: 50%; width: 6px; height: 6px; transform: translate(-50%,-50%); border-radius: 100%; background: #7ef4de; }
-.cy-plot-marker[data-current=true]::before { box-shadow: 0 0 0 4px #4be8d448; background: white; width: 10px; height: 10px; }
-.cy-plot[data-bars=true] .cy-plot-marker { background: #61d7bf; }
+.cy-plot-marker { position: absolute; bottom: 0; transform: translateX(-50%); border-radius: 5px 5px 0 0; transform-origin: bottom; }
+.cy-plot-marker::before { content: ''; display: block; position: absolute; top: 0; left: 50%; width: 6px; height: 6px; transform: translate(-50%,-50%); border-radius: 100%; background: var(--series); }
+.cy-plot-marker[data-current=true]::before { box-shadow: 0 0 0 4px color-mix(in srgb,var(--series) 38%,transparent); background: white; width: 10px; height: 10px; }
+.cy-plot[data-bars=true] .cy-plot-marker { background: linear-gradient(to top,color-mix(in srgb,var(--series) 46%,#233f63),var(--series)); }
 .cy-plot[data-bars=true] .cy-plot-marker[data-current=true] { background: white; }
-.cy-plot[data-bars=true] svg, .cy-plot[data-bars=true] .cy-plot-marker::before { display: none; }
+.cy-plot[data-bars=true] .cy-plot-marker::before { display: none; }
 .cy-plot-cursor { position: absolute; height: 100%; border-left: 1px dashed #fff6; }
 .cy-live-dates { margin-left: 41px; display: flex; justify-content: space-between; color: #d5e3f4; font-size: 13px; }
 .cy-live-series p { margin-top: 18px; color: #c4d9ee; font-size: 13px; }
@@ -65,11 +86,13 @@
 .cy-live-year { margin: 18px 0; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.9fr); align-items: center; gap: 30px; }
 .cy-live-year strong { font-size: clamp(26px,3cqw,37px); margin: 12px 0 4px; }
 .cy-live-year p, .cy-live-note p { color: #48627d; font-size: 14px; }
-.cy-month-view > b { display: block; text-align: right; font-size: 15px; color: #154eab; }
+.cy-month-view b { font-size: 17px; color: #154eab; }
+.cy-month-view { min-width: 0; }
 .cy-months { display: flex; height: 125px; margin: 14px 0 23px; }
 .cy-months button { flex: 1; position: relative; display: flex; align-items: end; justify-content: center; border-bottom: 1px solid #cad7e6; }
 .cy-months button i { width: 57%; border-radius: 4px 4px 0 0; background: #bcd2f9; }
-.cy-months button[aria-pressed=true] i { background: #195fcb; }
+.cy-months button[aria-pressed=true] i { background: linear-gradient(#448bea,#155cc7); }
+.cy-months button[aria-pressed=true] span { color: #155cc7; font-weight: 800; }
 .cy-months button span { position: absolute; top: calc(100% + 5px); font-size: 13px; }
 .cy-months button:disabled { color: #8b99a9; cursor: default; }
 .cy-live-note { font-size: 14px; color: #364f67; }
@@ -78,9 +101,29 @@
 .cy-live-note table { width: 100%; border-collapse: collapse; margin: 10px 0; background: white; color: #123451; }
 .cy-live-note caption { padding: 12px; }
 .cy-live-note :is(th,td) { font-variant-numeric: tabular-nums; padding: 9px 2px; border-bottom: 1px solid #d9e4ef; text-align: center; }
+@keyframes cy-live-sweep { from { clip-path: inset(-10% 101% -10% -5%); } to { clip-path: inset(-10% -5%); } }
+@keyframes cy-live-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes cy-live-bars { from { transform: translateX(-50%) scaleY(0); } to { transform: translateX(-50%) scaleY(1); } }
+@keyframes cy-live-dial { from { stroke-dasharray: 0 100; } }
+@keyframes cy-tour-clock { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: no-preference) {
-    .cy-months i, .cy-plot-marker { transition: height .32s, background-color .2s; }
-    .cy-day-dial circle { transition: stroke-dasharray .5s ease; }
+    .cy-tour-clock { animation: cy-tour-clock linear both; }
+    .cy-live [data-animate=true] :is(.cy-months i,.cy-stat-trend rect) {
+        transform-origin: center bottom; transform-box: fill-box;
+        animation: cy-live-grow .68s cubic-bezier(.19,.8,.26,1) backwards;
+    }
+    .cy-live-series[data-animate=true] .cy-plot[data-bars=false] .cy-series-data {
+        animation: cy-live-sweep 1s cubic-bezier(.26,.6,.3,1) backwards;
+    }
+    .cy-live-series[data-animate=true] .cy-plot[data-bars=true] .cy-plot-marker {
+        animation: cy-live-bars .64s cubic-bezier(.2,.7,.24,1) backwards;
+    }
+    .cy-months i, .cy-plot-marker { transition: height .36s ease, background-color .28s; }
+    .cy-metric-keys button { transition: color .18s, background-color .24s; }
+    .cy-live-ring[data-animate=true] .cy-day-dial circle:last-child {
+        animation: cy-live-dial .98s cubic-bezier(.19,.8,.26,1) backwards;
+        transition: stroke-dasharray .58s ease;
+    }
 }
 @container (max-width: 860px) {
     .cy-live-charts { grid-template-columns: minmax(0,1fr); }
@@ -93,6 +136,9 @@
 }
 @container (max-width: 580px) {
     .cy-live-head { gap: 14px; }
+    .cy-stat-trend { height: 15px; margin-top: 6px; }
+    .cy-live .cy-chart-control { font-size: 12px; gap: 5px; }
+    .cy-month-view b { font-size: 15px; }
     .cy-live-state { justify-items: start; font-size: 13px; gap: 4px; }
     .cy-live-state > span { margin-left: 4px; }
     .cy-live-stats dd { font-size: clamp(22px,7.5cqw,32px); }
@@ -108,6 +154,7 @@
     .cy-day-dial { font-size: 12px; }
     .cy-day-dial strong { font-size: 22px; }
     .cy-day-dial small { font-size: 11px; margin-left: 1px; }
-    .cy-plot { margin-left: 30px; }
+    .cy-plot { margin-left: 32px; }
+    .cy-live-dates { margin-left: 32px; font-size: 12px; }
     .cy-plot-grid span, .cy-months button span { font-size: 11px; }
 }
