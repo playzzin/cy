@@ -75,6 +75,9 @@ it('로그인 전 CRA 회사소개와 약도에는 일보·회사 DB 조회와 �
     expect(Object.fromEntries(src.searchParams)).toMatchObject({
         autoplay: '1', mute: '1', playsinline: '1', loop: '1', playlist: 'itZAJ91VXLM',
     });
+    expect(screen.getByRole('group', { name: '서류 자동화' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '인력 배치' })).toBeInTheDocument();
+    expect(screen.queryByText(/상용 운영 패키지|현장 운영 현황/)).toBeNull();
     expect(video).toHaveClass('opacity-0');
     fireEvent.load(video);
     expect(video).toHaveClass('opacity-100');
