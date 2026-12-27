@@ -148,7 +148,10 @@ export default function CompanyActivity({ feed }: { feed: ReturnType<typeof useC
     return <section className="cy-live" aria-labelledby="cy-live-title" id="company-activity">
         <div className="cy-ops-inner">
             <div className="cy-live-head">
-                <div><p>청연이엔지 · 출역일보 기준</p><h2 id="cy-live-title">현장 운영 현황</h2></div>
+                <div>
+                    <p>청연이엔지 · {feed.showPublicSource ? '운영 사이트 공개 집계' : '출역일보 기준'}</p>
+                    <h2 id="cy-live-title">현장 운영 현황</h2>
+                </div>
                 <div className="cy-live-state">
                     <span role="status" data-live={!!live}>{status}</span>
                     {report && <time dateTime={new Date(report.updatedAt).toISOString()}>{timeLabel(report.updatedAt)} 갱신 · 한국 시간</time>}

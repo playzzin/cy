@@ -1,11 +1,15 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { initializeApp } from 'firebase/app';
+import { doc, getFirestore, onSnapshot } from 'firebase/firestore';
 import { koreaToday, periodDays, readReport, useCompanyActivity } from '../companyActivity';
 import CompanyActivity from './CompanyActivity';
 
-jest.mock('firebase/firestore', () => ({ doc: jest.fn(() => 'company_activity_public/summary'), onSnapshot: jest.fn() }));
+let mockStaging = false;
+jest.mock('../../../config/deploymentEnvironment', () => ({ get isStaging() { return mockStaging; } }));
+jest.mock('firebase/app', () => ({ initializeApp: jest.fn() }));
+jest.mock('firebase/firestore', () => ({ doc: jest.fn(), getFirestore: jest.fn(), onSnapshot: jest.fn() }));
 jest.mock('../../../config/firebase', () => ({ db: {} }));
 
 const row = { date: '2026-01-01', workers: 33, sites: 6, teams: 4, reports: 7, manDays: 33.5 };
@@ -13,7 +17,7 @@ const now = Date.parse('2026-01-02T00:30:00Z');
 const data = { version: 1, through: '2026-01-02', updatedAt: { toMillis: () => now },
     days: [{ ...row, date: '2025-12-31' }, row] };
 const report = readReport(data)!;
-const feed = { today: data.through, state: 'current' as const, report, retry: jest.fn() };
+const feed = { today: data.through, state: 'current' as const, report, retry: jest.fn(), showPublicSource: false };
 
 it('한국 날짜로 구분하고 잘못된 집계를 차단하며 원본 정보가 화면에 남지 않는다', () => {
     expect(koreaToday(Date.parse('2025-12-31T15:00:00Z'))).toBe('2026-01-01');
@@ -53,6 +57,7 @@ it('단일 집계 문서만 구독하고 캐시, 새 데이터, 실패, 재연�
     expect(screen.queryByRole('slider')).toBeNull();
     await waitFor(() => expect(onSnapshot).toHaveBeenCalledTimes(1));
     expect(doc).toHaveBeenCalledWith({}, 'company_activity_public', 'summary');
+    expect(initializeApp).not.toHaveBeenCalled();
     const [, , update, fail] = (onSnapshot as jest.Mock).mock.calls[0];
     act(() => update({ data: () => data, metadata: { fromCache: true } }));
     expect(screen.getByRole('status')).toHaveTextContent('연결 대기');
@@ -66,6 +71,58 @@ it('단일 집계 문서만 구독하고 캐시, 새 데이터, 실패, 재연�
     await waitFor(() => expect(onSnapshot).toHaveBeenCalledTimes(2));
     unmount();
     expect(unsubscribe).toHaveBeenCalledTimes(2);
+});
+
+describe('검증 서버의 공개 통계', () => {
+    const previous = process.env.REACT_APP_USE_EMULATORS;
+
+    beforeEach(() => {
+        mockStaging = true;
+        process.env.REACT_APP_USE_EMULATORS = 'false';
+        jest.clearAllMocks();
+    });
+    afterEach(() => {
+        mockStaging = false;
+        if (previous === undefined) delete process.env.REACT_APP_USE_EMULATORS;
+        else process.env.REACT_APP_USE_EMULATORS = previous;
+    });
+
+    it('별도 앱으로 공식 사이트의 집계 한 건만 구독하고 변경과 해제를 반영한다', async () => {
+        const app = { name: 'cy-public-company-activity' };
+        const store = { app };
+        const summary = { path: 'company_activity_public/summary' };
+        const unsubscribe = jest.fn();
+        (initializeApp as jest.Mock).mockReturnValue(app);
+        (getFirestore as jest.Mock).mockReturnValue(store);
+        (doc as jest.Mock).mockReturnValue(summary);
+        (onSnapshot as jest.Mock).mockReturnValue(unsubscribe);
+        const { unmount } = render(<Connected />);
+        await waitFor(() => expect(onSnapshot).toHaveBeenCalledTimes(1));
+        expect(initializeApp).toHaveBeenCalledWith({ projectId: 'cyee-9c1e4' }, app.name);
+        expect(getFirestore).toHaveBeenCalledWith(app);
+        expect(doc).toHaveBeenCalledTimes(1);
+        expect(doc).toHaveBeenCalledWith(store, 'company_activity_public', 'summary');
+        const [ref, options, update] = (onSnapshot as jest.Mock).mock.calls[0];
+        expect(ref).toBe(summary);
+        expect(options).toEqual({ includeMetadataChanges: true });
+        expect(screen.getByText(/운영 사이트 공개 집계/)).toBeVisible();
+        act(() => update({ data: () => data, metadata: {} }));
+        expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '2026.01.01 33명');
+        act(() => update({ data: () => ({ ...data, days: [{ ...row, workers: 34 }] }), metadata: {} }));
+        expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '2026.01.01 34명');
+        unmount();
+        expect(unsubscribe).toHaveBeenCalledTimes(1);
+    });
+
+    it('에뮬레이터에서는 운영 서버에 연결하지 않는다', async () => {
+        process.env.REACT_APP_USE_EMULATORS = 'true';
+        render(<Connected />);
+        await waitFor(() => expect(onSnapshot).toHaveBeenCalledTimes(1));
+        expect(initializeApp).not.toHaveBeenCalled();
+        expect(getFirestore).not.toHaveBeenCalled();
+        expect(doc).toHaveBeenCalledWith({}, 'company_activity_public', 'summary');
+        expect(screen.queryByText(/운영 사이트 공개 집계/)).toBeNull();
+    });
 });
 
 it('빈 집계에 숫자를 생성하지 않는다', () => {

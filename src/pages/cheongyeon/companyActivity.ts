@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isStaging } from '../../config/deploymentEnvironment';
 
 export type ActivityDay = {
     date: string; workers: number; teams: number; sites: number; reports: number; manDays: number;
@@ -37,7 +38,23 @@ export function periodDays(report: ActivityReport, count: number) {
     });
 }
 
+async function activitySubscription(useOfficialSummary: boolean) {
+    const [{ doc, getFirestore, onSnapshot }, { db }] = await Promise.all([
+        import('firebase/firestore'), import('../../config/firebase'),
+    ]);
+    // Keep the default app, its auth and all ERP operations on the configured project.
+    // The separate reader has no auth, app ID or API key. Only expose this public document.
+    let source = db;
+    if (useOfficialSummary) {
+        const { initializeApp } = await import('firebase/app');
+        const reader = initializeApp({ projectId: 'cyee-9c1e4' }, 'cy-public-company-activity');
+        source = getFirestore(reader);
+    }
+    return { onSnapshot, summary: doc(source, 'company_activity_public', 'summary') };
+}
+
 export function useCompanyActivity() {
+    const showPublicSource = isStaging && process.env.REACT_APP_USE_EMULATORS !== 'true';
     const [feed, setFeed] = useState<ActivityFeed>({ state: 'loading' });
     const [revision, setRevision] = useState(0);
     const [today, setToday] = useState(() => koreaToday(Date.now()));
@@ -56,9 +73,9 @@ export function useCompanyActivity() {
         window.addEventListener('online', refresh);
         window.addEventListener('offline', offline);
         // The browser subscribes to one server-owned aggregate, never attendance rows or site lists.
-        void Promise.all([import('firebase/firestore'), import('../../config/firebase')]).then(([{ doc, onSnapshot }, { db }]) => {
+        void activitySubscription(showPublicSource).then(({ onSnapshot, summary }) => {
             if (!active) return;
-            unsubscribe = onSnapshot(doc(db, 'company_activity_public', 'summary'), { includeMetadataChanges: true }, snapshot => {
+            unsubscribe = onSnapshot(summary, { includeMetadataChanges: true }, snapshot => {
                 if (!active || snapshot.metadata.hasPendingWrites) return;
                 const report = readReport(snapshot.data());
                 if (!report) {
@@ -77,10 +94,10 @@ export function useCompanyActivity() {
             window.removeEventListener('online', refresh);
             window.removeEventListener('offline', offline);
         };
-    }, [revision]);
+    }, [revision, showPublicSource]);
     const retry = () => {
         setFeed(previous => ({ ...previous, state: 'loading' }));
         setRevision(value => value + 1);
     };
-    return { ...feed, today, retry };
+    return { ...feed, today, retry, showPublicSource };
 }
