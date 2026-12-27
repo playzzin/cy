@@ -1,10 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Expand, X } from 'lucide-react';
-import type { Site } from '../../services/siteService';
-import type { SiteAerial } from './siteAerials';
+import { aerialStatus, ProjectSite, SiteAerial } from './siteAerials';
 
 type Props = {
-    site: Pick<Site, 'name' | 'address' | 'imageUrl' | 'photos'>;
+    site: ProjectSite;
     aerial?: SiteAerial;
     priority: boolean;
 };
@@ -37,11 +36,59 @@ function AerialViewer({ aerial, onClose }: { aerial: SiteAerial; onClose: () => 
                     참고 자료 보기 ↗
                 </a>
             </div>
+            {aerial.imageSources && (
+                <div className="flex flex-wrap gap-3 px-5 pb-4 text-xs">
+                    {aerial.imageSources.map((url, index) => (
+                        <a key={url} href={url} target="_blank" rel="noopener noreferrer" className="text-sky-200 underline">
+                            건물 사진 출처 {index + 1} ↗
+                        </a>
+                    ))}
+                </div>
+            )}
+            {aerial.searchSuggestions?.map((html, index) => (
+                <iframe key={index} className="w-full h-20 bg-white" title={'Google 검색 제안 ' + (index + 1)}
+                    sandbox="allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer"
+                    srcDoc={`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">${html}`} />
+            ))}
         </dialog>
     );
 }
 
-export default function SiteProjectImage({ site, aerial, priority }: Props) {
+export default function SiteProjectImage(props: Props) {
+    if (!props.aerial?.eventId || !props.site.id) return <ProjectPhoto {...props} />;
+    return <GeneratedPhoto key={props.aerial.eventId} {...props} id={props.site.id} aerial={props.aerial} />;
+}
+
+function GeneratedPhoto({ site, id, aerial, priority }: Props & { id: string; aerial: SiteAerial }) {
+    const ref = useRef<HTMLDivElement>(null);
+    const [picture, setPicture] = useState<SiteAerial>();
+    const [unavailable, setUnavailable] = useState(false);
+    useEffect(() => {
+        let active = true;
+        const fetchImage = () => {
+            import('./generatedSiteAerial').then(service => service.loadAerial(id, aerial))
+                .then(result => { if (active) setPicture(result); })
+                .catch(() => { if (active) setUnavailable(true); });
+        };
+        if (priority || !ref.current || typeof IntersectionObserver === 'undefined') {
+            fetchImage();
+            return () => { active = false; };
+        }
+        const observer = new IntersectionObserver(entries => {
+            if (!entries.some(entry => entry.isIntersecting)) return;
+            observer.disconnect();
+            fetchImage();
+        }, { rootMargin: '360px' });
+        observer.observe(ref.current);
+        return () => { active = false; observer.disconnect(); };
+    }, [id, aerial, priority]);
+    if (picture) return <ProjectPhoto site={site} aerial={picture} priority={priority} />;
+    return <div ref={ref} className="aspect-[4/3] bg-slate-900 grid place-items-center text-sm text-slate-400">
+        {unavailable ? '조감도를 불러올 수 없습니다' : '조감도 불러오는 중'}
+    </div>;
+}
+
+function ProjectPhoto({ site, aerial, priority }: Props) {
     const [failed, setFailed] = useState<string[]>([]);
     const [expanded, setExpanded] = useState(false);
     const photo = [site.imageUrl, ...(site.photos || [])]
@@ -51,7 +98,7 @@ export default function SiteProjectImage({ site, aerial, priority }: Props) {
     if (!src) {
         return (
             <div className="bg-gradient-to-r from-slate-900 to-slate-800 min-h-12 pl-3.5 flex items-center text-xs text-slate-400">
-                {site.address?.trim() ? '조감도 미등록' : '주소 미등록'}
+                {aerialStatus(site)}
             </div>
         );
     }
