@@ -1,5 +1,5 @@
 import { SiteDataType } from '../types/menu';
-import { ALLIANCE_SITE_KEY, ALLIANCE_SITE_NAME, INVESTMENT_MENU } from './siteModes';
+import { ALLIANCE_SITE_KEY, ALLIANCE_SITE_NAME, INVESTMENT_MENU, SITE_MANAGEMENT_PATH } from './siteModes';
 import {
     BUSINESS_PARTNER_POSITION_CONFIGS,
     BUSINESS_PARTNER_POSITION_SITES,
@@ -123,7 +123,7 @@ export const DEFAULT_MENU_CONFIG: SiteDataType = {
                         ]
                     },
                     "데이터 연결 점검",
-                    { text: "현장 관리", path: "/site/management" }
+                    { text: "현장 관리", path: SITE_MANAGEMENT_PATH }
                 ]
             },
             {
@@ -203,7 +203,7 @@ export const DEFAULT_MENU_CONFIG: SiteDataType = {
             { text: "디자인 관리", icon: "fa-palette" },
             { text: "회사소개", icon: "fa-building" },
             { text: "대표 인사말", icon: "fa-user-tie" },
-            { text: "프로젝트", icon: "fa-project-diagram", path: "/gallery/projects" },
+            { text: "프로젝트", icon: "fa-project-diagram", path: SITE_MANAGEMENT_PATH },
             { text: "조직도", icon: "fa-sitemap", path: "/cheongyeon/organization" }
         ]
     },

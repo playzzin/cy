@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
     faBuilding, faMapMarkerAlt, faCalendarAlt, faHardHat,
@@ -17,7 +17,8 @@ import { manpowerService } from '../../services/manpowerService';
 import { dailyReportService, DailyReport, DailyReportWorker } from '../../services/dailyReportService';
 import materialService from '../../services/materialService';
 import { InboundTransaction, OutboundTransaction } from '../../types/materials';
-import { listGalleryImages } from '../../services/geminiImageService';
+import { findSiteAerial } from './siteAerials';
+import SiteProjectImage from './SiteProjectImage';
 
 // ----------------------------------------------------------------------
 // Types & Interfaces
@@ -80,33 +81,6 @@ const getReportSiteKey = (siteId?: string | null, siteName?: string | null): str
     return '';
 };
 
-const pickFallbackBirdseyeImage = (site: Site, pool: string[]): string => {
-    if (pool.length === 0) return '';
-    const seedSource = String(site.id || site.code || site.name || 'site');
-    const seed = seedSource.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
-    return pool[seed % pool.length] || '';
-};
-
-const BIRDSEYE_URL_CACHE_KEY = 'site-management-birdseye-urls-v1';
-const OPTIMIZED_BIRDSEYE_IMAGE_IDS = new Set([
-    'birdseye_1774047026148',
-    'birdseye_1774047124635',
-    'birdseye_1776116842323',
-    'birdseye_1776116877637',
-    'birdseye_1776116927326',
-    'birdseye_1776116965248',
-    'birdseye_1776117044575',
-    'birdseye_1776117074770',
-    'birdseye_1776117117011',
-    'birdseye_1776117173931',
-    'birdseye_1776117230488',
-    'birdseye_1776117297663',
-    'birdseye_1776117385934',
-    'birdseye_1776117423961',
-    'birdseye_1776614682782',
-    'birdseye_1776843533735',
-]);
-
 const getPrioritySiteImageCount = (): number => {
     if (typeof window === 'undefined') return 4;
     if (window.innerWidth >= 1536) return 6;
@@ -115,121 +89,6 @@ const getPrioritySiteImageCount = (): number => {
     if (window.innerWidth >= 640) return 2;
     return 1;
 };
-
-const getOptimizedBirdseyeUrl = (url: string): string => {
-    if (!url) return '';
-
-    try {
-        const decodedPath = decodeURIComponent(new URL(url, window.location.origin).pathname);
-        const fileName = decodedPath.split('/').pop() || '';
-        const imageId = fileName.replace(/\.[^.]+$/, '');
-        return OPTIMIZED_BIRDSEYE_IMAGE_IDS.has(imageId)
-            ? `/assets/site-thumbnails/${imageId}.webp`
-            : '';
-    } catch {
-        return '';
-    }
-};
-
-const readCachedBirdseyeUrls = (): string[] => {
-    try {
-        const cached = window.localStorage.getItem(BIRDSEYE_URL_CACHE_KEY);
-        if (!cached) return [];
-        const parsed = JSON.parse(cached);
-        return Array.isArray(parsed)
-            ? parsed.map((url) => String(url || '').trim()).filter(Boolean).slice(0, 64)
-            : [];
-    } catch {
-        return [];
-    }
-};
-
-interface SitePreviewImageProps {
-    siteName: string;
-    originalUrl: string;
-    optimizedFallbackUrl: string;
-    fallbackUrl: string;
-    priority: boolean;
-}
-
-const SitePreviewImage = React.memo<SitePreviewImageProps>(({ siteName, originalUrl, optimizedFallbackUrl, fallbackUrl, priority }) => {
-    const containerRef = useRef<HTMLDivElement | null>(null);
-    const [shouldLoad, setShouldLoad] = useState(priority);
-    const [activeIndex, setActiveIndex] = useState(0);
-    const [loaded, setLoaded] = useState(false);
-    const [failed, setFailed] = useState(false);
-    const candidateUrls = useMemo(
-        () => Array.from(new Set([originalUrl, optimizedFallbackUrl, fallbackUrl].filter(Boolean))),
-        [originalUrl, optimizedFallbackUrl, fallbackUrl]
-    );
-    const activeUrl = candidateUrls[activeIndex] || '';
-
-    useEffect(() => {
-        setActiveIndex(0);
-        setLoaded(false);
-        setFailed(false);
-    }, [originalUrl, optimizedFallbackUrl, fallbackUrl]);
-
-    useEffect(() => {
-        if (priority || shouldLoad) {
-            setShouldLoad(true);
-            return;
-        }
-
-        const target = containerRef.current;
-        if (!target || typeof IntersectionObserver === 'undefined') {
-            setShouldLoad(true);
-            return;
-        }
-
-        const observer = new IntersectionObserver((entries) => {
-            if (!entries.some((entry) => entry.isIntersecting)) return;
-            setShouldLoad(true);
-            observer.disconnect();
-        }, { rootMargin: '600px 0px' });
-
-        observer.observe(target);
-        return () => observer.disconnect();
-    }, [priority, shouldLoad]);
-
-    const handleError = () => {
-        if (activeIndex + 1 < candidateUrls.length) {
-            setLoaded(false);
-            setActiveIndex((index) => index + 1);
-            return;
-        }
-        setFailed(true);
-    };
-
-    return (
-        <div ref={containerRef} className="absolute inset-0">
-            {!loaded && !failed && activeUrl && (
-                <div className="absolute inset-0 animate-pulse bg-gradient-to-br from-slate-700 via-slate-600 to-slate-700" />
-            )}
-            {shouldLoad && activeUrl && !failed ? (
-                <img
-                    src={activeUrl}
-                    alt={siteName}
-                    width={320}
-                    height={240}
-                    loading={priority ? 'eager' : 'lazy'}
-                    decoding="async"
-                    {...{ fetchpriority: priority ? 'high' : 'low' }}
-                    className={`h-full w-full object-cover transition-[opacity,transform] duration-300 group-hover:scale-[1.02] ${loaded ? 'opacity-80 group-hover:opacity-100' : 'opacity-0'}`}
-                    onLoad={() => setLoaded(true)}
-                    onError={handleError}
-                />
-            ) : null}
-            {(!activeUrl || failed) && (
-                <div className="flex h-full w-full items-center justify-center bg-slate-800 text-slate-600">
-                    <FontAwesomeIcon icon={faBuilding} size="2x" />
-                </div>
-            )}
-        </div>
-    );
-});
-
-SitePreviewImage.displayName = 'SitePreviewImage';
 
 // ----------------------------------------------------------------------
 // Component: SiteDetailModal (Dark Theme)
@@ -738,15 +597,13 @@ const isClosedSite = (site: Site): boolean => {
 };
 
 const SiteManagementPageBase: React.FC<SiteManagementPageProps> = ({ closedOnly = false }) => {
-    const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const [sites, setSites] = useState<Site[]>([]);
-    const [filteredSites, setFilteredSites] = useState<Site[]>([]);
+    const [aerialsOnly, setAerialsOnly] = useState(false);
     const [keyword, setKeyword] = useState('');
     const [loading, setLoading] = useState(true);
     const [selectedSite, setSelectedSite] = useState<Site | null>(null);
     const [siteReportSummaryMap, setSiteReportSummaryMap] = useState<Record<string, SiteReportSummary>>({});
-    const [birdseyeUrls, setBirdseyeUrls] = useState<string[]>(readCachedBirdseyeUrls);
     const reportSummaryLoadStartedRef = useRef(false);
     const priorityImageCount = useMemo(getPrioritySiteImageCount, []);
 
@@ -774,7 +631,6 @@ const SiteManagementPageBase: React.FC<SiteManagementPageProps> = ({ closedOnly 
                     return true;
                 });
                 setSites(filtered);
-                setFilteredSites(filtered);
 
                 // Auto-open modal if siteId is present in URL
                 const targetSiteId = searchParams.get('siteId');
@@ -838,52 +694,6 @@ const SiteManagementPageBase: React.FC<SiteManagementPageProps> = ({ closedOnly 
         };
     }, [loading]);
 
-    useEffect(() => {
-        let mounted = true;
-
-        const loadBirdseyeFallbackPool = async () => {
-            try {
-                // Query the small category first instead of scanning hundreds of gallery documents.
-                const { images: categoryImages } = await listGalleryImages('birdseye', 64);
-                if (!mounted) return;
-
-                let urls = categoryImages
-                    .map((image) => String(image.url || '').trim())
-                    .filter(Boolean);
-
-                // Keep compatibility with older metadata that used tags instead of a category.
-                if (urls.length === 0) {
-                    const { images } = await listGalleryImages(undefined, 96);
-                    urls = images
-                        .filter((image) => {
-                            if (image.category === 'birdseye') return true;
-                            const tags = Array.isArray(image.tags) ? image.tags : [];
-                            return tags.some((tag) => /birdseye|조감도/i.test(String(tag)));
-                        })
-                        .map((image) => String(image.url || '').trim())
-                        .filter(Boolean);
-                }
-
-                const uniqueUrls = Array.from(new Set(urls)).slice(0, 64);
-                if (uniqueUrls.length === 0) return;
-
-                setBirdseyeUrls(uniqueUrls);
-                try {
-                    window.localStorage.setItem(BIRDSEYE_URL_CACHE_KEY, JSON.stringify(uniqueUrls));
-                } catch {
-                    // Local cache is an optional speed-up; memory state is enough for this visit.
-                }
-            } catch (error) {
-                console.error('Failed to load birdseye fallback pool for site management:', error);
-            }
-        };
-
-        loadBirdseyeFallbackPool();
-        return () => {
-            mounted = false;
-        };
-    }, []);
-
     const getSiteSummary = useCallback((site: Site): SiteReportSummary | null => {
         const keyById = getReportSiteKey(site.id, null);
         if (keyById && siteReportSummaryMap[keyById]) return siteReportSummaryMap[keyById];
@@ -892,23 +702,17 @@ const SiteManagementPageBase: React.FC<SiteManagementPageProps> = ({ closedOnly 
         return null;
     }, [siteReportSummaryMap]);
 
-    // Filter Logic
-    useEffect(() => {
-        if (!keyword.trim()) {
-            setFilteredSites(sites);
-            return;
-        }
-        const lower = keyword.toLowerCase();
-        setFilteredSites(sites.filter(s =>
-            s.name.toLowerCase().includes(lower) ||
-            s.code.toLowerCase().includes(lower) ||
-            (s.address && s.address.toLowerCase().includes(lower)) ||
-            (s.responsibleTeamName && s.responsibleTeamName.toLowerCase().includes(lower)) ||
-            (s.companyName && s.companyName.toLowerCase().includes(lower)) ||
-            (s.constructorCompanyName && s.constructorCompanyName.toLowerCase().includes(lower)) ||
-            (s.partnerName && s.partnerName.toLowerCase().includes(lower))
-        ));
-    }, [keyword, sites]);
+    const projects = useMemo(() => sites.map(site => ({ site, aerial: findSiteAerial(site) })), [sites]);
+    const aerialCount = projects.filter(project => project.aerial).length;
+    const filteredSites = useMemo(() => {
+        const query = keyword.trim().toLowerCase().replace(/\s+/g, '');
+        return projects.filter(({ site, aerial }) =>
+            (!aerialsOnly || aerial) && (!query || [
+                site.name, site.code, site.address, site.responsibleTeamName, site.companyName,
+                site.constructorCompanyName, site.partnerName, aerial?.title, aerial?.address,
+            ].some(value => value?.toLowerCase().replace(/\s+/g, '').includes(query)))
+        );
+    }, [projects, keyword, aerialsOnly]);
 
     return (
         <div className="min-h-screen bg-slate-900 p-6 md:p-10 flex flex-col">
@@ -926,11 +730,19 @@ const SiteManagementPageBase: React.FC<SiteManagementPageProps> = ({ closedOnly 
                     </p>
                 </div>
 
-                <div className="flex items-center gap-3 w-full md:w-auto">
-                    <div className="relative w-full md:w-80">
+                <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+                    {!loading && aerialCount > 0 && (
+                        <button type="button" aria-pressed={aerialsOnly} onClick={() => setAerialsOnly(value => !value)}
+                            className={`rounded-xl border px-3 py-3 text-sm font-semibold ${aerialsOnly
+                                ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                                : 'border-slate-700 bg-slate-800 text-slate-200 hover:border-sky-500'}`}>
+                            AI 조감도만 보기 · {aerialCount}
+                        </button>
+                    )}
+                    <div className="relative flex-1 min-w-[180px] md:min-w-[240px]">
                         <input
                             type="text"
-                            placeholder="현장명, 코드, 주소 검색"
+                            aria-label="현장 검색" placeholder="현장명, 건물명, 코드, 주소 검색"
                             className="w-full pl-10 pr-4 py-3 bg-slate-800 border border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 outline-none transition-all shadow-lg text-white placeholder-slate-500"
                             value={keyword}
                             onChange={(e) => setKeyword(e.target.value)}
@@ -946,83 +758,75 @@ const SiteManagementPageBase: React.FC<SiteManagementPageProps> = ({ closedOnly 
                     <div className="w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-4" />
                     현장 목록을 불러오는 중...
                 </div>
+            ) : !filteredSites.length ? (
+                <p role="status" className="py-16 text-center text-slate-300">조건에 맞는 현장이 없습니다.</p>
             ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6 gap-4">
-                    {filteredSites.map((site, index) => (
-                        (() => {
-                            const siteSummary = getSiteSummary(site);
-                            const periodText = siteSummary ? `${siteSummary.firstDate} ~ ${siteSummary.lastDate}` : '- ~ -';
-                            const totalManDayText = siteSummary ? siteSummary.totalManDay.toFixed(1) : '0.0';
-                            const fallbackImageUrl = pickFallbackBirdseyeImage(site, birdseyeUrls);
-                            const optimizedFallbackImageUrl = getOptimizedBirdseyeUrl(fallbackImageUrl);
-                            const originalImageUrl = String(site.imageUrl || '').trim();
-                            return (
-                        <motion.div
-                            key={site.id}
-                            initial={{ opacity: 0, y: 20 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            whileHover={{ y: -5, transition: { duration: 0.2 } }}
-                            onClick={() => setSelectedSite(site)}
-                            className="bg-slate-800 rounded-xl shadow-lg border border-slate-700 overflow-hidden cursor-pointer group flex flex-col h-full"
-                        >
-                            <div className="aspect-[4/3] w-full bg-slate-700 relative overflow-hidden">
-                                <SitePreviewImage
-                                    siteName={site.name}
-                                    originalUrl={originalImageUrl}
-                                    optimizedFallbackUrl={optimizedFallbackImageUrl}
-                                    fallbackUrl={fallbackImageUrl}
-                                    priority={index < priorityImageCount}
-                                />
-                                <div className="absolute top-3 right-3">
-                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shadow-sm backdrop-blur-sm ${site.status === 'active'
-                                        ? 'bg-green-500/80 text-white'
-                                        : 'bg-slate-600/80 text-slate-200'
-                                        }`}>
-                                        {site.status === 'active' ? '진행중' : '완료/예정'}
-                                    </span>
-                                </div>
-                            </div>
-
-                            <div className="p-3.5 flex-1 flex flex-col">
-                                <div className="flex items-center justify-between gap-2 mb-1">
-                                    <h3 className="text-sm font-bold text-slate-100 group-hover:text-blue-400 transition-colors line-clamp-2 leading-5">
-                                        {site.name}
-                                    </h3>
-                                    <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 text-[10px] font-bold whitespace-nowrap">
-                                        총공수 {totalManDayText}
-                                    </span>
-                                </div>
-                                <p className="text-[10px] text-slate-500 mb-3 font-mono bg-slate-900 inline-block px-1.5 py-0.5 rounded self-start border border-slate-700">
-                                    {site.code}
-                                </p>
-
-                                <div className="space-y-1.5 mt-auto">
-                                    <div className="flex items-center gap-2 text-xs text-slate-400 leading-4">
-                                        <div className="w-3.5 text-center text-slate-500"><FontAwesomeIcon icon={faHardHat} /></div>
-                                        <span>
-                                            담당팀: {site.responsibleTeamName || '미지정'}
-                                            {' '}| 시공사: {getContractorDisplayName(site)}
+                    {filteredSites.map(({ site, aerial }, index) => {
+                        const siteSummary = getSiteSummary(site);
+                        const periodText = siteSummary ? `${siteSummary.firstDate} ~ ${siteSummary.lastDate}` : '- ~ -';
+                        const totalManDayText = siteSummary ? siteSummary.totalManDay.toFixed(1) : '0.0';
+                        return (
+                            <motion.div
+                                key={site.id}
+                                initial={{ opacity: 0, y: 20 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                whileHover={{ y: -5, transition: { duration: 0.2 } }}
+                                onClick={() => setSelectedSite(site)}
+                                className="bg-slate-800 rounded-xl shadow-lg border border-slate-700 overflow-hidden cursor-pointer group flex flex-col h-full"
+                            >
+                                <div className="relative">
+                                    <SiteProjectImage site={site} aerial={aerial} priority={index < priorityImageCount} />
+                                    <div className="absolute top-3 right-3 pointer-events-none">
+                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shadow-sm backdrop-blur-sm ${site.status === 'active'
+                                            ? 'bg-green-500/80 text-white'
+                                            : 'bg-slate-600/80 text-slate-200'
+                                            }`}>
+                                            {site.status === 'active' ? '진행중' : '완료/예정'}
                                         </span>
                                     </div>
-                                    <div className="flex items-start gap-2 text-xs text-slate-400 leading-4">
-                                        <div className="w-3.5 mt-0.5 text-center text-slate-500"><FontAwesomeIcon icon={faMapMarkerAlt} /></div>
-                                        <span className="line-clamp-2">{site.address || '주소 없음'}</span>
+                                </div>
+
+                                <div className="p-3.5 flex-1 flex flex-col gap-1">
+                                    <div className="flex items-center justify-between gap-2 mb-1">
+                                        <h3 className="min-w-0 text-sm font-bold text-slate-100 group-hover:text-blue-400 transition-colors line-clamp-2 leading-5">
+                                            {site.name}
+                                        </h3>
+                                        <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 text-[10px] font-bold whitespace-nowrap">
+                                            총공수 {totalManDayText}
+                                        </span>
                                     </div>
-                                    <div className="flex items-center gap-2 text-xs text-slate-400 leading-4">
-                                        <div className="w-3.5 text-center text-slate-500"><FontAwesomeIcon icon={faCalendarAlt} /></div>
-                                        <span>{periodText}</span>
+                                    <p className="text-[10px] text-slate-500 mb-3 font-mono bg-slate-900 inline-block px-1.5 py-0.5 rounded self-start border border-slate-700">
+                                        {site.code}
+                                    </p>
+
+                                    <div className="space-y-1.5 mt-auto">
+                                        <div className="flex items-center gap-2 text-xs text-slate-400 leading-4">
+                                            <div className="w-3.5 text-center text-slate-500"><FontAwesomeIcon icon={faHardHat} /></div>
+                                            <span>
+                                                담당팀: {site.responsibleTeamName || '미지정'}
+                                                {' '}| 시공사: {getContractorDisplayName(site)}
+                                            </span>
+                                        </div>
+                                        <div className="flex items-start gap-2 text-xs text-slate-400 leading-4">
+                                            <div className="w-3.5 mt-0.5 text-center text-slate-500"><FontAwesomeIcon icon={faMapMarkerAlt} /></div>
+                                            <span className="line-clamp-2">{site.address || '주소 없음'}</span>
+                                        </div>
+                                        <div className="flex items-center gap-2 text-xs text-slate-400 leading-4">
+                                            <div className="w-3.5 text-center text-slate-500"><FontAwesomeIcon icon={faCalendarAlt} /></div>
+                                            <span>{periodText}</span>
+                                        </div>
                                     </div>
                                 </div>
-                            </div>
 
-                            <div className="bg-slate-800 px-3.5 py-2 border-t border-slate-700 flex justify-between items-center text-[10px] text-slate-500">
-                                <span>클릭하여 상세 정보 보기</span>
-                                <FontAwesomeIcon icon={faChartPie} className="text-slate-600 group-hover:text-blue-400 transition-colors" />
-                            </div>
-                        </motion.div>
-                            );
-                        })()
-                    ))}
+                                <button type="button" aria-label={site.name + ' 상세 정보 보기'}
+                                    className="bg-slate-800 px-3.5 py-3 border-t border-slate-700 flex justify-between items-center text-xs text-slate-300">
+                                    <span>현장 상세 보기</span>
+                                    <FontAwesomeIcon icon={faChartPie} className="text-slate-600 group-hover:text-blue-400 transition-colors" />
+                                </button>
+                            </motion.div>
+                        );
+                    })}
                 </div>
             )}
 

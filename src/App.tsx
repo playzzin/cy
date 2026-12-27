@@ -10,6 +10,7 @@ import AppIntroScreen from './components/common/AppIntroScreen';
 import AnalyticsRouteTracker from './components/analytics/AnalyticsRouteTracker';
 import RouteDocumentTitle from './components/common/RouteDocumentTitle';
 import PublicCompanySite from './pages/cheongyeon/PublicCompanySite';
+import ProjectRedirect from './routes/ProjectRedirect';
 import { INVESTMENT_PATH } from './constants/siteModes';
 import DevPreviewFrameBridge from './components/developer/DevPreviewFrameBridge';
 import { isDevPreviewFrame } from './utils/devPreviewRuntime';
@@ -232,7 +233,6 @@ const KakaoNotificationPage = React.lazy(() => import('./pages/taxinvoice/KakaoN
 const RefineWrapper = lazyNamed(() => import('./providers/refine/RefineWrapper'), 'RefineWrapper');
 const RefineSiteList = React.lazy(() => import('./pages/refine/RefineSiteList'));
 const RefineSmartSelectDemo = lazyNamed(() => import('./pages/refine/RefineSmartSelectDemo'), 'RefineSmartSelectDemo');
-const ProjectGalleryPage = lazyNamed(() => import('./pages/gallery/ProjectGalleryPage'), 'ProjectGalleryPage');
 const AiImageGalleryPage = lazyNamed(() => import('./pages/gallery/AiImageGalleryPage'), 'AiImageGalleryPage');
 const SiteManagementPage = React.lazy(() => import('./pages/site/SiteManagementPage'));
 const ClosedSiteManagementPage = lazyNamed(() => import('./pages/site/SiteManagementPage'), 'ClosedSiteManagementPage');
@@ -300,6 +300,7 @@ const App: React.FC = () => {
             <Route path="/company/directions" element={<CheongyeonDirectionsPage publicView />} />
           </Route>
           <Route path="/login" element={<Login />} />
+          <Route path="/gallery/projects" element={<ProjectRedirect />} />
           <Route path="/homepage/client/:requestId" element={<HomepageClientProgressPage />} />
           <Route path="/company/landing" element={<CompanyLandingPage />} />
 
@@ -803,7 +804,6 @@ const App: React.FC = () => {
             <Route path="/estimate/request" element={<EstimateRequestPage />} />
 
             {/* Gallery */}
-            <Route path="/gallery/projects" element={<ProjectGalleryPage />} />
             <Route path="/gallery/ai-images" element={<AiImageGalleryPage />} />
 
             {/* Site Management */}

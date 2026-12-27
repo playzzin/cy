@@ -1,4 +1,4 @@
-import { INVESTMENT_LABEL, INVESTMENT_PATH } from './siteModes';
+import { INVESTMENT_LABEL, INVESTMENT_PATH, SITE_MANAGEMENT_PATH } from './siteModes';
 
 export const MENU_PATHS: { [key: string]: string } = {
     [INVESTMENT_LABEL]: INVESTMENT_PATH,
@@ -504,11 +504,11 @@ export const MENU_PATHS: { [key: string]: string } = {
     "\uc815\uc0b0 \uc2dc\uc2a4\ud15c \uc124\uacc4\ub3c4": "/design/settlement-architecture",
     "\uc2a4\ub9c8\ud2b8 \uba54\ubaa8": "/memos", // Smart Memo System
     "Smart Memo": "/memos",
-    "\ud604\uc7a5 \uac24\ub7ec\ub9ac": "/gallery/projects",
-    "\ud504\ub85c\uc81d\ud2b8": "/gallery/projects", // Alias
     "AI \uc774\ubbf8\uc9c0 \uc2a4\ud29c\ub514\uc624": "/gallery/ai-images",
     "\uc774\ubbf8\uc9c0 \uac24\ub7ec\ub9ac": "/gallery/ai-images", // Alias
-    "\ud604\uc7a5 \uad00\ub9ac \uc2dc\uc2a4\ud15c": "/site/management",
+    "현장 관리 시스템": SITE_MANAGEMENT_PATH,
+    "프로젝트": SITE_MANAGEMENT_PATH,
+    "현장 갤러리": SITE_MANAGEMENT_PATH,
     "\ub9c8\uac10 \ud604\uc7a5 \uad00\ub9ac": "/site/management/closed",
     "\ub9c8\uac10\ud604\uc7a5\uad00\ub9ac": "/site/management/closed",
     "\ud604\uc7a5 \uad00\ub9ac(\ub9c8\uac10)": "/site/management/closed",
