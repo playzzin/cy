@@ -202,9 +202,7 @@ const PublicOrganization = React.lazy(() => import('./pages/cheongyeon/PublicOrg
 const CheongyeonGreetingPage = React.lazy(() => import('./pages/cheongyeon/CheongyeonGreetingPage'));
 const CheongyeonDirectionsPage = React.lazy(() => import('./pages/cheongyeon/CheongyeonDirectionsPage'));
 const CheongyeonHome = React.lazy(() => import('./pages/cheongyeon/CheongyeonHome'));
-const CheongyeonTechVisionPage = React.lazy(() => import('./pages/cheongyeon/CheongyeonTechVisionPage'));
 const CheongyeonHistoryPage = React.lazy(() => import('./pages/cheongyeon/history'));
-const CheongyeonPhilosophyPage = React.lazy(() => import('./pages/cheongyeon/CheongyeonPhilosophyPage'));
 const NationwideDashboardHome = React.lazy(() => import('./pages/jeonkuk/NationwideDashboardHome'));
 const CompanyLandingPage = React.lazy(() => import('./pages/company/CompanyLandingPage'));
 const EstimateManagePage = React.lazy(() => import('./pages/estimate/EstimateManagePage'));
@@ -297,8 +295,8 @@ const App: React.FC = () => {
             <Route path="/company/business" element={<DesignManagementPage publicView />} />
             <Route path="/company/projects" element={<CheongyeonHistoryPage portfolio />} />
             <Route path="/company/history" element={<CheongyeonHistoryPage />} />
-            <Route path="/company/philosophy" element={<CheongyeonPhilosophyPage />} />
-            <Route path="/company/tech-vision" element={<CheongyeonTechVisionPage />} />
+            <Route path="/company/philosophy" element={<Navigate to="/company/greeting#ceo-values" replace />} />
+            <Route path="/company/tech-vision" element={<Navigate to="/company/greeting#ceo-vision" replace />} />
             <Route path="/company/directions" element={<CheongyeonDirectionsPage publicView />} />
           </Route>
           <Route path="/login" element={<Login />} />
@@ -786,8 +784,8 @@ const App: React.FC = () => {
             <Route path="/cheongyeon/greeting" element={<CheongyeonGreetingPage />} />
             <Route path="/corp/company/ceo-intro" element={<CheongyeonGreetingPage />} />
             <Route path="/cheongyeon/directions" element={<CheongyeonDirectionsPage />} />
-            <Route path="/cheongyeon/tech-vision" element={<CheongyeonTechVisionPage />} />
-            <Route path="/cheongyeon/philosophy" element={<CheongyeonPhilosophyPage />} />
+            <Route path="/cheongyeon/tech-vision" element={<Navigate to="/cheongyeon/greeting#ceo-vision" replace />} />
+            <Route path="/cheongyeon/philosophy" element={<Navigate to="/cheongyeon/greeting#ceo-values" replace />} />
             <Route path="/cheongyeon/history" element={<CheongyeonHistoryPage />} />
 
             {/* Company */}

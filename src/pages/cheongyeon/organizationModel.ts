@@ -1,3 +1,5 @@
+import type { FlowSummary } from './flow/flowModel';
+import type { OutputEntry } from './flow/outputModel';
 import type { Company } from '../../services/companyService';
 import type { Team } from '../../services/teamService';
 import type { Worker } from '../../services/manpowerService';
@@ -9,7 +11,10 @@ export type OrganizationTeam = {
     id: string; name: string; source: Team; members: Worker[]; leader?: Worker;
     leaderLabel: string; sites: OrganizationSite[]; parentId: string | null; issues: string[];
 };
-export type OrganizationCompany = { id: string; name: string; type: string; teams: OrganizationTeam[]; unassigned: Worker[] };
+export type OrganizationCompany = {
+    id: string; name: string; type: string; teams: OrganizationTeam[]; unassigned: Worker[];
+    published?: { areas: Record<string, FlowSummary>; output: Record<string, OutputEntry[]> };
+};
 export const UNASSIGNED_COMPANY = '__unassigned_organization__';
 export const text = (value: unknown): string => String(value ?? '').trim();
 const normalized = (value: unknown): string => text(value).normalize('NFKC').toLocaleLowerCase('ko-KR');
@@ -140,6 +145,14 @@ export function buildOrganization(data: OrganizationData, sitesAvailable = true)
         }
     }
     return groups;
+}
+
+// Number the complete company roster before applying any view filters.
+export function numberedOrganization(data: OrganizationData, sitesAvailable = true): OrganizationCompany[] {
+    return buildOrganization(data, sitesAvailable).map(company => ({
+        ...company,
+        teams: company.teams.map((team, index) => ({ ...team, name: `${index + 1}팀` })),
+    }));
 }
 
 export function defaultCompany(groups: OrganizationCompany[]): string {

@@ -80,6 +80,10 @@ export default function OutputView({
         [month, company, directory, street, revision, retry],
     );
     useEffect(() => {
+        if (company.published) {
+            setResult({ request, entries: company.published.output[month] || [], failed: false });
+            return;
+        }
         if (loadingSources) return;
         let active = true;
         const { startDate, endDate } = monthWindow(month);
