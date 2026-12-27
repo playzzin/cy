@@ -1477,7 +1477,8 @@ service cloud.firestore {
         && resource.data.version == 1
         && resource.data.through is string && resource.data.through.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
         && resource.data.updatedAt is timestamp
-        && resource.data.days is list && resource.data.days.size() <= 366;
+        && resource.data.days is list && resource.data.days.size() <= 366
+        && previewReadsAllowed();
     }
 
     match /server_settings/{settingsId} {
