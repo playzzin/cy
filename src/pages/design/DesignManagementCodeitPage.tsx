@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import BusinessMotionIntro from './BusinessMotionIntro';
 import BusinessMotionStory from './BusinessMotionStory';
@@ -16,6 +16,7 @@ const DesignManagementCodeitPage: React.FC<{ publicView?: boolean }> = ({ public
     const [searchParams, setSearchParams] = useSearchParams();
     const selectedModule = MODULES.find(item => item.id === searchParams.get('module'));
     const activeModule = selectedModule || MODULES[0];
+    const [speed, setSpeed] = useState<number>();
     const detailRef = useRef<HTMLElement>(null);
     const pendingFocus = useRef(false);
 
@@ -49,6 +50,7 @@ const DesignManagementCodeitPage: React.FC<{ publicView?: boolean }> = ({ public
             <BusinessMotionIntro>
                 {playback => <section ref={detailRef} tabIndex={-1} id="business-detail" aria-labelledby="business-detail-title">
                     <BusinessMotionStory key={selectedModule?.id ?? 'overview'} module={activeModule} sequence={!selectedModule}
+                        playbackRate={speed ?? (selectedModule ? 1 : 2)} onSpeedChange={setSpeed}
                         {...playback} onSelect={selectModule} publicView={publicView} />
                 </section>}
             </BusinessMotionIntro>

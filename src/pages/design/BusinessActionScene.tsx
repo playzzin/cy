@@ -10,10 +10,10 @@ import BusinessConstructionFilm from './BusinessConstructionFilm';
 import './BusinessCinematic.css';
 
 type SceneProps = { step: number; id: string; documentIndex?: number };
-type Props = { module: BusinessModule; step: number; replay: number; documentIndex?: number; paused?: boolean; reducedMotion?: boolean };
+type Props = { module: BusinessModule; step: number; replay: number; documentIndex?: number; paused?: boolean; playbackRate?: number; reducedMotion?: boolean };
 
 const SCENES: Record<BusinessModule['id'], React.FC<SceneProps>> = { 'system-dongbari-scaffolding': ConstructionScene, 'material-rental': RentalScene, 'manpower-supply': WorkforceMotionScene, 'erp-site-management': ErpManagementScene, 'partner-network': PartnerNetworkScene };
-const BusinessActionScene: React.FC<Props> = ({ module, step, replay, documentIndex, paused = false, reducedMotion = false }) => {
+const BusinessActionScene: React.FC<Props> = ({ module, step, replay, documentIndex, playbackRate, paused = false, reducedMotion = false }) => {
     const id = useId().replace(/:/g, '');
     const Scene = SCENES[module.id];
     const scene = <svg key={`${module.id}-${step}-${replay}`} className="cy-action-scene cy-cinematic-scene" viewBox="0 0 960 540" role="img" aria-label={`${module.title} · ${module.workflow[step].title} 모션 그래픽`} data-scene={module.id} data-step={step} fill="none">
@@ -23,7 +23,7 @@ const BusinessActionScene: React.FC<Props> = ({ module, step, replay, documentIn
         </g>
     </svg>;
     return module.id === 'system-dongbari-scaffolding' && step === 2
-        ? <BusinessConstructionFilm key={`${module.id}-${step}-${replay}`} paused={paused} reducedMotion={reducedMotion} fallback={scene} />
+        ? <BusinessConstructionFilm key={`${module.id}-${step}-${replay}`} paused={paused} playbackRate={playbackRate} reducedMotion={reducedMotion} fallback={scene} />
         : scene;
 };
 export default BusinessActionScene;

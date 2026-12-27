@@ -3,11 +3,12 @@ import './BusinessConstructionFilm.css';
 
 type Props = {
     paused: boolean;
+    playbackRate?: number;
     reducedMotion: boolean;
     fallback: React.ReactElement;
 };
 
-const BusinessConstructionFilm: React.FC<Props> = ({ paused, reducedMotion, fallback }) => {
+const BusinessConstructionFilm: React.FC<Props> = ({ paused, playbackRate = 1, reducedMotion, fallback }) => {
     const videoRef = useRef<HTMLVideoElement>(null);
     const [ready, setReady] = useState(false);
     const [failed, setFailed] = useState(false);
@@ -15,6 +16,10 @@ const BusinessConstructionFilm: React.FC<Props> = ({ paused, reducedMotion, fall
     useEffect(() => {
         if (reducedMotion) setReady(false);
     }, [reducedMotion]);
+
+    useEffect(() => {
+        if (videoRef.current) videoRef.current.playbackRate = playbackRate;
+    }, [playbackRate, ready, reducedMotion]);
 
     useEffect(() => {
         const video = videoRef.current;

@@ -298,7 +298,9 @@ it('사업영역 진입 시 첫 액션부터 자동 재생하고 전체 모션 �
     act(() => { jest.advanceTimersByTime(ACTION_DURATION * 2); });
     expect(action('1단계 기준점 확인')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(action('전체 모션 재생'));
-    act(() => { jest.advanceTimersByTime(ACTION_DURATION - 2000); });
+    act(() => { jest.advanceTimersByTime(ACTION_DURATION / 2 - 2001); });
+    expect(action('1단계 기준점 확인')).toHaveAttribute('aria-pressed', 'true');
+    act(() => { jest.advanceTimersByTime(1); });
     expect(action('2단계 하부 레벨링')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(action('4단계 안전 설비'));
     act(() => { jest.advanceTimersByTime(ACTION_DURATION * 2); });
@@ -317,7 +319,7 @@ it('자동 재생은 숨겨진 페이지에서 대기하고 마지막 액션 뒤
         expect(action('1단계 기준점 확인')).toHaveAttribute('aria-pressed', 'true');
         Object.defineProperty(document, 'hidden', { configurable: true, value: false });
         fireEvent(document, new Event('visibilitychange'));
-        for (let i = 0; i < 5; i += 1) act(() => { jest.advanceTimersByTime(ACTION_DURATION); });
+        for (let i = 0; i < 5; i += 1) act(() => { jest.advanceTimersByTime(ACTION_DURATION / 2); });
         expect(action('자동 재생 일시정지')).toBeInTheDocument();
         expect(action('1단계 재고 분류')).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByTestId('location').textContent).toBe('');
@@ -348,7 +350,7 @@ it('패널 안에서 모션을 멈추고 다시보기로 현재 액션을 처음
     expect(action('1단계 기준점 확인')).toHaveAttribute('aria-pressed', 'true');
     expect(action('액션 모션 재생')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(action('선택한 액션 다시보기'));
-    act(() => { jest.advanceTimersByTime(ACTION_DURATION - 1); });
+    act(() => { jest.advanceTimersByTime(ACTION_DURATION / 2 - 1); });
     expect(action('1단계 기준점 확인')).toHaveAttribute('aria-pressed', 'true');
     act(() => { jest.advanceTimersByTime(1); });
     expect(action('2단계 하부 레벨링')).toHaveAttribute('aria-pressed', 'true');
@@ -494,13 +496,45 @@ it('하이라이트 마지막 장면에서 다시 재생해도 처음 보던 단
 it('공개 사업영역은 다섯 분야의 모든 단계를 순서대로 재생하고 주소를 유지한 채 첫 장면으로 돌아온다', () => {
     jest.useFakeTimers('modern');
     render(<MemoryRouter initialEntries={['/company/business']}><DesignManagementCodeitPage publicView /><NavigationProbe /></MemoryRouter>);
+    expect(screen.getByLabelText('재생 속도')).toHaveValue('2');
+    const start = performance.now();
     for (const item of MODULES) {
         expect(screen.getByRole('region', { name: item.title })).toBeVisible();
-        for (const _step of item.workflow) {
-            act(() => { jest.advanceTimersByTime(30000); });
-        }
+        item.workflow.forEach((step, index) => {
+            const duration = item.id === 'erp-site-management' ? ERP_ACTION_DURATION
+                : item.id === 'partner-network' ? (index === 1 ? PARTNER_CHAT_DURATION : PARTNER_ACTION_DURATION)
+                : item.id === 'manpower-supply' && index !== 2 ? WORKFORCE_ACTION_DURATION : ACTION_DURATION;
+            act(() => { jest.advanceTimersByTime(duration / 2 - 1); });
+            expect(action(`${index + 1}단계 ${step.title}`)).toHaveAttribute('aria-pressed', 'true');
+            act(() => { jest.advanceTimersByTime(1); });
+        });
     }
+    expect(performance.now() - start).toBe(122750);
     expect(action('1단계 기준점 확인')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('location')).toBeEmptyDOMElement();
     expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+});
+
+it('장면 도중 속도를 바꾸거나 일시정지해도 시청한 구간은 다시 재생하지 않는다', () => {
+    jest.useFakeTimers('modern');
+    open();
+    const speed = screen.getByLabelText('재생 속도');
+    act(() => { jest.advanceTimersByTime(1000); }); // 2000 ms of the original
+    fireEvent.change(speed, { target: { value: '1.5' } });
+    act(() => { jest.advanceTimersByTime(1000); });
+    fireEvent.click(action('자동 재생 일시정지'));
+    fireEvent.change(speed, { target: { value: '2.5' } });
+    act(() => { jest.advanceTimersByTime(10000); });
+    fireEvent.click(action('순서대로 재생'));
+    act(() => { jest.advanceTimersByTime(1199); });
+    expect(action('1단계 기준점 확인')).toHaveAttribute('aria-pressed', 'true');
+    act(() => { jest.advanceTimersByTime(1); });
+    expect(action('2단계 하부 레벨링')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(action('전체 하이라이트 · 40초'));
+    expect(speed).toBeDisabled();
+    expect(speed).toHaveValue('1');
+    fireEvent.click(action('하이라이트 닫기'));
+    expect(speed).toHaveValue('2.5');
+    fireEvent.click(action('02 자재임대 상세 보기'));
+    expect(screen.getByLabelText('재생 속도')).toHaveValue('2.5');
 });
