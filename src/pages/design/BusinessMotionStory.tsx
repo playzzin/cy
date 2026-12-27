@@ -45,18 +45,22 @@ type Props = {
     reducedMotion: boolean;
     onSelect: (id: string) => void;
     publicView?: boolean;
+    sequence: boolean;
 };
 
-const BusinessMotionStory: React.FC<Props> = ({ module: chapter, paused, reducedMotion, onSelect, publicView }) => {
+const BusinessMotionStory: React.FC<Props> = ({ module: chapter, paused, reducedMotion, onSelect, publicView, sequence }) => {
     const [step, setStep] = useState(0);
     const [reel, setReel] = useState(false);
     const previousStep = useRef(0);
-    const module = reel ? MODULES[step] : chapter;
+    // Tour the overview without adding browser history entries or scrolling the page.
+    // An explicitly selected chapter keeps its own URL and manual controls.
+    const [currentChapter, setCurrentChapter] = useState(chapter);
+    const module = reel ? MODULES[step] : currentChapter;
     const index = MODULES.indexOf(module);
     const timeline = reel ? REEL_TIMELINE : module.workflow;
     const sceneStep = reel ? HIGHLIGHTS[module.id].scene : step;
     const [replay, setReplay] = useState(0);
-    const [playing, setPlaying] = useState(false);
+    const [playing, setPlaying] = useState(sequence && !reducedMotion);
     const [actionPaused, setActionPaused] = useState(false);
     const [visible, setVisible] = useState(true);
     const [infoTab, setInfoTab] = useState(0);
@@ -88,7 +92,7 @@ const BusinessMotionStory: React.FC<Props> = ({ module: chapter, paused, reduced
 
     useEffect(() => {
         narrativeRef.current?.scrollTo?.({ top: 0, behavior: 'auto' });
-    }, [step, reel]);
+    }, [step, reel, module.id]);
 
     useEffect(() => {
         const viewport = viewportRef.current;
@@ -123,13 +127,18 @@ const BusinessMotionStory: React.FC<Props> = ({ module: chapter, paused, reduced
             completed = true;
             elapsed.current = 0;
             if (step < timeline.length - 1) setStep(value => value + 1);
-            else { setPlaying(false); setFinished(true); }
+            else if (sequence && !reel) {
+                setCurrentChapter(MODULES[(index + 1) % MODULES.length]);
+                setStep(0);
+                setInfoTab(0);
+                setDocumentIndex(0);
+            } else { setPlaying(false); setFinished(true); }
         }, Math.max(0, actionDuration - elapsed.current));
         return () => {
             window.clearTimeout(timer);
             if (!completed && generation.current === currentGeneration) elapsed.current = Math.min(actionDuration, elapsed.current + performance.now() - started);
         };
-    }, [playing, stopped, step, replay, timeline.length, actionDuration]);
+    }, [playing, stopped, step, replay, timeline.length, actionDuration, sequence, reel, index]);
 
     const selectStep = (next: number) => {
         generation.current += 1;
@@ -150,9 +159,12 @@ const BusinessMotionStory: React.FC<Props> = ({ module: chapter, paused, reduced
     };
 
     const chooseChapter = (id: string) => {
-        if (reel) {
+        if (reel || currentChapter.id !== id) {
             setReel(false);
+            setCurrentChapter(chapter);
             selectStep(0);
+        } else {
+            setPlaying(false);
         }
         onSelect(id);
     };
@@ -270,7 +282,7 @@ const BusinessMotionStory: React.FC<Props> = ({ module: chapter, paused, reduced
                         {INFO_TABS.map((label, i) => <button type="button" role="tab" key={label} id={`cy-info-tab-${i}`} tabIndex={infoTab === i ? 0 : -1} aria-selected={infoTab === i} aria-controls="cy-story-info-panel" onClick={() => setInfoTab(i)}>{label}<span>0{[module.lessons.length, module.outcomes.length, module.gallery.length][i]}</span></button>)}
                     </div>
                     <div id="cy-story-info-panel" role="tabpanel" tabIndex={0} aria-labelledby={`cy-info-tab-${infoTab}`} className="cy-story-info-panel">
-                        {infoTab === 0 && <details className="cy-story-description"><summary>사업 소개 자세히</summary><p>{module.description}</p></details>}
+                        {infoTab === 0 && <details key={module.id} className="cy-story-description"><summary>사업 소개 자세히</summary><p>{module.description}</p></details>}
                         {infoTab < 2 ? <ul key={infoTab} className="cy-story-insights">{(infoTab === 0 ? module.lessons : module.outcomes).map((text, i) => <li key={text} style={{ '--piece-order': i } as React.CSSProperties}><span>{infoTab === 0 ? `0${i + 1}` : <FontAwesomeIcon icon={faCheck} />}</span><p>{text}</p></li>)}</ul>
                             : <div className="cy-story-gallery"><div className="cy-story-gallery-grid">{module.gallery.map(item => <figure key={item.title}><div><FieldStill shot={shots[module.id][item.step]} alt={item.title} /><span>{item.label}</span></div><figcaption>{item.title}</figcaption></figure>)}</div><p>사업 이해를 돕기 위해 AI로 제작한 참고 이미지입니다.</p></div>}
                     </div>
