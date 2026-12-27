@@ -174,6 +174,7 @@ export { dailyReportAnalyticsAi } from './dailyReportAnalyticsAi';
 export { dailyReportEditor } from './dailyReportEditor';
 export { geminiGateway } from './geminiGateway';
 export { createSiteAerial } from './siteAerialAutomation';
+export { syncCompanyActivity, rebuildCompanyActivity } from './companyActivity';
 export { aiWorkspaceReports, generateScheduledWorkspaceReports } from './aiWorkspace/scheduledReports';
 
 export { teamMaterialTransactions } from './teamMaterialTransactions';

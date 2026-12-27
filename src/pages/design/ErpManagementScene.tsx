@@ -34,7 +34,7 @@ const ConnectedSites = () => <>
 
 const MobileReport = () => <>
     <g transform="translate(83 81)"><ErpPhone><text x="24" y="64" fill="#d9effa" fontSize="18" fontWeight="700">현장 작업일보</text><rect x="22" y="83" width="169" height="129" rx="9" fill="#15374d" /><svg x="23" y="84" width="167" height="127"><FieldStill shot={covers['system-dongbari-scaffolding']} /></svg>
-        <path className="cy-erp-focus" d="M39 118v-16h18m100 0h18v16m0 60v16h-18m-100 0H39v-16" stroke="white" strokeWidth="3" /><rect className="cy-erp-camera-flash" x="22" y="83" width="169" height="129" rx="9" fill="#d1f6ff" /><text x="27" y="238" fill="#8fb6cc" fontSize="14">A팀 · 비계 작업</text><text x="27" y="266" fill="#8fb6cc" fontSize="14">사진 · 인원 · 진행 기록</text><g className="cy-erp-phase-1"><rect x="23" y="282" width="167" height="30" rx="7" fill="#276586" /><text x="107" y="303" textAnchor="middle" fill="#d8f6ff" fontSize="14">작업일보 전송</text><g transform="translate(167 299)"><circle className="cy-erp-tap" r="19" stroke="#95fdff" fill="#b5f3ff55" strokeWidth="3" /></g></g></ErpPhone></g>
+        <path className="cy-erp-focus" d="M39 118v-16h18m100 0h18v16m0 60v16h-18m-100 0H39v-16" stroke="white" strokeWidth="3" /><rect className="cy-erp-camera-flash" x="22" y="83" width="169" height="129" rx="9" fill="#d1f6ff" /><text x="27" y="238" fill="#8fb6cc" fontSize="14">1팀 · 비계 작업</text><text x="27" y="266" fill="#8fb6cc" fontSize="14">사진 · 인원 · 진행 기록</text><g className="cy-erp-phase-1"><rect x="23" y="282" width="167" height="30" rx="7" fill="#276586" /><text x="107" y="303" textAnchor="middle" fill="#d8f6ff" fontSize="14">작업일보 전송</text><g transform="translate(167 299)"><circle className="cy-erp-tap" r="19" stroke="#95fdff" fill="#b5f3ff55" strokeWidth="3" /></g></g></ErpPhone></g>
     <ErpRoute d="M296 258H576" /><g className="cy-erp-report-packet"><rect x="324" y="231" width="67" height="54" rx="8" fill="#8bcce7" /><path d="M339 246h36m-36 10h27m-27 10h34" stroke="#235b77" strokeWidth="3" /></g><text x="436" y="312" fill="#8bbdd2" textAnchor="middle" fontSize="15">모바일 기록 전송</text>
     <ErpPanel x={576} y={83} width={335} height={353} title="사무실 작업일보">
         {['작업 사진 첨부', '투입 팀 · 인원 연결', '작업 내용 · 진행 상태'].map((row, i) => <g key={row} className={`cy-erp-phase-${i + 1}`}><rect x="22" y={80 + i * 67} width="291" height="50" rx="7" fill="#15384f" /><text x="38" y={110 + i * 67} fill="#bfe2ef" fontSize="17">{row}</text><ErpCheck x={284} y={105 + i * 67} /></g>)}
@@ -46,7 +46,7 @@ const Attendance = () => <>
     <ErpPanel x={51} y={83} width={487} height={347} title="현장별 출역 · 공수 집계">
         <text x="22" y="82" fill="#799fb9" fontSize="12">집계 흐름 예시 · 실제 현장 수치가 아닙니다</text>
         {['팀 / 작업일', '월', '화', '수', '합계'].map((text, i) => <text key={text} x={[24, 165, 240, 315, 402][i]} y="119" fill="#87bdd4" fontSize="15">{text}</text>)}
-        {['A팀 · 골조', 'B팀 · 비계', 'C팀 · 마감'].map((team, i) => <g key={team} className={`cy-erp-phase-${i + 1}`}><rect x="18" y={137 + i * 57} width="451" height="47" rx="6" fill={i === 1 ? '#184353' : '#13354c'} /><text x="30" y={167 + i * 57} fill="#c5e4f3" fontSize="16">{team}</text>{['1.0', '1.0', '1.0', '3.0'].map((value, j) => <text key={j} x={[165, 240, 315, 402][j]} y={167 + i * 57} fill={j === 3 ? '#ade9d3' : '#9dbfd1'} fontSize="17" fontWeight={j === 3 ? 700 : 400}>{value}</text>)}</g>)}
+        {['1팀 · 골조', '2팀 · 비계', '3팀 · 마감'].map((team, i) => <g key={team} className={`cy-erp-phase-${i + 1}`}><rect x="18" y={137 + i * 57} width="451" height="47" rx="6" fill={i === 1 ? '#184353' : '#13354c'} /><text x="30" y={167 + i * 57} fill="#c5e4f3" fontSize="16">{team}</text>{['1.0', '1.0', '1.0', '3.0'].map((value, j) => <text key={j} x={[165, 240, 315, 402][j]} y={167 + i * 57} fill={j === 3 ? '#ade9d3' : '#9dbfd1'} fontSize="17" fontWeight={j === 3 ? 700 : 400}>{value}</text>)}</g>)}
         <path d="M20 318h448" stroke="#365d74" />
     </ErpPanel>
     <MotionSprite moduleId="manpower-supply" tile={1} x={601} y={107} width={75} height={163} /><MotionSprite moduleId="manpower-supply" tile={2} x={681} y={123} width={68} height={147} />
@@ -97,7 +97,7 @@ const Payment = () => <>
     <ErpPanel x={53} y={116} width={292} height={307} title="정산 · 지급 관리">
         <g transform="translate(54 75) scale(.7)"><ErpSheet compact title="검토한 명세서" fields={['출역 · 공수 확인', '노임 · 지급 항목', '검토 승인']} /></g><text x="23" y="275" fill="#a8d8e4" fontSize="15">명세서와 지급 기록을 연결합니다</text>
     </ErpPanel>
-    {['A팀', 'B팀', 'C팀'].map((team, i) => <g key={team}>
+    {['1팀', '2팀', '3팀'].map((team, i) => <g key={team}>
         <ErpRoute d={`M345 270H429L605 ${132 + i * 137}H656`} delay={i * 500} />
         <ErpPanel x={656} y={78 + i * 137} width={253} height={110}><text x="20" y="32" fill="#cae8f5" fontSize="19" fontWeight="700">{team} 지급 내역</text><text x="20" y="58" fill="#80aac3" fontSize="13">근로자 · 명세서 · 지급 기록</text><g className="cy-erp-phase-3"><text x="20" y="88" fill="#a1e1cb" fontSize="15">지급 기록 연결 완료</text><ErpCheck x={223} y={82} /></g></ErpPanel>
         <g transform={`translate(754 ${132 + i * 137})`}><g className="cy-erp-payment-token" style={{ '--payment-y': `${270 - (132 + i * 137)}px`, '--token-order': i } as React.CSSProperties}><circle r="21" fill="#91d5be" stroke="#d0f9e7" strokeWidth="2" /><text y="8" textAnchor="middle" fill="#215543" fontSize="25" fontWeight="800">₩</text></g></g>
