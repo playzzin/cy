@@ -28,6 +28,9 @@ export function collectFlows(
     street?: StreetLookup,
     includeEstimates = true,
 ): FlowSummary {
+    if (mode === 'workers' && company.published) {
+        return company.published.areas[teamId] || company.published.areas[''];
+    }
     const teams = mode === 'output' ? [] : company.teams.filter((team) => !teamId || team.id === teamId);
     const byArea = new Map<string, FlowRow>();
     const pendingSites: FlowSummary['pendingSites'] = [];

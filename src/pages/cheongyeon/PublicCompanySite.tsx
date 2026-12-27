@@ -14,7 +14,7 @@ import './PublicCompanySite.css';
 // This shell deliberately has no ERP menu subscription, employee directory or notification provider.
 export default function PublicCompanySite() {
     const { currentUser, loading } = useAuth();
-    const { pathname, state } = useLocation();
+    const { pathname, state, hash } = useLocation();
     const navigate = useNavigate();
     const [returning] = useState(() => Boolean(readGoogleLoginRedirect()));
     const [open, setOpen] = useState(false);
@@ -37,8 +37,8 @@ export default function PublicCompanySite() {
 
     useEffect(() => {
         setOpen(false);
-        window.scrollTo(0, 0);
-    }, [pathname]);
+        if (!hash) window.scrollTo(0, 0);
+    }, [pathname, hash]);
 
     useEffect(() => {
         if (!open) return;

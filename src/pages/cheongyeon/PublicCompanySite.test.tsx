@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
@@ -14,6 +14,7 @@ import CheongyeonDirectionsPage from './CheongyeonDirectionsPage';
 import PublicOrganization from './PublicOrganization';
 import { publicCompanyPages } from '../../constants/publicCompanyPages';
 
+jest.mock('../../config/deploymentEnvironment', () => ({ isStaging: true }));
 jest.mock('../../contexts/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../utils/devAdminSession', () => ({ isDevAdminAllowed: () => false }));
 jest.mock('../../utils/devPreviewRuntime', () => ({ isDevPreviewFrame: false }));
@@ -49,6 +50,7 @@ function openSite(path = '/') {
                 <Route element={<PublicCompanySite />}>
                     <Route path="/" element={<CheongyeonHome publicView />} />
                     <Route path="/company/organization" element={<PublicOrganization />} />
+                    <Route path="/company/greeting" element={<LocationProbe />} />
                     <Route path="/company/business" element={<LocationProbe />} />
                     <Route path="/company/projects" element={<LocationProbe />} />
                     <Route path="/company/directions" element={<CheongyeonDirectionsPage publicView />} />
@@ -61,11 +63,13 @@ function openSite(path = '/') {
 }
 
 it('로그인 전 CRA 회사소개와 약도에는 일보·회사 DB 조회와 운영 집계가 없다', async () => {
-    openSite();
+    const { unmount } = openSite();
     expect(await screen.findByRole('link', { name: '공사실적 보기' })).toHaveAttribute('href', '/company/history');
     expect(screen.getByRole('link', { name: 'ERP 로그인' })).toHaveAttribute('href', '/login');
     expect(screen.queryByText(/올해 누적 인원|최근 현장|데이터 집계 중|연락처 확인 중/)).toBeNull();
-    fireEvent.click(screen.getByRole('link', { name: '오시는 길' }));
+    expect(screen.queryByRole('link', { name: '오시는 길' })).toBeNull();
+    unmount();
+    openSite('/company/directions');
     expect(await screen.findByTitle('청연ENG 오시는길 구글지도')).toBeInTheDocument();
     expect(screen.queryByText(/대표번호/)).toBeNull();
     expect(companyService.getMyCompanyInfo).not.toHaveBeenCalled();
@@ -85,27 +89,33 @@ it('주소를 직접 입력한 로그인도 직전 회사 사이트 대신 업�
     expect(google).toHaveBeenCalledWith({ remember: true, returnPath: '/dashboard?entry=erp' });
 });
 
-it('공개 조직도는 회사 메뉴에서 역할을 선택하고 업무 자료 없이 사업영역으로 이동한다', () => {
+it('공개 내비게이션 여섯 항목을 순서대로 표시하고 같은 조직도 보기를 연다', async () => {
     openSite();
-    const paths = screen.getAllByRole('link').map(link => link.getAttribute('href'));
-    expect(paths).toEqual(expect.arrayContaining(publicCompanyPages.map(item => item.path)));
-    fireEvent.click(screen.getByRole('link', { name: '조직도' }));
-    expect(screen.getByRole('heading', { name: '조직도' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /자재 관리/ }));
-    expect(screen.getByRole('heading', { name: '자재 관리' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('link', { name: '자재임대 보기' }));
-    expect(screen.getByText('/company/business?module=material-rental')).toBeInTheDocument();
+    const menu = within(screen.getByRole('navigation', { name: '청연이엔지 사이트' }));
+    expect(menu.getAllByRole('link').map(link => link.textContent))
+        .toEqual(['회사소개', '회사연혁', '대표인사말', '조직도', '사업영역', '프로젝트']);
+    expect(menu.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(publicCompanyPages.map(item => item.path));
+    fireEvent.click(menu.getByRole('link', { name: '조직도' }));
+    expect(await screen.findByRole('heading', { name: '조직도' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '흐름 지도' })).toBeInTheDocument();
+    for (const name of ['오르빗', '팀장', '계층도', '목록']) expect(screen.getByRole('button', { name })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '목록' }));
+    expect(screen.getByText('김예시')).toBeVisible();
+    fireEvent.click(menu.getByRole('link', { name: '사업영역' }));
+    expect(screen.getByText('/company/business')).toBeInTheDocument();
     expect(companyService.getMyCompanyInfo).not.toHaveBeenCalled();
     expect(dailyReportService.getReports).not.toHaveBeenCalled();
 });
 
 it.each([
     ['/cheongyeon/organization', '조직도'],
+    ['/cheongyeon/philosophy', '/company/greeting#ceo-values'],
+    ['/cheongyeon/tech-vision', '/company/greeting#ceo-vision'],
     ['/gallery/projects', '/company/projects'],
     ['/design/management?module=partner-network', '/company/business?module=partner-network'],
-])('비회원이 기존 사이트 주소 %s를 열면 공개 화면만 표시한다', (path, name) => {
+])('비회원이 기존 사이트 주소 %s를 열면 공개 화면만 표시한다', async (path, name) => {
     openSite(path);
-    expect(name === '조직도' ? screen.getByRole('heading', { name }) : screen.getByText(name)).toBeVisible();
+    expect(name === '조직도' ? await screen.findByRole('heading', { name }) : screen.getByText(name)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Google로 로그인' })).toBeNull();
 });
 

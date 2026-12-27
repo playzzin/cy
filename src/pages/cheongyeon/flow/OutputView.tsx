@@ -42,6 +42,7 @@ const fmt = (v: number) => v.toLocaleString('ko-KR', { maximumFractionDigits: 4 
 const shortDate = (s: string) => Number(s.slice(5, 7)) + '월 ' + Number(s.slice(-2)) + '일';
 const metricKeys = Object.keys(metrics) as Metric[];
 const EMPTY: OutputEntry[] = [];
+const PUBLISHED_RESULT = { entries: EMPTY, failed: false };
 const regionalCues = [2000, 5300, 8600, 11900];
 
 export default function OutputView({
@@ -80,7 +81,7 @@ export default function OutputView({
         [month, company, directory, street, revision, retry],
     );
     useEffect(() => {
-        if (loadingSources) return;
+        if (company.published || loadingSources) return;
         let active = true;
         const { startDate, endDate } = monthWindow(month);
         void import('../../../services/dailyReportService')
@@ -100,30 +101,21 @@ export default function OutputView({
             active = false;
         };
     }, [request, loadingSources, month, company, street, directory]);
-    const current = !loadingSources && result?.request === request ? result : undefined;
+    const current = company.published ? PUBLISHED_RESULT
+        : !loadingSources && result?.request === request ? result : undefined;
     const entries = current?.entries ?? EMPTY;
-    const days = useMemo(() => dailyTotals(entries, month, teamId), [entries, month, teamId]);
+    const published = company.published?.output[teamId];
+    const days = useMemo(() => published
+        ? monthWindow(month).days.map(date => ({ day: date, ...(published[date]?.all.totals ?? measure([])) }))
+        : dailyTotals(entries, month, teamId), [published, entries, month, teamId]);
     const activeDays = useMemo(() => days.filter((d) => d.reports > 0), [days]);
     const peak = Math.max(0.001, ...days.map((d) => d[metric]));
-    const summary = useMemo(
-        () => summarizeOutput(entries, teamId, day, includeEstimates),
-        [entries, teamId, day, includeEstimates],
-    );
-    const { totals, mapped, regions, pending, estimates, unmapped } = summary;
-    const capital = useMemo(
-        () =>
-            measure(
-                entries.filter(
-                    (e) =>
-                        (!teamId || teamId === e.teamId) &&
-                        (!day || e.day === day) &&
-                        e.location.area &&
-                        inCapital(e.location.area) &&
-                        (includeEstimates || e.location.source !== 'estimate'),
-                ),
-            ),
-        [entries, teamId, day, includeEstimates],
-    );
+    const summary = useMemo(() => {
+        const snapshot = published?.[day || month];
+        if (snapshot) return includeEstimates ? snapshot.all : snapshot.exact ?? snapshot.all;
+        return summarizeOutput(entries, teamId, day, includeEstimates);
+    }, [published, entries, month, teamId, day, includeEstimates]);
+    const { totals, mapped, regions, pending, estimates, unmapped, capital } = summary;
     const ranked = useMemo(
         () =>
             regions
