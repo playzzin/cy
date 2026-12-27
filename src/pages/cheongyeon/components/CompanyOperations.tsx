@@ -1,65 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useInView, useReducedMotion } from 'framer-motion';
-import {
-    ArrowRight, Check, CheckCheck, MapPin, Monitor, Pause, Play, ScanLine, Users,
-} from 'lucide-react';
-import RecipientIllustration from './RecipientIllustration';
+import { MapPin, Pause, Play, Users } from 'lucide-react';
+import DocumentWorkflow, { forms } from './DocumentWorkflow';
 import DispatchMap, { assignments } from './DispatchMap';
 import './CompanyOperations.css';
-
-// Illustration data only. This page never initiates a request, payment or chat.
-const forms = [
-    {
-        title: '사업계획서', color: '#1b59bf', to: '건설사', action: '착공 계획 제출', receipt: '공정 계획 접수',
-        entry: '공정 계획', value: '5일 × 6명', result: '계획 공수', total: '30공수',
-        rows: [['작업 구역', 'A동 3층'], ['공종', '동바리 설치'], ['투입 인원', '6명']],
-        copy: '현장 앱에 입력한 일정과 인원으로 본사에서 사업계획서를 작성해 건설사에 제출합니다.',
-    },
-    {
-        title: '견적의뢰서', color: '#126b87', to: '임대사', action: '임대 견적 의뢰', receipt: '견적 요청 접수',
-        entry: '필요 자재', value: '수직재 120개', result: '임대 기간', total: '30일',
-        rows: [['품목', '수직재 P-04'], ['요청 수량', '120개'], ['납품 장소', 'A 현장']],
-        copy: '현장에서 필요한 자재와 사용 기간을 올리면 본사가 임대사에 견적을 요청합니다.',
-    },
-    {
-        title: '거래명세서', color: '#067a61', to: '임대사', action: '입고 내역 회신', receipt: '수량 확인 완료',
-        entry: '자재 입고', value: '수직재 120개', result: '공급가액', total: '1,200,000원',
-        rows: [['품목', '수직재 P-04'], ['입고 수량', '120개'], ['임대 단가', '10,000원']],
-        copy: '현장에서 종이 거래명세서를 촬영합니다. 본사는 입고 수량과 견적 단가를 대조해 임대사에 회신합니다.',
-    },
-    {
-        title: '작업일보', color: '#215caf', to: '건설사', action: '작업 실적 보고', receipt: '당일 실적 접수',
-        entry: '오늘 출역', value: '1팀 6명', result: '오늘 공수', total: '6공수',
-        rows: [['작업 구역', 'A동 3층'], ['작업 내용', '동바리 설치'], ['출역 인원', '6명']],
-        copy: '팀장이 앱으로 출역 인원과 작업 내용을 기록합니다. 본사는 일보를 확인해 건설사에 진행 상황을 알립니다.',
-    },
-    {
-        title: '노임청구서', color: '#126f94', to: '건설사', action: '노무비 청구', receipt: '청구서 접수',
-        entry: '팀 작업일보', value: '6명 × 5일', result: '청구 금액', total: '6,000,000원',
-        rows: [['작업 내용', '동바리 설치'], ['누적 공수', '30공수'], ['공수 단가', '200,000원']],
-        copy: '본사는 현장에서 보낸 5일간의 작업일보를 모아 약정 단가로 노무비를 계산하고 건설사에 청구합니다.',
-    },
-    {
-        title: '세금계산서', color: '#a34c16', to: '건설사', action: '세금계산서 전달', receipt: '증빙 수신',
-        entry: '기성 확인', value: '공사 1건', result: '합계 금액', total: '6,600,000원',
-        rows: [['공급 내역', '동바리 설치'], ['공급가액', '6,000,000원'], ['세액', '600,000원']],
-        copy: '현장의 작업 실적과 청구 내역을 대조합니다. 본사는 공급가액과 세액을 확인해 건설사에 세금계산서를 보냅니다.',
-    },
-    {
-        title: '임대료정산서', color: '#09705f', to: '임대사', action: '임대료 지급', receipt: '임대료 입금 확인',
-        entry: '자재 반납', value: '수직재 120개', result: '지급액', total: '1,320,000원',
-        rows: [['사용 기간', '30일'], ['임대료', '1,200,000원'], ['부가세', '120,000원']],
-        copy: '자재를 반납한 뒤 입고·반납 기록과 거래명세서를 맞춰 보고 임대사에 임대료를 지급합니다.',
-    },
-    {
-        title: '급여명세서', color: '#6745aa', to: '근로자', action: '급여 지급', receipt: '명세서 도착',
-        entry: '개인 월 출역', value: '20공수', result: '실지급액', total: '3,840,000원',
-        rows: [['월 근무 기록', '20공수'], ['일급', '200,000원'], ['공제 합계', '160,000원']],
-        copy: '본사는 월 출역 기록에 일급과 공제액을 반영해 급여를 지급합니다. 근로자는 앱에서 개인 명세서를 확인합니다.',
-    },
-] as const;
-
-type Form = typeof forms[number];
 
 const stages = [
     { title: '인력 요청', time: '05:40', sender: '현장 반장', message: 'A 현장 6명, B 현장 5명, C 현장 4명 필요합니다.', status: '세 현장에서 15명을 요청해 청연 인원 10명 외에 5명이 더 필요합니다.' },
@@ -78,7 +22,9 @@ function usePlayback(count: number, duration: number) {
     const [manual, setManual] = useState(false);
     const [index, setIndex] = useState(0);
     const remaining = useRef(duration);
-    const running = !paused && !hidden && !reduced && inView;
+    const [replay, setReplay] = useState(0);
+    const visible = !hidden && !reduced && inView;
+    const running = !paused && visible;
 
     useEffect(() => {
         const handleVisibility = () => setHidden(document.hidden);
@@ -100,6 +46,7 @@ function usePlayback(count: number, duration: number) {
     }, [index, running, count]);
 
     const select = (next: number) => {
+        setReplay(value => value + 1);
         setManual(true);
         setIndex(next);
         setPaused(true);
@@ -109,7 +56,7 @@ function usePlayback(count: number, duration: number) {
         setManual(false);
         setPaused(value => !value);
     };
-    return { ref, index, paused, reduced, running, still: manual || reduced, select, toggle };
+    return { ref, index, paused, reduced, running, manual, replay, visible, still: manual || reduced, select, toggle };
 }
 
 type Playback = ReturnType<typeof usePlayback>;
@@ -130,29 +77,11 @@ function Controls({ playback, title, items }: { playback: Playback; title: strin
     </div>;
 }
 
-function Paper({ form, miniature = false }: { form: Form; miniature?: boolean }) {
-    return <div className={miniature ? 'cy-paper-mini' : 'cy-doc-page'} aria-hidden={miniature || undefined}
-        role={miniature ? undefined : 'group'} aria-label={miniature ? undefined : '본사 웹 문서'}>
-        <div className="cy-paper-meta"><b>청연이엔지</b><span>A 현장 · 예시</span></div>
-        <div className="cy-doc-name">{form.title}</div>
-        <dl>
-            {form.rows.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
-            <div><dt>{form.result}</dt><dd>{form.total}</dd></div>
-        </dl>
-        <div className="cy-paper-sign"><span>{form.to} 귀중</span><b>검토 완료</b></div>
-    </div>;
-}
-
-function Transfer({ form, outbound = false }: { form: Form; outbound?: boolean }) {
-    return <div className={outbound ? 'cy-doc-transfer cy-outbound' : 'cy-doc-transfer'} aria-hidden="true">
-        <ArrowRight size={20} />
-        <i><Paper form={form} miniature /></i>
-    </div>;
-}
-
 function Paperwork() {
     const player = usePlayback(forms.length, 6000);
     const form = forms[player.index];
+    // Selecting a tab plays its sequence once and holds the receipt until autoplay resumes.
+    const scene = [form.title, player.manual, player.replay].join('-');
     return (
         <section className="cy-ops-section cy-ops-docs" id="cheongyeon-system" aria-labelledby="cy-ops-erp">
             <div className="cy-ops-inner">
@@ -161,40 +90,17 @@ function Paperwork() {
                         <p className="cy-op-index">01 <i /> 청연 ERP</p>
                         <h2 id="cy-ops-erp">현장은 앱에서,<br />본사는 웹에서.</h2>
                     </div>
-                    <p>현장에서는 종이 서류를 앱으로 찍고 출역 인원을 기록합니다. 본사는 웹에서 기록을 확인해 임대사에 견적을 의뢰하고 건설사에 노무비를 청구합니다. 근로자는 지급받은 급여의 계산 내역을 앱에서 확인합니다.</p>
+                    <p>현장 앱에 찍어 올린 서류와 출역 기록을 본사 웹에서 모아 수량과 공수를 계산합니다. 임대사에는 견적의뢰서, 건설사에는 노임청구서, 근로자에게는 급여명세서를 보냅니다.</p>
                 </div>
-                <div ref={player.ref} className="cy-op-show" data-running={player.running} data-still={player.still}
+                <div ref={player.ref} className="cy-op-show" data-running={player.manual ? player.visible : player.running}
+                    data-still={player.reduced}
                     style={{ '--ink': form.color, '--duration': '6s' } as React.CSSProperties}>
                     <Controls playback={player} title="서류 자동화" items={forms} />
-                    <div className="cy-doc-studio" key={form.title}>
-                        <div className="cy-doc-phone" role="group" aria-label="현장 앱 기록">
-                            <div className="cy-device"><ScanLine size={17} />현장 앱</div>
-                            <div className="cy-phone-scan" aria-hidden="true">
-                                <Paper form={form} miniature />
-                                <i />
-                            </div>
-                            <div className="cy-device-data"><span>{form.entry}</span><strong>{form.value}</strong></div>
-                            <div className="cy-device-status"><Check size={15} />본사 전송</div>
-                        </div>
-                        <Transfer form={form} />
-                        <div className="cy-doc-workspace">
-                            <div className="cy-doc-top"><Monitor size={16} />본사 웹<span>청연 ERP</span></div>
-                            <div className="cy-paper-stack"><Paper form={form} /></div>
-                        </div>
-                        <Transfer form={form} outbound />
-                        <div className="cy-doc-recipient" role="group" aria-label="서류 전달 결과">
-                            <div className="cy-doc-target"><RecipientIllustration recipient={form.to} /></div>
-                            <div className="cy-target-copy">
-                                <span>{form.to}</span>
-                                <strong>{form.action}</strong>
-                                <div className="cy-receipt"><CheckCheck size={18} />{form.receipt}</div>
-                            </div>
-                        </div>
-                    </div>
+                    <DocumentWorkflow key={scene} form={form} />
                     <div className="cy-op-caption">
                         <span>{String(player.index + 1).padStart(2, '0')} / {String(forms.length).padStart(2, '0')}</span>
                         <p>{form.copy}</p>
-                        <div className="cy-op-meter" key={form.title} />
+                        <div className="cy-op-meter" key={scene} />
                     </div>
                 </div>
             </div>

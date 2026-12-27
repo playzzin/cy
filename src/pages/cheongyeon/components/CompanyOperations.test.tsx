@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { useInView, useReducedMotion } from 'framer-motion';
 import CompanyOperations from './CompanyOperations';
@@ -34,7 +34,11 @@ it('현장 앱 기록과 웹 문서를 6초씩 차례로 보여주고 처음으�
     ]) {
         expect(button(title)).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByRole('group', { name: '현장 앱 기록' })).toHaveTextContent(entry);
+        const office = screen.getByRole('group', { name: '본사 웹 통계와 정산' });
+        expect(within(office).getByRole('img', { name: /누계/ })).toBeInTheDocument();
+        expect(within(office).getByLabelText(result)).toHaveTextContent(result);
         expect(screen.getByRole('group', { name: '본사 웹 문서' })).toHaveTextContent(result);
+        expect(screen.getByRole('group', { name: '서류 전달 결과' })).toHaveTextContent(title);
         expect(screen.getByRole('group', { name: '서류 전달 결과' })).toHaveTextContent(recipient + action);
         advance(6000);
     }
@@ -103,4 +107,23 @@ it('동작 줄이기 설정에서는 시간 경과 없이 각 장면을 직접 �
     advance(8700);
     expect(screen.getByRole('group', { name: '본사 웹 문서' })).toHaveTextContent('6,000,000원');
     expect(button('출역 확인')).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('선택한 서류를 다시 재생하고 원본에서 공수·단가·세금과 공제 내역을 계산한다', () => {
+    render(<CompanyOperations />);
+    const office = () => screen.getByRole('group', { name: '본사 웹 통계와 정산' });
+    fireEvent.click(button('급여명세서'));
+    const first = office();
+    expect(screen.getByRole('group', { name: '현장 앱 기록' })).toHaveTextContent('월 출역표');
+    expect(first).toHaveTextContent('20공수 × 200,000원');
+    expect(first).toHaveTextContent('공제 − 160,000원');
+    expect(first).toHaveTextContent('3,840,000원');
+    fireEvent.click(button('급여명세서'));
+    expect(office()).not.toBe(first);
+    advance(12500);
+    expect(button('급여명세서')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(button('임대료정산서'));
+    expect(office()).toHaveTextContent('120개 × 10,000원');
+    expect(office()).toHaveTextContent('부가세 + 120,000원');
+    expect(office()).toHaveTextContent('1,320,000원');
 });
