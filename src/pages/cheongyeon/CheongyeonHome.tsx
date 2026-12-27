@@ -15,14 +15,12 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { DailyReport } from '../../services/dailyReportService';
 import { Link } from 'react-router-dom';
-import { historyProjects, photoPath } from './historyProjectData';
 import { useSiteMode } from '../../contexts/SiteModeContext';
 import CompanyHeroMark from './components/CompanyHeroMark';
 import './CheongyeonHome.css';
 import logoConstruction from '../../assets/logo_construction.jpg';
 import ceoPortrait from '../../assets/ceo_portrait.png';
 
-const featuredProject = historyProjects.find(project => project.id === 2) ?? historyProjects[0];
 const dashboard2HeroVideoId = 'itZAJ91VXLM';
 const dashboard2HeroVideoThumbnailUrl = `https://i.ytimg.com/vi/${dashboard2HeroVideoId}/hqdefault.jpg`;
 
@@ -32,7 +30,7 @@ const getDashboard2HeroVideoUrl = () => {
     if (typeof window === 'undefined') return baseUrl;
 
     const origin = encodeURIComponent(window.location.origin);
-    const pageUrl = encodeURIComponent(window.location.href);
+    const pageUrl = encodeURIComponent(window.location.origin + window.location.pathname);
     return `${baseUrl}&origin=${origin}&widget_referrer=${pageUrl}`;
 };
 
@@ -686,15 +684,6 @@ const CheongyeonHome: React.FC<{ publicView?: boolean }> = ({ publicView = false
     }, []);
 
     useEffect(() => {
-        if (publicView) return;
-        const revealTimer = window.setTimeout(() => {
-            setIsDashboard2HeroVideoVisible(true);
-        }, 5000);
-
-        return () => window.clearTimeout(revealTimer);
-    }, [publicView]);
-
-    useEffect(() => {
         const element = chartRef.current;
         if (!element) return;
 
@@ -977,34 +966,24 @@ const CheongyeonHome: React.FC<{ publicView?: boolean }> = ({ publicView = false
                                 transition={{ duration: shouldReduceMotion ? 0 : 0.8, delay: 0.18 }}
                                 className="relative aspect-video w-full overflow-hidden bg-[#080c16]"
                             >
-                                {publicView ? (
-                                    <figure className="absolute inset-0">
-                                        <img src={photoPath(featuredProject.photos[0])} alt="" className="h-full w-full object-cover" />
-                                        <figcaption className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 to-transparent px-5 pb-4 pt-12 text-sm font-bold text-white md:px-7 md:pb-6 md:text-lg">
-                                            {featuredProject.name}
-                                        </figcaption>
-                                    </figure>
-                                ) : (
-                                    <>
-                                        <img
-                                            src={dashboard2HeroVideoThumbnailUrl}
-                                            alt=""
-                                            aria-hidden="true"
-                                            className="absolute inset-0 h-full w-full object-cover"
-                                        />
-                                        <iframe
-                                            src={dashboard2HeroVideoUrl}
-                                            title="청연 대시보드 소개 영상"
-                                            className={`pointer-events-none absolute left-1/2 top-1/2 h-[130%] w-[130%] max-w-none -translate-x-1/2 -translate-y-1/2 border-0 transition-opacity duration-500 ${
-                                                isDashboard2HeroVideoVisible ? 'opacity-100' : 'opacity-0'
-                                            }`}
-                                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                                            referrerPolicy="strict-origin-when-cross-origin"
-                                            tabIndex={-1}
-                                            aria-hidden="true"
-                                        />
-                                    </>
-                                )}
+                                <img
+                                    src={dashboard2HeroVideoThumbnailUrl}
+                                    alt=""
+                                    aria-hidden="true"
+                                    className="absolute inset-0 h-full w-full object-cover"
+                                />
+                                <iframe
+                                    src={dashboard2HeroVideoUrl}
+                                    title="청연이엔지 회사소개 영상"
+                                    onLoad={() => setIsDashboard2HeroVideoVisible(true)}
+                                    className={`pointer-events-none absolute left-1/2 top-1/2 h-[130%] w-[130%] max-w-none -translate-x-1/2 -translate-y-1/2 border-0 transition-opacity duration-500 ${
+                                        isDashboard2HeroVideoVisible ? 'opacity-100' : 'opacity-0'
+                                    }`}
+                                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                                    referrerPolicy="strict-origin-when-cross-origin"
+                                    tabIndex={-1}
+                                    aria-hidden="true"
+                                />
                             </motion.div>
                         </div>
 

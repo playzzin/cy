@@ -37,7 +37,9 @@ test('회사연혁 및 공사실적 제목 아래에서 대표 현장 재생을 
         expect(screen.getByRole('heading', { name: '청연ENG 회사연혁 및 공사실적' })).toBeVisible();
         const cover = screen.getByRole('button', { name: /상세 보기/ });
         const first = cover.getAttribute('aria-label');
-        act(() => { jest.advanceTimersByTime(8000); });
+        act(() => { jest.advanceTimersByTime(3999); });
+        expect(cover).toHaveAttribute('aria-label', first);
+        act(() => { jest.advanceTimersByTime(1); });
         const next = cover.getAttribute('aria-label');
         expect(next).not.toBe(first);
         fireEvent.click(screen.getByRole('button', { name: '사진 자동 재생 멈춤' }));
