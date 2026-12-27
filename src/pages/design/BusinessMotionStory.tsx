@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowLeft, faArrowRight, faCheck, faPause, faPlay, faRotateRight } from '@fortawesome/free-solid-svg-icons';
@@ -46,9 +46,12 @@ type Props = {
     onSelect: (id: string) => void;
     publicView?: boolean;
     sequence: boolean;
+    playbackRate: number;
+    onSpeedChange: (rate: number) => void;
 };
 
-const BusinessMotionStory: React.FC<Props> = ({ module: chapter, paused, reducedMotion, onSelect, publicView, sequence }) => {
+const BusinessMotionStory: React.FC<Props> = ({ module: chapter, paused, reducedMotion, onSelect, publicView, sequence,
+    playbackRate, onSpeedChange }) => {
     const [step, setStep] = useState(0);
     const [reel, setReel] = useState(false);
     const previousStep = useRef(0);
@@ -75,6 +78,7 @@ const BusinessMotionStory: React.FC<Props> = ({ module: chapter, paused, reduced
     const stepsRef = useRef<HTMLOListElement>(null);
     const tabsRef = useRef<HTMLDivElement>(null);
     const stopped = paused || actionPaused || !visible || reducedMotion;
+    const rate = reel || reducedMotion ? 1 : playbackRate;
     const actionDuration = getActionDuration(module.id, sceneStep);
     const stepNumber = String(step + 1).padStart(2, '0');
     const totalSteps = String(timeline.length).padStart(2, '0');
@@ -100,7 +104,7 @@ const BusinessMotionStory: React.FC<Props> = ({ module: chapter, paused, reduced
         viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2;
     }, [step, cinema, reel]);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         const list = stepsRef.current;
         const selected = list?.querySelectorAll('button')[step];
         if (!list || !selected) return;
@@ -108,7 +112,7 @@ const BusinessMotionStory: React.FC<Props> = ({ module: chapter, paused, reduced
             if (list.scrollWidth <= list.clientWidth) return;
             const bounds = list.getBoundingClientRect();
             const button = selected.getBoundingClientRect();
-            list.scrollTo({ left: list.scrollLeft + button.left - bounds.left - (list.clientWidth - button.width) / 2, behavior: reducedMotion ? 'auto' : 'smooth' });
+            list.scrollTo({ left: list.scrollLeft + button.left - bounds.left - (list.clientWidth - button.width) / 2, behavior: reducedMotion || step === 0 ? 'auto' : 'smooth' });
         };
         centerSelected();
         const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(centerSelected);
@@ -116,7 +120,19 @@ const BusinessMotionStory: React.FC<Props> = ({ module: chapter, paused, reduced
         return () => observer?.disconnect();
     }, [step, reducedMotion, reel]);
 
-    // Preserve the remaining action time on pause, hidden tabs, and off-screen scenes.
+    // Scale the original CSS timelines, including per-piece delays, in place.
+    // Changing the rate must not remount the current scene or restart its progress bar.
+    useLayoutEffect(() => {
+        if (reducedMotion) return;
+        const photo = narrativeRef.current?.querySelector('.cy-story-photograph');
+        for (const root of [sceneRef.current, photo]) {
+            for (const animation of root?.getAnimations?.({ subtree: true }) ?? []) {
+                if ('animationName' in animation) animation.playbackRate = rate;
+            }
+        }
+    }, [module.id, step, replay, reel, rate, reducedMotion]);
+
+    // Measure elapsed time in the scene's original milliseconds, even across speed changes.
     // A generation separates manual navigation/replay from the previous timer cleanup.
     useEffect(() => {
         if (!playing || stopped) return;
@@ -133,12 +149,12 @@ const BusinessMotionStory: React.FC<Props> = ({ module: chapter, paused, reduced
                 setInfoTab(0);
                 setDocumentIndex(0);
             } else { setPlaying(false); setFinished(true); }
-        }, Math.max(0, actionDuration - elapsed.current));
+        }, Math.max(0, actionDuration - elapsed.current) / rate);
         return () => {
             window.clearTimeout(timer);
-            if (!completed && generation.current === currentGeneration) elapsed.current = Math.min(actionDuration, elapsed.current + performance.now() - started);
+            if (!completed && generation.current === currentGeneration) elapsed.current = Math.min(actionDuration, elapsed.current + (performance.now() - started) * rate);
         };
-    }, [playing, stopped, step, replay, timeline.length, actionDuration, sequence, reel, index]);
+    }, [playing, stopped, step, replay, timeline.length, actionDuration, sequence, reel, index, rate]);
 
     const selectStep = (next: number) => {
         generation.current += 1;
@@ -218,11 +234,16 @@ const BusinessMotionStory: React.FC<Props> = ({ module: chapter, paused, reduced
                     <span><i /> {reel ? 'HIGHLIGHTS' : module.level.toUpperCase() + ' IN MOTION'}</span>
                     <div className="cy-cinema-toolbar">
                         <span>{stepNumber} / {totalSteps}</span>
-                        <button type="button" className="cy-play-reel" aria-pressed={reel} onClick={toggleReel} disabled={!reel && (reducedMotion || paused)}>
-                            {reel ? '하이라이트 닫기' : <><FontAwesomeIcon icon={faPlay} />전체 하이라이트 · {REEL_SECONDS}초</>}
+                        <select className="cy-story-speed" aria-label="재생 속도" value={rate}
+                            title={reel ? '하이라이트는 기본 속도로 재생합니다' : '재생 속도'}
+                            disabled={reel || reducedMotion} onChange={event => onSpeedChange(Number(event.target.value))}>
+                            {[1, 1.5, 2, 2.5].map(value => <option key={value} value={value}>{value}×</option>)}
+                        </select>
+                        <button type="button" className="cy-play-reel" aria-label={reel ? '하이라이트 닫기' : `전체 하이라이트 · ${REEL_SECONDS}초`} aria-pressed={reel} onClick={toggleReel} disabled={!reel && (reducedMotion || paused)}>
+                            {reel ? '하이라이트 닫기' : <><FontAwesomeIcon icon={faPlay} /><span><span className="cy-wide-label">전체 </span>하이라이트 · {REEL_SECONDS}초</span></>}
                         </button>
                         <button type="button" aria-pressed={cinema} aria-label="모션 크게 보기" onClick={() => setCinema(value => !value)}>
-                            {cinema ? '↙ 원래 크기' : '↗ 모션 크게 보기'}
+                            {cinema ? '↙ 원래 크기' : <span>↗ <span className="cy-wide-label">모션 </span>크게 보기</span>}
                         </button>
                     </div>
                 </div>
@@ -235,14 +256,14 @@ const BusinessMotionStory: React.FC<Props> = ({ module: chapter, paused, reduced
                     </li>)}
                 </ol>
                 <div className="cy-film-viewport" ref={viewportRef}>
-                    <BusinessActionScene module={module} step={sceneStep} replay={replay} documentIndex={documentIndex} paused={stopped} reducedMotion={reducedMotion} />
+                    <BusinessActionScene module={module} step={sceneStep} replay={replay} documentIndex={documentIndex} playbackRate={rate} paused={stopped} reducedMotion={reducedMotion} />
                 </div>
                 {cinema && <p className="cy-film-pan-hint">좌우로 밀어 확대된 장면을 볼 수 있습니다.</p>}
                 <ol key={`beats-${step}-${replay}`} className="cy-story-action-beats" aria-label="선택한 액션의 동작 순서">{ACTION_BEATS[module.id][sceneStep].map(beat => <li key={beat}><i aria-hidden="true" />{beat}</li>)}</ol>
                 <div className="cy-story-player">
                     <div className="cy-story-player-status" role="status">{reducedMotion ? '모션 감소 · 직접 단계 탐색' : paused ? '전체 모션 일시정지 중' : actionPaused ? '액션 모션 일시정지 중' : playing ? (visible ? '순서대로 재생 중' : '화면 밖에서 재생 대기 중') : finished ? '사업 흐름을 모두 살펴봤습니다' : '나의 속도로 살펴보세요'}<span>액션 {stepNumber} / {totalSteps}</span></div>
                     <div className="cy-story-player-controls" role="group" aria-label="사업 액션 재생 제어">
-                        <button type="button" className="cy-story-autoplay" disabled={reducedMotion || paused} onClick={togglePlayback}><FontAwesomeIcon icon={playing ? faPause : faPlay} />{playing ? '자동 재생 일시정지' : finished ? '처음부터 재생' : '순서대로 재생'}</button>
+                        <button type="button" className="cy-story-autoplay" aria-label={playing ? '자동 재생 일시정지' : finished ? '처음부터 재생' : '순서대로 재생'} disabled={reducedMotion || paused} onClick={togglePlayback}><FontAwesomeIcon icon={playing ? faPause : faPlay} /><span><span className="cy-wide-label">{playing ? '자동 재생 ' : finished ? '처음부터 ' : '순서대로 '}</span>{playing ? '일시정지' : '재생'}</span></button>
                         <button type="button" onClick={replayAction} disabled={reducedMotion || paused} aria-label="선택한 액션 다시보기" title="선택한 액션 다시보기"><FontAwesomeIcon icon={faRotateRight} /></button>
                         <button type="button" onClick={() => setActionPaused(value => !value)} disabled={reducedMotion || paused} aria-pressed={actionPaused} aria-label={actionPaused ? '액션 모션 재생' : '액션 모션 일시정지'} title={actionPaused ? '액션 모션 재생' : '액션 모션 일시정지'}><FontAwesomeIcon icon={actionPaused ? faPlay : faPause} /></button>
                         <button type="button" onClick={() => selectStep(step - 1)} disabled={step === 0} aria-label="이전 액션"><FontAwesomeIcon icon={faArrowLeft} /></button>
