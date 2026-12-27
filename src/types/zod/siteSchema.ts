@@ -42,6 +42,16 @@ export const SiteSchema = z.object({
     color: z.string().optional().nullable(),
     imageUrl: z.string().optional().nullable(),
     photos: z.array(z.string()).optional().default([]),
+    geminiAerial: z.object({
+        name: z.string(),
+        address: z.string(),
+        eventId: z.string(),
+        status: z.enum(['processing', 'ready', 'unverified', 'error', 'quota']),
+        startedAt: z.number().optional(),
+        title: z.string().optional(),
+        resolvedAddress: z.string().optional(),
+        reference: z.string().optional(),
+    }).optional(),
     createdAt: z.any().optional(),
     updatedAt: z.any().optional(),
 });

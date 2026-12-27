@@ -3,7 +3,7 @@
   "description": "Cloud Functions for Firebase",
   "scripts": {
     "lint": "eslint",
-    "build": "tsc && node scripts/copy-construction-plan-assets.mjs",
+    "build": "tsc && node scripts/copy-construction-plan-assets.mjs && node scripts/copy-site-aerials.mjs",
     "test:bank-notifications": "npm run build && node --test lib/bankNotifications.test.js",
     "build:watch": "tsc --watch",
     "serve": "npm run build && firebase emulators:start --only functions",

@@ -17,7 +17,7 @@ import { manpowerService } from '../../services/manpowerService';
 import { dailyReportService, DailyReport, DailyReportWorker } from '../../services/dailyReportService';
 import materialService from '../../services/materialService';
 import { InboundTransaction, OutboundTransaction } from '../../types/materials';
-import { findSiteAerial } from './siteAerials';
+import { currentGeneration, findSiteAerial } from './siteAerials';
 import SiteProjectImage from './SiteProjectImage';
 
 // ----------------------------------------------------------------------
@@ -701,6 +701,36 @@ const SiteManagementPageBase: React.FC<SiteManagementPageProps> = ({ closedOnly 
         if (keyByName && siteReportSummaryMap[keyByName]) return siteReportSummaryMap[keyByName];
         return null;
     }, [siteReportSummaryMap]);
+
+    // A new site can reach the list before the server has claimed its first event.
+    const pendingIds = sites.filter(site => {
+        if (!site.id || !site.address || site.imageUrl || site.photos?.length) return false;
+        if (currentGeneration(site)?.status === 'processing') return true;
+        const created = site.createdAt?.toMillis?.();
+        return !site.geminiAerial && created && Date.now() - created < 60000 && !findSiteAerial(site);
+    }).map(site => site.id!).join('/');
+    useEffect(() => {
+        if (!pendingIds) return;
+        let mounted = true;
+        const stop: Array<() => void> = [];
+        import('./generatedSiteAerial').then(({ observeGeneration }) => {
+            if (!mounted) return;
+            pendingIds.split('/').forEach(id => {
+                stop.push(observeGeneration(id, job => {
+                    if (!mounted || !job) return;
+                    setSites(list => list.map(site => {
+                        if (site.id !== id || (site.geminiAerial?.eventId === job.eventId
+                            && site.geminiAerial.status === job.status)) return site;
+                        const next = { ...site, geminiAerial: job };
+                        return currentGeneration(next) ? next : site;
+                    }));
+                }));
+            });
+        }).catch(() => undefined);
+        const disconnect = () => { mounted = false; stop.forEach(unsubscribe => unsubscribe()); };
+        const timeout = window.setTimeout(disconnect, 300000);
+        return () => { window.clearTimeout(timeout); disconnect(); };
+    }, [pendingIds]);
 
     const projects = useMemo(() => sites.map(site => ({ site, aerial: findSiteAerial(site) })), [sites]);
     const aerialCount = projects.filter(project => project.aerial).length;
