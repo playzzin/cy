@@ -1,0 +1,306 @@
+[
+    {
+        "title": "현대모비스 의왕연구소",
+        "address": "경기도 의왕시 철도박물관로 37",
+        "area": "의왕",
+        "shortAddress": "철도박물관로 37",
+        "image": "/media/site-aerials/uiwang-mobis.webp",
+        "reference": "/media/cheongyeon/history/05-a-f6f3b79e4a.png"
+    },
+    {
+        "title": "당산역 SK V1 타워",
+        "address": "서울특별시 영등포구 당산동5가 9-9",
+        "area": "영등포",
+        "shortAddress": "당산동5가 9-9",
+        "image": "/media/site-aerials/dangsan-sk-v1.webp",
+        "reference": "/media/cheongyeon/history/10-a-8024ac9c47.jpg"
+    },
+    {
+        "title": "아크로 여의도 더원",
+        "address": "서울특별시 영등포구 여의도동 25-11",
+        "area": "여의도",
+        "shortAddress": "여의도동 25-11",
+        "image": "/media/site-aerials/yeouido-acro.webp",
+        "reference": "/media/cheongyeon/history/11-a-96f2c7792a.jpg"
+    },
+    {
+        "title": "한강 수자인 오브센트",
+        "address": "경기도 김포시 북변동 184",
+        "area": "김포",
+        "shortAddress": "북변동 184",
+        "image": "/media/site-aerials/gimpo-sujain.webp",
+        "reference": "/media/cheongyeon/history/20-a-9b471a3c38.jpg"
+    },
+    {
+        "title": "오창 미래코브",
+        "address": "충청북도 청주시 청원구 오창읍 양청리 810-7",
+        "area": "오창",
+        "shortAddress": "양청리 810-7",
+        "image": "/media/site-aerials/ochang-miraecove.webp",
+        "reference": "/media/cheongyeon/history/24-b-5f1b86343f.jpg"
+    },
+    {
+        "title": "부천대학교 소사캠퍼스",
+        "address": "경기도 부천시 소사로 56",
+        "area": "부천대",
+        "shortAddress": "부천대 소사캠퍼스 내",
+        "image": "/media/site-aerials/bucheon-sosa.webp",
+        "reference": "/media/cheongyeon/history/25-a-f8873953f0.jpg"
+    },
+    {
+        "title": "청담 건영아파트",
+        "address": "서울특별시 강남구 청담동 108",
+        "area": "강남",
+        "shortAddress": "청담동 108",
+        "image": "/media/site-aerials/cheongdam-geonyeong.webp",
+        "reference": "/media/cheongyeon/history/26-a-b93c21ac3c.jpg"
+    },
+    {
+        "title": "서울역 북부역세권 복합개발",
+        "address": "서울특별시 중구 봉래동2가 122",
+        "area": "서울",
+        "shortAddress": "봉래동2가 122",
+        "image": "/media/site-aerials/seoul-station-north.webp",
+        "reference": "/media/cheongyeon/history/29-a-517ed655c8.jpg"
+    },
+    {
+        "title": "농심 본사",
+        "address": "서울특별시 동작구 여의대방로 112",
+        "area": "동작구",
+        "shortAddress": "서울 농심본사",
+        "image": "/media/site-aerials/nongshim-hq.webp",
+        "reference": "https://www.nongshim.com/customer/location/index"
+    },
+    {
+        "title": "안성맞춤종합운동장",
+        "address": "경기도 안성시 보개면 종합운동장안길 14",
+        "area": "안성",
+        "shortAddress": "안성종합운동장",
+        "image": "/media/site-aerials/anseong-stadium.webp",
+        "reference": "https://asimc.or.kr/portal/contents.do?mid=0101000000"
+    },
+    {
+        "title": "코엑스",
+        "address": "서울특별시 강남구 영동대로 513",
+        "area": "코엑스",
+        "shortAddress": "삼성동 코엑스 내",
+        "image": "/media/site-aerials/samseong-coex.webp",
+        "reference": "https://www.coex.co.kr/guide/directions/"
+    },
+    {
+        "title": "국립중앙박물관",
+        "address": "서울특별시 용산구 서빙고로 137",
+        "area": "용산",
+        "shortAddress": "용산 국립중앙박물관",
+        "image": "/media/site-aerials/yongsan-museum.webp",
+        "reference": "https://www.museum.go.kr/MUSEUM/contents/M0804010000.do"
+    },
+    {
+        "title": "롯데월드타워 광장",
+        "address": "서울특별시 송파구 올림픽로 300",
+        "area": "잠실",
+        "shortAddress": "롯데타워광장",
+        "image": "/media/site-aerials/jamsil-lotte.webp",
+        "reference": "https://www.kpf.com/news/lotte-world-tower-opens-in-seoul"
+    },
+    {
+        "title": "롯데프리미엄아울렛 이천점",
+        "address": "경기도 이천시 호법면 프리미엄아울렛로 177-74",
+        "area": "이천",
+        "shortAddress": "이천 롯데프리미엄아울렛",
+        "image": "/media/site-aerials/icheon-lotte.webp",
+        "reference": "https://kia.or.kr/data/works.php?code=works&idx=12614&page=179&ptype=view"
+    },
+    {
+        "title": "위례복합체육시설",
+        "address": "경기도 하남시 학암동 649",
+        "area": "하남",
+        "shortAddress": "학암동 649",
+        "image": "/media/site-aerials/wirye-sports.webp",
+        "reference": "https://www.hanam.go.kr/DATA/newsletter/3982/20260211050114681_duVk.pdf#page=77"
+    },
+    {
+        "title": "CJ제일제당 진천 블로썸캠퍼스",
+        "address": "충청북도 진천군 진천읍 씨제이로 110",
+        "area": "진천군",
+        "shortAddress": "진천군 씨제이로 110",
+        "image": "/media/site-aerials/jincheon-blossom.webp",
+        "reference": "https://cjnews.cj.net/medialibrary/cj%EC%A0%9C%EC%9D%BC%EC%A0%9C%EB%8B%B9/cj%EC%A0%9C%EC%9D%BC%EC%A0%9C%EB%8B%B9-%EC%A7%84%EC%B2%9Cbc-%EC%A0%84%EA%B2%BD_02/"
+    },
+    {
+        "title": "천안쌍용초등학교",
+        "address": "충청남도 천안시 서북구 쌍용6길 9",
+        "area": "천안",
+        "shortAddress": "천안 쌍용초등학교 내",
+        "image": "/media/site-aerials/cheonan-ssangyong.webp",
+        "reference": "https://commons.wikimedia.org/wiki/File%3A%EC%B2%9C%EC%95%88%EC%8C%8D%EC%9A%A9%EC%B4%88%EB%93%B1%ED%95%99%EA%B5%90_20200522_175941.jpg"
+    },
+    {
+        "title": "CJ제일제당 진천3공장",
+        "address": "충청북도 진천군 광혜원면 광혜원산단길 107",
+        "area": "진천",
+        "shortAddress": "산단길107 CJ제일제당",
+        "image": "/media/site-aerials/jincheon-cj3.webp",
+        "reference": "https://cjnews.cj.net/medialibrary/cj%EC%A0%9C%EC%9D%BC%EC%A0%9C%EB%8B%B9/cj%EC%A0%9C%EC%9D%BC%EC%A0%9C%EB%8B%B9-%EC%A7%84%EC%B2%9C-%EC%9C%A1%EA%B0%80%EA%B3%B5%EB%91%90%EB%B6%80-%EA%B3%B5%EC%9E%A5-%EC%A0%84%EA%B2%BD/"
+    },
+    {
+        "title": "카카오 데이터센터 안산",
+        "address": "경기도 안산시 상록구 해안로 689",
+        "area": "안산",
+        "shortAddress": "해안로 689",
+        "image": "/media/site-aerials/ansan-kakao.webp",
+        "reference": "https://www.kakaocorp.com/page/detail/11344"
+    },
+    {
+        "title": "에테르노 압구정",
+        "address": "서울특별시 강남구 청담동 82-7",
+        "area": "강남",
+        "shortAddress": "청담동 82-7",
+        "image": "/media/site-aerials/apgujeong-eterno.webp",
+        "reference": "https://official.eternoapgujeong.com/"
+    },
+    {
+        "title": "영동황간 통합공공임대주택",
+        "address": "충청북도 영동군 황간면 영동황간로 1708",
+        "area": "영동",
+        "shortAddress": "영동군 황간면 영동황간로1708",
+        "image": "/media/site-aerials/yeongdong-lh.webp",
+        "reference": "https://www.newsis.com/view/NISX20260528_0003647875"
+    },
+    {
+        "title": "안양여자중학교",
+        "address": "경기도 안양시 만안구 안양로 357",
+        "area": "안양",
+        "shortAddress": "안양여자중학교",
+        "image": "/media/site-aerials/anyang-girls.webp",
+        "reference": "https://commons.wikimedia.org/wiki/File%3AAnyang_Girls%E2%80%99_Middle_%26_High_School.jpg"
+    },
+    {
+        "title": "삼성동 98번지 가로주택정비사업",
+        "address": "서울특별시 강남구 삼성동 98",
+        "area": "삼성동",
+        "shortAddress": "삼성동 98번지",
+        "image": "/media/site-aerials/samseong-98.webp",
+        "reference": "https://www.thevoo.co.kr/projects/393"
+    },
+    {
+        "title": "천안 동문 디 이스트 파크시티",
+        "address": "충청남도 천안시 동남구 삼룡동 376번지 일원",
+        "area": "천안",
+        "shortAddress": "삼룡동 376번지",
+        "image": "/media/site-aerials/cheonan-dongmoon.webp",
+        "reference": "https://cheonan-dmapt.co.kr/contents/sub01_01.php"
+    },
+    {
+        "title": "이문2동 복합청사",
+        "address": "서울특별시 동대문구 신이문로 44",
+        "area": "동대문",
+        "shortAddress": "신이문로 44",
+        "image": "/media/site-aerials/imun-community.webp",
+        "reference": "https://www.sds21.kr/27"
+    },
+    {
+        "title": "이천시청",
+        "address": "경기도 이천시 부악로 40",
+        "area": "이천",
+        "shortAddress": "부악로40 이천시청",
+        "image": "/media/site-aerials/icheon-cityhall.webp",
+        "reference": "https://www.spacea.com/renew/works_detail.html?idx=540&p_gbn=prize"
+    },
+    {
+        "title": "광주 송정공원 공동주택",
+        "address": "경기도 광주시 송정동 산28-4",
+        "area": "광주",
+        "shortAddress": "송정동 산28-4",
+        "image": "/media/site-aerials/gwangju-songjeong.webp",
+        "reference": "https://www.the-mgroup.co.kr/projects-items/2024091"
+    },
+    {
+        "title": "홍천 카스카디아 골프클럽",
+        "address": "강원특별자치도 홍천군 북방면 팔봉산로 1759",
+        "area": "홍천",
+        "shortAddress": "카스카디아CC 내",
+        "image": "/media/site-aerials/hongcheon-cascadia.webp",
+        "reference": "https://www.cascadia.kr/static/pc/origin/images/cascadia.pdf#page=9"
+    },
+    {
+        "title": "교하 다목적 실내체육관",
+        "address": "경기도 파주시 다율동 550",
+        "area": "파주",
+        "shortAddress": "다율동 550",
+        "image": "/media/site-aerials/paju-gyoha.webp",
+        "reference": "https://www.unjeongnewcity.com/25/?bmode=view&category=6zP3838ur2&idx=126787390"
+    },
+    {
+        "title": "과천주공5단지 재건축",
+        "address": "경기도 과천시 별양동 6",
+        "area": "과천",
+        "shortAddress": "과천주공5단지아파트",
+        "image": "/media/site-aerials/gwacheon-jugong5.webp",
+        "reference": "https://realty.chosun.com/site/data/html_dir/2025/07/01/2025070102295.html"
+    },
+    {
+        "title": "서울외국인학교",
+        "address": "서울특별시 서대문구 연희로22길 39",
+        "area": "서대문",
+        "shortAddress": "연희로 22길39 서울외국인학교",
+        "image": "/media/site-aerials/seoul-foreign-school.webp",
+        "reference": "https://projectarchitecture.com/nested-learning-spaces-seoul-foreign-school-middle-years-library/"
+    },
+    {
+        "title": "그랜드 하얏트 인천 웨스트타워",
+        "address": "인천광역시 영종구 영종해안남로321번길 190",
+        "area": "영종도",
+        "shortAddress": "영종해안남로321번길 190",
+        "image": "/media/site-aerials/incheon-hyatt.webp",
+        "reference": "https://www.yna.co.kr/view/AKR20140820080900030"
+    },
+    {
+        "title": "화성시청",
+        "address": "경기도 화성시 만세구 남양읍 시청로 159",
+        "area": "화성시청",
+        "shortAddress": "화성시청",
+        "image": "/media/site-aerials/hwaseong-cityhall.webp",
+        "reference": "https://www.hscity.go.kr/www/intro/ctyhllInfo/ctyhllOtlnmap00/ctyhllOtlnmap01.jsp"
+    },
+    {
+        "title": "일원1동 복합문화센터",
+        "address": "서울특별시 강남구 일원동 712-2",
+        "area": "강남",
+        "shortAddress": "일원동 712-2",
+        "image": "/media/site-aerials/irwon-community.webp",
+        "reference": "https://life.gangnam.go.kr/fmcs/723"
+    },
+    {
+        "title": "매탄2동 행정복지센터",
+        "address": "경기도 수원시 영통구 매영로39번길 21",
+        "area": "수원",
+        "shortAddress": "매탄2동 행정복지센터",
+        "image": "/media/site-aerials/suwon-maetan2.webp",
+        "reference": "https://learning.smu.ac.kr/_attach/file/2023/07/wekmizyYNfpkJdWCSWhM.pdf#page=9"
+    },
+    {
+        "title": "일동고등학교",
+        "address": "경기도 포천시 일동면 화동로1079번길 28",
+        "area": "포천",
+        "shortAddress": "포천일동고 내",
+        "image": "/media/site-aerials/pocheon-ildong.webp",
+        "reference": "https://www.goepc.kr/ildong-h/main.do"
+    },
+    {
+        "title": "갈곶초등학교",
+        "address": "경기도 평택시 진위면 엘지로 57",
+        "area": "평택",
+        "shortAddress": "갈곶초등학교 내",
+        "image": "/media/site-aerials/pyeongtaek-galgot.webp",
+        "reference": "https://sisa.pyeongtaek.go.kr/bbs/board.php?bo_table=ca19&wr_id=40"
+    },
+    {
+        "title": "발안초등학교",
+        "address": "경기도 화성시 만세구 향남읍 발안로 8",
+        "area": "향남",
+        "shortAddress": "발안초등학교 내",
+        "image": "/media/site-aerials/hwaseong-balan.webp",
+        "reference": "https://balan-e.goehs.kr/balan-e/main.do"
+    }
+]
