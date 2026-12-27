@@ -1,9 +1,27 @@
-import { numberedOrganization, OrganizationCompany, OrganizationData, text, UNASSIGNED_COMPANY, workerRole } from './organizationModel';
+import { numberedOrganization, OrganizationCompany, OrganizationData, PublicOutput, text, UNASSIGNED_COMPANY, workerRole } from './organizationModel';
 import { collectFlows, StreetLookup } from './flow/flowModel';
-import { projectOutput } from './flow/outputModel';
+import { OutputEntry, projectOutput, summarizeOutput } from './flow/outputModel';
 
 type Report = Parameters<typeof projectOutput>[0][number];
 export type PublicOrganizationData = { version: 1; asOf: string; groups: OrganizationCompany[] };
+
+// Deduplicate people in memory at every selectable scope. The browser only needs
+// the finished totals and per-region site rows, including the optional estimates filter.
+function addMonth(output: PublicOutput, entries: OutputEntry[], month: string) {
+    const byTeam = new Map<string, OutputEntry[]>([['', entries]]);
+    for (const entry of entries) {
+        if (!byTeam.has(entry.teamId)) byTeam.set(entry.teamId, []);
+        byTeam.get(entry.teamId)!.push(entry);
+    }
+    for (const [team, rows] of byTeam) {
+        const periods = output[team] ??= {};
+        for (const day of new Set(['', ...rows.map(row => row.day)])) {
+            const all = summarizeOutput(rows, '', day, true);
+            const exact = all.estimates.reports ? summarizeOutput(rows, '', day, false) : undefined;
+            periods[day || month] = { all, exact };
+        }
+    }
+}
 
 // Run only in the publisher. Resolve legacy assignments and hierarchy before replacing ERP keys.
 // No worker address, account, contact, file reference, individual time entry or raw document leaves here.
@@ -34,13 +52,9 @@ export function publicOrganizationData(
             for (const [month, rows] of months) {
                 const entries = projectOutput(rows, company, data.sites, month, street);
                 if (!entries.length) continue;
-                // projectOutput uses month-local ordinals to count distinct people. They do not
-                // reference a roster member. Re-key its site and team references as well.
-                published.output[month] = entries.map(entry => ({
-                    day: entry.day, key: siteKey(entry.key), name: entry.name,
-                    teamId: teamIds.get(entry.teamId)!, location: entry.location,
-                    workerKeys: entry.workerKeys, work: entry.work, anonymous: entry.anonymous,
-                }));
+                addMonth(published.output, entries.map(entry => ({
+                    ...entry, key: siteKey(entry.key), teamId: teamIds.get(entry.teamId)!,
+                })), month);
             }
         }
         return {

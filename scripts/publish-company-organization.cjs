@@ -57,8 +57,13 @@ async function main() {
         const snapshot = project({ companies, teams, workers, sites }, reports);
         const roster = snapshot.groups.flatMap(group => group.teams);
         const members = roster.reduce((total, team) => total + team.members.length, 0);
-        const outputs = snapshot.groups.flatMap(group => Object.values(group.published.output).flat());
+        const reportCount = snapshot.groups.reduce((count, group) => count +
+            Object.entries(group.published.output[''] || {}).reduce((n, [period, summary]) =>
+                period.length === 7 ? n + summary.all.totals.reports : n, 0), 0);
         const payload = JSON.stringify(snapshot, (key, value) => {
+            if (['workers', 'workerId', 'workerKeys', 'day', 'teamId', 'fileNameSaved', 'profileImageUrl', 'phone', 'unitPrice'].includes(key)) {
+                throw new Error('Review display field ' + key);
+            }
             if (typeof value === 'string' && /(?:\d{6}[- ]?[1-8]\d{6}|01[016789][-. ]?\d{3,4}[-. ]?\d{4}|https?:\/\/|\S+@\S+\.\S+)/i.test(value)) {
                 throw new Error('Review display field ' + key);
             }
@@ -66,8 +71,8 @@ async function main() {
         });
         const bytes = Buffer.byteLength(payload);
         console.log({ groups: snapshot.groups.length, teams: roster.length, members, sites: roster.reduce((n, t) => n + t.sites.length, 0),
-            reports: outputs.length, bytes });
-        if (!companies.length || !members || !outputs.length || !sites.length || roster.length !== teams.length ||
+            reports: reportCount, bytes });
+        if (!companies.length || !members || !reportCount || !sites.length || roster.length !== teams.length ||
             roster.some(team => !team.members.every(member => member.name)) || bytes > 12000000) {
             throw new Error('Incomplete snapshot');
         }

@@ -1,5 +1,5 @@
 import { collectFlows } from './flow/flowModel';
-import { projectOutput } from './flow/outputModel';
+import { projectOutput, summarizeOutput } from './flow/outputModel';
 import { numberedOrganization, OrganizationData } from './organizationModel';
 import { publicOrganizationData } from './publicOrganizationData';
 
@@ -37,6 +37,34 @@ it('로그인 후와 같은 팀 번호, 팀장, 배정, 지역 및 월별 집계
         expect(collectFlows(company, team.id, mode, 'all')).toEqual(collectFlows(original, 'private-team', mode, 'all'));
     }
     const [entry] = projectOutput(reports, original, data.sites, '2026-10');
-    expect(company.published?.output['2026-10']).toEqual([{ ...entry, key: expect.any(String), teamId: team.id }]);
-    expect(JSON.stringify(snapshot)).not.toMatch(/private-|가팀|나팀|퇴사자|9876543|profileImageUrl|phone|bankAccount|fileNameSaved/);
+    for (const scope of ['', team.id]) {
+        for (const period of ['2026-10', '2026-10-02']) {
+            const summary = company.published?.output[scope][period].all;
+            expect(summary?.totals).toEqual(summarizeOutput([entry], '', '', true).totals);
+            expect(summary?.regions[0].list[0].teams).toEqual([team.id]);
+        }
+    }
+    expect(JSON.stringify(snapshot)).not.toMatch(/private-|가팀|나팀|퇴사자|9876543|profileImageUrl|phone|bankAccount|fileNameSaved|workerKeys|workerId|"day":/);
+});
+
+it('공개 월별·일별 공수와 실인원은 중복을 제거하고 추정 현장을 제외해도 일치한다', () => {
+    const data: OrganizationData = {
+        companies: [{ id: 'c', code: 'A', name: '검증' }],
+        teams: [{ id: 't', name: '검증', type: '시공', companyId: 'c' }],
+        workers: [], sites: [],
+    };
+    const reports = ['2026-12-01', '2026-12-02', '2026-12-02'].map((date, index) => ({
+        date, id: 'private-report' + index, teamId: 't', siteId: 'private-site',
+        siteAddress: '가상중학교', siteName: '안양 예시',
+        workers: [{ workerId: 'private-person', manDay: 0.5, status: 'attendance' as const }],
+    }));
+    const [group] = publicOrganizationData(data, reports).groups;
+    const month = group.published!.output['']['2026-12'];
+    expect(month.all.totals).toMatchObject({ people: 1, reports: 3, sites: 1, work: 1.5 });
+    expect(month.all.capital.work).toBe(1.5);
+    expect(month.exact?.mapped.work).toBe(0);
+    expect(month.exact?.totals).toEqual(month.all.totals);
+    expect(group.published!.output[group.teams[0].id]['2026-12-02'].all.totals)
+        .toMatchObject({ people: 1, reports: 2, sites: 1, work: 1 });
+    expect(JSON.stringify(group.published)).not.toMatch(/private-|workerKeys|workerId|"day":/);
 });
