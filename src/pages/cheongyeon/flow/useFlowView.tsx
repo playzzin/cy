@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import AppIntroScreen from '../../../components/common/AppIntroScreen';
 import { ErrorBoundary } from 'react-error-boundary';
 import type { FlowMode } from './flowModel';
 
@@ -57,7 +58,7 @@ export function OrganizationFlow(props: React.ComponentProps<typeof FlowView>) {
                 </div>
             }
         >
-            <Suspense fallback={<div className="cy-org-flow-loading" role="status">흐름 지도를 준비하고 있습니다.</div>}>
+            <Suspense fallback={<AppIntroScreen message="조직도 지도를 준비하고 있습니다" />}>
                 <FlowView key={props.company.id} {...props} />
             </Suspense>
         </ErrorBoundary>

@@ -14,7 +14,8 @@ const scrollTo = (element: HTMLElement | null) => {
 
 const DesignManagementCodeitPage: React.FC<{ publicView?: boolean }> = ({ publicView = false }) => {
     const [searchParams, setSearchParams] = useSearchParams();
-    const activeModule = MODULES.find(item => item.id === searchParams.get('module')) || MODULES[0];
+    const selectedModule = MODULES.find(item => item.id === searchParams.get('module'));
+    const activeModule = selectedModule || MODULES[0];
     const detailRef = useRef<HTMLElement>(null);
     const pendingFocus = useRef(false);
 
@@ -47,7 +48,8 @@ const DesignManagementCodeitPage: React.FC<{ publicView?: boolean }> = ({ public
             <div className="business-breadcrumb"><Link to={publicView ? '/' : '/dashboard2'}>청연ENG</Link><span>/</span><span>사업영역</span></div>
             <BusinessMotionIntro>
                 {playback => <section ref={detailRef} tabIndex={-1} id="business-detail" aria-labelledby="business-detail-title">
-                    <BusinessMotionStory key={activeModule.id} module={activeModule} {...playback} onSelect={selectModule} publicView={publicView} />
+                    <BusinessMotionStory key={selectedModule?.id ?? 'overview'} module={activeModule} sequence={!selectedModule}
+                        {...playback} onSelect={selectModule} publicView={publicView} />
                 </section>}
             </BusinessMotionIntro>
         </div>

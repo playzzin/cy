@@ -16,10 +16,10 @@ interface SpotlightProps extends OpenProject {
     portfolio?: boolean;
 }
 
-const interval = 7500;
 const featured = historyProjects.find(project => project.id === 7) ?? historyProjects[0];
 
 export function ProjectSpotlight({ onOpen, onExplore, paused, portfolio }: SpotlightProps) {
+    const interval = portfolio ? 7500 : 4000;
     const container = React.useRef<HTMLElement>(null);
     const inView = useInView(container, { amount: 0.35 });
     const reduced = useReducedMotion();
@@ -42,7 +42,7 @@ export function ProjectSpotlight({ onOpen, onExplore, paused, portfolio }: Spotl
         if (!playing) return;
         const timer = window.setTimeout(() => move(1, false), interval);
         return () => window.clearTimeout(timer);
-    }, [playing, project, move]);
+    }, [playing, project, move, interval]);
 
     return (
         <header className="cy-history-spotlight" ref={container} onKeyDown={event => {
