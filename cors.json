@@ -17,5 +17,19 @@
       "Range"
     ],
     "maxAgeSeconds": 3600
+  },
+  {
+    "origin": ["https://cyerp.co.kr"],
+    "method": ["GET"],
+    "responseHeader": [
+      "Content-Type",
+      "Content-Disposition",
+      "Content-Length",
+      "ETag",
+      "Cache-Control",
+      "Accept-Ranges",
+      "Range"
+    ],
+    "maxAgeSeconds": 3600
   }
 ]
