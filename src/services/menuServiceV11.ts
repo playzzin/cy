@@ -5,6 +5,7 @@ import { DEFAULT_MENU_CONFIG } from '../constants/defaultMenu';
 import { BUSINESS_PARTNER_POSITIONS, getBusinessPartnerPositionSiteKey } from '../constants/businessPartnerPositions';
 import { DEFAULT_HEADER_ACTIONS } from '../constants/headerActions';
 import { MENU_PATHS } from '../constants/menuPaths';
+import { SITE_MANAGEMENT_PATH } from '../constants/siteModes';
 import { SiteDataTypeSchema } from '../types/menuSchema';
 import { isDevAdminSessionEnabled } from '../utils/devAdminSession';
 import {
@@ -565,7 +566,10 @@ const normalizeMenuItem = (item: any, parentIdPath: string, siblingIndex = 0, re
                 : ({ text: '' } as MenuItem);
 
     const rawText = typeof base.text === 'string' ? base.text.trim() : '';
-    const rawPath = typeof base.path === 'string' ? base.path.trim() : '';
+    // Resolve saved gallery links even if the user renamed the item or added a siteId.
+    const rawPath = typeof base.path === 'string'
+        ? base.path.trim().replace(/^\/gallery\/projects\/*(?=[?#]|$)/i, SITE_MANAGEMENT_PATH)
+        : '';
     const rawId = typeof base.id === 'string' ? base.id.trim() : '';
     const fromPath = rawPath ? (PATH_TO_MENU_TEXT[rawPath] || '') : '';
     const inferredText = rawText || fromPath || rawId;
