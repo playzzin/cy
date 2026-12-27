@@ -11,6 +11,27 @@ jest.mock('firebase/firestore', () => ({ doc: jest.fn(), getDoc: jest.fn(), setD
 
 beforeEach(() => { jest.clearAllMocks(); menuServiceV11.clearCache(); });
 
+it('등록된 프로젝트 링크는 이름·권한과 상세 주소를 유지하며 현장관리로 연결하고 조회 시 저장하지 않는다', async () => {
+    const oldLink = { id: 'project', text: '맞춤 현장', roles: ['관리자'], path: '/gallery/projects/?siteId=demo#summary' };
+    const untouched = [
+        { text: '프로젝트', path: '/custom' },
+        { text: '다른 갤러리', path: '/gallery/ai-images' },
+        { text: '외부 주소', path: 'https://example.com/gallery/projects' },
+        { text: '별도 경로', path: '/gallery/projects-other' },
+    ];
+    const source = { name: '검증', icon: 'fa-globe', menuRegistrationVersion: 3,
+        menu: [{ text: '업무', sub: [oldLink] }, ...untouched], headerActions: [{ text: '프로젝트', path: '/gallery/projects' }] };
+    (getDoc as jest.Mock).mockResolvedValue({ exists: () => true, data: () => ({ test: source }) });
+    const { test } = (await menuServiceV11.getMenuConfig())!;
+    expect(test.menu).toMatchObject([
+        { text: '업무', sub: [{ ...oldLink, path: '/site/management?siteId=demo#summary' }] }, ...untouched,
+    ]);
+    expect(test.headerActions).toMatchObject([{ text: '프로젝트', path: '/site/management' }]);
+    expect(oldLink.path).toBe('/gallery/projects/?siteId=demo#summary');
+    expect(setDoc).not.toHaveBeenCalled();
+    expect(runTransaction).not.toHaveBeenCalled();
+});
+
 it('기본 메뉴를 한 번만 등록하고 이름·경로·빈 폴더·직책 삭제를 다음 조회에도 유지한다', async () => {
     let remote: SiteDataType = {
         pos_ceo: { name: 'CEO', icon: 'fa-list', menu: [] },

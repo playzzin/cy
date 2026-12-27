@@ -12,7 +12,8 @@ import PublicCompanySite from './PublicCompanySite';
 import CheongyeonHome from './CheongyeonHome';
 import CheongyeonDirectionsPage from './CheongyeonDirectionsPage';
 import PublicOrganization from './PublicOrganization';
-import { publicCompanyPages } from '../../constants/publicCompanyPages';
+import { companySiteMenu, publicCompanyPages } from '../../constants/publicCompanyPages';
+import ProjectRedirect from '../../routes/ProjectRedirect';
 
 jest.mock('../../config/deploymentEnvironment', () => ({ isStaging: true }));
 jest.mock('../../contexts/AuthContext', () => ({ useAuth: jest.fn() }));
@@ -56,6 +57,7 @@ function openSite(path = '/') {
                     <Route path="/company/directions" element={<CheongyeonDirectionsPage publicView />} />
                 </Route>
                 <Route path="/login" element={<Login />} />
+                <Route path="/gallery/projects" element={<ProjectRedirect />} />
                 <Route path="*" element={<PrivateRoute><LocationProbe /></PrivateRoute>} />
             </Routes>
         </MemoryRouter>,
@@ -73,6 +75,9 @@ it('로그인 전 CRA 회사소개와 약도에는 일보·회사 DB 조회와 �
     expect(Object.fromEntries(src.searchParams)).toMatchObject({
         autoplay: '1', mute: '1', playsinline: '1', loop: '1', playlist: 'itZAJ91VXLM',
     });
+    expect(screen.getByRole('group', { name: '서류 자동화' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '인력 배치' })).toBeInTheDocument();
+    expect(screen.queryByText(/상용 운영 패키지|현장 운영 현황/)).toBeNull();
     expect(video).toHaveClass('opacity-0');
     fireEvent.load(video);
     expect(video).toHaveClass('opacity-100');
@@ -120,7 +125,6 @@ it.each([
     ['/cheongyeon/organization', '조직도'],
     ['/cheongyeon/philosophy', '/company/greeting#ceo-values'],
     ['/cheongyeon/tech-vision', '/company/greeting#ceo-vision'],
-    ['/gallery/projects', '/company/projects'],
     ['/design/management?module=partner-network', '/company/business?module=partner-network'],
 ])('비회원이 기존 사이트 주소 %s를 열면 공개 화면만 표시한다', async (path, name) => {
     openSite(path);
@@ -128,7 +132,31 @@ it.each([
     expect(screen.queryByRole('button', { name: 'Google로 로그인' })).toBeNull();
 });
 
-it.each(['/cheongyeon/organization', '/gallery/projects', '/design/management'])(
+it('공개 프로젝트는 실적을 보여주고 로그인 후 사이트 메뉴는 통합 현장관리에 연결된다', () => {
+    openSite('/company/business');
+    fireEvent.click(screen.getByRole('link', { name: '프로젝트' }));
+    expect(screen.getByText('/company/projects')).toBeVisible();
+    expect(companySiteMenu.filter(item => item.text === '프로젝트')).toEqual([
+        expect.objectContaining({ path: '/site/management' }),
+    ]);
+});
+
+it('이전 갤러리 링크는 로그인 전에 현장관리 복귀 주소로 바뀐다', () => {
+    openSite('/gallery/projects?siteId=demo#view');
+    fireEvent.click(screen.getByRole('button', { name: 'Google로 로그인' }));
+    expect(google).toHaveBeenCalledWith({ remember: true, returnPath: '/site/management?siteId=demo#view' });
+});
+
+it.each([
+    ['/gallery/projects', '/site/management'],
+    ['/gallery/projects/?siteId=demo#view', '/site/management?siteId=demo#view'],
+])('로그인 후 기존 프로젝트 주소 %s는 해당 현장관리 화면으로 전환된다', (path, expected) => {
+    (useAuth as jest.Mock).mockReturnValue({ loading: false, currentUser: { uid: 'member' } });
+    openSite(path);
+    expect(screen.getByText(expected)).toBeVisible();
+});
+
+it.each(['/cheongyeon/organization', '/site/management', '/design/management'])(
     '로그인한 사용자는 기존 %s 업무 화면을 유지한다', path => {
         (useAuth as jest.Mock).mockReturnValue({ loading: false, currentUser: { uid: 'member' } });
         openSite(path);
