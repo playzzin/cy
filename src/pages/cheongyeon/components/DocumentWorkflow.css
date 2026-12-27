@@ -1,0 +1,344 @@
+.cy-doc-studio {
+    --metal: #142b40;
+    --paper: #fafcff;
+    --tint: color-mix(in srgb, var(--ink) 10%, #fff);
+    --flight-x: max(-27cqw, -340px);
+    --flight-y: -62px;
+    --lift: -152px;
+    display: grid;
+    grid-template-columns: 18fr 5fr 54fr 5fr 18fr;
+    align-items: center;
+    isolation: isolate;
+    padding: clamp(32px, 4.1cqw, 55px) 3.4% clamp(52px, 5.3cqw, 72px);
+    font-variant-numeric: tabular-nums;
+    color: #132c44;
+    background:
+        radial-gradient(ellipse at 49% 4%, #ffffff 0%, transparent 76%),
+        radial-gradient(ellipse at 93% 27%, var(--tint) 0%, transparent 60%),
+        linear-gradient(125deg, #d6e7f5, #f4f8fe 52%, #d8e8f3);
+}
+.cy-doc-studio * { min-width: 0; box-sizing: border-box; }
+.cy-doc-studio svg { flex-shrink: 0; }
+.cy-doc-studio :is(.cy-phone-bar,.cy-app-head,.cy-device-status,.cy-phone-nav,.cy-doc-top,.cy-web-path,
+    .cy-calc-graph > div,.cy-calc-panel > div:first-child,.cy-paper-meta,.cy-paper-sign,.cy-receipt) {
+    display: flex; align-items: center; gap: 6px;
+}
+.cy-doc-studio :is(p,dl,dt,dd) { margin: 0; }
+.cy-doc-studio :is(strong,b) { font-weight: 800; }
+
+/* The original sheet enters the camera before the field values are sent. */
+.cy-doc-phone {
+    position: relative;
+    border: 6px solid #122536;
+    border-radius: 29px; padding: 8px 10px 10px;
+    background: #f9fbfe;
+    box-shadow: 0 0 0 2px #71889b, 0 0 0 3px #e0ebf6, 0 18px 24px -12px #153f6080;
+}
+.cy-phone-bar { color: #21374f; font-size: 10px; font-weight: 800; padding-inline: 4px; }
+.cy-phone-bar i { background: #122536; width: 32%; height: 10px; border-radius: 15px; margin: 0 auto; }
+.cy-app-head { font-size: 14px; font-weight: 800; padding: 12px 0 8px; }
+.cy-app-head svg { color: var(--ink); }
+.cy-app-head span { margin-left: auto; font-size: 11px; color: #536a80; }
+.cy-phone-scan {
+    position: relative;
+    display: grid; place-items: center;
+    height: clamp(126px, 12cqw, 162px);
+    border-radius: 11px;
+    background: radial-gradient(ellipse at center, #425e7b, #1a3650);
+}
+.cy-scan-sheet {
+    width: 71%; padding: 11px 8px;
+    background: linear-gradient(110deg,#fcfcfb,#fff 80%,#dce5ed);
+    line-height: 1.2; text-align: center; color: #21364a;
+    box-shadow: 0 5px 9px #0004;
+    transform: rotate(-4deg);
+    animation: cy-source-in 1.15s cubic-bezier(.2,.82,.2,1) both;
+}
+.cy-scan-sheet b { display: block; font-size: clamp(11px, 1.1cqw, 15px); }
+.cy-scan-sheet > div { border: 1px solid #96a8b9; margin: 10px 0 5px; background: linear-gradient(90deg,#dae4ed 31%,#96a8b9 31% 32%,transparent 32%); }
+.cy-scan-sheet i { display: block; height: clamp(6px, .7cqw, 10px); border-bottom: 1px solid #bac9d6; }
+.cy-scan-sheet span { display: block; font-size: 10px; font-weight: 700; text-align: right; }
+.cy-scan-beam {
+    position: absolute; top: 4%; width: 105%; height: 2px;
+    background: #82ffed; box-shadow: 0 0 6px #80f7f3, 0 -8px 20px 3px #44ece985;
+    opacity: 0; animation: cy-scan-through .9s .38s linear both;
+}
+.cy-scan-ok { position: absolute; right: 5px; bottom: 5px; color: #71fae2; animation: cy-op-arrive .3s 1.12s both; }
+.cy-device-data { padding: 9px 1px; }
+.cy-device-data span { display: block; font-size: 12px; color: #4e6478; }
+.cy-device-data strong { display: block; font-size: clamp(15px,1.5cqw,21px); animation: cy-input-confirm .4s 1s both; }
+.cy-device-status { justify-content: center; border-radius: 8px; background: var(--ink); padding: 8px 0; color: white; font-size: 13px; font-weight: 750; }
+.cy-device-status svg:last-child { animation: cy-op-arrive .25s 1.2s both; }
+.cy-phone-nav { justify-content: space-around; padding: 11px 3px 1px; color: #678096; }
+.cy-phone-nav svg { width: 16px; height: 16px; }
+.cy-phone-nav svg:nth-child(2) { color: var(--ink); }
+.cy-doc-transfer { position: relative; height: 1px; border-top: 2px dotted var(--ink); color: var(--ink); }
+.cy-doc-transfer > svg { position: absolute; right: -1px; top: -9px; }
+.cy-doc-transfer i {
+    position: absolute; left: 50%; top: -17px; margin-left: -16px; z-index: 5;
+    display: grid; place-items: center; width: 32px; height: 32px;
+    background: var(--ink); color: #fff; border: 1px solid #fff; border-radius: 50%;
+    opacity: 0; animation: cy-upload .82s 1.16s both;
+}
+
+/* The chart and calculation stay visible next to the generated printout. */
+.cy-doc-workspace {
+    position: relative; display: grid; grid-template-columns: 49% 51%;
+    border: 7px solid var(--metal); border-radius: 16px;
+    background: linear-gradient(135deg,#e9f0f8,#dbe6f1);
+    box-shadow: 0 2px 0 #8c9fb3, 0 20px 24px -13px #12385562;
+}
+.cy-doc-workspace::before, .cy-doc-workspace::after {
+    position: absolute; content: ''; top: calc(100% + 8px); left: 50%; transform: translateX(-50%);
+    height: 27px; width: 18%; background: linear-gradient(#657c90,#c8d4df 90%);
+}
+.cy-doc-workspace::after { height: 6px; width: 42%; margin-top: 27px; border-radius: 5px; background: #839ab1; }
+.cy-web-app { display: grid; grid-template-columns: 42px 1fr; grid-template-rows: auto 1fr; }
+.cy-doc-top {
+    grid-column: 1 / -1; width: 204.082%; padding: 8px 12px 11px;
+    background: var(--metal); color: white; font-size: 13px; font-weight: 750;
+}
+.cy-doc-top i { width: 6px; height: 6px; margin-right: 21px; border-radius: 50%; background: #f99587; box-shadow: 10px 0 #f9cc67, 20px 0 #6ee7c5; }
+.cy-doc-top span { margin-left: auto; color: #b4d3e9; }
+.cy-mini-menu { background: #203f5e; display: flex; flex-direction: column; align-items: center; gap: 20px; padding-top: 18px; }
+.cy-mini-menu svg { color: #b9cde2; height: 17px; width: 17px; }
+.cy-mini-menu svg:nth-child(2) { color: #7efce0; }
+.cy-mini-menu svg:nth-child(4) { color: white; box-shadow: 0 0 0 6px var(--ink); background: var(--ink); border-radius: 2px; }
+.cy-web-main { display: flex; flex-direction: column; gap: 9px; padding: 12px 8px 15px 14px; }
+.cy-web-path { color: #42586d; font-size: 13px; font-weight: 700; }
+.cy-web-path span { margin-left: auto; font-size: 11px; color: #5f7084; }
+.cy-calc-graph, .cy-calc-panel { flex: 1; border-radius: 10px; padding: 10px 12px; box-shadow: 0 3px 7px #2845610b; background: #fff; }
+.cy-calc-graph { color: var(--ink); }
+.cy-calc-graph div { justify-content: space-between; font-size: 13px; font-weight: 700; color: #354e68; }
+.cy-calc-graph b { color: var(--ink); font-size: 15px; }
+.cy-calc-graph svg { width: 100%; max-height: 90px; display: block; margin: 4px 0; }
+.cy-calc-graph rect { fill: currentColor; opacity: .19; transform-origin: center bottom; transform-box: fill-box; animation: cy-tally-column .52s cubic-bezier(.22,.72,.22,1) both; }
+.cy-calc-graph polyline { stroke-dasharray: 1; animation: cy-sum-line .84s 1.72s both; }
+.cy-calc-graph circle { animation: cy-op-arrive .24s both; }
+.cy-calc-graph .cy-axis { font-weight: 600; font-size: 11px; color: #62778c; }
+.cy-calc-panel {
+    display: flex; flex-direction: column; justify-content: center; color: #fff;
+    background: radial-gradient(ellipse at right bottom, var(--ink), transparent 95%), #112a43;
+}
+.cy-calc-panel > div:first-child { color: #c4ffef; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+.cy-math-lines { font-size: clamp(12px,1.08cqw,15px); min-height: 3em; display: grid; align-content: center; }
+.cy-calc-panel p { line-height: 1.5; font-size: inherit; color: #f7fcff; animation: cy-input-confirm .35s 2.05s both; }
+.cy-calc-panel p + p { animation-delay: 2.27s; }
+.cy-calc-panel strong {
+    display: flex; overflow: hidden; margin-top: 6px; padding: 0;
+    line-height: 1.24; font-size: clamp(19px,1.85cqw,26px); letter-spacing: -.03em;
+}
+.cy-calc-panel strong i {
+    font-style: normal;
+    position: relative;
+    animation: cy-sum-wheel .59s cubic-bezier(.17,.74,.4,1) both;
+}
+.cy-calc-panel strong span { animation: cy-input-confirm .3s 2.3s both; }
+.cy-calc-panel strong i::before {
+    position: absolute; content: "0\A 8\A 3"; white-space: pre; bottom: 100%; left: 0; color: #a1fcec;
+}
+
+/* The review stamp, departing copy and inbox have separate timings. */
+.cy-mobile-print { display: none; }
+.cy-paper-stack {
+    position: relative; display: grid; align-self: center; isolation: isolate;
+    margin: 56px 7% 19px 5%;
+}
+.cy-paper-stack::before, .cy-paper-stack::after {
+    content: ''; position: absolute; z-index: -1; inset: 0; background: white; box-shadow: 0 2px 7px #23394c29; transform: rotate(-3deg);
+}
+.cy-paper-stack::after { transform: rotate(2deg); }
+.cy-doc-page {
+    background: #fff; padding: clamp(11px,1.15cqw,17px);
+    color: #1d344b; box-shadow: 0 5px 12px #1c416e24; border-top: 3px solid var(--ink);
+    animation: cy-print-form .65s 2.6s both;
+}
+.cy-paper-meta, .cy-paper-sign { justify-content: space-between; font-size: 12px; color: #62768b; }
+.cy-paper-meta b { color: var(--ink); }
+.cy-doc-name {
+    letter-spacing: .04em; font-weight: 850; font-size: clamp(18px,1.85cqw,26px);
+    text-align: center; padding: 16px 0;
+}
+.cy-doc-page dl { border: 1px solid #bdccd9; border-top: 2px solid var(--ink); }
+.cy-doc-page dl div { display: grid; grid-template-columns: 38% 62%; border-bottom: 1px solid #c7d6e3; }
+.cy-doc-page dl div:last-child { border: 0; }
+.cy-doc-page :is(dt,dd) {
+    display: flex; align-items: center; justify-content: center;
+    letter-spacing: -.035em; padding: 9px 2px; font-size: clamp(12px,1.06cqw,15px); font-weight: 650;
+}
+.cy-doc-page dt { background: #f1f6fa; color: #496078; }
+.cy-doc-page dd { animation: cy-input-confirm .28s 2.74s both; }
+.cy-doc-page dl div:nth-child(2) dd { animation-delay: 2.92s; }
+.cy-doc-page dl div:nth-child(3) dd { animation-delay: 3.08s; }
+.cy-doc-page dl div:last-child dd { color: var(--ink); font-weight: 850; font-size: clamp(13px,1.27cqw,17px); animation-delay: 3.21s; }
+.cy-paper-sign { margin-top: 16px; }
+.cy-paper-sign b {
+    display: inline-block; font-size: 12px; color: #be383e; transform: rotate(-7deg); border: 3px double;
+    padding: 3px 6px; animation: cy-paper-stamp .36s 3.55s both;
+}
+.cy-doc-recipient { display: grid; justify-items: center; text-align: center; }
+.cy-doc-target { width: min(96%,195px); position: relative; margin-bottom: 23px; }
+.cy-doc-target > svg { width: 100%; display: block; }
+.cy-inbox {
+    position: absolute; z-index: 3; top: 85%; left: calc(50% - 43px); width: 86px;
+    height: 46px; border-radius: 7px; background: var(--metal); box-shadow: 0 6px 12px #132b4730;
+}
+.cy-envelope {
+    position: absolute; inset: 0; display: grid; place-items: end center; padding-bottom: 5px; color: white; border-radius: 5px;
+    background: linear-gradient(32deg, var(--ink) 49%, #ffffff40 49.5% 51%, transparent 51.5%),
+        linear-gradient(-32deg, var(--ink) 49%, #ffffff40 49.5% 51%, transparent 51.5%);
+}
+.cy-envelope svg { width: 19px; height: 19px; padding: 2px; border-radius: 50%; background: #087963; box-shadow: 0 0 0 2px #fff; }
+.cy-flying-sheet {
+    position: absolute; left: 6%; bottom: 6px; width: 88%; height: 66px; padding: 6px;
+    background: white; border-radius: 3px; box-shadow: 0 3px 8px #193b6047;
+    color: var(--ink); text-align: center; font-size: 10px; line-height: 1.3;
+    animation: cy-fly-to-inbox 1.32s 3.8s both;
+}
+.cy-flying-sheet i { display: block; margin-top: 4px; height: 3px; background: #b9cee1; }
+.cy-flying-sheet i:last-child { margin-left: auto; width: 35%; background: var(--ink); }
+.cy-target-copy { margin-top: 24px; }
+.cy-target-copy > span { font-size: 15px; color: var(--ink); font-weight: 800; }
+.cy-target-copy strong { display: block; font-size: clamp(18px,1.7cqw,24px); margin: 3px 0 10px; letter-spacing: -.045em; }
+.cy-receipt { font-weight: 750; font-size: clamp(13px,1.06cqw,15px); color: #006450; justify-content: center; }
+.cy-receipt, .cy-envelope svg { animation: cy-op-arrive .38s 5s both; }
+.cy-target-check { animation: cy-acknowledge .39s 5s both; }
+@keyframes cy-source-in {
+    from { opacity: .4; transform: translate(-35%, -12%) rotate(-14deg) scale(1.28); }
+    58% { opacity: 1; transform: none; }
+    to { transform: rotate(-4deg); }
+}
+@keyframes cy-scan-through {
+    0%,100% { opacity: 0; }
+    12%,80% { opacity: 1; }
+    to { transform: translateY(clamp(116px,11cqw,149px)); }
+}
+@keyframes cy-input-confirm {
+    from { opacity: .2; transform: translateY(3px); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes cy-upload {
+    0% { opacity: 0; transform: translate(-160%,60%) scale(.5); }
+    38%,60% { opacity: 1; transform: translateY(-30%); }
+    100% { opacity: 0; transform: translate(165%,0) scale(.6); }
+}
+@keyframes cy-tally-column { from { transform: scaleY(.06); } to { transform: scaleY(1); } }
+@keyframes cy-sum-line { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes cy-sum-wheel {
+    from { opacity: 0; transform: translateY(300%); }
+    45% { opacity: .74; }
+    to { opacity: 1; transform: none; }
+}
+@keyframes cy-print-form {
+    from { opacity: .6; transform: translateY(-6px); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes cy-paper-stamp {
+    0% { opacity: 0; transform: rotate(-16deg) scale(1.85); }
+    68% { opacity: 1; transform: rotate(-7deg) scale(.92); }
+    100% { transform: rotate(-7deg); }
+}
+@keyframes cy-fly-to-inbox {
+    0% { opacity: 0; transform: translate(var(--flight-x), var(--flight-y)) scale(1.65); }
+    13% { opacity: 1; transform: translate(var(--flight-x), var(--flight-y)) rotate(-6deg) scale(1.7); }
+    53% { transform: translate(calc(var(--flight-x) * .48),var(--lift)) rotate(14deg) scale(1.34); }
+    84% { transform: translate(0,-36px) rotate(-4deg); }
+    100% { opacity: 1; transform: none; }
+}
+@keyframes cy-acknowledge { from { opacity: 0; } to { opacity: 1; } }
+
+@container (max-width: 1100px) {
+    .cy-doc-studio { padding-inline: 2.6%; }
+    .cy-doc-phone { padding-inline: 7px; }
+    .cy-web-app { grid-template-columns: 1fr; }
+    .cy-mini-menu { display: none; }
+    .cy-web-main { padding: 10px 6px 12px 10px; }
+    .cy-app-head, .cy-device-status, .cy-web-path { gap: 3px; font-size: 12px; }
+    .cy-calc-graph, .cy-calc-panel { padding: 8px; }
+    .cy-doc-page { padding-inline: 9px; }
+    .cy-paper-sign b { padding: 2px 3px; }
+    .cy-target-copy strong { font-size: 17px; }
+    .cy-doc-page dl div:last-child dd { font-size: 13px; }
+}
+@container (max-width: 880px) {
+    .cy-doc-studio {
+        --flight-x: max(-43cqw, -213px);
+        --flight-y: -36px;
+        --lift: -94px;
+        grid-template-columns: 36fr 6fr 10fr 7fr 41fr;
+        row-gap: 18px;
+        padding: 18px max(14px, (100% - 490px) / 2);
+    }
+    .cy-mobile-print {
+        display: block; color: var(--ink); position: absolute; top: -24px; right: 2%;
+        animation: cy-op-arrive .35s 2.35s both;
+    }
+    .cy-ops-docs .cy-op-caption { min-height: 86px; }
+    .cy-doc-phone { grid-area: 1 / 1; border-width: 4px; border-radius: 20px; }
+    .cy-doc-transfer { grid-area: 1 / 2; }
+    .cy-doc-workspace { display: contents; }
+    .cy-doc-workspace::before, .cy-doc-workspace::after { display: none; }
+    .cy-web-app {
+        grid-area: 1 / 3 / 2 / 6; border: 4px solid var(--metal); border-radius: 12px;
+        background: #e5edf6; box-shadow: 0 10px 15px -9px #1739575c;
+    }
+    .cy-doc-top { width: 100%; font-size: 12px; padding: 4px 7px 7px; }
+    .cy-doc-top i { width: 4px; height: 4px; margin-right: 12px; box-shadow: 7px 0 #f9cc67, 14px 0 #6ee7c5; }
+    .cy-web-main { padding: 8px; gap: 6px; }
+    .cy-calc-graph svg { max-height: 78px; }
+    .cy-calc-panel strong { font-size: 21px; }
+    .cy-calc-graph div { font-size: 12px; }
+    .cy-calc-graph b { font-size: 13px; }
+    .cy-calc-panel > div:first-child { margin-bottom: 3px; }
+    .cy-app-head span { font-size: 10px; }
+    .cy-scan-sheet { width: 81%; padding-inline: 5px; }
+    .cy-phone-scan { height: 120px; }
+    .cy-device-status { font-size: 12px; }
+    .cy-paper-stack { grid-area: 2 / 1 / 3 / 4; margin: 6px 0; }
+    .cy-doc-page { padding: 8px; }
+    .cy-doc-name { padding-block: 9px; font-size: 18px; }
+    .cy-doc-page :is(dt,dd) { padding: 6px 0; }
+    .cy-paper-sign { margin-top: 9px; }
+    .cy-paper-sign b { border-width: 2px; }
+    .cy-paper-meta, .cy-paper-sign, .cy-paper-sign b { font-size: 11px; }
+    .cy-outbound { grid-area: 2 / 4; }
+    .cy-doc-recipient { grid-area: 2 / 5; }
+    .cy-doc-target { width: 106px; }
+    .cy-inbox { height: 38px; width: 78px; left: calc(50% - 39px); }
+    .cy-envelope svg { width: 16px; height: 16px; }
+    .cy-flying-sheet { height: 54px; bottom: 4px; padding: 4px; }
+    .cy-target-copy { margin-top: 12px; }
+    .cy-target-copy > span { font-size: 13px; }
+    .cy-target-copy strong { font-size: 16px; margin: 0 0 5px; }
+    .cy-doc-studio .cy-receipt { gap: 2px; font-size: 12px; }
+}
+@container (max-width: 420px) {
+    .cy-doc-studio { padding-inline: 11px; row-gap: 24px; }
+    .cy-doc-phone { padding: 6px 5px; }
+    .cy-phone-bar { padding-inline: 2px; }
+    .cy-device-data strong { font-size: 14px; }
+    .cy-app-head { padding: 8px 0 6px; }
+    .cy-phone-nav { padding-top: 7px; }
+    .cy-phone-nav svg { height: 13px; }
+    .cy-scan-sheet { width: 90%; }
+    .cy-doc-page { padding-inline: 5px; }
+    .cy-paper-stack { margin: 1px; }
+    .cy-doc-page dl div { grid-template-columns: 36% 64%; }
+    .cy-doc-page dt { font-size: 11px; }
+    .cy-doc-page dl div:last-child dd { font-size: 12px; }
+    .cy-doc-studio .cy-app-head, .cy-doc-studio .cy-device-status { gap: 2px; }
+    .cy-web-main { padding: 6px; }
+    .cy-doc-studio .cy-calc-graph > div { gap: 2px; }
+}
+@container (max-width: 365px) {
+    .cy-ops-docs .cy-op-caption { min-height: 104px; }
+    .cy-app-head span, .cy-device-status svg:first-child, .cy-doc-top i { display: none; }
+    .cy-device-data strong, .cy-calc-graph b { font-size: 12px; }
+    .cy-scan-sheet span { font-size: 9px; }
+    .cy-paper-meta, .cy-doc-page dt, .cy-paper-sign, .cy-paper-sign b { font-size: 10px; }
+    .cy-doc-page dd, .cy-doc-page dl div:last-child dd { font-size: 11px; }
+    .cy-calc-panel strong { font-size: 18px; }
+    .cy-math-lines, .cy-calc-graph div, .cy-doc-studio .cy-receipt { font-size: 11px; }
+    .cy-calc-panel, .cy-calc-graph { padding: 6px; }
+    .cy-target-copy strong { font-size: 15px; }
+}

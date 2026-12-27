@@ -20,6 +20,7 @@ jest.mock('../../contexts/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../utils/devAdminSession', () => ({ isDevAdminAllowed: () => false }));
 jest.mock('../../utils/devPreviewRuntime', () => ({ isDevPreviewFrame: false }));
 jest.mock('../../services/companyService', () => ({ companyService: { getMyCompanyInfo: jest.fn() } }));
+jest.mock('./companyActivity', () => ({ useCompanyActivity: () => ({ state: 'loading' }) }));
 jest.mock('../../services/dailyReportService', () => ({ dailyReportService: { getReports: jest.fn() } }));
 
 const google = jest.fn();
@@ -64,7 +65,7 @@ function openSite(path = '/') {
     );
 }
 
-it('로그인 전 CRA 회사소개와 약도에는 일보·회사 DB 조회와 운영 집계가 없다', async () => {
+it('로그인 전 CRA 회사소개에는 공개 집계만 있고 원본 일보·회사 DB는 조회하지 않는다', async () => {
     const { unmount } = openSite();
     expect(await screen.findByRole('link', { name: '공사실적 보기' })).toHaveAttribute('href', '/company/history');
     expect(screen.getByRole('link', { name: 'ERP 로그인' })).toHaveAttribute('href', '/login');
@@ -77,7 +78,8 @@ it('로그인 전 CRA 회사소개와 약도에는 일보·회사 DB 조회와 �
     });
     expect(screen.getByRole('group', { name: '서류 자동화' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: '인력 배치' })).toBeInTheDocument();
-    expect(screen.queryByText(/상용 운영 패키지|현장 운영 현황/)).toBeNull();
+    expect(screen.queryByText(/상용 운영 패키지/)).toBeNull();
+    expect(screen.getByRole('heading', { name: '현장 운영 현황' })).toBeVisible();
     expect(video).toHaveClass('opacity-0');
     fireEvent.load(video);
     expect(video).toHaveClass('opacity-100');
