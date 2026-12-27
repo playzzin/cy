@@ -120,7 +120,7 @@ function Paperwork() {
                         <p className="cy-op-index">01 <i /> 청연 ERP</p>
                         <h2 id="cy-ops-erp">현장은 앱에서,<br />본사는 웹에서.</h2>
                     </div>
-                    <p>청연 ERP는 시공사 청연이 처음 도입한 현장·사무 통합 관리 시스템입니다. 전사에서 쓰는 서류를 현장 기록으로 자동 정리합니다. 정산을 투명하고 정확하게 관리할 수 있도록 금액과 계산 근거를 함께 보여줍니다.</p>
+                    <p>청연 ERP는 청연이 시공 현장과 본사 업무를 하나로 연결하기 위해 처음 도입한 전사 관리 시스템입니다. 현장에서 한 번 입력한 기록으로 서류를 자동 정리하고, 공수와 단가부터 최종 지급액까지 투명하고 정확하게 관리합니다.</p>
                 </div>
                 <div ref={player.ref} className="cy-op-show" data-running={player.running} data-still={player.still}
                     style={{ '--ink': form.color, '--duration': '5s' } as React.CSSProperties}>
@@ -185,9 +185,9 @@ function Dispatch() {
                 <div className="cy-op-heading">
                     <div>
                         <p className="cy-op-index">02 <i /> 인력 배치</p>
-                        <h2 id="cy-ops-routes">차량 세 대가<br />세 현장으로 갑니다.</h2>
+                        <h2 id="cy-ops-routes">오늘의 인력 배치,<br />배차방에서 현장까지</h2>
                     </div>
-                    <p>새벽 카카오톡 배차방에서 현장마다 필요한 인원을 확인합니다. 팀장은 차량별 목적지와 탑승 인원을 공유하고, 현장 도착 후 작업일보에 실제 투입 인원을 기록합니다.</p>
+                    <p>새벽 5시 40분, 카카오톡 배차방에 세 현장의 인력 요청이 도착합니다. 팀장들이 차량별 목적지와 탑승 인원을 확인합니다. 15명이 각 현장에 도착하면 그날의 작업일보에 투입 인원을 기록합니다.</p>
                 </div>
                 <div className="cy-op-show" ref={player.ref} data-running={player.running} data-still={player.still}
                     style={{ '--duration': '3.4s' } as React.CSSProperties}>
@@ -210,10 +210,19 @@ function Dispatch() {
                                 <strong>{current.time}</strong>
                             </div>
                             <DispatchMap stage={player.index} />
-                            <ul className="cy-car-list" aria-label="차량별 탑승 인원">
+                            <ul className="cy-car-list" aria-label="차량별 탑승 인원" data-stage={player.index}>
                                 {assignments.map((team, i) => (
                                     <li key={team.site} style={{ '--car': team.color } as React.CSSProperties}>
                                         <span>{i + 1}호차</span><strong>{team.site} · {team.people}명</strong>
+                                        <div aria-hidden="true" className="cy-passengers">
+                                            {Array.from({ length: team.people }, (_, seat) => (
+                                                <svg key={seat} viewBox="0 0 12 17" fill="currentColor"
+                                                    style={{ animationDelay: (i * 0.24 + seat * 0.16) + 's' }}>
+                                                    <circle cx="6" cy="4" r="3.5" />
+                                                    <path d="M1 16V12a5 4 0 0 1 10 0V16Z" />
+                                                </svg>
+                                            ))}
+                                        </div>
                                     </li>
                                 ))}
                             </ul>
