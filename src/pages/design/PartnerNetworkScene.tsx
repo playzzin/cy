@@ -105,7 +105,7 @@ const SupportLane = ({ incoming, y, both }: { incoming: boolean; y: number; both
             <path d="M374-63l16 18-16 18m20-36 16 18-16 18" stroke={color} strokeWidth="5" strokeLinejoin="round" />
         </g>
         <g className="cy-support-start">
-            <text y="-39" x={incoming ? -201 : 201} textAnchor="middle" fill={color} fontSize="20" fontWeight="700">{incoming ? '← 협력팀 출발' : '청연팀 출발 →'}</text>
+            <text y="-39" x={incoming ? -201 : 201} textAnchor="middle" fill={color} fontSize="20" fontWeight="700">{incoming ? '← 2팀 출발' : '1팀 출발 →'}</text>
         </g>
         <g className="cy-support-end">
             <rect x="-139" y="-64" width="278" height="48" rx="24" fill="#12334a" stroke={color} />
@@ -147,7 +147,7 @@ const ExchangeScene = ({ step }: { step: number }) => {
 
 export const PartnerNetworkDetails = ({ step }: { step: number }) => <div className="cy-partner-summary" role="group" aria-label="협력 네트워크와 상호 지원 방향">
     <div className="cy-partner-channels">{NETWORKS.map(network => <p key={network.id}><strong style={{ color: network.color }}>{network.title}</strong><span>{network.activity}</span></p>)}</div>
-    <p><span className="cy-partner-out-label">지원 보내기 →</span> 청연팀이 협력사 현장으로</p><p><span className="cy-partner-in-label">← 지원 받기</span> 협력팀이 청연 현장으로</p>
+    <p><span className="cy-partner-out-label">지원 보내기 →</span> 1팀이 협력사 현장으로</p><p><span className="cy-partner-in-label">← 지원 받기</span> 2팀이 청연 현장으로</p>
     {step === 1 && <details className="cy-partner-chat-transcript"><summary>채팅 예시 펼쳐보기</summary><p>지원 흐름을 설명하기 위한 가상의 대화입니다.</p>{NETWORKS.map(network => <section key={network.id} aria-label={`${network.title} 채팅 예시`}><h5 style={{ color: network.color }}>{network.title}</h5><ol>{PARTNER_CHATS[network.id].map(message => <li key={message.sender}><span style={{ color: CHAT_TYPES[message.kind].color }}>{CHAT_TYPES[message.kind].label} · {message.sender}</span><p>{message.text}</p></li>)}</ol></section>)}</details>}
 </div>;
 
