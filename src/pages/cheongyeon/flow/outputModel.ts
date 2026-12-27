@@ -1,7 +1,7 @@
 import type { DailyReport } from '../../../services/dailyReportService';
 import type { Site } from '../../../services/siteService';
 import type { OrganizationCompany } from '../organizationModel';
-import { StreetLookup } from './geoIndex';
+import { inCapital, StreetLookup } from './geoIndex';
 import { locateSite, SiteLocation } from './siteArea';
 
 export type DirectorySite = Pick<Site, 'id' | 'name' | 'address'>;
@@ -174,6 +174,7 @@ export function summarizeOutput(entries: OutputEntry[], teamId: string, day: str
     );
     return {
         totals: measure(all),
+        capital: measure(known.filter(e => e.location.area && inCapital(e.location.area))),
         mapped: measure(known),
         unmapped: measure(pending),
         estimates: measure(all.filter((e) => e.location.source === 'estimate')),

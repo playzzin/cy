@@ -1,17 +1,21 @@
-// The public site is an explicit allowlist. Never hydrate navigation from private ERP menus.
+// CRA and its public counterpart share the order and labels, never the ERP menu subscription.
 export const publicCompanyPages = [
-    { label: '회사소개', path: '/', sitePath: '/cheongyeon/home' },
-    { label: '대표 인사말', path: '/company/greeting', sitePath: '/cheongyeon/greeting' },
-    { label: '조직도', path: '/company/organization', sitePath: '/cheongyeon/organization' },
-    { label: '사업영역', path: '/company/business', sitePath: '/design/management' },
-    { label: '프로젝트', path: '/company/projects', sitePath: '/gallery/projects' },
-    { label: '연혁·공사실적', path: '/company/history', sitePath: '/cheongyeon/history' },
-    { label: '경영철학', path: '/company/philosophy', sitePath: '/cheongyeon/philosophy' },
-    { label: '기술 비전', path: '/company/tech-vision', sitePath: '/cheongyeon/tech-vision' },
-    { label: '오시는 길', path: '/company/directions', sitePath: '/cheongyeon/directions' },
+    { label: '회사소개', path: '/', sitePath: '/cheongyeon/home', icon: 'fa-building' },
+    { label: '회사연혁', path: '/company/history', sitePath: '/cheongyeon/history', icon: 'fa-history' },
+    { label: '대표인사말', path: '/company/greeting', sitePath: '/cheongyeon/greeting', icon: 'fa-user-tie' },
+    { label: '조직도', path: '/company/organization', sitePath: '/cheongyeon/organization', icon: 'fa-sitemap' },
+    { label: '사업영역', path: '/company/business', sitePath: '/design/management', icon: 'fa-layer-group' },
+    { label: '프로젝트', path: '/company/projects', sitePath: '/gallery/projects', icon: 'fa-images' },
 ] as const;
+
+export const companySiteMenu = publicCompanyPages.map(({ label, sitePath, icon }) => ({
+    text: label, path: sitePath === '/cheongyeon/home' ? '/dashboard2' : sitePath, icon,
+}));
 
 export function publicCompanyPath(pathname: string) {
     const path = pathname.toLowerCase().replace(/\/+$/, '');
+    if (path === '/cheongyeon/philosophy') return '/company/greeting#ceo-values';
+    if (path === '/cheongyeon/tech-vision') return '/company/greeting#ceo-vision';
+    if (path === '/cheongyeon/directions') return '/company/directions';
     return publicCompanyPages.find(page => page.sitePath === path)?.path;
 }

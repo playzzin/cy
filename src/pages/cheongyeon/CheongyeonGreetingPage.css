@@ -84,7 +84,16 @@
     65% { transform: scale(1.12); box-shadow: 0 0 0 13px #36c7c900; }
 }
 .cy-ceo .is-revealed { animation: ceo-reveal .65s cubic-bezier(.2,.7,.25,1) both; }
+.cy-ceo-motto { color: var(--accent); font-size: 15px; letter-spacing: .09em; margin: 10px 0 20px; font-weight: 650; }
+.cy-ceo-vision article { position: relative; padding: 0 0 32px 26px; border-left: 1px solid var(--rule); }
+.cy-ceo-vision article::before { content: ""; position: absolute; top: 8px; left: -5px; background: var(--accent); border-radius: 50%; width: 9px; height: 9px; }
+.cy-ceo-vision h3 { font-size: clamp(19px, 2cqw, 24px); font-weight: 730; letter-spacing: -.03em; line-height: 1.35; }
+.cy-ceo-vision p { color: var(--muted); line-height: 1.85; margin-top: 10px; font-size: clamp(15px, 1.45cqw, 18px); }
+.cy-ceo-vision a { display: inline-flex; align-items: center; gap: 10px; padding: 13px 20px; border-radius: 30px; background: var(--ink); color: var(--rule); font-weight: 660; }
 @media (prefers-reduced-motion: no-preference) {
+    .cy-ceo-vision .is-revealed, .cy-ceo-motto.is-revealed { animation: ceo-reveal .65s ease-out both; }
+    .cy-ceo-vision a svg { transition: transform .3s; }
+    .cy-ceo-vision a:hover svg { transform: translate(3px,-3px); }
     .cy-ceo-lines path { stroke-dasharray: 1; animation: ceo-plan 2.2s cubic-bezier(.18,.58,.25,1) both; }
     .cy-ceo-lines path:nth-child(2) { animation-delay: .24s; }
     .cy-ceo-lines path:nth-child(3) { animation-delay: .46s; }
@@ -130,8 +139,11 @@
     .cy-ceo-career p, .cy-ceo-principle p { font-size: 15px; }
     .cy-ceo-values figure { width: 100%; min-width: 0; min-height: 0; height: clamp(244px, 62cqw, 430px); }
 }
-@container (max-width: 355px) {
+@container (max-width: 450px) {
     .cy-ceo-hero button svg { display: none; }
+}
+@container (max-width: 355px) {
+    .cy-ceo-hero button { font-size: 12px; padding-inline: 0; }
     .cy-ceo-copy strong { margin-left: 4px; letter-spacing: .1em; }
 }
 @media (prefers-reduced-motion: reduce) {

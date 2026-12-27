@@ -62,6 +62,7 @@ const MenuProbe = () => {
     const { pathname } = useLocation();
     return (
         <div>
+            <div data-testid="site-items">{mode.currentSiteData?.menu.map(item => item.text).join('/')}</div>
             <div data-testid="menu-mode">{mode.effectiveSite}</div>
             <div data-testid="path">{pathname}</div>
             <button onClick={() => mode.changePosition('office')}>사무실 메뉴로 전환</button>
@@ -287,6 +288,7 @@ it('공개 사이트의 ERP 로그인은 마지막 CRA 모드에서 직책에 �
     fireEvent.click(screen.getByRole('button', { name: '청연 CRA' }));
     expect(screen.getByTestId('path')).toHaveTextContent('/dashboard2');
     expect(screen.getByTestId('menu-mode')).toHaveTextContent('test');
+    expect(screen.getByTestId('site-items')).toHaveTextContent(/^회사소개\/회사연혁\/대표인사말\/조직도\/사업영역\/프로젝트$/);
 });
 
 it('CRA에서 선택한 밤 테마는 다시 접속해도 유지된다', async () => {
