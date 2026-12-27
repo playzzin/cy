@@ -73,3 +73,103 @@ it('빈 집계에 숫자를 생성하지 않는다', () => {
     expect(screen.getByText(/현재 집계 범위에 출역이 확인된 일보가 없습니다/)).toBeVisible();
     expect(screen.queryByRole('slider')).toBeNull();
 });
+
+describe('운영 통계의 자동재생', () => {
+    const originalMedia = window.matchMedia;
+    const originalObserver = window.IntersectionObserver;
+    let reduced = false;
+    const advance = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
+    const button = (name: string) => screen.getByRole('button', { name });
+    const annual = {
+        ...feed, today: '2026-05-08',
+        report: {
+            ...report, through: '2026-05-08', days: [
+                row, { ...row, date: '2026-03-05', manDays: 13.25 },
+                { ...row, date: '2026-05-07', manDays: 5.5 },
+            ],
+        },
+    };
+
+    beforeEach(() => {
+        jest.useFakeTimers('modern');
+        reduced = false;
+        window.matchMedia = jest.fn(() => ({
+            matches: reduced, addEventListener: jest.fn(), removeEventListener: jest.fn(),
+        })) as unknown as typeof window.matchMedia;
+        window.IntersectionObserver = class {
+            constructor(private notify: IntersectionObserverCallback) {}
+            observe() {
+                this.notify([{ isIntersecting: true, intersectionRatio: 1 } as IntersectionObserverEntry],
+                    this as unknown as IntersectionObserver);
+            }
+            disconnect() {}
+        } as unknown as typeof IntersectionObserver;
+    });
+    afterEach(() => {
+        window.matchMedia = originalMedia;
+        window.IntersectionObserver = originalObserver;
+        jest.restoreAllMocks();
+        jest.useRealTimers();
+    });
+
+    it('기간은 유지하고 네 지표를 순환하며 직접 선택 및 일시정지 후에는 재생을 기다린다', () => {
+        render(<CompanyActivity feed={annual} />);
+        fireEvent.click(button('30일'));
+        for (const name of ['공수', '현장 수', '팀 수', '출역 인원']) {
+            advance(5000);
+            expect(button(name)).toHaveAttribute('aria-pressed', 'true');
+            expect(button('30일')).toHaveAttribute('aria-pressed', 'true');
+        }
+        fireEvent.click(button('일별 추이 일시정지'));
+        advance(6000);
+        expect(button('출역 인원')).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(button('현장 수'));
+        advance(6000);
+        expect(button('현장 수')).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(button('일별 추이 자동재생'));
+        advance(5000);
+        expect(button('팀 수')).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.change(screen.getByRole('slider'), { target: { value: 29 } });
+        advance(6000);
+        expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '2026.05.08 출역 기록 없음');
+        expect(button('일별 추이 자동재생')).toBeVisible();
+    });
+
+    it('기록이 있는 달만 순환하며 월 선택과 일별 추이는 서로 독립적이다', () => {
+        render(<CompanyActivity feed={annual} />);
+        expect(button('5월 5.5공수')).toHaveAttribute('aria-pressed', 'true');
+        advance(3200);
+        expect(button('1월 33.5공수')).toHaveAttribute('aria-pressed', 'true');
+        advance(3200);
+        expect(button('3월 13.25공수')).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(button('1월 33.5공수'));
+        expect(button('공수')).toHaveAttribute('aria-pressed', 'true');
+        advance(5000);
+        expect(button('1월 33.5공수')).toHaveAttribute('aria-pressed', 'true');
+        expect(button('월별 공수 자동재생')).toBeVisible();
+        expect(button('현장 수')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('탭을 숨기면 순환을 멈추고 돌아왔을 때 다시 시작한다', () => {
+        const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+        render(<CompanyActivity feed={annual} />);
+        advance(6700);
+        expect(button('출역 인원')).toHaveAttribute('aria-pressed', 'true');
+        expect(button('5월 5.5공수')).toHaveAttribute('aria-pressed', 'true');
+        hidden.mockReturnValue(false);
+        fireEvent(document, new Event('visibilitychange'));
+        advance(5000);
+        expect(button('공수')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('동작 줄이기는 자동 전환 없이 확정 수치를 바로 읽고 지표를 선택할 수 있다', () => {
+        reduced = true;
+        render(<CompanyActivity feed={annual} />);
+        advance(12000);
+        expect(screen.queryByRole('button', { name: /자동재생|일시정지/ })).toBeNull();
+        expect(button('출역 인원')).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByText('52.25')).toBeVisible();
+        fireEvent.click(button('공수'));
+        expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '2026.05.07 5.5공수');
+    });
+});
