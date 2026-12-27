@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import AppIntroScreen from '../../components/common/AppIntroScreen';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowRight, faBuilding, faChevronDown, faChevronRight, faCircleExclamation, faList, faLocationDot, faMagnifyingGlass, faPrint, faRotateRight, faSitemap, faUserGroup, faUserTie, faXmark } from '@fortawesome/free-solid-svg-icons';
 import type { Worker } from '../../services/manpowerService';
@@ -181,7 +182,7 @@ const OrganizationView = ({ data, loading, error, siteError, updatedAt, refresh,
         </li>;
     };
 
-    if (!data && loading) return <div className="cy-org cy-org-loading" role="status"><FontAwesomeIcon icon={faSitemap} /><h1>조직도를 불러오고 있습니다</h1><p>회사·팀·구성원·현장 정보를 연결하는 중입니다.</p></div>;
+    if (!data && loading) return <AppIntroScreen message="조직도를 불러오고 있습니다" />;
     if (!data && error) return <div className="cy-org cy-org-loading"><FontAwesomeIcon icon={faCircleExclamation} /><h1>조직도를 불러오지 못했습니다</h1><p role="alert">{error}</p><button className="cy-org-button is-primary" onClick={refresh}>다시 불러오기</button></div>;
 
     return <div className="cy-org cy-org-dashboard" data-mode={mode}>

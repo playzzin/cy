@@ -67,6 +67,15 @@ it('로그인 전 CRA 회사소개와 약도에는 일보·회사 DB 조회와 �
     expect(await screen.findByRole('link', { name: '공사실적 보기' })).toHaveAttribute('href', '/company/history');
     expect(screen.getByRole('link', { name: 'ERP 로그인' })).toHaveAttribute('href', '/login');
     expect(screen.queryByText(/올해 누적 인원|최근 현장|데이터 집계 중|연락처 확인 중/)).toBeNull();
+    const video = screen.getByTitle('청연이엔지 회사소개 영상');
+    const src = new URL(video.getAttribute('src')!);
+    expect(src.origin + src.pathname).toBe('https://www.youtube.com/embed/itZAJ91VXLM');
+    expect(Object.fromEntries(src.searchParams)).toMatchObject({
+        autoplay: '1', mute: '1', playsinline: '1', loop: '1', playlist: 'itZAJ91VXLM',
+    });
+    expect(video).toHaveClass('opacity-0');
+    fireEvent.load(video);
+    expect(video).toHaveClass('opacity-100');
     expect(screen.queryByRole('link', { name: '오시는 길' })).toBeNull();
     unmount();
     openSite('/company/directions');
