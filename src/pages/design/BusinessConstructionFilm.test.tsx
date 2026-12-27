@@ -56,3 +56,13 @@ it('모션 감소 설정을 해제하면 새 영상의 준비를 기다린다', 
     expect(screen.getByRole('img', { name: '기존 프레임 구조도' })).toBeInTheDocument();
     expect(play).toHaveBeenCalledTimes(1);
 });
+
+it('장면 배속을 실제 조립 영상에도 적용하며 속도만 바꿀 때는 다시 시작하지 않는다', () => {
+    const view = render(<BusinessConstructionFilm {...props} playbackRate={2} />);
+    const video = screen.getByTestId<HTMLVideoElement>('construction-film-video');
+    fireEvent.loadedData(video);
+    expect(video.playbackRate).toBe(2);
+    view.rerender(<BusinessConstructionFilm {...props} playbackRate={1.5} />);
+    expect(video.playbackRate).toBe(1.5);
+    expect(play).toHaveBeenCalledTimes(1);
+});
