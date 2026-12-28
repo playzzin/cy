@@ -6,6 +6,7 @@ import { useSiteMode } from '../../contexts/SiteModeContext';
 import portrait from '../../assets/ceo_portrait.png';
 import { historyProjects, photoPath } from './historyProjectData';
 import { usePhotoSwipe } from './usePhotoSwipe';
+import CeoBrands from './CeoBrands';
 import './CheongyeonGreetingPage.css';
 
 const vision = [
@@ -46,7 +47,7 @@ export default function CheongyeonGreetingPage() {
     }, [reduced]);
 
     React.useEffect(() => {
-        if (hash !== '#ceo-values' && hash !== '#ceo-vision') return;
+        if (hash !== '#ceo-values' && hash !== '#ceo-vision' && hash !== '#ceo-brands') return;
         const frame = requestAnimationFrame(() => {
             const section = root.current?.querySelector<HTMLElement>(hash);
             section?.focus({ preventScroll: true });
@@ -84,6 +85,7 @@ export default function CheongyeonGreetingPage() {
                         <button onClick={() => jump('ceo-letter')}>인사말 <ArrowDown /></button>
                         <button onClick={() => jump('ceo-values')}>경영철학 <ArrowDown /></button>
                         <button onClick={() => jump('ceo-vision')}>기술비전 <ArrowDown /></button>
+                        <button onClick={() => jump('ceo-brands')}>브랜드 <ArrowDown /></button>
                     </nav>
                 </header>
 
@@ -147,6 +149,7 @@ export default function CheongyeonGreetingPage() {
                         ))}
                     </div>
                 </section>
+                <CeoBrands />
                 <button type="button" className="cy-ceo-top" onClick={() => jump('ceo-top')}>맨 위로 <ArrowUp size={17} /></button>
             </div>
         </div>

@@ -1,21 +1,21 @@
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import CheongyeonGreetingPage from './CheongyeonGreetingPage';
 
 jest.mock('../../contexts/SiteModeContext', () => ({ useSiteMode: () => ({ isDarkMode: false }) }));
 jest.mock('framer-motion', () => ({ useReducedMotion: () => true }));
 
-it('대표 소개는 인사말·경영철학·기술비전만 차례로 보여주고 이력과 견적 문의는 제외한다', () => {
+it('대표 소개는 인사말·경영철학·기술비전·브랜드를 차례로 보여주고 이력과 견적 문의는 제외한다', () => {
     render(<MemoryRouter><CheongyeonGreetingPage /></MemoryRouter>);
     expect(screen.getByRole('img', { name: /이재욱 대표이사/ })).toBeVisible();
-    for (const name of [/01\s*인사말$/, /02\s*경영철학$/, /03\s*기술비전$/]) {
+    for (const name of [/01\s*인사말$/, /02\s*경영철학$/, /03\s*기술비전$/, /04\s*브랜드$/]) {
         expect(screen.getByRole('region', { name })).toBeVisible();
     }
     expect(screen.getByText(/청연 ERP에서/)).toBeVisible();
     expect(screen.queryByRole('link', { name: /견적 문의/ })).toBeNull();
-    expect(screen.getAllByRole('button', { name: /^(인사말|경영철학|기술비전)$/ })).toHaveLength(3);
+    expect(screen.getAllByRole('button', { name: /^(인사말|경영철학|기술비전|브랜드)$/ })).toHaveLength(4);
     expect(screen.queryByRole('tab')).toBeNull();
     expect(document.body).not.toHaveTextContent(/대표브랜드|대표\s*이력|대표소개서|견적\s*문의/);
     expect(screen.queryByText('근로 기록·정산 및 협력사 운영')).toBeNull();
@@ -41,4 +41,39 @@ it('경영철학 사진의 버튼과 방향키로 첫 항목과 마지막 항목
     expect(screen.getByRole('button', { name: '투명한 운영' })).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(screen.getByRole('button', { name: '다음 경영철학' }));
     expect(screen.getByRole('button', { name: '공기와 품질에 대한 책임' })).toHaveAttribute('aria-expanded', 'true');
+});
+
+it('브랜드별 로고와 업종을 표시하고 시공사 목표와 협력사 규모를 구분한다', () => {
+    render(<MemoryRouter><CheongyeonGreetingPage /></MemoryRouter>);
+    const stories = [
+        ['청연ENG', '시공사', '12개 팀, 100여 명', '200명 규모로 성장해 전국 1위 시공사가 되는 것을 목표'],
+        ['다원가설', '임대사', '가설자재', '자재를 임대'],
+        ['전국시스템', '협력사', '안산에서 전국 100여 팀', '지역별 시공팀'],
+        ['전국시스템인력', '직업소개소', '시스템 시공 전문 근로자', '출역 가능한 일정'],
+        ['그뚠엔터', '소프트웨어', 'ERP를 개발', '전사적 사무관리 플랫폼 청연 ERP'],
+    ];
+    for (const [name, role, lead, detail] of stories) {
+        const button = screen.getByRole('button', { name: name + ' ' + role });
+        expect(within(button).getByAltText('')).toHaveAttribute('src');
+        fireEvent.click(button);
+        expect(button).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('heading', { name })).toBeVisible();
+        expect(screen.getByText(new RegExp(lead))).toBeVisible();
+        expect(screen.getByText(new RegExp(detail))).toBeVisible();
+    }
+});
+
+it('브랜드는 방향키와 가로 스와이프로 순환하고 세로 스크롤에는 바뀌지 않는다', () => {
+    render(<MemoryRouter><CheongyeonGreetingPage /></MemoryRouter>);
+    const previous = screen.getByRole('button', { name: '이전 브랜드' });
+    fireEvent.click(previous);
+    expect(screen.getByRole('heading', { name: '그뚠엔터' })).toBeVisible();
+    fireEvent.keyDown(previous, { key: 'ArrowRight' });
+    const first = screen.getByRole('heading', { name: '청연ENG' });
+    fireEvent.touchStart(first, { touches: [{ clientX: 200, clientY: 5 }] });
+    fireEvent.touchEnd(first, { changedTouches: [{ clientX: 125, clientY: 190 }] });
+    expect(first).toBeVisible();
+    fireEvent.touchStart(first, { touches: [{ clientX: 200, clientY: 5 }] });
+    fireEvent.touchEnd(first, { changedTouches: [{ clientX: 125, clientY: 10 }] });
+    expect(screen.getByRole('heading', { name: '다원가설' })).toBeVisible();
 });
