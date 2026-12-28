@@ -913,6 +913,9 @@ body.cy-organization-theme:has(.af-expanded) #main-content {
     .af-area-toggle {
         display: flex;
         grid-area: 1/2;
+        /* The animated totals span this grid cell and create a stacking context. */
+        position: relative;
+        z-index: 3;
         align-self: start;
         gap: 2px;
         margin: 11px 11px 0 0;
