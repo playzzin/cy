@@ -442,6 +442,16 @@ const mergeSchedulesBySite = (items: ScheduleItem[]) => {
     return rows;
 };
 
+const hasSupportTeam = (site: ScheduleItem, team: Pick<ScheduleSupportTeam, 'id' | 'name'>) =>
+    site.supportTeams.some(existing => (existing.id || existing.name) === (team.id || team.name));
+
+// 수동 배치는 현장마다 한 번만 허용한다. 일보를 합산하는 mergeSupportTeams와 구분한다.
+const mergeSiteSelection = (site: ScheduleItem, incoming: ScheduleItem) =>
+    mergeScheduleEntries(site, {
+        ...incoming,
+        supportTeams: incoming.supportTeams.filter(team => !hasSupportTeam(site, team)),
+    });
+
 // 일정과 카톡 분석은 새 행만 추가한다. 기존 작업자의 입력값은 배치 정보로 덮어쓰지 않는다.
 const newDailyRows = (current: ScheduleItem[], additions: ScheduleItem[]) => {
     const bySite = new Map(current.map(row => [makeSiteKey(row), row]));
@@ -449,8 +459,7 @@ const newDailyRows = (current: ScheduleItem[], additions: ScheduleItem[]) => {
         const site = bySite.get(makeSiteKey(row));
         if (!site) return [row];
         const workerIds = row.workerIds.filter(id => !site.workerIds.includes(id));
-        const supportTeams = row.supportTeams.filter(team =>
-            !site.supportTeams.some(previous => (previous.id || previous.name) === (team.id || team.name)));
+        const supportTeams = row.supportTeams.filter(team => !hasSupportTeam(site, team));
         if (!workerIds.length && !supportTeams.length) return [];
         const pick = <T,>(values?: Record<string, T>) => values &&
             Object.fromEntries(workerIds.filter(id => id in values).map(id => [id, values[id]]));
@@ -1096,6 +1105,13 @@ const isSupportTeam = (team: Team, teamWorkers: Worker[]) => {
     if (explicitSupportTeam) return true;
 
     return teamWorkers.length > 0 && teamWorkers.every(isSupportWorker);
+};
+
+// 팀명으로 먼저 등록한 현장은 teamId가 지원팀일 수 있다. 명시적인 배정 목록(빈 배열 포함)이
+// 있으면 그대로 복원하고, 목록이 없던 예전 일정에만 teamId로 팀 단위 배정을 추정한다.
+const shouldInferSupportTeam = (row: DispatchAssignment, team: Team | undefined, isPersonnelInputMode: boolean) => {
+    if (!isPersonnelInputMode && (Array.isArray(row.supportTeams) || Array.isArray(row.supportTeamIds))) return false;
+    return Boolean(team && isSupportTeam(team, []));
 };
 
 const getWorkerSourceLabel = (worker?: Worker) => {
@@ -2818,17 +2834,6 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
     }, [schedules]);
     const offDutyWorkerIdSet = useMemo(() => new Set(offDutyWorkerIds), [offDutyWorkerIds]);
 
-    const assignedSupportTeamKeySet = useMemo(() => {
-        const set = new Set<string>();
-        schedules.forEach((schedule) => {
-            schedule.supportTeams.forEach((team) => {
-                const key = team.id || team.name;
-                if (key) set.add(key);
-            });
-        });
-        return set;
-    }, [schedules]);
-
     const assignedVehicleIdSet = useMemo(() => {
         const set = new Set<string>();
         schedules.forEach((schedule) => getScheduleVehicleIds(schedule).forEach((vehicleId) => vehicleId && set.add(vehicleId)));
@@ -2925,30 +2930,13 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
     const availableRosters = useMemo(
         () =>
             rosters
-                .map((roster) => {
-                    if (roster.kind === 'support') {
-                        const availableWorkers = roster.workers.filter((worker) => worker.id && !assignedWorkerIdSet.has(worker.id) && !offDutyWorkerIdSet.has(worker.id));
-                        return isPersonnelInputMode || roster.workers.length > 0
-                            ? {
-                                ...roster,
-                                workers: availableWorkers,
-                            }
-                            : roster;
-                    }
-                    return {
-                        ...roster,
-                        workers: roster.workers.filter((worker) => worker.id && !assignedWorkerIdSet.has(worker.id) && !offDutyWorkerIdSet.has(worker.id)),
-                    };
-                })
-                .filter((roster) => {
-                    if (roster.kind === 'support') {
-                        return isPersonnelInputMode
-                            ? roster.workers.length > 0
-                            : !assignedSupportTeamKeySet.has(roster.id || roster.name);
-                    }
-                    return roster.workers.length > 0;
-                }),
-        [assignedSupportTeamKeySet, assignedWorkerIdSet, isPersonnelInputMode, offDutyWorkerIdSet, rosters]
+                .map((roster) => ({
+                    ...roster,
+                    workers: roster.workers.filter((worker) => worker.id && !assignedWorkerIdSet.has(worker.id) && !offDutyWorkerIdSet.has(worker.id)),
+                }))
+                // 지원팀명은 다른 현장에서도 쓸 수 있다. 실제 인원은 미배정자만 노출한다.
+                .filter((roster) => roster.workers.length > 0 || (!isPersonnelInputMode && roster.kind === 'support')),
+        [assignedWorkerIdSet, isPersonnelInputMode, offDutyWorkerIdSet, rosters]
     );
 
     const panelRosters = useMemo(
@@ -3175,7 +3163,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
             const vehicleIds = cleanIds([...(raw.vehicleIds || []), ...(assignment.vehicleIds || []), raw.vehicleId]);
             const site = assignment.siteId ? sitesById.get(assignment.siteId) : undefined;
             const teamColor = getTeamColorWithFallback(team, raw.teamColor);
-            const isSupportAssignment = Boolean(team && isSupportTeam(team, []));
+            const isSupportAssignment = shouldInferSupportTeam(raw, team, isPersonnelInputMode);
             const workerIds = isSupportAssignment && !isPersonnelInputMode ? [] : rawWorkerIds;
             const supportTeams = mergeSupportTeams([
                 ...(raw.supportTeams || []).map((supportTeam) => {
@@ -3558,7 +3546,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                 const site = assignment.siteId ? siteMap.get(assignment.siteId) : undefined;
                 const vehicleIds = cleanIds([...(raw.vehicleIds || []), ...(assignment.vehicleIds || []), raw.vehicleId]);
                 const teamColor = getTeamColorWithFallback(team, raw.teamColor);
-                const isSupportAssignment = Boolean(team && isSupportTeam(team, []));
+                const isSupportAssignment = shouldInferSupportTeam(raw, team, isPersonnelInputMode);
                 const workerIds = isSupportAssignment && !isPersonnelInputMode ? [] : rawWorkerIds;
                 const supportTeams = mergeSupportTeams([
                     ...(raw.supportTeams || []).map((supportTeam) => {
@@ -3734,6 +3722,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
         setOffDutyExcludedWorkerIds([]);
         setOffDutyDraftWorkerIds([]);
         setOffDutySelectionMode(false);
+        setSelectedSupportTeamIds([]);
     }, [date, mode]);
 
     useEffect(() => {
@@ -3757,9 +3746,8 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
         setOffDutyDraftWorkerIds((prev) =>
             prev.filter((workerId) => workersById.has(workerId) && !assignedWorkerIdSet.has(workerId) && !offDutyWorkerIdSet.has(workerId))
         );
-        setSelectedSupportTeamIds((prev) => prev.filter((teamId) => !assignedSupportTeamKeySet.has(teamId)));
         setSelectedVehicleIds((prev) => prev.filter((vehicleId) => !assignedVehicleIdSet.has(vehicleId)));
-    }, [assignedSupportTeamKeySet, assignedVehicleIdSet, assignedWorkerIdSet, offDutyWorkerIdSet, workersById]);
+    }, [assignedVehicleIdSet, assignedWorkerIdSet, offDutyWorkerIdSet, workersById]);
 
     useEffect(() => {
         setOffDutyWorkerIds((prev) => prev.filter((workerId) => workersById.has(workerId) && !assignedWorkerIdSet.has(workerId)));
@@ -3991,6 +3979,13 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
 
     const upsertScheduleForSite = (incoming: ScheduleItem) => {
         const siteKey = makeSiteKey(incoming);
+        if (incoming.supportTeams.length && !incoming.workerIds.length && !getScheduleVehicleIds(incoming).length) {
+            const target = schedules.find(site => makeSiteKey(site) === siteKey);
+            if (target && incoming.supportTeams.every(team => hasSupportTeam(target, team))) {
+                setMessage(`${target.siteName}에 이미 배정된 지원팀입니다.`);
+                return false;
+            }
+        }
         setRecentlyUpdatedSiteKey(siteKey);
         if (incoming.siteId) {
             setSelectedSiteId(incoming.siteId);
@@ -4038,9 +4033,10 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
             if (existingIndex < 0) return [incoming, ...cleanedPrev];
 
             const next = [...cleanedPrev];
-            next[existingIndex] = mergeScheduleEntries(next[existingIndex], incoming);
+            next[existingIndex] = mergeSiteSelection(next[existingIndex], incoming);
             return next;
         });
+        return true;
     };
 
     const registerSiteToBoard = (siteIdOrName?: string) => {
@@ -4176,7 +4172,8 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
         }
 
         const next = makeScheduleFromRoster(roster, { ...overrides, workerIds });
-        upsertScheduleForSite(next);
+        if (!upsertScheduleForSite(next)) return;
+        if (next.supportTeams.length) setSelectedSupportTeamIds(prev => prev.filter(id => id !== roster.id));
         revealInputCardsOnMobile();
         setSelectedTeamId(roster.id);
         if (roster.kind !== 'support' || isPersonnelInputMode) {
@@ -4233,7 +4230,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
             vehicleLabels: vehicleIds.map((vehicleId) => vehiclesById.get(vehicleId)?.licensePlate || ''),
         });
 
-        upsertScheduleForSite(next);
+        if (!upsertScheduleForSite(next)) return;
         revealInputCardsOnMobile();
         setSelectedWorkerIds([]);
         setSelectedSupportTeamIds([]);
@@ -4248,9 +4245,9 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
             setMessage('지원팀은 지원팀 탭에서 팀명만 현장에 배치합니다.');
             return;
         }
+        const target = schedules.find((entry) => entry.id === scheduleId);
+        if (!target) return;
         if (isPersonnelInputMode) {
-            const target = schedules.find((entry) => entry.id === scheduleId);
-            if (!target) return;
             const sourceRoster = availableRosters.find((entry) => entry.id === roster.id) || roster;
             const rosterTeam = teamsById.get(roster.id);
             const workerIds = cleanIds(sourceRoster.workers.map((worker) => worker.id));
@@ -4299,9 +4296,14 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
             return;
         }
 
+        if (hasSupportTeam(target, roster)) {
+            setMessage(`${target.siteName}에 이미 배정된 지원팀입니다.`);
+            return;
+        }
+        setSelectedSupportTeamIds(prev => prev.filter(id => id !== roster.id));
         patchSchedule(scheduleId, {
-            supportTeams: mergeSupportTeams([
-                ...(schedules.find((entry) => entry.id === scheduleId)?.supportTeams || []),
+            supportTeams: [
+                ...target.supportTeams,
                 {
                     id: roster.id,
                     name: roster.name,
@@ -4313,7 +4315,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                     workContent: '',
                     workerId: `unknown_support_${roster.id}`,
                 },
-            ]),
+            ],
         });
     };
 
@@ -4347,7 +4349,9 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
 
             const next = prev.filter((entry) => entry.id !== scheduleId);
             const mergeIndex = next.findIndex((entry) => makeSiteKey(entry) === key);
-            next[mergeIndex] = mergeScheduleEntries(next[mergeIndex], patched);
+            next[mergeIndex] = isPersonnelInputMode
+                ? mergeScheduleEntries(next[mergeIndex], patched)
+                : mergeSiteSelection(next[mergeIndex], patched);
             return next;
         });
     };
@@ -5796,6 +5800,11 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                                 ) : leftPanelTab === 'support' ? (
                                     displayFilteredRosters.length > 0 ? (
                                         <div className="space-y-2">
+                                            {!isPersonnelInputMode && !offDutySelectionMode && (
+                                                <p className="px-1 text-xs font-semibold leading-5 text-slate-600">
+                                                    같은 날 지원팀명은 여러 현장에, 개별 작업자는 한 현장에만 배정할 수 있습니다.
+                                                </p>
+                                            )}
                                             {displayFilteredRosters.map((roster) => {
                                                 const useSupportWorkerSelection = isPersonnelInputMode || roster.workers.length > 0;
                                                 return useSupportWorkerSelection ? (
