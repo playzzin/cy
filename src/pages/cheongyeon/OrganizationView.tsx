@@ -7,7 +7,7 @@ import { OrganizationCompany, OrganizationData, defaultCompany, matchesOrganizat
 import TeamOrbit, { organizationTeamColor } from './TeamOrbit';
 import './CheongyeonOrgChartPage.css';
 
-import { ArrowUp, Building2, ChevronDown, MapPinned, Network, Orbit, Route, Users } from 'lucide-react';
+import { ArrowUp, Building2, ChevronDown, MapPinned, Network, Orbit, Route, Truck, Users } from 'lucide-react';
 import { OrganizationFlow, useFlowView } from './flow/useFlowView';
 import './OrganizationDashboard.css';
 
@@ -20,9 +20,13 @@ const scrollToSection = (id: string) => {
 };
 // A directly opened anchor may shift as the lazy map replaces its placeholder.
 // Keep the section in view only if the user has not since focused another control.
-const isTeamLink = () => ['#org-chart-title', '#org-overview'].includes(window.location.hash);
+const linkedSection = () => {
+    if (window.location.hash === '#org-delivery') return 'org-delivery';
+    if (['#org-chart-title', '#org-overview'].includes(window.location.hash)) return 'org-chart-title';
+    return null;
+};
 const alignFocusedSection = () => {
-    if (isTeamLink() && document.activeElement?.id === 'org-chart-title') {
+    if (document.activeElement?.id === linkedSection()) {
         document.activeElement.scrollIntoView?.({ block: 'start' });
     }
 };
@@ -90,7 +94,8 @@ const OrganizationView = ({ data, loading, error, siteError, updatedAt, refresh,
     const loaded = Boolean(data);
     useEffect(() => {
         // The anchor may not exist until the first organization request finishes.
-        if (loaded && isTeamLink()) scrollToSection('org-chart-title');
+        const section = linkedSection();
+        if (loaded && section) scrollToSection(section);
     }, [loaded]);
 
     useEffect(() => {
@@ -182,15 +187,16 @@ const OrganizationView = ({ data, loading, error, siteError, updatedAt, refresh,
         </li>;
     };
 
-    if (!data && loading) return <AppIntroScreen message="조직도를 불러오고 있습니다" />;
-    if (!data && error) return <div className="cy-org cy-org-loading"><FontAwesomeIcon icon={faCircleExclamation} /><h1>조직도를 불러오지 못했습니다</h1><p role="alert">{error}</p><button className="cy-org-button is-primary" onClick={refresh}>다시 불러오기</button></div>;
+    if (!data && loading) return <AppIntroScreen message="네트워크를 불러오고 있습니다" />;
+    if (!data && error) return <div className="cy-org cy-org-loading"><FontAwesomeIcon icon={faCircleExclamation} /><h1>네트워크를 불러오지 못했습니다</h1><p role="alert">{error}</p><button className="cy-org-button is-primary" onClick={refresh}>다시 불러오기</button></div>;
 
     return <div className="cy-org cy-org-dashboard" data-mode={mode}>
         <div className="cy-org-shell">
             <header className="org-mast" id="org-flow" tabIndex={-1}>
-                <h1><Network aria-hidden="true" />조직도</h1>
-                <nav aria-label="조직도 섹션">
+                <h1><Network aria-hidden="true" />네트워크</h1>
+                <nav aria-label="네트워크 섹션">
                     <a href="#org-flow"><Route />흐름 지도</a>
+                    <a href="#org-delivery" onClick={() => tour.choose('sites')}><Truck />자재 납품</a>
                     <a href="#org-chart-title"><Users />팀 구성 <b>{teams.length}</b></a>
                 </nav>
                 <div className="org-mast-tools">
@@ -203,13 +209,13 @@ const OrganizationView = ({ data, loading, error, siteError, updatedAt, refresh,
                         <ChevronDown />
                     </label>
                     <button type="button" onClick={refreshAll} disabled={loading} aria-label="조직 정보 새로고침" title="조직 정보 새로고침"><FontAwesomeIcon icon={faRotateRight} spin={loading} /></button>
-                    <button type="button" onClick={print} disabled={!company} aria-label="인쇄" title="조직도 인쇄"><FontAwesomeIcon icon={faPrint} /></button>
+                    <button type="button" onClick={print} disabled={!company} aria-label="인쇄" title="네트워크 인쇄"><FontAwesomeIcon icon={faPrint} /></button>
                 </div>
             </header>
             {error && <div role="alert" className="cy-org-notice is-error">{error}</div>}
             {siteError && mode === 'workers' && <div role="alert" className="cy-org-notice">{siteError}<button onClick={refreshAll} disabled={loading}>다시 조회</button></div>}
-            {company && <section className="org-flow-view" aria-label="흐름 지도">
-                <OrganizationFlow company={company} mode={mode} directory={data?.sites} teamId={mapTeam?.id || ''}
+            {company && <section id="org-delivery" tabIndex={-1} className="org-flow-view" aria-label="흐름 지도">
+                <OrganizationFlow company={company} mode={mode} published={published} directory={data?.sites} teamId={mapTeam?.id || ''}
                     tour={tour} onTeamChange={focusTeam} onOpenTeam={openMapTeam} onReady={alignFocusedSection}
                     revision={revision} refresh={refreshAll} loading={loading} siteError={siteError} />
             </section>}
@@ -220,7 +226,7 @@ const OrganizationView = ({ data, loading, error, siteError, updatedAt, refresh,
             </details>}
             <section className="cy-org-workspace" aria-labelledby="org-chart-title">
                 <div className="cy-org-workspace-heading org-section-heading"><h2 id="org-chart-title" tabIndex={-1}><Users />팀 구성</h2>
-                    <div className="cy-org-view-switch" role="group" aria-label="조직도 보기 방식">
+                    <div className="cy-org-view-switch" role="group" aria-label="네트워크 보기 방식">
                         <button aria-pressed={view === 'orbit'} onClick={() => setView('orbit')}><Orbit size={15} />오르빗</button>
                         <button aria-pressed={view === 'leaders'} onClick={() => setView('leaders')}><FontAwesomeIcon icon={faUserTie} /> 팀장</button>
                         <button aria-pressed={view === 'chart'} onClick={() => setView('chart')}><FontAwesomeIcon icon={faSitemap} /> 계층도</button>
