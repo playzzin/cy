@@ -222,6 +222,41 @@ body.cy-organization-theme .app.cheongyeon-mode #main-content:has(.af-page) {
         radial-gradient(ellipse at 55% 25%, rgba(var(--tint), 0.07), transparent 63%),
         linear-gradient(145deg, #0a1b2c, #061524 65%, #0a182a);
 }
+.af-cargo {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(8px, 2cqw, 20px);
+    padding: 5px 8px;
+    background: #0b2136;
+    border-top: 1px solid var(--edge);
+    font-size: 13px;
+    white-space: nowrap;
+}
+.af-cargo strong, .af-cargo a { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; }
+.af-cargo svg { width: 16px; height: 16px; }
+.af-cargo strong { color: #88eddb; }
+.af-page .af-cargo select {
+    min-width: 0;
+    max-width: 164px;
+    height: 36px;
+    border-radius: 8px;
+    padding-inline: 6px;
+    background: #122f49;
+    border: 1px solid #365776;
+    font-size: inherit;
+}
+.af-cargo b { color: var(--gold); min-width: 3.5em; text-align: center; }
+.af-page .af-cargo a { color: #b7ddff; text-decoration: underline; text-underline-offset: 4px; }
+@container af (max-width: 420px) {
+    .af-cargo { gap: 5px; font-size: 12px; }
+    .af-cargo strong, .af-cargo a { gap: 2px; }
+    .af-page .af-cargo select { padding-inline: 2px; }
+}
+@container af (max-width: 340px) {
+    .af-cargo svg { display: none; }
+}
 .af-scene::before,
 .af-lens::before {
     position: absolute;

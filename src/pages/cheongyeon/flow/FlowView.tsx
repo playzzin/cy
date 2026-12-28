@@ -14,6 +14,7 @@ import {
     Pause,
     Play,
     Repeat2,
+    Truck,
     RotateCcw,
     Users,
     X,
@@ -21,6 +22,7 @@ import {
 import type { OrganizationCompany } from '../organizationModel';
 import { FlowMode, HUB, SiteFilter, StreetLookup, areaLabel, collectFlows, createLookup, inCapital, tourStops } from './flowModel';
 import FlowAtlas from './FlowAtlas';
+import { materials, tripTime } from './MapDelivery';
 import { useSceneClock } from '../useSceneClock';
 import type { useFlowView } from './useFlowView';
 import OutputView from './OutputView';
@@ -30,6 +32,7 @@ import './FlowView.css';
 import './OutputView.css';
 
 type Props = {
+    published?: boolean;
     company: OrganizationCompany;
     teamId: string;
     onTeamChange: (id: string) => void;
@@ -48,9 +51,11 @@ const fmt = (v: number) => v.toLocaleString('ko-KR');
 // Establish the geography, follow two real routes, then pull back for the hand-off.
 const sceneDuration = 10000;
 const routeCues = [2200, 5200, 8200, sceneDuration];
+const deliveryCues = [750, 3650, tripTime, tripTime + 750, tripTime + 3650, sceneDuration];
 
 export default function FlowView({
     company,
+    published,
     directory,
     teamId,
     onTeamChange,
@@ -70,6 +75,7 @@ export default function FlowView({
     const [paused, setPaused] = useState(() => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
     const [background, setBackground] = useState(document.hidden);
     const [replay, restart] = useState(0);
+    const [material, setMaterial] = useState('auto');
     const [metro, zoom] = useState(false);
     const [large, expand] = useState(false);
     const [roadLookup, setRoadLookup] = useState<StreetLookup>();
@@ -117,12 +123,21 @@ export default function FlowView({
     const key = mode + '-' + teamId + '-' + status + '-' + replay;
     const [pass, setPass] = useState(0);
     useEffect(() => { setPass(0); }, [teamId, status, automatic, replay]);
-    const { step: cue, offset } = useSceneClock(automatic ? key : 'manual', !!automatic && advancing, routeCues, () => {
+    const outbound = mode === 'sites' && !siteError && mapped > 0;
+    const deliveryKey = [key, pass, material, selection, metro, mapped].join('/');
+    const { step: cue, offset } = useSceneClock(outbound ? deliveryKey : automatic ? key : 'manual',
+        (!!automatic || outbound) && advancing, outbound ? deliveryCues : routeCues, () => {
         if (!inbound) setPass(value => value + 1);
-        tour?.advance();
+        if (automatic) tour?.advance();
     });
-    const stops = useMemo(() => tourStops(rows, inbound, pass), [rows, inbound, pass]);
-    const focus = automatic && !selection && (cue === 1 || cue === 2) ? stops[cue - 1] : undefined;
+    const visibleRows = useMemo(() => metro ? rows.filter(r => inCapital(r.area)) : rows, [metro, rows]);
+    const stops = useMemo(() => tourStops(visibleRows, inbound, pass), [visibleRows, inbound, pass]);
+    const leg = cue < 3 ? 0 : 1;
+    const target = selected || stops[leg] || stops[0] || visibleRows[0];
+    const cargo = material === 'auto' ? (2 * pass + leg) % materials.length : Number(material);
+    const delivery = outbound && target && !loading && (!needsIndex || roadError) && (!metro || inCapital(target.area))
+        ? { area: target.area, cargo, id: deliveryKey + '/' + leg + '/' + target.area } : undefined;
+    const focus = delivery && !selected ? target : automatic && inbound && !selection && (cue === 1 || cue === 2) ? stops[cue - 1] : undefined;
     const chosen = output ? selection : selected?.area || '';
     const showError = siteError && !inbound;
     const max = rows[0]?.count || 1;
@@ -183,7 +198,7 @@ export default function FlowView({
         select(area === chosen ? '' : area);
         if (!inCapital(area)) zoom(false);
     };
-    const props = { rows, inbound, playing, selected: chosen, spotlight: focus?.area, onSelect: toggle };
+    const props = { rows, inbound, playing: outbound ? advancing : playing, delivery, selected: chosen, spotlight: focus?.area, onSelect: toggle };
     return (
         <div className={'cy-org af-page' + (large ? ' af-expanded' : '')} data-direction={mode} data-motion={playing ? 'running' : 'paused'}>
             <div className="af-shell">
@@ -338,7 +353,7 @@ export default function FlowView({
                             <section
                                 ref={setScene}
                                 className={'af-scene' + (metro ? ' is-zoomed' : '')}
-                                style={automatic ? { '--af-scene-duration': sceneDuration + 'ms', '--af-clock': advancing ? 'running' : 'paused' } as React.CSSProperties : undefined}
+                                style={automatic || delivery ? { '--af-scene-duration': sceneDuration + 'ms', '--af-clock': advancing ? 'running' : 'paused' } as React.CSSProperties : undefined}
                                 data-cue={automatic ? cue : undefined}
                                 aria-label={viewLabel + ' 지도'}
                             >
@@ -397,7 +412,10 @@ export default function FlowView({
                                     <button type="button" aria-pressed={!metro} onClick={() => zoom(false)}>
                                         전국
                                     </button>
-                                    <button type="button" aria-pressed={metro} onClick={() => zoom(true)}>
+                                    <button type="button" aria-pressed={metro} onClick={() => {
+                                        if (selected && !inCapital(selected.area)) select('');
+                                        zoom(true);
+                                    }}>
                                         수도권
                                     </button>
                                 </div>
@@ -405,7 +423,7 @@ export default function FlowView({
                                     <FlowAtlas key={key + 'nation'} {...props} metro={false} />
                                 </div>
                                 <footer className="af-legend">
-                                    {focus ? (
+                                    {focus && focus.area !== HUB ? (
                                         <div className="af-route-caption" key={focus.area}>
                                             <b>{inbound ? areaLabel(focus.area) : '안산'}</b>
                                             <i aria-hidden="true"><ArrowRight /></i>
@@ -437,6 +455,20 @@ export default function FlowView({
                                     )}
                                     <span>지역별 대표 지점</span>
                                 </footer>
+                                {delivery && <div className="af-cargo" role="group" aria-label="지도 위 자재 납품 예시">
+                                    <strong><Truck aria-hidden="true" />납품 예시</strong>
+                                    <select aria-label="납품 예시 자재" value={material} onChange={e => {
+                                        pinScene();
+                                        setMaterial(e.target.value);
+                                    }}>
+                                        <option value="auto">{materials[cargo].label} · 자동</option>
+                                        {materials.map((item, i) => <option value={i} key={item.label}>{item.label}</option>)}
+                                    </select>
+                                    <b>{!playing ? '정지' : ['상차',delivery.area === HUB ? '안산 내' : '운송 중','하차'][cue % 3]}</b>
+                                    <a aria-label="자재 규격 보기" href={(published ? '/company' : '/cheongyeon') + '/materials?page=' + materials[cargo].page}>
+                                        규격 <ArrowUpRight aria-hidden="true" />
+                                    </a>
+                                </div>}
                             </section>
                             <aside className="af-panel" aria-label="지역별 상세" onFocusCapture={pinScene} onPointerDown={pinScene} onWheel={pinScene}>
                                 <div className="af-panel-top">

@@ -7,7 +7,7 @@ const FlowView = lazy(() => import('./FlowView'));
 
 function routeMode(hash: string): FlowMode | undefined {
     if (!hash || hash === '#flow-map') return 'workers';
-    if (hash === '#flow-sites') return 'sites';
+    if (hash === '#flow-sites' || hash === '#org-delivery') return 'sites';
     if (hash === '#flow-output') return 'output';
     return undefined;
 }
@@ -15,7 +15,7 @@ function routeMode(hash: string): FlowMode | undefined {
 // Automatic playback is transient. Only an explicit map link should change browser history.
 function initialView() {
     const mode = routeMode(window.location.hash) ?? 'workers';
-    const explicit = window.location.hash.startsWith('#flow-');
+    const explicit = window.location.hash.startsWith('#flow-') || window.location.hash === '#org-delivery';
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     return { mode, automatic: !explicit && !reduced };
 }

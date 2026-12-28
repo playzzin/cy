@@ -18,6 +18,8 @@
     align-items: center;
 }
 .org-mast, #org-detail-title { scroll-margin-top: 105px; }
+#org-delivery { scroll-margin-top: 84px; }
+.cy-public-site #org-delivery { scroll-margin-top: calc(var(--header-height) + 16px); }
 .org-mast { gap: 28px; margin-bottom: 16px; }
 .org-mast h1 { font-size: 26px; gap: 10px; letter-spacing: -.045em; white-space: nowrap; }
 .org-mast h1 svg, .org-section-heading h2 svg { color: var(--org-accent); width: 23px; height: 23px; }

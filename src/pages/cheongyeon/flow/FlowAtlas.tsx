@@ -2,6 +2,7 @@ import React, { memo, useId, useLayoutEffect, useMemo, useRef, useState } from '
 import korea from './korea.json';
 import { FlowRow, HUB, areaLabel, inCapital } from './flowModel';
 import { arrangeMap, cap, Caption, MapNode } from './geometry';
+import MapDelivery, { type Trip } from './MapDelivery';
 
 type Props = {
     rows: FlowRow[];
@@ -10,6 +11,7 @@ type Props = {
     playing: boolean;
     selected: string;
     spotlight?: string;
+    delivery?: Trip;
     metricUnit?: string;
     scaleMax?: number;
     onSelect: (area: string) => void;
@@ -217,7 +219,7 @@ function Route({
     );
 }
 
-export default function FlowAtlas({ rows, inbound, metro, playing, selected, spotlight, onSelect, metricUnit, scaleMax }: Props) {
+export default function FlowAtlas({ rows, inbound, metro, playing, selected, spotlight, delivery, onSelect, metricUnit, scaleMax }: Props) {
     const distribution = !!metricUnit;
     const frame = useRef<HTMLDivElement>(null);
     const svg = useRef<SVGSVGElement>(null);
@@ -243,6 +245,7 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, spo
         [width, height, metro, inbound, rows, emphasis, distribution, scaleMax],
     );
     const featured = focus && !selected ? nodes.find(node => node.area === focus) : undefined;
+    const stop = delivery && nodes.find(node => node.area === delivery.area);
     useLayoutEffect(() => {
         const root = svg.current;
         if (!root) return;
@@ -459,6 +462,8 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, spo
                                 </g>
                             </>
                         )}
+                        {delivery && (stop || delivery.area === HUB) && <MapDelivery key={delivery.id}
+                            hub={hub} stop={stop} width={width} height={height} cargo={delivery.cargo} />}
                     </svg>
                     {nodes.map((n) => pin(n.area, n.count, n.x, n.y))}
                     {nodes.map((n) => n.label && pin(n.area, n.count, n.x, n.y, n.label))}

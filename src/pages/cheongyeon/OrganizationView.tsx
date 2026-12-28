@@ -10,7 +10,6 @@ import './CheongyeonOrgChartPage.css';
 import { ArrowUp, Building2, ChevronDown, MapPinned, Network, Orbit, Route, Truck, Users } from 'lucide-react';
 import { OrganizationFlow, useFlowView } from './flow/useFlowView';
 import './OrganizationDashboard.css';
-import MaterialDelivery from './materials/MaterialDelivery';
 
 const LeaderView = React.lazy(() => import('./leaders/LeaderView'));
 
@@ -197,7 +196,7 @@ const OrganizationView = ({ data, loading, error, siteError, updatedAt, refresh,
                 <h1><Network aria-hidden="true" />네트워크</h1>
                 <nav aria-label="네트워크 섹션">
                     <a href="#org-flow"><Route />흐름 지도</a>
-                    <a href="#org-delivery"><Truck />자재 납품</a>
+                    <a href="#org-delivery" onClick={() => tour.choose('sites')}><Truck />자재 납품</a>
                     <a href="#org-chart-title"><Users />팀 구성 <b>{teams.length}</b></a>
                 </nav>
                 <div className="org-mast-tools">
@@ -215,8 +214,8 @@ const OrganizationView = ({ data, loading, error, siteError, updatedAt, refresh,
             </header>
             {error && <div role="alert" className="cy-org-notice is-error">{error}</div>}
             {siteError && mode === 'workers' && <div role="alert" className="cy-org-notice">{siteError}<button onClick={refreshAll} disabled={loading}>다시 조회</button></div>}
-            {company && <section className="org-flow-view" aria-label="흐름 지도">
-                <OrganizationFlow company={company} mode={mode} directory={data?.sites} teamId={mapTeam?.id || ''}
+            {company && <section id="org-delivery" tabIndex={-1} className="org-flow-view" aria-label="흐름 지도">
+                <OrganizationFlow company={company} mode={mode} published={published} directory={data?.sites} teamId={mapTeam?.id || ''}
                     tour={tour} onTeamChange={focusTeam} onOpenTeam={openMapTeam} onReady={alignFocusedSection}
                     revision={revision} refresh={refreshAll} loading={loading} siteError={siteError} />
             </section>}
@@ -225,7 +224,6 @@ const OrganizationView = ({ data, loading, error, siteError, updatedAt, refresh,
                 <p>{company.id === UNASSIGNED_COMPANY ? '회사와 팀의 소속 관계를 확인할 수 없는 구성원입니다.' : '이 회사에 등록되어 있지만 소속 팀을 확인할 수 없는 구성원입니다.'}</p>
                 <div>{company.unassigned.map(worker => <span key={worker.id}>{worker.name}<small>{workerRole(worker)}</small></span>)}</div>
             </details>}
-            <MaterialDelivery published={published} />
             <section className="cy-org-workspace" aria-labelledby="org-chart-title">
                 <div className="cy-org-workspace-heading org-section-heading"><h2 id="org-chart-title" tabIndex={-1}><Users />팀 구성</h2>
                     <div className="cy-org-view-switch" role="group" aria-label="네트워크 보기 방식">
