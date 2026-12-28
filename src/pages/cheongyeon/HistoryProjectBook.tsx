@@ -1,3 +1,4 @@
+import { ProjectPicture } from './ProjectPicture';
 import React from 'react';
 import { BookOpen, ChevronLeft, ChevronRight, List, Maximize2, X } from 'lucide-react';
 import { useReducedMotion } from 'framer-motion';
@@ -16,7 +17,7 @@ function Spread({ project, onZoom }: { project: HistoryProject; onZoom?: (photo:
     const photo = (index: number) => (
         <button type="button" className="cy-book-picture" disabled={!onZoom} onClick={() => onZoom?.(index)}
             aria-label={`${project.name} 사진 ${index + 1} 크게 보기`}>
-            <img src={photoPath(project.photos[index])} alt="" draggable={false} />
+            <ProjectPicture src={project.photos[index] && photoPath(project.photos[index])} alt="" draggable={false} />
             <Maximize2 size={16} aria-hidden />
         </button>
     );
@@ -32,7 +33,7 @@ function Spread({ project, onZoom }: { project: HistoryProject; onZoom?: (photo:
                         <span>{project.startYear}</span>
                         <h2>{project.name}</h2>
                     </div>
-                    {photo(1)}
+                    {project.photos.length > 1 && photo(1)}
                 </div>
                 <dl>{projectFacts(project).map(([label, value]) =>
                     <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>

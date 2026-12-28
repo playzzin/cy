@@ -37,7 +37,7 @@ export default function PublicOrganization() {
         return () => controller.abort();
     }, [revision]);
     const data = useMemo(() => snapshot ? { groups: snapshot.groups, sites: [] } : null, [snapshot]);
-    const error = snapshot ? '조직도를 갱신하지 못해 이전 자료를 표시합니다.' : '연결 상태를 확인한 뒤 다시 시도해 주세요.';
+    const error = snapshot ? '네트워크를 갱신하지 못해 이전 자료를 표시합니다.' : '연결 상태를 확인한 뒤 다시 시도해 주세요.';
     return <OrganizationView published data={data} loading={loading} error={failed ? error : ''} siteError=""
         updatedAt={snapshot ? new Date(snapshot.asOf) : null} refresh={() => setRevision(value => value + 1)} />;
 }

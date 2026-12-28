@@ -21,7 +21,7 @@ export function PhotoControls({ gallery }: { gallery: Gallery }) {
                 <button type="button" onClick={() => dialog.current?.close()} aria-label="사진 선택 닫기"><X size={20} /></button>
             </header>
             <p>신분증 사진을 캐릭터 제작에 사용하는 데 동의한 팀장만 선택해 주세요. 작업자 ID와 소속이 확인된 팀장만 표시됩니다.</p>
-            <p>사진은 이 기기에서만 분석합니다. 미리보기에서 ‘저장’을 누르면 캐릭터 디자인만 조직도에 공유됩니다.</p>
+            <p>사진은 이 기기에서만 분석합니다. 미리보기에서 ‘저장’을 누르면 캐릭터 디자인만 네트워크에 공유됩니다.</p>
             {!!available.length && <label><input type="checkbox" checked={count === available.length} disabled={busy}
                 onChange={e => setPicked(new Set(e.target.checked ? available.map(team => team.id) : []))} />전체 선택 ({available.length}명)</label>}
             <div className="cy-org-photo-list">

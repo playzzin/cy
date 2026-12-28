@@ -58,7 +58,7 @@ export function OrganizationFlow(props: React.ComponentProps<typeof FlowView>) {
                 </div>
             }
         >
-            <Suspense fallback={<AppIntroScreen message="조직도 지도를 준비하고 있습니다" />}>
+            <Suspense fallback={<AppIntroScreen message="네트워크 지도를 준비하고 있습니다" />}>
                 <FlowView key={props.company.id} {...props} />
             </Suspense>
         </ErrorBoundary>

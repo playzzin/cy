@@ -1,3 +1,4 @@
+import { ProjectPlaceholder } from '../cheongyeon/ProjectPicture';
 import React, { useEffect, useRef, useState } from 'react';
 import { Expand, X } from 'lucide-react';
 import { aerialStatus, ProjectSite, SiteAerial } from './siteAerials';
@@ -6,6 +7,7 @@ type Props = {
     site: ProjectSite;
     aerial?: SiteAerial;
     priority: boolean;
+    companyView?: boolean;
 };
 
 function AerialViewer({ aerial, onClose }: { aerial: SiteAerial; onClose: () => void }) {
@@ -59,7 +61,7 @@ export default function SiteProjectImage(props: Props) {
     return <GeneratedPhoto key={props.aerial.eventId} {...props} id={props.site.id} aerial={props.aerial} />;
 }
 
-function GeneratedPhoto({ site, id, aerial, priority }: Props & { id: string; aerial: SiteAerial }) {
+function GeneratedPhoto({ site, id, aerial, priority, companyView }: Props & { id: string; aerial: SiteAerial }) {
     const ref = useRef<HTMLDivElement>(null);
     const [picture, setPicture] = useState<SiteAerial>();
     const [unavailable, setUnavailable] = useState(false);
@@ -82,19 +84,21 @@ function GeneratedPhoto({ site, id, aerial, priority }: Props & { id: string; ae
         observer.observe(ref.current);
         return () => { active = false; observer.disconnect(); };
     }, [id, aerial, priority]);
-    if (picture) return <ProjectPhoto site={site} aerial={picture} priority={priority} />;
+    if (unavailable && companyView) return <ProjectPhoto site={site} priority={priority} companyView />;
+    if (picture) return <ProjectPhoto companyView={companyView} site={site} aerial={picture} priority={priority} />;
     return <div ref={ref} className="aspect-[4/3] bg-slate-900 grid place-items-center text-sm text-slate-400">
         {unavailable ? '조감도를 불러올 수 없습니다' : '조감도 불러오는 중'}
     </div>;
 }
 
-function ProjectPhoto({ site, aerial, priority }: Props) {
+function ProjectPhoto({ site, aerial, priority, companyView }: Props) {
     const [failed, setFailed] = useState<string[]>([]);
     const [expanded, setExpanded] = useState(false);
     const photo = [site.imageUrl, ...(site.photos || [])]
         .map(src => src?.trim()).find(src => src && !failed.includes(src));
     const showAerial = aerial && !failed.includes(aerial.image);
     const src = showAerial ? aerial.image : photo;
+    if (!src && companyView) return <div className="relative aspect-[4/3] overflow-hidden"><ProjectPlaceholder /></div>;
     if (!src) {
         return (
             <div className="bg-gradient-to-r from-slate-900 to-slate-800 min-h-12 pl-3.5 flex items-center text-xs text-slate-400">

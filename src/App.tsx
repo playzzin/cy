@@ -199,6 +199,7 @@ const LibraryGuideViewer = React.lazy(() => import('./pages/structure/LibraryGui
 const OrganizationChartPage = React.lazy(() => import('./pages/structure/OrganizationChartPage'));
 const DesignManagementPage = React.lazy(() => import('./pages/design/DesignManagementCodeitPage'));
 const CheongyeonOrgChartPage = React.lazy(() => import('./pages/cheongyeon/CheongyeonOrgChartPage'));
+const MaterialCatalog = React.lazy(() => import('./pages/cheongyeon/materials/MaterialCatalog'));
 const PublicOrganization = React.lazy(() => import('./pages/cheongyeon/PublicOrganization'));
 const CheongyeonGreetingPage = React.lazy(() => import('./pages/cheongyeon/CheongyeonGreetingPage'));
 const CheongyeonDirectionsPage = React.lazy(() => import('./pages/cheongyeon/CheongyeonDirectionsPage'));
@@ -291,6 +292,7 @@ const App: React.FC = () => {
           <Route element={<PublicCompanySite />}>
             <Route path="/" element={<CheongyeonHome publicView />} />
             <Route path="/company/greeting" element={<CheongyeonGreetingPage />} />
+            <Route path="/company/materials" element={<MaterialCatalog />} />
             <Route path="/company/organization" element={<PublicOrganization />} />
             <Route path="/company/business" element={<DesignManagementPage publicView />} />
             <Route path="/company/projects" element={<CheongyeonHistoryPage portfolio />} />
@@ -781,6 +783,7 @@ const App: React.FC = () => {
             <Route path="/system-management" element={<SystemManagementPage />} />
             <Route path="/system/sync-status" element={<DataSyncStatusPage />} />
             <Route path="/structure/organization" element={<OrganizationChartPage />} />
+            <Route path="/cheongyeon/materials" element={<MaterialCatalog />} />
             <Route path="/cheongyeon/organization" element={<CheongyeonOrgChartPage />} />
             <Route path="/cheongyeon/greeting" element={<CheongyeonGreetingPage />} />
             <Route path="/corp/company/ceo-intro" element={<CheongyeonGreetingPage />} />
