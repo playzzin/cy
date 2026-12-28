@@ -62,6 +62,7 @@
 .mc-shell :is(.mc-entry,.mc-results a,.mc-source,.mc-reading nav a,.mc-reading footer a,.mc-comparison a):hover { color:var(--mc-teal); background:var(--mc-soft); }
 .mc-results a,.mc-source { display:grid; grid-template-columns:1fr 2fr auto; min-height:70px; }
 .mc-results p { margin-bottom:18px; }
+.mc-results b small { display:block; color:var(--mc-teal); margin-top:4px; font-size:14px; }
 .mc-shell .mc-note { background:var(--mc-soft); font-size:15px; color:var(--mc-muted); padding:20px 24px; margin:28px 0; line-height:1.75; border-left:3px solid var(--mc-teal); border-radius:0 12px 12px 0; }
 .mc-tools { margin-bottom:18px; }
 .mc-tools label { position:relative; }
@@ -75,7 +76,10 @@
 .mc-reading nav>a { margin-top:14px; padding-inline:12px; }
 .mc-sheet-heading { padding:clamp(25px,3.6cqw,50px); border-radius:18px; }
 .mc-sheet-heading h1 { font-size:clamp(27px,3.35cqw,44px); margin:13px 0; }
-.mc-sheet-heading>div { border-top:1px solid #d1fbff42; margin-top:21px; padding-top:9px; }
+.mc-sheet-heading>div { border-top:1px solid #d1fbff42; margin-top:16px; padding-top:9px; flex-wrap:wrap; }
+.mc-sheet-heading .mc-copy { min-height:44px; padding:0 12px; display:inline-flex; align-items:center; justify-content:center; gap:6px; font-weight:700; background:#97f1df; color:#072f36; border-radius:9px; font-size:14px; }
+.mc-copy-manual { width:100%; font-size:14px; }
+.mc-copy-manual input { display:block; width:100%; padding:8px; margin:4px 0; border-radius:6px; color:#103448; background:white; font-size:16px; }
 .mc-sheet-heading div span { font-weight:500; color:#c8ddea; }
 .mc-sheet-heading a { color:#93f9e4; }
 .mc-block { margin-top:42px; }
@@ -123,11 +127,18 @@
 .mc-widths [aria-pressed=true] { background:#056c64; color:white; }
 .mc-platforms button { grid-template-columns:minmax(0,1fr) 65px; padding:12px 0; }
 .mc-platforms img { height:auto; }
+.mc-chosen { padding:10px 14px; border-radius:10px; margin:0 0 8px; font-size:15px; font-weight:700; color:var(--mc-teal); background:var(--mc-soft); }
+.mc-block button[data-picked=true] { background:#d9f6f1; box-shadow:inset 0 0 0 2px #008574; border-radius:10px; }
+.mc-block tr[data-picked=true] { background:var(--mc-soft); box-shadow:inset 3px 0 var(--mc-teal); }
 .mc-circles { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
 .mc-circles div { width:100%; max-width:175px; aspect-ratio:1; display:grid; place-items:center; }
 .mc-circles strong { color:#00645a; }
 .mc-assembly { display:grid; grid-template-columns:2fr 3fr; gap:22px; }
-.mc-assembly figure { display:grid; place-items:center; margin:0; }
+.mc-assembly figure { display:grid; place-items:center; margin:0; gap:14px; align-content:center; }
+.mc-assembly figcaption { width:100%; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px; padding:10px 12px; border-radius:10px; background:white; font-size:14px; }
+.mc-assembly figcaption strong { display:block; color:#006959; font-size:16px; }
+.mc-assembly figcaption a { color:#006959; font-size:14px; font-weight:720; gap:5px; }
+.mc-assembly figure button::after { content:''; position:absolute; inset:-8px; }
 .mc-assembly figure>div { position:relative; width:min(95%,250px); }
 .mc-assembly figure img { width:100%; }
 .mc-assembly figure button,.mc-assembly b { width:32px; height:32px; border-radius:50%; color:white; background:#123654; font-size:14px; font-weight:750; display:grid; place-items:center; flex:none; }
@@ -190,9 +201,20 @@
     .mc-block td::before { content:attr(data-label); color:var(--mc-muted); font-size:13px; text-align:left; align-self:center; }
     .mc-block .mc-detail { padding:12px; gap:12px; font-size:14px; }
     .mc-block dl { grid-template-columns:74px 1fr; }
-    .mc-sheet-heading { padding:21px 17px 10px; }
+    .mc-sheet-heading { padding:15px 14px 12px; }
+    .mc-sheet-heading h1 { font-size:24px; margin:7px 0; }
+    .mc-sheet-heading p { font-size:14px; margin:4px 0; line-height:1.5; }
+    .mc-sheet-heading .mc-copy { font-size:13px; padding-inline:9px; }
+    .mc-sheet-heading .mc-unit,.mc-sheet-heading>div span:first-child { min-height:25px; flex-basis:100%; justify-content:flex-start; }
+    .mc-sheet-heading .mc-unit svg { width:15px; }
+    .mc-block { margin-top:24px; }
+    .mc-block h2 { margin-bottom:12px; font-size:20px; }
+    .mc-block tr[data-picked=true] { padding-inline:8px; }
+    .mc-widths button { font-size:14px; min-height:44px; padding-inline:1px; }
+    .mc-assembly figure { padding:10px; }
+    .mc-assembly figcaption { grid-row:1; font-size:13px; padding:5px 10px; }
     .mc-sheet-heading div span,.mc-sheet-heading a,.mc-tools a { font-size:13px; gap:4px; }
-    .mc-sheet-heading>div { gap:4px; flex-wrap:wrap; }
+    .mc-sheet-heading>div { gap:4px; margin-top:9px; padding-top:6px; }
     .mc-tools { gap:9px; margin-bottom:12px; }
     .mc-tools label { padding:0 8px; flex:1; min-width:0; }
     .mc-ruler { padding:10px; }

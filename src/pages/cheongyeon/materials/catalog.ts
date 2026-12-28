@@ -44,7 +44,7 @@ export const diameters: [string, string, number][] = [
     ['동바리 수직재', '60.5', 6], ['비계 수직재', '48.6', 10], ['수평재', '42.7', 15],
     ['커플링', '60.5', 8], ['나사봉', '43', 8], ['비계 대각가새', '34', 11],
 ];
-const ledgers = [
+export const ledgers = [
     ['H-18', '1,769', '1,829', '1,817', '4.6'], ['H-15', '1,463', '1,524', '1,512', '4.0'],
     ['H-12', '1,158', '1,219', '1,207', '3.3'], ['H-09', '853', '914', '902', '2.6'],
     ['H-06', '549', '610', '598', '2.0'], ['H-03', '244', '305', '293', '1.7'],
@@ -202,10 +202,17 @@ export const references = [
 
 export const chapterOf = (page: number) => chapters.filter(item => page >= item.start).slice(-1)[0];
 export const contents = (start: number) => sheets.filter(sheet => chapterOf(sheet.page).start === start);
-const normalize = (s: string) => s.toLowerCase().replace(/[\s,·-]/g, '').replace(/[x×]/g, '×');
+export const widths = [250, 400, 500];
+const normalize = (s: string) => s.normalize('NFKC').toLowerCase()
+    .replace(/(\d)\s*(?:mm|밀리미터|미리)/g, '$1').replace(/[\s,·‐‑–-]/g, '').replace(/[x×*✕]/g, '×');
+export const millimeters = (value: string) => Number(value.replace(/[(),]/g, ''));
+
 export function searchCatalog(term: string) {
-    const tokens = term.trim().split(/\s+/).map(normalize);
-    return sheets.filter(sheet => {
+    const tokens = term.normalize('NFKC').trim().replace(/\s*(?:mm|밀리미터|미리)/gi, '')
+        .replace(/\s*([xX×*✕])\s*/g, '$1').split(/\s+/).map(normalize).filter(Boolean);
+    if (!tokens.length) return [];
+    const matches = (value: string) => tokens.every(t => normalize(value).includes(t));
+    return sheets.flatMap(sheet => {
         const text = normalize([chapterOf(sheet.page).name, sheet.title, sheet.intro, sheet.caution,
             ...sheet.blocks.flatMap(b => [b.name, b.note, b.caption, ...b.headers, ...b.rows.flat(),
                 ...(b.layout === 'platform' ? b.rows.flatMap(([length, , widths]) =>
@@ -213,6 +220,32 @@ export function searchCatalog(term: string) {
             ...(sheet.assembly?.parts.flatMap(([name, description]) => [name, description]) || []),
             ...(sheet.page === 3 ? lengths.flat() : []),
             ...(sheet.page === 4 ? diameters.flat() : []), ...(sheet.page === 24 ? references.flat() : [])].join(' '));
-        return tokens.every(token => text.includes(token));
-    });
+        const hits = sheet.blocks.flatMap((block, b) => block.rows.flatMap((row, r) => {
+            const description = [chapterOf(sheet.page).name, sheet.title, block.name].join(' ');
+            const platform = block.layout === 'platform';
+            const options = platform ? widths : [0];
+            return options.flatMap(width => {
+                const dimensions = platform ? [row[0], row[1].slice(1,-1)].map(length =>
+                    width + '×' + length + ' 폭' + width + ' 길이' + length).join(' ') : row.join(' ');
+                if (!matches(description + ' ' + dimensions)) return [];
+                const model = block.headers[0] === '모델' ? row[0] : undefined;
+                const selection: Record<string, string> = {};
+                if (platform) {
+                    selection.width = String(width);
+                    selection.length = String(millimeters(row[0]));
+                } else if (model) selection.model = model;
+                else selection.item = (b+1) + '.' + (r+1);
+                const label = platform ? width + ' × ' + row[0] + ' mm' : [block.name, row[0], row[1]].filter(Boolean).join(' · ');
+                return [{ selection, label, model, width }];
+            });
+        }));
+        if (!hits.length && !matches(text)) return [];
+        // A heading or partial match must never silently choose one of several models.
+        const exact = hits.length === 1 ? hits[0] : undefined;
+        const selection: Record<string, string> = exact?.selection ?? {};
+        if (hits.length > 1 && hits[0].width && hits.every(hit => hit.width === hits[0].width)) {
+            selection.width = String(hits[0].width);
+        }
+        return [{ ...sheet, selection, match: exact?.label, rank: exact ? 0 : hits.length ? 1 : 2 }];
+    }).sort((a, b) => a.rank - b.rank);
 }

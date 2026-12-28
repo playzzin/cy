@@ -3,11 +3,12 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MemoryRouter } from 'react-router-dom';
 import MaterialCatalog from './MaterialCatalog';
+import { readChoice } from './catalogSelection';
 import { contents, chapters, diameters, lengths, references, searchCatalog, sheets } from './catalog';
 
 jest.mock('../../../contexts/SiteModeContext', () => ({ useSiteMode: () => ({ isDarkMode: false }) }));
 
-const open = (page = 1) => render(<MemoryRouter initialEntries={['/company/materials?page=' + page]}><MaterialCatalog /></MemoryRouter>);
+const open = (page = 1) => render(<MemoryRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}} initialEntries={['/company/materials?page=' + page]}><MaterialCatalog /></MemoryRouter>);
 
 it('표지와 목차 다음의 모든 쪽을 한 번씩 연결하고 표의 열 수를 유지한다', () => {
     expect(chapters.flatMap(item => contents(item.start).map(sheet => sheet.page))).toEqual(Array.from({length:22}, (_, i) => i + 3));
@@ -55,4 +56,40 @@ it('발판 폭이 바뀌어도 같은 길이의 겸용 규격을 유지한다', 
         fireEvent.click(screen.getByRole('button', { name: '폭 ' + width + ' mm' }));
         expect(screen.getByRole('button', { name: width + ' × 1,817 확대' })).toHaveTextContent('1,817(1,829)');
     }
+});
+
+it.each(['500×1817','500*1817','500 X 1,817 mm','500㎜ × 1817㎜','안전발판 500x1817mm'])('%s 검색 결과에서 정확한 폭과 길이를 복원한다', term => {
+    expect(searchCatalog(term)[0]).toMatchObject({page:12,selection:{width:'500',length:'1817'}});
+});
+
+it('발판 규격 변경 뒤 선택한 길이와 폭만 공개 주소에 복사한다', async () => {
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    const original = Object.getOwnPropertyDescriptor(navigator,'clipboard');
+    Object.defineProperty(navigator,'clipboard',{value:{writeText},configurable:true});
+    try {
+        open();
+        fireEvent.change(screen.getByRole('searchbox'), {target:{value:'500×1512mm'}});
+        fireEvent.click(screen.getByRole('link',{name:/12쪽 · 시스템비계/}));
+        expect(screen.getByRole('button',{name:'폭 500 mm'})).toHaveAttribute('aria-pressed','true');
+        expect(screen.getByRole('button',{name:'500 × 1,512 확대'})).toHaveAttribute('data-picked','true');
+        fireEvent.click(screen.getByRole('button',{name:'폭 400 mm'}));
+        fireEvent.click(screen.getByRole('button',{name:'규격 링크 복사'}));
+        await screen.findByText('링크 복사됨');
+        expect(writeText).toHaveBeenCalledWith(window.location.origin + '/company/materials?page=12&width=400&length=1512');
+    } finally {
+        if (original) Object.defineProperty(navigator,'clipboard',original);
+        else Reflect.deleteProperty(navigator,'clipboard');
+    }
+});
+
+it('불명확한 규격 및 허용되지 않은 매개변수는 공유 대상에서 뺀다', () => {
+    expect(searchCatalog('안전발판').find(s=>s.page===12)?.selection).toEqual({});
+    expect(readChoice(sheets.find(s=>s.page===12)!,new URLSearchParams('width=470&length=0&token=secret'))).toEqual({});
+    expect(searchCatalog('H-18').find(s=>s.page===6)?.selection.model).toBe('H-18');
+});
+
+it('조립도에서 부재를 선택하면 그림 옆에 규격 링크를 표시한다', () => {
+    open(9);
+    fireEvent.click(screen.getByRole('button',{name:'안전발판 위치'}));
+    expect(within(screen.getByRole('figure')).getByRole('link',{name:'안전발판 규격'})).toHaveAttribute('href','/company/materials?page=12');
 });
