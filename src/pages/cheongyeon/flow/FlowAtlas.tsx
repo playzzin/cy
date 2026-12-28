@@ -2,7 +2,7 @@ import React, { memo, useId, useLayoutEffect, useMemo, useRef, useState } from '
 import korea from './korea.json';
 import { FlowRow, HUB, areaLabel, inCapital } from './flowModel';
 import { arrangeMap, cap, Caption, MapNode } from './geometry';
-import MapDelivery, { type Trip } from './MapDelivery';
+import MapDelivery, { DeliveryPath, routeColors, type Trip } from './MapDelivery';
 
 type Props = {
     rows: FlowRow[];
@@ -37,11 +37,13 @@ function MarkerLabel({
     point,
     hub,
     active,
+    tone,
 }: {
     box: Caption;
     point: { x: number; y: number };
     hub?: boolean;
     active: boolean;
+    tone?: string;
 }) {
     const x = cap(box.x + 2, point.x, box.x + box.width - 2);
     const y = cap(box.y + 2, point.y, box.y + box.height - 2);
@@ -54,7 +56,8 @@ function MarkerLabel({
                 strokeWidth={1}
                 opacity={0.76}
             />
-            <rect x={box.x} y={box.y} width={box.width} height={box.height} rx={hub ? 7 : 5} />
+            <rect x={box.x} y={box.y} width={box.width} height={box.height} rx={hub ? 7 : 5}
+                style={tone ? { fill: tone, stroke: tone } : undefined} />
             <text
                 x={box.x + box.width / 2}
                 y={box.y + box.height / 2 + 0.5}
@@ -135,19 +138,20 @@ function Route({
     index,
     max,
     id,
-    selected,
+    active,
+    dimmed,
     intro,
 }: {
     node: MapNode;
     index: number;
     max: number;
     id: string;
-    selected: string;
+    active: boolean;
+    dimmed: boolean;
     intro: boolean;
 }) {
     const weight = Math.sqrt(node.count / max);
-    const active = selected === node.area;
-    const opacity = selected && !active ? 0.15 : 1;
+    const opacity = dimmed ? 0.15 : 1;
     const width = (active ? 2.6 : 0.8) + weight * 2.2;
     // Long hauls set off first, so the first wave converges on the hub together.
     const distance = Math.min(1, node.length / 350);
@@ -230,7 +234,7 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, spo
     // Automatic emphasis is visual only. Pins and the detail panel keep their actual selection.
     const focus = spotlight && (!metro || inCapital(spotlight)) ? spotlight : '';
     const emphasis = selected || focus;
-    const { hub, hubLabel, nodes, transform, inset, max } = useMemo(
+    const { hub, hubLabel, nodes, transform, inset, max, fleet } = useMemo(
         () =>
             arrangeMap(
                 rows,
@@ -241,11 +245,13 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, spo
                 emphasis,
                 distribution,
                 scaleMax,
+                delivery?.areas,
             ),
-        [width, height, metro, inbound, rows, emphasis, distribution, scaleMax],
+        [width, height, metro, inbound, rows, emphasis, distribution, scaleMax, delivery],
     );
     const featured = focus && !selected ? nodes.find(node => node.area === focus) : undefined;
-    const stop = delivery && nodes.find(node => node.area === delivery.area);
+    const highlighted = (area: string) => area === emphasis || !!delivery?.areas.includes(area);
+    const dim = (area: string) => !!(emphasis || fleet.length) && !highlighted(area);
     useLayoutEffect(() => {
         const root = svg.current;
         if (!root) return;
@@ -375,7 +381,8 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, spo
                                         node={node}
                                         index={index}
                                         max={max}
-                                        selected={emphasis}
+                                        active={highlighted(node.area)}
+                                        dimmed={dim(node.area)}
                                         id={id}
                                         intro={intro}
                                     />
@@ -391,11 +398,14 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, spo
                                 )}
                             </g>
                         )}
+                        {delivery && fleet.map(({ area, index, stop }) => <DeliveryPath key={delivery.id + '/path/' + area}
+                            hub={hub} stop={stop} tone={routeColors[index]} />)}
                         {nodes.map(
                             (node) =>
                                 node.label && (
-                                    <g key={node.area} className="af-data-mark" opacity={emphasis && node.area !== emphasis ? 0.52 : 1}>
-                                        <MarkerLabel box={node.label} point={node} active={node.area === emphasis} />
+                                    <g key={node.area} className="af-data-mark" opacity={dim(node.area) ? 0.52 : 1}>
+                                        <MarkerLabel box={node.label} point={node} active={highlighted(node.area)}
+                                            tone={delivery && routeColors[delivery.areas.indexOf(node.area)]} />
                                     </g>
                                 ),
                         )}
@@ -414,12 +424,12 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, spo
                                       key={area}
                                       transform={'translate(' + x + ' ' + y + ')'}
                                       className="af-data-mark"
-                                      opacity={emphasis && area !== emphasis ? 0.34 : 1}
+                                      opacity={dim(area) ? 0.34 : 1}
                                   >
                                       <circle r={radius + 4} fill="var(--signal)" opacity=".17" />
                                       <circle r={radius} fill="#0a2339" stroke="var(--signal)" strokeWidth={1.5} />
                                       <circle r={radius * 0.53} fill="#fff" />
-                                      {emphasis === area && (
+                                      {highlighted(area) && (
                                           <circle r={radius + 5} stroke="#fff" fill="none" strokeWidth={1.6} />
                                       )}
                                   </g>
@@ -462,8 +472,9 @@ export default function FlowAtlas({ rows, inbound, metro, playing, selected, spo
                                 </g>
                             </>
                         )}
-                        {delivery && (stop || delivery.area === HUB) && <MapDelivery key={delivery.id}
-                            hub={hub} stop={stop} width={width} height={height} cargo={delivery.cargo} />}
+                        {delivery && fleet.map(({ area, index, stop, size, offset }) => <MapDelivery
+                            key={delivery.id + '/' + area} hub={hub} stop={stop} size={size}
+                            offset={offset} tone={routeColors[index]} cargo={delivery.cargo} />)}
                     </svg>
                     {nodes.map((n) => pin(n.area, n.count, n.x, n.y))}
                     {nodes.map((n) => n.label && pin(n.area, n.count, n.x, n.y, n.label))}
