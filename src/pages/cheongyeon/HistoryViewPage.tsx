@@ -161,12 +161,12 @@ function HistoryTimeline({ onYear, onOpen }: { onYear: (year: number) => void; o
 
     return (
         <>
-            <nav className="cy-history-years" aria-label="연혁 연도 이동">
+            <nav className="cy-history-years" aria-label="시공실적 연도 이동">
                 <button type="button" disabled={active === 0} onClick={() => jump(active - 1)} aria-label="이전 연도"><ChevronLeft /></button>
                 <div className="cy-history-rail" ref={rail}>
                     {years.map((year, index) => (
                         <button key={year} type="button" aria-current={active === index ? 'date' : undefined}
-                            aria-label={`${year}년 연혁으로 이동`} onClick={() => jump(index)}>
+                            aria-label={`${year}년 시공실적으로 이동`} onClick={() => jump(index)}>
                             {year}
                             {active === index && <motion.span className="cy-history-marker" layoutId="cy-history-marker"
                                 transition={{ type: 'spring', stiffness: 370, damping: 34 }} />}

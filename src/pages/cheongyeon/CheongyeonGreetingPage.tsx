@@ -130,7 +130,7 @@ export default function CheongyeonGreetingPage() {
                         <figcaption aria-live="polite" aria-atomic="true">
                             <div key={site.id}>
                                 <strong>{principles[active].title}</strong>
-                                <span>공사실적 · {site.name}</span>
+                                <span>시공실적 · {site.name}</span>
                             </div>
                             <div className="cy-ceo-steps" aria-hidden="true">
                                 {principles.map((item, i) => <i key={item.title} data-current={i === active} />)}

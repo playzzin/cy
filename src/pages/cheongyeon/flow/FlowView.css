@@ -17,7 +17,7 @@ body.cy-organization-theme .app.cheongyeon-mode #main-content:has(.af-page) {
     font-variant-numeric: tabular-nums;
     min-height: 0;
 }
-.cy-org.af-page[data-direction='sites'] {
+.cy-org.af-page[data-direction='delivery'] {
     --signal: #78b7ff;
     --signal-light: #e6f7ff;
     --tint: 120, 183, 255;
@@ -1080,7 +1080,7 @@ body.cy-organization-theme:has(.af-expanded) #main-content {
     .af-page .af-detail-link svg {
         display: none;
     }
-    .af-page[data-direction='sites'] .af-filter {
+    .af-page:is([data-direction='sites'], [data-direction='delivery']) .af-filter {
         flex: 1;
     }
 }
@@ -1100,7 +1100,7 @@ body.cy-organization-theme:has(.af-expanded) #main-content {
     .af-filter {
         max-width: none;
     }
-    .af-page[data-direction='sites'] .af-filter {
+    .af-page:is([data-direction='sites'], [data-direction='delivery']) .af-filter {
         max-width: none;
     }
 }
@@ -1156,6 +1156,23 @@ body.cy-organization-theme:has(.af-expanded) #main-content {
     .af-toolbar .af-filters { grid-column: 1; }
     .af-page .af-tour { padding-inline: 0; }
     .af-page .af-tour span { display: none; }
+}
+@container af (max-width: 490px) {
+    .af-page .af-toolbar .af-switch {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .af-page .af-toolbar .af-switch a {
+        gap: 5px;
+        min-height: 39px;
+        padding-inline: 3px;
+        font-size: 14px;
+    }
+    .af-page .af-toolbar .af-switch a svg:first-child {
+        display: block;
+        width: 16px;
+        height: 16px;
+    }
 }
 @container af (max-width: 480px) {
     .af-page .af-detail-link { padding-inline: 6px; font-size: 11px; }

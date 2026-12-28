@@ -123,31 +123,32 @@ export default function FlowView({
     const key = mode + '-' + teamId + '-' + status + '-' + replay;
     const [pass, setPass] = useState(0);
     useEffect(() => { setPass(0); }, [teamId, status, automatic, replay]);
-    const outbound = mode === 'sites' && !siteError && mapped > 0;
+    const delivering = mode === 'delivery';
+    const hasDelivery = delivering && !siteError && mapped > 0;
     const deliveryKey = [key, pass, material, selection, metro, mapped].join('/');
-    const { step: cue, offset } = useSceneClock(outbound ? deliveryKey : automatic ? key : 'manual',
-        (!!automatic || outbound) && advancing, outbound ? deliveryCues : routeCues, () => {
-        if (!inbound) setPass(value => value + 1);
+    const { step: cue, offset } = useSceneClock(hasDelivery ? deliveryKey : automatic ? key : 'manual',
+        (!!automatic || hasDelivery) && advancing, hasDelivery ? deliveryCues : routeCues, () => {
+        if (delivering) setPass(value => value + 1);
         if (automatic) tour?.advance();
     });
     const visibleRows = useMemo(() => metro ? rows.filter(r => inCapital(r.area)) : rows, [metro, rows]);
     const wave = 2 * pass + (cue < 3 ? 0 : 1);
     const targets = useMemo(() => {
-        if (!outbound) return [];
+        if (!hasDelivery) return [];
         if (selected) return visibleRows.includes(selected) ? [selected] : [];
         return deliveryStops(visibleRows, wave);
-    }, [outbound, selected, visibleRows, wave]);
+    }, [hasDelivery, selected, visibleRows, wave]);
     const cargo = material === 'auto' ? wave % materials.length : Number(material);
     const delivery = useMemo(() => targets.length && !loading && (!needsIndex || roadError)
         ? { areas: targets.map(t => t.area), cargo, id: deliveryKey + '/' + wave } : undefined,
         [targets, loading, needsIndex, roadError, cargo, deliveryKey, wave]);
-    const focus = automatic && inbound && !selection && (cue === 1 || cue === 2)
-        ? tourStops(visibleRows, true, pass)[cue - 1] : undefined;
+    const focus = automatic && !delivering && !selection && (cue === 1 || cue === 2)
+        ? tourStops(visibleRows, inbound, pass)[cue - 1] : undefined;
     const chosen = output ? selection : selected?.area || '';
     const showError = siteError && !inbound;
     const max = rows[0]?.count || 1;
     const capitalCount = rows.filter((r) => inCapital(r.area)).reduce((sum, r) => sum + r.count, 0);
-    const viewLabel = inbound ? '작업자 주소' : '팀 담당 현장';
+    const viewLabel = inbound ? '작업자 주소' : delivering ? '자재 납품' : '작업자 현장 출역';
     useEffect(() => {
         onReady?.();
     }, [onReady]);
@@ -203,7 +204,7 @@ export default function FlowView({
         select(area === chosen ? '' : area);
         if (!inCapital(area)) zoom(false);
     };
-    const props = { rows, inbound, playing: outbound ? advancing : playing, delivery, selected: chosen, spotlight: focus?.area, onSelect: toggle };
+    const props = { rows, inbound, playing: hasDelivery ? advancing : playing, delivery, selected: chosen, spotlight: focus?.area, onSelect: toggle };
     return (
         <div className={'cy-org af-page' + (large ? ' af-expanded' : '')} data-direction={mode} data-motion={playing ? 'running' : 'paused'}>
             <div className="af-shell">
@@ -225,6 +226,10 @@ export default function FlowView({
                             <a href="#flow-sites" onClick={() => tour?.choose('sites')} aria-current={mode === 'sites' ? 'page' : undefined}>
                                 <ArrowUpRight />
                                 안산 <ArrowRight /> 현장
+                            </a>
+                            <a href="#flow-delivery" onClick={() => tour?.choose('delivery')} aria-current={delivering ? 'page' : undefined}>
+                                <Truck />
+                                자재 납품
                             </a>
                             <a href="#flow-output" onClick={() => tour?.choose('output')} aria-current={output ? 'page' : undefined}>
                                 <BarChart3 />
@@ -248,7 +253,7 @@ export default function FlowView({
                                 </select>
                                 <ChevronDown />
                             </label>
-                            {mode === 'sites' && (
+                            {(mode === 'sites' || delivering) && (
                                 <label className="af-filter">
                                     <Building2 />
                                     <select
@@ -279,8 +284,8 @@ export default function FlowView({
                         </div>
                         <div className="af-tools">
                             {canTour && (
-                                <button type="button" className="af-tool af-tour" aria-label="작업자와 현장 지도 자동 전환"
-                                    aria-pressed={!!automatic} title={automatic ? '현재 방향에 고정' : '두 지도를 차례로 재생'}
+                                <button type="button" className="af-tool af-tour" aria-label="집결·출역·납품 지도 자동 전환"
+                                    aria-pressed={!!automatic} title={automatic ? '현재 지도에 고정' : '집결·출역·납품 순서로 재생'}
                                     onClick={() => {
                                         if (!automatic) {
                                             setPaused(false);
@@ -366,7 +371,7 @@ export default function FlowView({
                                     <div key={key} className="af-lead">
                                         <p className="af-kicker">
                                             <i />
-                                            {inbound ? '안산 집결' : '현장 이동'}
+                                            {inbound ? '안산 집결' : viewLabel}
                                             <span>/</span>
                                             {team?.name || '전체 팀'}
                                         </p>
@@ -647,7 +652,9 @@ export default function FlowView({
                         <p>
                             {inbound
                                 ? '네트워크에 표시되는 재직 구성원의 등록 주소를 지역 단위로 집계합니다. 전체 팀에는 회사 소속의 팀 미배정 인원도 포함합니다. 개별 성명과 상세 주소는 지도에 표시하지 않습니다.'
-                                : '네트워크에서 팀과 연결된 현장의 등록 주소를 사용합니다. 전체 팀에서 같은 현장 ID는 한 번만 세며, 실제 이동 인원은 집계하지 않습니다. 지역을 선택하면 연결 현장을 볼 수 있습니다.'}
+                                : delivering
+                                  ? '팀에 등록된 현장 주소를 바탕으로 자재 납품 과정을 보여 주는 예시입니다. 실제 차량 위치나 납품 내역은 표시하지 않습니다.'
+                                  : '안산에서 팀별 담당 현장으로 출역하는 방향을 보여 줍니다. 숫자는 중복을 제외한 현장 수입니다. 실제 출역 인원은 출력분포도에서 확인하세요.'}
                         </p>
                     )}
                     <p>
