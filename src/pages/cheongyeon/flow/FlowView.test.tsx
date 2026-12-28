@@ -79,6 +79,33 @@ function Tour() {
     return <FlowView {...props} tour={tour} mode={tour.mode} />;
 }
 
+it('현장 지도 안에서만 납품을 재생하고 선택 자재와 현장 필터를 반영한다', () => {
+    jest.useFakeTimers('modern');
+    try {
+        const { rerender } = render(<FlowView {...props} mode="workers" />);
+        const cargo = () => screen.queryByRole('group', { name: '지도 위 자재 납품 예시' });
+        expect(cargo()).toBeNull();
+        rerender(<FlowView {...props} mode="sites" />);
+        expect(cargo()).toHaveTextContent('상차');
+        act(() => { jest.advanceTimersByTime(1500); });
+        expect(cargo()).toHaveTextContent('운송 중');
+        fireEvent.click(screen.getByLabelText('흐름 일시정지'));
+        act(() => { jest.advanceTimersByTime(6000); });
+        expect(cargo()).toHaveTextContent('정지');
+        fireEvent.click(screen.getByLabelText('흐름 재생'));
+        act(() => { jest.advanceTimersByTime(2300); });
+        expect(cargo()).toHaveTextContent('하차');
+        fireEvent.change(screen.getByLabelText('납품 예시 자재'), { target: { value: '2' } });
+        expect(screen.getByRole('link', { name: '자재 규격 보기' })).toHaveAttribute('href', '/cheongyeon/materials?page=12');
+        rerender(<FlowView {...props} mode="sites" published />);
+        expect(screen.getByRole('link', { name: '자재 규격 보기' })).toHaveAttribute('href', '/company/materials?page=12');
+        fireEvent.change(screen.getByLabelText('현장 진행 상태'), { target: { value: 'completed' } });
+        expect(cargo()).toBeNull();
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
 it('runs both map directions without changing history and resumes the remaining time after a pause', () => {
     jest.useFakeTimers('modern');
     try {

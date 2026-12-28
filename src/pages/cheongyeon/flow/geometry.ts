@@ -123,6 +123,13 @@ export function arrangeMap(
               { x: inset.x - 42, y: inset.y - 21, width: 86, height: 42 },
               { x: width - 47, y: 0, width: 47, height: 62 },
           ];
+    // Leave space at both ends for the truck and the load moving off its bed.
+    if (!distribution && !inbound && selected) {
+        const stop = nodes.find(n => n.area === selected);
+        for (const point of stop ? [hub, stop] : [hub]) {
+            avoid.push({ x: point.x - 30, y: point.y - 44, width: 60, height: 50 });
+        }
+    }
     const hubLabel = labelFor(hub, '안산', width, height, distribution ? [] : avoid, true, 13, true)!;
     if (!distribution) avoid.push({ x: hub.x - 15, y: hub.y - 15, width: 30, height: 30 });
     const priority = [...nodes].sort(

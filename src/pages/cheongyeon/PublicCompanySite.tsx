@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { LogIn, Menu, X } from 'lucide-react';
-import { publicCompanyPages } from '../../constants/publicCompanyPages';
+import { useCompanyNavigation } from '../../services/companyNavigation';
 import { useAuth } from '../../contexts/AuthContext';
 import { ERP_ENTRY_PATH } from '../../constants/siteModes';
 import { SiteModeProvider } from '../../contexts/SiteModeContext';
@@ -21,6 +21,7 @@ export default function PublicCompanySite() {
     const [noticeHeight, setNoticeHeight] = useState(0);
     const toggle = useRef<HTMLButtonElement>(null);
     const header = useRef<HTMLElement>(null);
+    const pages = useCompanyNavigation();
     const entry = currentUser ? ERP_ENTRY_PATH : '/login';
 
     // The development/staging notice above the router can wrap onto a second line.
@@ -78,7 +79,7 @@ export default function PublicCompanySite() {
                             aria-label={open ? '사이트 메뉴 닫기' : '사이트 메뉴 열기'} aria-controls="cy-public-menu"
                             onClick={() => setOpen(value => !value)}>{open ? <X /> : <Menu />}</button>
                         <nav id="cy-public-menu" aria-label="청연이엔지 사이트" data-open={open} onClick={() => setOpen(false)}>
-                            {publicCompanyPages.map(({ path, label }) => (
+                            {pages.map(({ path, label }) => (
                                 <NavLink key={path} to={path} end state={path === '/' ? { viewCompany: true } : undefined}>
                                     {label}
                                 </NavLink>

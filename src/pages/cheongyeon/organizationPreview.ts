@@ -14,7 +14,11 @@ export function organizationPreview() {
             { id: 'worker', teamId: 'a', name: '이예시', role: '설치', siteId: 's', address: '경기도 수원시' },
             { id: 'staff', teamId: 'b', name: '박예시', role: '자재', address: '인천광역시 연수구' },
         ],
-        sites: [{ id: 's', name: '안산 예시 현장', code: 'SAMPLE', status: 'active', address: '경기도 안산시' }],
+        sites: [
+            { id: 's', name: '안산 예시 현장', code: 'SAMPLE', status: 'active', address: '경기도 안산시' },
+            { id: 'near', name: '파주 예시 현장', code: 'SAMPLE-2', status: 'active', address: '경기도 파주시', responsibleTeamId: 'a' },
+            { id: 'far', name: '부산 예시 현장', code: 'SAMPLE-3', status: 'active', address: '부산광역시 동구', responsibleTeamId: 'b' },
+        ],
     }, [{
         id: 'report', date: todayKorea(), teamId: 'a', siteId: 's', siteName: '안산 예시 현장',
         workers: [{ workerId: 'leader', manDay: 1, status: 'attendance' }],

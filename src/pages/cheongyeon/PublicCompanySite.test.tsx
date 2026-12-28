@@ -105,14 +105,14 @@ it('주소를 직접 입력한 로그인도 직전 회사 사이트 대신 업�
     expect(google).toHaveBeenCalledWith({ remember: true, returnPath: '/dashboard?entry=erp' });
 });
 
-it('공개 내비게이션 여섯 항목을 순서대로 표시하고 같은 조직도 보기를 연다', async () => {
+it('공개 내비게이션 여섯 항목을 순서대로 표시하고 같은 네트워크 보기를 연다', async () => {
     openSite();
     const menu = within(screen.getByRole('navigation', { name: '청연이엔지 사이트' }));
     expect(menu.getAllByRole('link').map(link => link.textContent))
-        .toEqual(['회사소개', '회사연혁', '대표인사말', '조직도', '사업영역', '프로젝트']);
+        .toEqual(['회사소개', '회사연혁', '대표인사말', '네트워크', '사업영역', '프로젝트']);
     expect(menu.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(publicCompanyPages.map(item => item.path));
-    fireEvent.click(menu.getByRole('link', { name: '조직도' }));
-    expect(await screen.findByRole('heading', { name: '조직도' })).toBeInTheDocument();
+    fireEvent.click(menu.getByRole('link', { name: '네트워크' }));
+    expect(await screen.findByRole('heading', { name: '네트워크' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '흐름 지도' })).toBeInTheDocument();
     for (const name of ['오르빗', '팀장', '계층도', '목록']) expect(screen.getByRole('button', { name })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '목록' }));
@@ -124,13 +124,13 @@ it('공개 내비게이션 여섯 항목을 순서대로 표시하고 같은 조
 });
 
 it.each([
-    ['/cheongyeon/organization', '조직도'],
+    ['/cheongyeon/organization', '네트워크'],
     ['/cheongyeon/philosophy', '/company/greeting#ceo-values'],
     ['/cheongyeon/tech-vision', '/company/greeting#ceo-vision'],
     ['/design/management?module=partner-network', '/company/business?module=partner-network'],
 ])('비회원이 기존 사이트 주소 %s를 열면 공개 화면만 표시한다', async (path, name) => {
     openSite(path);
-    expect(name === '조직도' ? await screen.findByRole('heading', { name }) : screen.getByText(name)).toBeVisible();
+    expect(name === '네트워크' ? await screen.findByRole('heading', { name }) : screen.getByText(name)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Google로 로그인' })).toBeNull();
 });
 

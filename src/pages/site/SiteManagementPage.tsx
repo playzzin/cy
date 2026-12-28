@@ -822,7 +822,7 @@ const SiteManagementPageBase: React.FC<SiteManagementPageProps> = ({ closedOnly 
                                 className="bg-slate-800 rounded-xl shadow-lg border border-slate-700 overflow-hidden cursor-pointer group flex flex-col h-full"
                             >
                                 <div className="relative">
-                                    <SiteProjectImage site={site} aerial={aerial} priority={index < priorityImageCount} />
+                                    <SiteProjectImage companyView={cra} site={site} aerial={aerial} priority={index < priorityImageCount} />
                                     <div className="absolute top-3 right-3 pointer-events-none">
                                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shadow-sm backdrop-blur-sm ${site.status === 'active'
                                             ? 'bg-green-500/80 text-white'

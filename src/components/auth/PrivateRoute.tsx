@@ -20,7 +20,9 @@ const PrivateRoute: React.FC<PrivateRouteProps> = ({ children }) => {
         const publicPath = publicCompanyPath(location.pathname);
         if (publicPath) {
             const module = new URLSearchParams(location.search).get('module');
-            const search = publicPath === '/company/business' && module ? '?' + new URLSearchParams({ module }) : '';
+            const page = new URLSearchParams(location.search).get('page');
+            const search = publicPath === '/company/business' && module ? '?' + new URLSearchParams({ module })
+                : publicPath === '/company/materials' && page ? '?' + new URLSearchParams({ page }) : '';
             return <Navigate to={publicPath + search} replace />;
         }
         const from = `${location.pathname}${location.search}${location.hash}`;

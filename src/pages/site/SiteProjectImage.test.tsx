@@ -92,3 +92,13 @@ it('저장 파일의 작업 번호와 사진 출처를 확인하고 안전한 �
     render(<SiteProjectImage site={ready} aerial={aerial} priority />);
     expect(await screen.findByRole('img', { name: '청사 AI 조감도' })).toHaveAttribute('src', 'data:image/webp;base64,YWJj');
 });
+
+it('회사소개에서는 사진이 없을 때만 명시된 기본 이미지로 대체한다', () => {
+    const view = render(<SiteProjectImage site={site} priority companyView />);
+    expect(screen.getByText('기본 대체 이미지')).toBeVisible();
+    expect(screen.getByRole('img')).toHaveAttribute('src','/company-materials/1-0.webp');
+    view.rerender(<SiteProjectImage site={{ ...site, photos:['/own.jpg'] }} priority companyView />);
+    expect(screen.queryByText('기본 대체 이미지')).toBeNull();
+    fireEvent.error(screen.getByRole('img'));
+    expect(screen.getByText('기본 대체 이미지')).toBeVisible();
+});
