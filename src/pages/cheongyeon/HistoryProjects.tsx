@@ -53,9 +53,9 @@ export function ProjectSpotlight({ onOpen, onExplore, paused, portfolio }: Spotl
             }
         }}>
             <div className="cy-history-intro">
-                    <h1><small>청연ENG</small> {portfolio ? '프로젝트' : <>회사연혁 및 <span>공사실적</span></>}</h1>
-                    <button type="button" onClick={onExplore} aria-label={portfolio ? '프로젝트 둘러보기' : '연혁 둘러보기'}>
-                        <span>{portfolio ? '현장' : '연혁'} <span>둘러</span>보기</span> <ArrowDown size={16} />
+                    <h1><small>청연ENG</small> {portfolio ? '프로젝트' : <span>시공실적</span>}</h1>
+                    <button type="button" onClick={onExplore} aria-label={portfolio ? '프로젝트 둘러보기' : '시공실적 둘러보기'}>
+                        <span>{portfolio ? '현장' : '시공실적'} <span>둘러</span>보기</span> <ArrowDown size={16} />
                 </button>
             </div>
             <button type="button" className="cy-history-cover" onClick={() => onOpen(project)}
@@ -86,7 +86,7 @@ export function ProjectSpotlight({ onOpen, onExplore, paused, portfolio }: Spotl
 function SiteCard({ project, onOpen }: OpenProject & { project: HistoryProject }) {
     return (
         <button type="button" className="cy-history-site" onClick={() => onOpen(project)}
-            aria-label={`${project.name} 공사 실적 상세 보기`}>
+            aria-label={`${project.name} 시공실적 상세 보기`}>
             <span className="cy-history-frame">
                 <span className="cy-history-preview">
                     <ProjectPicture src={project.photos[0] && photoPath(project.photos[0])} loading="lazy" decoding="async" alt="" />
@@ -106,9 +106,9 @@ export function YearProjects({ year, onOpen, onYear }: OpenProject & { year: num
     const starts = active.filter(project => project.startYear === year);
     if (!active.length) return null;
     return (
-        <section className="cy-history-year" aria-label={`${year}년 공사 실적`}>
+        <section className="cy-history-year" aria-label={`${year}년 시공실적`}>
             <div className="cy-history-year-heading">
-                <h3>{starts.length ? '주요 공사실적' : '계속 공사'}</h3>
+                <h3>{starts.length ? '주요 시공실적' : '계속 공사'}</h3>
                 <button type="button" onClick={() => onYear(year)}>
                     {year}년 실적 전체보기 <ArrowUpRight size={15} />
                 </button>
@@ -143,11 +143,11 @@ interface BrowserProps extends OpenProject {
 export function ProjectBrowser({ year, query, isBrowsing, onYear, onSearch, onToggle, onOpen, onRead, renderBook, portfolio }: BrowserProps) {
     const matches = isBrowsing ? findProjects(year, query) : historyProjects;
     return (
-        <section className="cy-history-browser" aria-label="공사 실적 찾기">
+        <section className="cy-history-browser" aria-label="시공실적 찾기">
             <div className="cy-history-toolbar">
                 <div>
                     <div className="cy-history-title">
-                        <h2>{isBrowsing ? `${year ? year + '년' : '전체'} 공사실적` : '연도별 기록'}</h2>
+                        <h2>{isBrowsing ? `${year ? year + '년' : '전체'} 시공실적` : '연도별 시공실적'}</h2>
                         <button type="button" onClick={onRead} disabled={!matches.length && !renderBook} aria-expanded={Boolean(renderBook)}>
                             <BookOpen size={17} /> {renderBook ? '책 접기' : '책으로 보기'}
                         </button>
@@ -157,7 +157,7 @@ export function ProjectBrowser({ year, query, isBrowsing, onYear, onSearch, onTo
                 <div className="cy-history-controls">
                     <label>
                         <Search size={17} aria-hidden="true" />
-                        <input type="search" aria-label="공사 실적 검색" placeholder="현장명, 지역, 시공사, 협력사"
+                        <input type="search" aria-label="시공실적 검색" placeholder="현장명, 지역, 시공사, 협력사"
                             value={query} onChange={e => onSearch(e.target.value)} />
                     </label>
                     <select aria-label="공사 기간 연도" value={year ?? ''} onChange={e => onYear(Number(e.target.value) || null)}>
@@ -165,7 +165,7 @@ export function ProjectBrowser({ year, query, isBrowsing, onYear, onSearch, onTo
                         {projectYears.map(y => <option key={y} value={y}>{y}년</option>)}
                     </select>
                     <button type="button" onClick={onToggle}>
-                        {isBrowsing ? <><X size={16} />{portfolio ? '검색 초기화' : '전체 연혁'}</> : <><LayoutGrid size={16} />실적 모아보기</>}
+                        {isBrowsing ? <><X size={16} />{portfolio ? '검색 초기화' : '전체 시공실적'}</> : <><LayoutGrid size={16} />실적 모아보기</>}
                     </button>
                 </div>
             </div>
@@ -243,7 +243,7 @@ export function ProjectDetails({ project: initial, group = historyProjects, init
             }}>
             <div className="cy-history-dialog-body">
                 <header>
-                    <span><Images size={17} /> 공사 실적</span>
+                    <span><Images size={17} /> 시공실적</span>
                     {available && <a href={photoUrl} target="_blank" rel="noopener noreferrer">
                         원본 열기 <ArrowUpRight size={16} aria-hidden />
                     </a>}

@@ -123,7 +123,7 @@ const CheongyeonHome: React.FC<{ publicView?: boolean }> = ({ publicView = false
                             <p>청연이엔지 회사소개</p>
                             {publicView ? (
                                 <Link className="company-erp-entry" to="/company/history">
-                                    공사실적 보기 <FontAwesomeIcon icon={faArrowRight} aria-hidden="true" />
+                                    시공실적 보기 <FontAwesomeIcon icon={faArrowRight} aria-hidden="true" />
                                 </Link>
                             ) : (
                                 <button type="button" className="company-erp-entry" onClick={() => changeSite('admin')}>

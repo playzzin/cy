@@ -3,7 +3,7 @@ import { coordinates, HUB, inCapital, resolveArea, StreetLookup } from './geoInd
 import { locateSite, MatchSource, matchLabel } from './siteArea';
 export { HUB, resolveArea, createLookup, areaLabel, shortLabel, inCapital, coordinates } from './geoIndex';
 export type { StreetLookup } from './geoIndex';
-export type FlowMode = 'workers' | 'sites' | 'output';
+export type FlowMode = 'workers' | 'sites' | 'delivery' | 'output';
 export type SiteFilter = 'all' | 'active' | 'planned' | 'completed';
 export type FlowRow = { area: string; count: number; sites: { name: string; source: MatchSource }[] };
 export type FlowSummary = {

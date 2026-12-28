@@ -67,7 +67,7 @@ function openSite(path = '/') {
 
 it('로그인 전 CRA 회사소개에는 공개 집계만 있고 원본 일보·회사 DB는 조회하지 않는다', async () => {
     const { unmount } = openSite();
-    expect(await screen.findByRole('link', { name: '공사실적 보기' })).toHaveAttribute('href', '/company/history');
+    expect(await screen.findByRole('link', { name: '시공실적 보기' })).toHaveAttribute('href', '/company/history');
     expect(screen.getByRole('link', { name: 'ERP 로그인' })).toHaveAttribute('href', '/login');
     expect(screen.queryByText(/올해 누적 인원|최근 현장|데이터 집계 중|연락처 확인 중/)).toBeNull();
     const video = screen.getByTitle('청연이엔지 회사소개 영상');
@@ -109,7 +109,7 @@ it('공개 내비게이션 여섯 항목을 순서대로 표시하고 같은 네
     openSite();
     const menu = within(screen.getByRole('navigation', { name: '청연이엔지 사이트' }));
     expect(menu.getAllByRole('link').map(link => link.textContent))
-        .toEqual(['회사소개', '회사연혁', '대표인사말', '네트워크', '사업영역', '프로젝트']);
+        .toEqual(['회사소개', '시공실적', '대표인사말', '네트워크', '사업영역', '프로젝트']);
     expect(menu.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(publicCompanyPages.map(item => item.path));
     fireEvent.click(menu.getByRole('link', { name: '네트워크' }));
     expect(await screen.findByRole('heading', { name: '네트워크' })).toBeInTheDocument();

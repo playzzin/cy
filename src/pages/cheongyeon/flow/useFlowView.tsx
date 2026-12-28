@@ -2,22 +2,17 @@ import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import AppIntroScreen from '../../../components/common/AppIntroScreen';
 import { ErrorBoundary } from 'react-error-boundary';
 import type { FlowMode } from './flowModel';
+import { companyMapMode } from '../../../constants/publicCompanyPages';
 
 const FlowView = lazy(() => import('./FlowView'));
 
-function routeMode(hash: string): FlowMode | undefined {
-    if (!hash || hash === '#flow-map') return 'workers';
-    if (hash === '#flow-sites' || hash === '#org-delivery') return 'sites';
-    if (hash === '#flow-output') return 'output';
-    return undefined;
-}
+const nextScene = { workers: 'sites', sites: 'delivery', delivery: 'workers' } as const;
 
 // Automatic playback is transient. Only an explicit map link should change browser history.
-function initialView() {
-    const mode = routeMode(window.location.hash) ?? 'workers';
-    const explicit = window.location.hash.startsWith('#flow-') || window.location.hash === '#org-delivery';
+function initialView(): { mode: FlowMode; automatic: boolean } {
+    const explicit = companyMapMode(window.location.hash);
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    return { mode, automatic: !explicit && !reduced };
+    return { mode: explicit ?? 'workers', automatic: !explicit && !reduced };
 }
 
 export function useFlowView() {
@@ -28,12 +23,12 @@ export function useFlowView() {
     }, []);
     const advance = useCallback(() => {
         setView(prev => prev.automatic && prev.mode !== 'output'
-            ? { ...prev, mode: prev.mode === 'workers' ? 'sites' : 'workers' }
+            ? { ...prev, mode: nextScene[prev.mode] }
             : prev);
     }, []);
     useEffect(() => {
         const change = () => {
-            const next = routeMode(window.location.hash);
+            const next = companyMapMode(window.location.hash);
             if (!window.location.hash) setView(initialView());
             else if (next) choose(next);
         };
