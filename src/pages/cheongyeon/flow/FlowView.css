@@ -1105,9 +1105,11 @@ body.cy-organization-theme:has(.af-expanded) #main-content {
     }
 }
 @container af (max-width: 354px) {
-    .af-page[data-direction='sites'] .af-kicker {
+    .cy-org.af-page[data-direction='sites'] .af-lead .af-kicker {
         max-width: calc(100% - 114px);
         gap: 3px;
+        font-size: 12px;
+        letter-spacing: -.03em;
         word-break: keep-all;
     }
     .af-filters {
