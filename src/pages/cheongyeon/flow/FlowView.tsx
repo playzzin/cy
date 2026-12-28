@@ -20,9 +20,9 @@ import {
     X,
 } from 'lucide-react';
 import type { OrganizationCompany } from '../organizationModel';
-import { FlowMode, HUB, SiteFilter, StreetLookup, areaLabel, collectFlows, createLookup, inCapital, tourStops } from './flowModel';
+import { FlowMode, HUB, SiteFilter, StreetLookup, areaLabel, collectFlows, createLookup, deliveryStops, inCapital, shortLabel, tourStops } from './flowModel';
 import FlowAtlas from './FlowAtlas';
-import { materials, tripTime } from './MapDelivery';
+import { materials, routeColors, tripTime } from './MapDelivery';
 import { useSceneClock } from '../useSceneClock';
 import type { useFlowView } from './useFlowView';
 import OutputView from './OutputView';
@@ -131,13 +131,18 @@ export default function FlowView({
         if (automatic) tour?.advance();
     });
     const visibleRows = useMemo(() => metro ? rows.filter(r => inCapital(r.area)) : rows, [metro, rows]);
-    const stops = useMemo(() => tourStops(visibleRows, inbound, pass), [visibleRows, inbound, pass]);
-    const leg = cue < 3 ? 0 : 1;
-    const target = selected || stops[leg] || stops[0] || visibleRows[0];
-    const cargo = material === 'auto' ? (2 * pass + leg) % materials.length : Number(material);
-    const delivery = outbound && target && !loading && (!needsIndex || roadError) && (!metro || inCapital(target.area))
-        ? { area: target.area, cargo, id: deliveryKey + '/' + leg + '/' + target.area } : undefined;
-    const focus = delivery && !selected ? target : automatic && inbound && !selection && (cue === 1 || cue === 2) ? stops[cue - 1] : undefined;
+    const wave = 2 * pass + (cue < 3 ? 0 : 1);
+    const targets = useMemo(() => {
+        if (!outbound) return [];
+        if (selected) return visibleRows.includes(selected) ? [selected] : [];
+        return deliveryStops(visibleRows, wave);
+    }, [outbound, selected, visibleRows, wave]);
+    const cargo = material === 'auto' ? wave % materials.length : Number(material);
+    const delivery = useMemo(() => targets.length && !loading && (!needsIndex || roadError)
+        ? { areas: targets.map(t => t.area), cargo, id: deliveryKey + '/' + wave } : undefined,
+        [targets, loading, needsIndex, roadError, cargo, deliveryKey, wave]);
+    const focus = automatic && inbound && !selection && (cue === 1 || cue === 2)
+        ? tourStops(visibleRows, true, pass)[cue - 1] : undefined;
     const chosen = output ? selection : selected?.area || '';
     const showError = siteError && !inbound;
     const max = rows[0]?.count || 1;
@@ -423,7 +428,14 @@ export default function FlowView({
                                     <FlowAtlas key={key + 'nation'} {...props} metro={false} />
                                 </div>
                                 <footer className="af-legend">
-                                    {focus && focus.area !== HUB ? (
+                                    {delivery && !selected ? (
+                                        <div className="af-destinations" role="group" aria-label="자재 납품 경로">
+                                            안산 <ArrowRight aria-hidden="true" />
+                                            {delivery.areas.map((area, index) => <b key={area} style={{ color: routeColors[index] }}>
+                                                {area === HUB ? '안산 내' : shortLabel(area)}
+                                            </b>)}
+                                        </div>
+                                    ) : focus ? (
                                         <div className="af-route-caption" key={focus.area}>
                                             <b>{inbound ? areaLabel(focus.area) : '안산'}</b>
                                             <i aria-hidden="true"><ArrowRight /></i>
@@ -464,7 +476,7 @@ export default function FlowView({
                                         <option value="auto">{materials[cargo].label} · 자동</option>
                                         {materials.map((item, i) => <option value={i} key={item.label}>{item.label}</option>)}
                                     </select>
-                                    <b>{!playing ? '정지' : ['상차',delivery.area === HUB ? '안산 내' : '운송 중','하차'][cue % 3]}</b>
+                                    <b>{!playing ? '정지' : ['상차',delivery.areas[0] === HUB ? '안산 내' : '운송 중','하차'][cue % 3]}</b>
                                     <a aria-label="자재 규격 보기" href={(published ? '/company' : '/cheongyeon') + '/materials?page=' + materials[cargo].page}>
                                         규격 <ArrowUpRight aria-hidden="true" />
                                     </a>
@@ -522,7 +534,7 @@ export default function FlowView({
                                         <button
                                             key={row.area}
                                             type="button"
-                                            className={'af-row' + (row.area === HUB ? ' local' : '') + (row.area === focus?.area ? ' is-touring' : '')}
+                                            className={'af-row' + (row.area === HUB ? ' local' : '') + (row.area === focus?.area || (!selected && delivery?.areas.includes(row.area)) ? ' is-touring' : '')}
                                             aria-pressed={row.area === chosen}
                                             onClick={() => toggle(row.area)}
                                         >

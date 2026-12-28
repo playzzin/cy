@@ -795,6 +795,18 @@ body.cy-organization-theme:has(.af-expanded) #main-content {
     border-top: 1px solid rgba(var(--tint), .2);
     background: linear-gradient(to right, rgba(var(--tint), .08), transparent);
 }
+.af-destinations {
+    display: flex;
+    align-items: center;
+    gap: clamp(5px, 1.6cqw, 14px);
+    color: #eef8ff;
+    font-weight: 700;
+    font-size: clamp(12px, 2.2cqw, 14px);
+    white-space: nowrap;
+}
+.af-destinations svg { width: 16px; height: 16px; }
+.af-destinations b { font-weight: 750; }
+.af-destinations b + b { border-left: 1px solid #456181; padding-left: clamp(5px, 1.6cqw, 14px); }
 .af-route-caption {
     display: flex;
     align-items: center;
@@ -829,6 +841,7 @@ body.cy-organization-theme:has(.af-expanded) #main-content {
     .af-route-caption { gap: 8px; font-size: 12px; }
     .af-route-caption i { width: 28px; }
     .af-legend .af-route-caption + span { display: none; }
+    .af-legend .af-destinations + span { display: none; }
 }
 @keyframes af-travel { from { stroke-dashoffset: 16; } to { stroke-dashoffset: -84; } }
 @keyframes af-glint {
@@ -895,6 +908,13 @@ body.cy-organization-theme:has(.af-expanded) #main-content {
     .af-body,
     .af-expanded .af-body {
         grid-template-rows: clamp(370px, calc(100dvh - 318px), 640px) auto;
+    }
+    .af-body:has(.af-cargo) {
+        grid-template-rows: clamp(480px, calc(100dvh - 275px), 680px) auto;
+    }
+    .af-scene:has(.af-cargo) .af-legend {
+        grid-column: 1/-1;
+        overflow: hidden;
     }
     .af-overview {
         display: contents;
