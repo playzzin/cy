@@ -9,6 +9,7 @@ import './CheongyeonOrgChartPage.css';
 
 import { ArrowUp, Building2, ChevronDown, MapPinned, Network, Orbit, Route, Truck, Users } from 'lucide-react';
 import { OrganizationFlow, useFlowView } from './flow/useFlowView';
+import { companyMapMode } from '../../constants/publicCompanyPages';
 import './OrganizationDashboard.css';
 
 const LeaderView = React.lazy(() => import('./leaders/LeaderView'));
@@ -21,7 +22,7 @@ const scrollToSection = (id: string) => {
 // A directly opened anchor may shift as the lazy map replaces its placeholder.
 // Keep the section in view only if the user has not since focused another control.
 const linkedSection = () => {
-    if (window.location.hash === '#org-delivery') return 'org-delivery';
+    if (companyMapMode(window.location.hash)) return 'org-delivery';
     if (['#org-chart-title', '#org-overview'].includes(window.location.hash)) return 'org-chart-title';
     return null;
 };
@@ -136,13 +137,13 @@ const OrganizationView = ({ data, loading, error, siteError, updatedAt, refresh,
         if (!mapTeam) return;
         if (selected?.id === mapTeam.id) {
             openerRef.current = button;
-            if (mode !== 'output') setDetailTab(mode === 'sites' ? 'sites' : 'people');
+            if (mode !== 'output') setDetailTab(mode === 'workers' ? 'people' : 'sites');
             scrollToSection('org-detail-title');
             return;
         }
         if (!filtered.visibleIds.has(mapTeam.id)) resetFilters();
         selectTeam(mapTeam, button);
-        if (mode === 'sites') setDetailTab('sites');
+        if (mode === 'sites' || mode === 'delivery') setDetailTab('sites');
     };
     const closeDetails = () => { setSelectedId(null); openerRef.current?.focus(); };
     const toggle = (id: string) => setCollapsed(previous => {
@@ -196,7 +197,7 @@ const OrganizationView = ({ data, loading, error, siteError, updatedAt, refresh,
                 <h1><Network aria-hidden="true" />네트워크</h1>
                 <nav aria-label="네트워크 섹션">
                     <a href="#org-flow"><Route />흐름 지도</a>
-                    <a href="#org-delivery" onClick={() => tour.choose('sites')}><Truck />자재 납품</a>
+                    <a href="#org-delivery" onClick={() => tour.choose('delivery')}><Truck />자재 납품</a>
                     <a href="#org-chart-title"><Users />팀 구성 <b>{teams.length}</b></a>
                 </nav>
                 <div className="org-mast-tools">

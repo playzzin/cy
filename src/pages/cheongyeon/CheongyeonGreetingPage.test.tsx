@@ -23,12 +23,12 @@ it('대표 소개는 인사말·경영철학·기술비전·브랜드를 차례�
 
 it('경영철학을 펼치면 해당 설명과 현장 사진이 함께 바뀐다', () => {
     render(<MemoryRouter><CheongyeonGreetingPage /></MemoryRouter>);
-    const earlier = screen.getByText(/^공사실적 · /).textContent;
+    const earlier = screen.getByText(/^시공실적 · /).textContent;
     const button = screen.getByRole('button', { name: '사람과 안전' });
     fireEvent.click(button);
     expect(button).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText(/작업에 앞서 위험 요소/)).toBeVisible();
-    expect(screen.getByText(/^공사실적 · /)).not.toHaveTextContent(earlier!);
+    expect(screen.getByText(/^시공실적 · /)).not.toHaveTextContent(earlier!);
     expect(screen.getByRole('button', { name: '투명한 운영' })).toHaveAttribute('aria-expanded', 'false');
 });
 

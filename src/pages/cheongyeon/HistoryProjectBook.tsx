@@ -24,7 +24,7 @@ function Spread({ project, onZoom }: { project: HistoryProject; onZoom?: (photo:
     return (
         <article className={`cy-book-spread ${onZoom ? 'is-current' : 'is-previous'}`} aria-hidden={!onZoom}>
             <div className="cy-book-art">
-                <div className="cy-book-imprint">청연ENG <span /> 공사실적</div>
+                <div className="cy-book-imprint">청연ENG <span /> 시공실적</div>
                 {photo(0)}
             </div>
             <div className="cy-book-text">
@@ -57,7 +57,7 @@ export default function HistoryProjectBook({ projects, dark, onClose }: BookProp
 
     return (
         <>
-            <section tabIndex={-1} className="cy-book" data-dark={dark} aria-label="공사실적집"
+            <section tabIndex={-1} className="cy-book" data-dark={dark} aria-label="시공실적집"
                 onKeyDown={event => {
                     if (event.target instanceof HTMLSelectElement || event.altKey || event.ctrlKey || event.metaKey) return;
                     if (event.key === 'Escape') {
@@ -74,11 +74,11 @@ export default function HistoryProjectBook({ projects, dark, onClose }: BookProp
                     }
                 }}>
                 <div className="cy-book-bar">
-                    <h3><BookOpen size={21} /> 공사실적집</h3>
+                    <h3><BookOpen size={21} /> 시공실적집</h3>
                     <button type="button" className="cy-book-close" aria-label="책 닫기" onClick={onClose}><X /></button>
                     <label className="cy-book-index">
                         <List size={17} /> 목차
-                        <select aria-label="공사실적 목차" value={index} onChange={e => go(Number(e.target.value))}>
+                        <select aria-label="시공실적 목차" value={index} onChange={e => go(Number(e.target.value))}>
                             {projects.map((item, page) => <option key={item.id} value={page}>
                                 {item.startYear} · {item.name}
                             </option>)}

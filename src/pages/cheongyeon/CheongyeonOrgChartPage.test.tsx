@@ -27,12 +27,13 @@ const fixture = (): OrganizationData => ({
 const ready = () => ({ data: fixture(), loading: false, error: '', siteError: '', updatedAt: new Date('2026-09-16T01:00:00Z'), refresh });
 beforeEach(() => { window.history.replaceState(null, '', '/cheongyeon/organization'); jest.clearAllMocks(); mockHook.mockReturnValue(ready()); });
 
-it('납품 바로가기는 별도 장면 대신 기존 안산에서 현장으로 향하는 지도를 연다', async () => {
+it('납품 바로가기는 출역과 분리된 자재 납품 지도를 연다', async () => {
     window.history.replaceState(null, '', '/cheongyeon/organization#org-delivery');
     render(<CheongyeonOrgChartPage />);
-    const route = await screen.findByRole('link', { name: /안산.*현장/ }, { timeout: 4000 });
+    const tabs = await screen.findByRole('navigation', { name: '지도 종류' }, { timeout: 4000 });
     expect(screen.getByRole('region', { name: '흐름 지도' })).toHaveFocus();
-    expect(route).toHaveAttribute('aria-current', 'page');
+    expect(within(tabs).getByRole('link', { name: '자재 납품' })).toHaveAttribute('aria-current', 'page');
+    expect(within(tabs).getByRole('link', { name: /안산.*현장/ })).not.toHaveAttribute('aria-current');
     expect(screen.getByRole('button', { name: /지도 자동 전환/ })).toHaveAttribute('aria-pressed', 'false');
 });
 

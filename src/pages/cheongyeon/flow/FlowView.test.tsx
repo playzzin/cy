@@ -81,7 +81,7 @@ function Tour() {
 }
 
 it('여러 납품 경로를 동시에 표시하고 수도권·지역 선택에 따라 차량 범위를 좁힌다', () => {
-    render(<FlowView {...props} company={organizationPreview().groups[0]} mode="sites" published />);
+    render(<FlowView {...props} company={organizationPreview().groups[0]} mode="delivery" published />);
     const destinations = () => within(screen.getByLabelText('자재 납품 경로'));
     expect(destinations().getByText('부산 동구')).toBeVisible();
     expect(destinations().getByText('이천')).toBeVisible();
@@ -96,13 +96,16 @@ it('여러 납품 경로를 동시에 표시하고 수도권·지역 선택에 �
     expect(destinations().getByText('파주')).toBeVisible();
 });
 
-it('현장 지도 안에서만 납품을 재생하고 선택 자재와 현장 필터를 반영한다', () => {
+it('자재 납품 지도에서만 납품을 재생하고 선택 자재와 현장 필터를 반영한다', () => {
     jest.useFakeTimers('modern');
     try {
         const { rerender } = render(<FlowView {...props} mode="workers" />);
         const cargo = () => screen.queryByRole('group', { name: '지도 위 자재 납품 예시' });
         expect(cargo()).toBeNull();
         rerender(<FlowView {...props} mode="sites" />);
+        expect(cargo()).toBeNull();
+        expect(screen.queryByLabelText('자재 납품 경로')).toBeNull();
+        rerender(<FlowView {...props} mode="delivery" />);
         expect(cargo()).toHaveTextContent('상차');
         act(() => { jest.advanceTimersByTime(1500); });
         expect(cargo()).toHaveTextContent('운송 중');
@@ -114,7 +117,7 @@ it('현장 지도 안에서만 납품을 재생하고 선택 자재와 현장 �
         expect(cargo()).toHaveTextContent('하차');
         fireEvent.change(screen.getByLabelText('납품 예시 자재'), { target: { value: '2' } });
         expect(screen.getByRole('link', { name: '자재 규격 보기' })).toHaveAttribute('href', '/cheongyeon/materials?page=12');
-        rerender(<FlowView {...props} mode="sites" published />);
+        rerender(<FlowView {...props} mode="delivery" published />);
         expect(screen.getByRole('link', { name: '자재 규격 보기' })).toHaveAttribute('href', '/company/materials?page=12');
         fireEvent.change(screen.getByLabelText('현장 진행 상태'), { target: { value: 'completed' } });
         expect(cargo()).toBeNull();
@@ -123,7 +126,7 @@ it('현장 지도 안에서만 납품을 재생하고 선택 자재와 현장 �
     }
 });
 
-it('runs both map directions without changing history and resumes the remaining time after a pause', () => {
+it('cycles through worker routes and delivery without changing history and resumes the remaining time after a pause', () => {
     jest.useFakeTimers('modern');
     try {
         render(<Tour />);
@@ -137,9 +140,16 @@ it('runs both map directions without changing history and resumes the remaining 
         expect(screen.getByText(/안산 집결/)).toBeVisible();
         fireEvent.click(screen.getByLabelText('흐름 재생'));
         advance(4100);
-        expect(screen.getByText(/현장 이동/)).toBeVisible();
+        expect(screen.getByText(/작업자 현장 출역/)).toBeVisible();
+        expect(window.location.hash).toBe('');
+        expect(screen.queryByLabelText('자재 납품 경로')).toBeNull();
+        advance(2300);
+        expect(screen.getByText('경기 파주시', { selector: '.af-route-caption b' })).toBeVisible();
+        advance(7700);
+        expect(screen.getByLabelText('자재 납품 경로')).toBeVisible();
         expect(window.location.hash).toBe('');
         advance(10000);
+        expect(screen.queryByLabelText('자재 납품 경로')).toBeNull();
         expect(screen.getByText(/안산 집결/)).toBeVisible();
         fireEvent.click(screen.getByRole('button', { name: /마포구/ }));
         expect(automatic).toHaveAttribute('aria-pressed', 'false');
@@ -147,10 +157,10 @@ it('runs both map directions without changing history and resumes the remaining 
         expect(screen.getByRole('status')).toHaveTextContent('마포구');
         fireEvent.click(automatic);
         advance(10000);
-        expect(screen.getByText(/현장 이동/)).toBeVisible();
+        expect(screen.getByText(/작업자 현장 출역/)).toBeVisible();
         fireEvent.change(screen.getByLabelText('지도에서 볼 팀'), { target: { value: 'red' } });
         advance(15000);
-        expect(screen.getByText(/현장 이동/)).toBeVisible();
+        expect(screen.getByText(/작업자 현장 출역/)).toBeVisible();
         expect(automatic).toHaveAttribute('aria-pressed', 'false');
     } finally {
         jest.useRealTimers();
@@ -181,7 +191,7 @@ it('honors explicit map links and reduced motion instead of automatically changi
     try {
         window.history.replaceState(null, '', '#flow-sites');
         const { unmount } = render(<Tour />);
-        expect(screen.getByText(/현장 이동/)).toBeVisible();
+        expect(screen.getByText(/작업자 현장 출역/)).toBeVisible();
         expect(screen.getByLabelText(/지도 자동 전환/)).toHaveAttribute('aria-pressed', 'false');
         unmount();
         window.history.replaceState(null, '', '/');
