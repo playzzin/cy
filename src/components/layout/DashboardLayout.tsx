@@ -26,7 +26,8 @@ import { menuServiceV11 } from '../../services/menuServiceV11';
 import { SiteData, SiteDataType, MenuItem, PositionItem } from '../../types/menu';
 import { resolveUserMenuPositionId } from '../../utils/userMenuPosition';
 import { MENU_PATHS } from '../../constants/menuPaths';
-import { companySiteMenu } from '../../constants/publicCompanyPages';
+import { useCompanyNavigation } from '../../services/companyNavigation';
+import { toCompanySiteMenu } from '../../constants/publicCompanyPages';
 import { ALLIANCE_SITE_KEY, INVESTMENT_PATH, SITE_HOME_PATHS } from '../../constants/siteModes';
 import RuntimeErrorBoundary from '../../app/bootstrap/RuntimeErrorBoundary';
 import { SiteModeProvider } from '../../contexts/SiteModeContext';
@@ -519,8 +520,9 @@ const DashboardLayoutContent: React.FC<DashboardLayoutProps> = ({ children }) =>
     const ownSite = ownPositionId && getPositionSiteKey(ownPositionId);
     const teamFontSite = teamMenuSite || (ownSite && isTeamLeaderMenuSite(siteData, ownSite) ? ownSite : 'pos_leader');
     useTeamLeaderTypography(isTeamPresentation, siteData?.[teamFontSite]?.teamFontPreset);
+    const companyPages = useCompanyNavigation(isSiteLayerMode && effectiveSite === 'test');
     const currentSiteData = sourceSiteData && siteData
-        ? { ...sourceSiteData, menu: isSiteLayerMode && effectiveSite === 'test' ? companySiteMenu
+        ? { ...sourceSiteData, menu: isSiteLayerMode && effectiveSite === 'test' ? toCompanySiteMenu(companyPages)
             : restrictedTeam ? filterTeamWorkflowMenu(getPositionMenuView(siteData, effectiveSite)) : getPositionMenuView(siteData, effectiveSite),
             ...(restrictedTeam && sourceSiteData.headerActions ? { headerActions: filterTeamWorkflowMenu(sourceSiteData.headerActions) } : {}) }
         : null;

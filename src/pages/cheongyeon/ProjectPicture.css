@@ -1,0 +1,13 @@
+.cy-project-placeholder {
+    width:100%; height:100%; object-fit:cover; background:radial-gradient(ellipse at top right,#35697a,#0b243a 76%);
+}
+.cy-history-preview,.cy-history-thumbnails button { position:relative; }
+.cy-history-photo .cy-placeholder-label,.cy-placeholder-label {
+    position:absolute; z-index:2; inset:auto auto 12px 12px; display:inline-flex; align-items:center;
+    max-width:calc(100% - 16px); padding:5px 9px; border-radius:6px; border:1px solid #ffffff4a;
+    background:#061c2eed; color:#fff; font:650 12px/1.5 var(--cy-font-family,sans-serif); pointer-events:none;
+}
+.cy-history-scenery .cy-placeholder-label { inset:16px auto auto 16px; }
+.cy-history-continuing { position:relative; }
+.cy-history-thumbnails .cy-placeholder-label { inset:0; max-width:none; justify-content:center; padding:1px; font-size:10px; line-height:1.2; }
+.cy-history-photo .cy-project-placeholder { background:#102b40; }

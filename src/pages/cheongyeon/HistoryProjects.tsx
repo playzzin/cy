@@ -1,3 +1,4 @@
+import { ProjectPicture } from './ProjectPicture';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { useInView, useReducedMotion } from 'framer-motion';
@@ -60,8 +61,8 @@ export function ProjectSpotlight({ onOpen, onExplore, paused, portfolio }: Spotl
             <button type="button" className="cy-history-cover" onClick={() => onOpen(project)}
                 onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}
                 onFocus={() => setAutomatic(false)} {...swipe} aria-label={`${project.name} 상세 보기`}>
-                <span className="cy-history-scenery" style={{ backgroundImage: `url(${photoPath(slide.previous.photos[0])})` }}>
-                    <img key={project.id} src={photoPath(project.photos[0])} alt="" decoding="async" />
+                <span className="cy-history-scenery" style={{ backgroundImage: slide.previous.photos[0] ? `url(${photoPath(slide.previous.photos[0])})` : undefined }}>
+                    <ProjectPicture key={project.id} src={project.photos[0] && photoPath(project.photos[0])} alt="" decoding="async" />
                 </span>
                 <span className="cy-history-cover-link"><ArrowUpRight size={19} /></span>
                 <span className="cy-history-cover-label" key={project.id} aria-live={automatic ? 'off' : 'polite'}>
@@ -88,7 +89,7 @@ function SiteCard({ project, onOpen }: OpenProject & { project: HistoryProject }
             aria-label={`${project.name} 공사 실적 상세 보기`}>
             <span className="cy-history-frame">
                 <span className="cy-history-preview">
-                    <img src={photoPath(project.photos[0])} loading="lazy" decoding="async" alt="" />
+                    <ProjectPicture src={project.photos[0] && photoPath(project.photos[0])} loading="lazy" decoding="async" alt="" />
                 </span>
                 <span className="cy-history-hint">상세 보기 <ArrowUpRight size={15} /></span>
                 {project.status && <span className="cy-history-status">{project.status}</span>}
@@ -120,7 +121,7 @@ export function YearProjects({ year, onOpen, onYear }: OpenProject & { year: num
                 <button type="button" className="cy-history-continuing" onClick={() => onYear(year)}
                     aria-label={`${year}년 공사 현장 보기`}>
                     {active.slice(0, 3).map(project =>
-                        <img key={project.id} src={photoPath(project.photos[0])} alt={project.name} loading="lazy" />)}
+                        <ProjectPicture key={project.id} src={project.photos[0] && photoPath(project.photos[0])} alt={project.name} loading="lazy" />)}
                 </button>
             )}
         </section>
@@ -210,7 +211,7 @@ export function projectFacts(project: HistoryProject) {
 
 export function ProjectDetails({ project: initial, group = historyProjects, initialPhoto = 0, dark, onClose }: ProjectDetailsProps) {
     const dialog = useHistoryDialog();
-    const [photo, setPhoto] = React.useState(initialPhoto);
+    const [photo, setPhoto] = React.useState(initial.photos[initialPhoto] ? initialPhoto : 0);
     const [expanded, setExpanded] = React.useState(false);
     const [project, setProject] = React.useState(initial);
     const changeProject = (step: number) => {
@@ -218,8 +219,10 @@ export function ProjectDetails({ project: initial, group = historyProjects, init
         setPhoto(0);
         if (dialog.current) dialog.current.scrollTop = 0;
     };
-    const photoUrl = photoPath(project.photos[photo]);
-    const changePhoto = (step: number) => setPhoto(current => (current + project.photos.length + step) % project.photos.length);
+    const [missing, setMissing] = React.useState<string[]>([]);
+    const photoUrl = project.photos[photo] && photoPath(project.photos[photo]);
+    const available = photoUrl && !missing.includes(photoUrl);
+    const changePhoto = (step: number) => project.photos.length && setPhoto(current => (current + project.photos.length + step) % project.photos.length);
     const swipe = usePhotoSwipe<HTMLDivElement>(changePhoto);
     const fields = projectFacts(project);
 
@@ -241,28 +244,28 @@ export function ProjectDetails({ project: initial, group = historyProjects, init
             <div className="cy-history-dialog-body">
                 <header>
                     <span><Images size={17} /> 공사 실적</span>
-                    <a href={photoUrl} target="_blank" rel="noopener noreferrer">
+                    {available && <a href={photoUrl} target="_blank" rel="noopener noreferrer">
                         원본 열기 <ArrowUpRight size={16} aria-hidden />
-                    </a>
+                    </a>}
                     <button type="button" aria-label="상세 닫기" onClick={onClose}><X size={21} /></button>
                 </header>
                 <div className="cy-history-detail">
                     <div className="cy-history-viewer">
                         <div className="cy-history-photo" {...swipe}>
-                            <img key={photoUrl} src={photoUrl} alt={`${project.name} 사진 ${photo + 1}`} />
+                            <ProjectPicture key={photoUrl} onMissing={() => setMissing(list => [...list, photoUrl])} src={photoUrl} alt={`${project.name} 사진 ${photo + 1}`} />
                             <button type="button" className="cy-history-prev" aria-label="이전 사진" onClick={() => changePhoto(-1)}><ChevronLeft /></button>
                             <button type="button" className="cy-history-next" aria-label="다음 사진" onClick={() => changePhoto(1)}><ChevronRight /></button>
                             <button type="button" className="cy-history-expand" aria-label={expanded ? '사진 축소' : '사진 확대'}
                                 onClick={() => setExpanded(value => !value)}>
                                 {expanded ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
                             </button>
-                            <span aria-live="polite">{photo + 1} / {project.photos.length}</span>
+                            {project.photos.length > 0 && <span aria-live="polite">{photo + 1} / {project.photos.length}</span>}
                         </div>
                         <div className="cy-history-thumbnails">
                             {project.photos.map((file, index) => (
                                 <button key={file} type="button" aria-pressed={photo === index} aria-label={`사진 ${index + 1} 보기`}
                                     onClick={() => setPhoto(index)}>
-                                    <img src={photoPath(file)} alt="" />
+                                    <ProjectPicture src={photoPath(file)} alt="" />
                                 </button>
                             ))}
                         </div>

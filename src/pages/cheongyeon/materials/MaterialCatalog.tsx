@@ -1,0 +1,240 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Download, Expand, LayoutGrid, Ruler, Search, X } from 'lucide-react';
+import { useSiteMode } from '../../../contexts/SiteModeContext';
+import { chapterOf, chapters, contents, diameters, figure, lengths, pdfUrl, references, searchCatalog, sheets, type Sheet, type Spec } from './catalog';
+import './MaterialCatalog.css';
+
+const two = (n: number) => String(n).padStart(2, '0');
+const href = (page: number) => page > 2 ? '?page=' + page : '?';
+const source = (page: number) => pdfUrl + '#page=' + page;
+
+function Index({ query, onQuery }: { query: string; onQuery: (value: string) => void }) {
+    const matches = query.trim() ? searchCatalog(query) : [];
+    return <>
+        <header className="mc-cover">
+            <div className="mc-blueprint" aria-hidden="true">
+                <svg viewBox="0 0 480 400" fill="none">
+                    <circle cx="240" cy="200" r="165" strokeDasharray="1 8" strokeWidth="7" />
+                    <circle cx="240" cy="200" r="145" />
+                    <path d="M0 200H480M240 0V400M20 310 462 90M60 20 410 380" strokeDasharray="4 7" />
+                </svg>
+                <img src={figure('1-0')} alt="" />
+            </div>
+            <div className="mc-headline">
+                <span className="mc-eyebrow">청연ENG &nbsp; / &nbsp; 자재소개</span>
+                <h1>가설자재 <em>카탈로그</em></h1>
+                <p>시스템동바리부터 안전시설재까지<br />부재별 크기와 연결 방식을 비교하세요.</p>
+                <div><Link to={href(3)}>대표 자재 비교 <ArrowRight /></Link>
+                    <a href={pdfUrl} download="청연ENG_가설자재_카탈로그.pdf"><Download /> 원본 PDF</a></div>
+            </div>
+        </header>
+        <div className="mc-finder">
+            <h2>품목별 찾아보기</h2>
+            <label><Search aria-hidden="true" /><input type="search" aria-label="품목·모델·규격 검색" value={query}
+                onChange={event => onQuery(event.target.value)} placeholder="품목, 모델명, 규격 검색" /></label>
+        </div>
+        {query.trim() ? <div className="mc-results">
+            <p role="status">{matches.length ? matches.length + '개 페이지' : '검색 결과가 없습니다. 다른 품목명이나 규격을 입력해 주세요.'}</p>
+            {matches.map(({ page, title }) => <Link to={href(page)} key={page}><span>{two(page)}쪽 · {chapterOf(page).name}</span><b>{title}</b><ArrowRight /></Link>)}
+        </div> : <nav aria-label="품목별 목차" className="mc-index">
+            {chapters.map(({ name, start, image }, i) => <section key={start}>
+                <Link to={href(start)} className="mc-category">
+                    <span>{i ? two(i) : '비교'}</span><h3>{name}</h3><ArrowUpRight />
+                    <img src={figure(image)} loading="lazy" alt="" />
+                </Link>
+                {contents(start).map(({ page, title }) => <Link className="mc-entry" to={href(page)} key={page}>
+                    {title}<span>{two(page)}쪽</span>
+                </Link>)}
+            </section>)}
+        </nav>}
+        <p className="mc-note">제품 이미지는 규격을 바탕으로 만든 3D 예시입니다. 실제 납품 제품은 결합부 모양과 중량이 다를 수 있습니다.</p>
+    </>;
+}
+
+function Comparisons({ page }: { page: number }) {
+    if (page === 3) return <div className="mc-comparison">
+        <div className="mc-ticks">{[0, 1, 2, 3, 4, 5, 6].map(i => <span key={i}>{i * 1000}</span>)}</div>
+        {lengths.map(([name, label, length, to], i) => <Link to={href(to)} key={name}>
+            <span>{name}<small>{label}</small></span>
+            <div><img alt="" style={{ width: length / 60 + '%', animationDelay: i * 55 + 'ms' }} src={figure('3-' + (i + 1))} /></div>
+            <b>{length.toLocaleString('ko-KR')} <ArrowUpRight /></b>
+        </Link>)}
+    </div>;
+    if (page === 4) return <div className="mc-circles">
+        {diameters.map(([name, size, to], i) => <Link key={name} to={href(to)}>
+            <div><img src={figure('4-' + (i + 1))} alt="" style={{ width: Number(size) / 60.5 * 100 + '%', animationDelay: i * 85 + 'ms' }} /></div>
+            {name}<strong>Ø{size} mm</strong>
+        </Link>)}
+    </div>;
+    return null;
+}
+
+function Assembly({ assembly }: { assembly: NonNullable<Sheet['assembly']> }) {
+    const [active, setActive] = useState(0);
+    return <div className="mc-assembly">
+        <figure><div>
+            <img src={figure(assembly.image)} alt="조립된 부재 위치" />
+            {assembly.parts.map(([name,,, x, y], i) => <button type="button" key={name} aria-label={name + ' 위치'}
+                aria-pressed={active === i} style={{ left: x + '%', top: y + '%' }} onClick={() => setActive(i)}>{i+1}</button>)}
+        </div></figure>
+        <div>{assembly.parts.map(([name, role, to], i) => <div key={name} data-selected={active === i}>
+            <button type="button" aria-pressed={active === i} onClick={() => setActive(i)}><b>{i+1}</b>
+                <span>{name}<small>{role}</small></span></button>
+            <Link to={href(to)} aria-label={name + ' 상세 규격'}>{two(to)}쪽<ArrowUpRight /></Link>
+        </div>)}</div>
+    </div>;
+}
+
+type Zoom = (key: string, label: string) => void;
+function Diagram({ block, zoom }: { block: Spec; zoom: Zoom }) {
+    const { pictures, rows, layout } = block;
+    const [selected, setSelected] = useState(0);
+    if (!pictures.length) return null;
+    if (layout === 'platform') return <>
+        <div className="mc-widths" role="group" aria-label="발판 폭">
+            {[250, 400, 500].map((width, i) => <button type="button" key={width} aria-pressed={selected === i} onClick={() => setSelected(i)}>
+                폭 {width} mm</button>)}
+        </div>
+        <div className="mc-platforms" key={selected}>
+            {rows.map(([length, both], i) => {
+                const value = Number(length.replace(',', ''));
+                const label = [250,400,500][selected] + ' × ' + length;
+                return <button type="button" key={length} aria-label={label + ' 확대'} onClick={() => zoom(pictures[i*3 + selected], label)}>
+                    <span><img src={figure(pictures[i*3 + selected])} alt="" style={{ width: value/1817*100 + '%' }} /></span>
+                    <b>{length}<small>{both}</small></b>
+                </button>;
+            })}
+        </div>
+    </>;
+    if (layout === 'length' || layout === 'upright' || layout === 'ledger') {
+        const values = rows.map(row => {
+            const column = block.headers.findIndex(title => /^(길이 L|길이|최고 높이|최대 길이|수평재 길이|조절 범위|수직재 중심 간격|폭 × 길이)/.test(title));
+            return Number(row[column].replace(/[, m]/g, '').split(/[×~]/).pop());
+        });
+        const largest = Math.max(...values);
+        return <div className="mc-ruler" data-ledger={layout === 'ledger'}>
+            {pictures.map((key,i) => {
+                const size = block.headers[1] === '폭 × 길이' ? rows[i][1] : values[i].toLocaleString('ko-KR');
+                const label = rows[i][0] + ' · ' + size + (block.headers[0] === '길이 (m)' ? ' m' : ' mm');
+                return <button type="button" key={key} onClick={() => zoom(key,label)} aria-label={label + ' 확대'}>
+                    <span>{rows[i][0]}</span>
+                    <div><i style={{ width: values[i]/largest*100+'%', animationDelay: i*70+'ms' }}>
+                        <img src={figure(key)} alt="" /></i></div>
+                    <b>{values[i].toLocaleString('ko-KR')}</b>
+                </button>;
+            })}
+        </div>;
+    }
+    return <div className="mc-pictures">
+        {pictures.map((key,i) => <button key={key} type="button" onClick={() => zoom(key, rows[i][0])}>
+            <img src={figure(key)} loading="lazy" alt="" /><span>{rows[i][0]} <Expand /></span></button>)}
+    </div>;
+}
+
+function Block({ block, zoom }: { block: Spec; zoom: Zoom }) {
+    return <section className="mc-block">
+        <h2>{block.name}</h2>
+        <Diagram block={block} zoom={zoom} />
+        {block.headers.length > 1 && <table aria-label={block.name + ' 규격'}>
+            <thead><tr>{block.headers.map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+            <tbody>{block.rows.map((row, i) => <tr key={i}>
+                <th scope="row">{row[0]}</th>
+                {row.slice(1).map((value, j) => <td key={j} data-label={block.headers[j+1]}>{value}</td>)}
+            </tr>)}</tbody>
+        </table>}
+        {block.note && <p>{block.note}</p>}
+        {block.detail && <button type="button" className="mc-detail" onClick={() => zoom(block.detail!, block.name)}>
+            <img src={figure(block.detail)} alt="" loading="lazy" /><span>{block.caption}</span><Expand />
+        </button>}
+    </section>;
+}
+
+function References() {
+    return <section className="mc-block">
+        <h2>치수 읽는 법</h2>
+        <dl>
+            <dt>L · 길이</dt><dd>수직재는 상부 삽입관을 뺀 본체 길이입니다. 조절형 부재는 최대 길이로 그렸습니다.</dd>
+            <dt>수평재</dt><dd>6쪽과 10쪽은 수직재 중심 간격, 15쪽은 부재 자체 길이와 중심 간격을 함께 표시합니다.</dd>
+            <dt>Ø · 외경</dt><dd>PDF 4쪽의 1:1 단면은 표시한 외경만 실제 크기입니다. 인쇄 후 50 mm 검증선을 확인하세요.</dd>
+            <dt>중량</dt><dd>표에 표시된 부재 한 개의 중량입니다. 공개 규격표에 없는 중량은 추정하지 않았습니다.</dd>
+        </dl>
+        <h2>공개 규격표</h2>
+        {references.map(([name, title, note, link]) => <a key={link} href={link} className="mc-source" target="_blank" rel="noreferrer">
+            <span>{name}</span><strong>{title}</strong><span>{note}</span><ArrowUpRight /></a>)}
+    </section>;
+}
+
+function Details({ sheet }: { sheet: Sheet }) {
+    const { page, title, intro, assembly, blocks, caution } = sheet;
+    const chapter = chapterOf(page);
+    const [zoomed, setZoomed] = useState<{ key: string; label: string }>();
+    const dialog = useRef<HTMLDialogElement>(null);
+    const zoom: Zoom = (key, label) => {
+        setZoomed({ key, label });
+        dialog.current?.showModal();
+    };
+    return <>
+        <header className="mc-sheet-heading">
+            <span className="mc-eyebrow">{chapter.name} &nbsp; / &nbsp; {two(page)}쪽</span>
+            <h1>{title}</h1>
+            <p>{intro}</p>
+            <div><span><Ruler />{page === 18 ? '외경 mm · 길이 m' : '치수 mm · 중량 kg'}</span>
+                <a href={source(page)} target="_blank" rel="noreferrer">원본 {page}쪽 보기 <ArrowUpRight /></a></div>
+        </header>
+        <Comparisons page={page} />
+        {assembly && <Assembly assembly={assembly} />}
+        {blocks.map(block => <Block key={block.name} block={block} zoom={zoom} />)}
+        {page === 24 && <References />}
+        {caution && <p className="mc-note">{caution}</p>}
+        {[5,6,10].includes(page) && <Link className="mc-related" to={href(15)}>수평재 길이와 기둥 간격 비교 <ArrowRight /></Link>}
+        <footer>
+            <Link to={href(page-1)}><ArrowLeft />{page === 3 ? '목차' : '이전'}</Link>
+            {page > 3 && <Link to="?"><LayoutGrid /> 목차</Link>}
+            <Link to={href(page === 24 ? 3 : page+1)}>{page === 24 ? '처음' : '다음'}<ArrowRight /></Link>
+        </footer>
+        <dialog ref={dialog} aria-label="자재 확대 보기" onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
+            {zoomed && <div><strong>{zoomed.label}</strong><img src={figure(zoomed.key)} alt={zoomed.label} /></div>}
+            <button type="button" aria-label="확대 보기 닫기" onClick={() => dialog.current?.close()}><X /></button>
+        </dialog>
+    </>;
+}
+
+export default function MaterialCatalog() {
+    const { isDarkMode } = useSiteMode();
+    const [params, setParams] = useSearchParams();
+    const [query, setQuery] = useState('');
+    const sheet = sheets.find(s => s.page === Number(params.get('page')));
+    const root = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        root.current?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+        root.current?.focus({ preventScroll: true });
+    }, [sheet]);
+    return <div className="cy-materials" data-dark={isDarkMode} ref={root} tabIndex={-1}>
+        <div className="mc-shell">
+            {sheet ? <>
+                <div className="mc-tools">
+                    <Link to="?"><LayoutGrid /> 자재소개</Link>
+                    <label><select value={sheet.page} aria-label="카탈로그 페이지" onChange={event => setParams({page:event.target.value})}>
+                        {chapters.map(chapter => <optgroup key={chapter.start} label={chapter.name}>
+                            {contents(chapter.start).map(s => <option key={s.page} value={s.page}>{two(s.page)} · {s.title}</option>)}
+                        </optgroup>)}
+                    </select><ChevronDown /></label>
+                </div>
+                <div className="mc-reading">
+                    <nav aria-label="카탈로그 목차">
+                        {chapters.map(chapter => <div key={chapter.start}>
+                            <Link to={href(chapter.start)} data-current={chapter === chapterOf(sheet.page)}>{chapter.name}<ArrowDownRight /></Link>
+                            {chapter === chapterOf(sheet.page) && contents(chapter.start).map(s => (
+                                <Link key={s.page} to={href(s.page)} aria-current={s.page === sheet.page ? 'page' : undefined}>
+                                    {s.page === sheet.page && <Check />}{s.title}
+                                </Link>))}
+                        </div>)}
+                        <a href={pdfUrl} download="청연ENG_가설자재_카탈로그.pdf"><Download /> PDF 내려받기</a>
+                    </nav>
+                    <article key={sheet.page}><Details sheet={sheet} /></article>
+                </div>
+            </> : <Index query={query} onQuery={setQuery} />}
+        </div>
+    </div>;
+}

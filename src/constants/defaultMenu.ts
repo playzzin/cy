@@ -204,7 +204,7 @@ export const DEFAULT_MENU_CONFIG: SiteDataType = {
             { text: "회사소개", icon: "fa-building" },
             { text: "대표 인사말", icon: "fa-user-tie" },
             { text: "프로젝트", icon: "fa-project-diagram", path: SITE_MANAGEMENT_PATH },
-            { text: "조직도", icon: "fa-sitemap", path: "/cheongyeon/organization" }
+            { text: "네트워크", icon: "fa-sitemap", path: "/cheongyeon/organization" }
         ]
     },
     [ALLIANCE_SITE_KEY]: {

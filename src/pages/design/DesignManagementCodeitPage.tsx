@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import BusinessMotionIntro from './BusinessMotionIntro';
 import BusinessMotionStory from './BusinessMotionStory';
 import { MODULES } from './businessContent';
 import './DesignManagementPage.css';
 import './BusinessCompactLayout.css';
 import './BusinessFilm.css';
+import './BusinessShowcase.css';
+import { useOptionalSiteMode } from '../../contexts/SiteModeContext';
 
 const scrollTo = (element: HTMLElement | null) => {
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -13,6 +15,7 @@ const scrollTo = (element: HTMLElement | null) => {
 };
 
 const DesignManagementCodeitPage: React.FC<{ publicView?: boolean }> = ({ publicView = false }) => {
+    const dark = useOptionalSiteMode()?.isDarkMode;
     const [searchParams, setSearchParams] = useSearchParams();
     const selectedModule = MODULES.find(item => item.id === searchParams.get('module'));
     const activeModule = selectedModule || MODULES[0];
@@ -44,10 +47,9 @@ const DesignManagementCodeitPage: React.FC<{ publicView?: boolean }> = ({ public
         setSearchParams(next, { preventScrollReset: true });
     };
 
-    return <div className="business-page business-motion-page">
+    return <div className="business-page business-motion-page business-showcase" data-dark={dark}>
         <div className="business-container">
-            <div className="business-breadcrumb"><Link to={publicView ? '/' : '/dashboard2'}>청연ENG</Link><span>/</span><span>사업영역</span></div>
-            <BusinessMotionIntro>
+            <BusinessMotionIntro publicView={publicView}>
                 {playback => <section ref={detailRef} tabIndex={-1} id="business-detail" aria-labelledby="business-detail-title">
                     <BusinessMotionStory key={selectedModule?.id ?? 'overview'} module={activeModule} sequence={!selectedModule}
                         playbackRate={speed ?? (selectedModule ? 1 : 2)} onSpeedChange={setSpeed}

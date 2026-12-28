@@ -115,7 +115,7 @@ export function useLeaderGallery(company?: OrganizationCompany) {
         job.current = controller;
         const { signal } = controller;
         const results = new Map(current.results);
-        setBatch({ owner, company, busy: true, saving: true, results, message: '조직도 변경 중…' });
+        setBatch({ owner, company, busy: true, saving: true, results, message: '네트워크 변경 중…' });
         try {
             const { saveLeaderCharacter } = await import('./saveLeaderCharacter');
             if (signal.aborted || !await isAdmin(owner)) throw new Error();
