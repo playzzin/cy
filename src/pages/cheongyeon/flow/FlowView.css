@@ -739,7 +739,7 @@ body.cy-organization-theme:has(.af-expanded) #main-content {
     height: calc(100dvh - 167px);
     min-height: 466px;
 }
-@container af (max-width: 1240px) {
+@container af (max-width: 1340px) {
     .af-toolbar {
         display: grid;
         grid-template-columns: minmax(0, 1fr) auto;
@@ -1105,6 +1105,11 @@ body.cy-organization-theme:has(.af-expanded) #main-content {
     }
 }
 @container af (max-width: 354px) {
+    .af-page[data-direction='sites'] .af-kicker {
+        max-width: calc(100% - 114px);
+        gap: 3px;
+        word-break: keep-all;
+    }
     .af-filters {
         width: 100%;
     }
