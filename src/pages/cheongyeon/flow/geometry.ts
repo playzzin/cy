@@ -100,6 +100,9 @@ function routePath(from: XY, to: XY, inbound: boolean) {
 function placeFleet(hub: XY, nodes: MapNode[], areas: string[], width: number, height: number, avoid: Rect[]) {
     const size = width < 320 ? 1.2 : 1.36;
     const w = 28 * size, h = 16 * size;
+    // The load extends 24 units from the origin and moves another 9 off
+    // the bed, lifting by 6. Include a margin for outlines at either edge.
+    const edgeX = 35 * size, edgeY = 20 * size;
     const routes = areas.flatMap((area, index) => {
         const stop = nodes.find(n => n.area === area);
         if (!stop && area !== HUB) return [];
@@ -116,7 +119,7 @@ function placeFleet(hub: XY, nodes: MapNode[], areas: string[], width: number, h
             const trail = samples.map(p => ({ x: p.x + x, y: p.y + y }));
             let penalty = Math.hypot(x, y);
             trail.forEach(p => {
-                if (p.x < w || p.x > width-w || p.y < h || p.y > height-h) penalty += 10000;
+                if (p.x < edgeX || p.x > width-edgeX || p.y < edgeY || p.y > height-edgeY) penalty += 10000;
                 if (Math.abs(hub.x - p.x) < w+10 && Math.abs(hub.y - p.y) < h+10) penalty += 70;
                 if (avoid.some(r => p.x+w > r.x && p.x-w < r.x+r.width && p.y+h > r.y && p.y-h < r.y+r.height)) penalty += 15;
             });

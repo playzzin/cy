@@ -159,4 +159,19 @@ describe('동시 자재 납품', () => {
             });
         }
     });
+    it.each([296, 376])('폭 %i에서 하차 시 적재함 바깥으로 내린 자재까지 지도 안에 둔다', width => {
+        const sites = ['경기 이천시', '경기 파주시', '부산 동구', '인천 연수구'].map(area => ({ area, count: 1, sites: [] }));
+        for (const height of [348, 350, 392, 394]) {
+            for (let wave = 0; wave < sites.length; wave++) {
+                const areas = deliveryStops(sites, wave).map(row => row.area);
+                const { fleet } = arrangeMap(sites, width, height, false, false, '', false, 0, areas);
+                for (const { stop, offset, size } of fleet) {
+                    if (!stop) throw new Error('현장 위치 누락');
+                    const x = stop.x + offset.x, y = stop.y + offset.y;
+                    expect(Math.min(x, width - x)).toBeGreaterThanOrEqual(33 * size);
+                    expect(Math.min(y, height - y)).toBeGreaterThanOrEqual(18 * size);
+                }
+            }
+        }
+    });
 });
