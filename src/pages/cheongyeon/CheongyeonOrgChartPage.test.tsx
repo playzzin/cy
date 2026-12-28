@@ -27,6 +27,14 @@ const fixture = (): OrganizationData => ({
 const ready = () => ({ data: fixture(), loading: false, error: '', siteError: '', updatedAt: new Date('2026-09-16T01:00:00Z'), refresh });
 beforeEach(() => { window.history.replaceState(null, '', '/cheongyeon/organization'); jest.clearAllMocks(); mockHook.mockReturnValue(ready()); });
 
+it('납품 바로가기는 지도 로딩 후에도 자재 납품 영역을 가리킨다', async () => {
+    window.history.replaceState(null, '', '/cheongyeon/organization#org-delivery');
+    render(<CheongyeonOrgChartPage />);
+    expect(await screen.findByLabelText('지도에서 볼 팀')).toBeVisible();
+    expect(screen.getByRole('region', { name: '자재 납품' })).toHaveFocus();
+    expect(screen.getByRole('link', { name: '자재 규격 보기' })).toHaveAttribute('href', '/cheongyeon/materials?page=6');
+});
+
 it.each(['org-overview', 'org-chart-title'])('focuses the team section for both current and legacy links at #%s', async id => {
     window.history.replaceState(null, '', '/cheongyeon/organization#' + id);
     render(<CheongyeonOrgChartPage />);

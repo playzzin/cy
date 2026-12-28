@@ -21,9 +21,13 @@ const scrollToSection = (id: string) => {
 };
 // A directly opened anchor may shift as the lazy map replaces its placeholder.
 // Keep the section in view only if the user has not since focused another control.
-const isTeamLink = () => ['#org-chart-title', '#org-overview'].includes(window.location.hash);
+const linkedSection = () => {
+    if (window.location.hash === '#org-delivery') return 'org-delivery';
+    if (['#org-chart-title', '#org-overview'].includes(window.location.hash)) return 'org-chart-title';
+    return null;
+};
 const alignFocusedSection = () => {
-    if (isTeamLink() && document.activeElement?.id === 'org-chart-title') {
+    if (document.activeElement?.id === linkedSection()) {
         document.activeElement.scrollIntoView?.({ block: 'start' });
     }
 };
@@ -91,7 +95,8 @@ const OrganizationView = ({ data, loading, error, siteError, updatedAt, refresh,
     const loaded = Boolean(data);
     useEffect(() => {
         // The anchor may not exist until the first organization request finishes.
-        if (loaded && isTeamLink()) scrollToSection('org-chart-title');
+        const section = linkedSection();
+        if (loaded && section) scrollToSection(section);
     }, [loaded]);
 
     useEffect(() => {

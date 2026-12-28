@@ -1,4 +1,5 @@
 .cy-delivery { margin:26px 0; scroll-margin-top:105px; color:#e6f1fc; }
+.cy-public-site .cy-delivery { scroll-margin-top:calc(var(--header-height) + 16px); }
 .cy-delivery .org-section-heading { justify-content:flex-start; gap:14px; }
 .cy-delivery .org-section-heading span { color:#abc5da; font-size:13px; }
 .cy-delivery .org-section-heading button { margin-left:auto; display:flex; align-items:center; gap:7px; }

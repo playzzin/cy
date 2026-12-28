@@ -65,7 +65,7 @@ export default function MaterialDelivery({ published = false }: { published?: bo
         return () => window.clearTimeout(timer);
     }, [stage, playing, index]);
     const current = canAnimate ? stage : stages.length-1;
-    return <section ref={ref} id="org-delivery" className="cy-delivery" aria-labelledby="cy-delivery-title" data-playing={playing}>
+    return <section ref={ref} id="org-delivery" tabIndex={-1} className="cy-delivery" aria-labelledby="cy-delivery-title" data-playing={playing}>
         <div className="org-section-heading">
             <h2 id="cy-delivery-title"><Truck />자재 납품</h2>
             <span>운송 예시</span>
