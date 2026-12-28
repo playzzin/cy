@@ -401,6 +401,8 @@ export const MENU_PATHS: { [key: string]: string } = {
     "\uc624\uc2dc\ub294 \uae38 \uc548\ub0b4": "/cheongyeon/directions",
     "\ubbf8\uac15\ud504\ub77c\uc790 \uc624\uc2dc\ub294 \uae38": "/cheongyeon/directions",
     "\uae30\uc220\ube44\uc804": "/cheongyeon/tech-vision",
+        "시공실적": "/cheongyeon/history",
+        "시공 실적": "/cheongyeon/history",
         "회사연혁": "/cheongyeon/history",
         "회사 연혁": "/cheongyeon/history",
         "연혁": "/cheongyeon/history",

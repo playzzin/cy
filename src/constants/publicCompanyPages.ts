@@ -3,7 +3,7 @@ import { SITE_MANAGEMENT_PATH } from './siteModes';
 // CRA and its public counterpart share the order and labels, never the ERP menu subscription.
 export const publicCompanyPages = [
     { label: '회사소개', path: '/', sitePath: '/cheongyeon/home', icon: 'fa-building' },
-    { label: '회사연혁', path: '/company/history', sitePath: '/cheongyeon/history', icon: 'fa-history' },
+    { label: '시공실적', path: '/company/history', sitePath: '/cheongyeon/history', icon: 'fa-history' },
     { label: '대표인사말', path: '/company/greeting', sitePath: '/cheongyeon/greeting', icon: 'fa-user-tie' },
     { label: '네트워크', path: '/company/organization', sitePath: '/cheongyeon/organization', icon: 'fa-sitemap' },
     { label: '사업영역', path: '/company/business', sitePath: '/design/management', icon: 'fa-layer-group' },
@@ -22,6 +22,17 @@ export const toCompanySiteMenu = (pages: readonly CompanyPage[]) => pages.map(({
 }));
 
 export const companySiteMenu = toCompanySiteMenu(publicCompanyPages);
+
+export function companyMapMode(hash: string) {
+    switch (hash) {
+        case '#flow-map': return 'workers';
+        case '#flow-sites': return 'sites';
+        case '#org-delivery':
+        case '#flow-delivery': return 'delivery';
+        case '#flow-output': return 'output';
+        default: return undefined;
+    }
+}
 
 export function publicCompanyPath(pathname: string) {
     const path = pathname.toLowerCase().replace(/\/+$/, '');

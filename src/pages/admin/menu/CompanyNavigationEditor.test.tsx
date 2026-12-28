@@ -1,4 +1,5 @@
 import React from 'react';
+import { readFileSync } from 'fs';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { parseCompanyNavigation, publishCompanyNavigation, readCompanyNavigation, serializeNavigation } from '../../../services/companyNavigation';
@@ -8,6 +9,13 @@ import CompanyNavigationEditor from './CompanyNavigationEditor';
 
 jest.mock('../../../config/firebase', () => ({storage:{}}));
 jest.mock('firebase/storage', () => ({ ref: (_:unknown, key:string) => key, uploadString:jest.fn() }));
+
+it('배포된 메뉴는 로그인 전후 모두 시공실적, 자재소개, 대표인사말 순으로 연결한다', () => {
+    const pages = parseCompanyNavigation(readFileSync('public/company/navigation-v1.csv', 'utf8'));
+    const labels = ['회사소개', '시공실적', '자재소개', '대표인사말', '네트워크', '사업영역', '프로젝트'];
+    expect(pages.map(page => page.label)).toEqual(labels);
+    expect(toCompanySiteMenu(pages).map(item => item.text)).toEqual(labels);
+});
 
 const base = '/\n/company/organization\n/company/business\n';
 const registered = '/\n/company/organization\n/company/materials\n/company/business\n';
