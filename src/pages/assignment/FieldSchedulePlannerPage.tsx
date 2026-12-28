@@ -1114,6 +1114,18 @@ const shouldInferSupportTeam = (row: DispatchAssignment, team: Team | undefined,
     return Boolean(team && isSupportTeam(team, []));
 };
 
+// 예전 지원팀이 현재 목록에 없어도, 별도로 저장된 ID가 현장에 남은 팀명과 색상을 덮지 않게 한다.
+const resolveSupportTeamReferences = (row: DispatchAssignment, teams: Team[]) =>
+    (row.supportTeamIds || []).map(id => {
+        const current = findTeamInRows(teams, id);
+        const saved = row.supportTeams?.find(team => team.id === id);
+        return {
+            id,
+            name: current?.name || saved?.name || id,
+            color: getTeamColorWithFallback(current, saved?.color),
+        };
+    });
+
 const getWorkerSourceLabel = (worker?: Worker) => {
     if (includesConstructionKeyword(worker?.teamType, worker?.role, worker?.companyName)) return '시공사';
     if (includesCheongyeonKeyword(worker?.companyName, worker?.teamType, worker?.teamName)) return '(주)청연이엔지';
@@ -2134,6 +2146,8 @@ const BoardViewScheduleCard: React.FC<{
     selectedDestination: boolean;
     recentlyUpdated: boolean;
     onSelectDestination: () => void;
+    onRemoveSupportTeam?: (teamKey: string) => void;
+    supportTeamRemovalDisabled?: boolean;
 }> = ({
     schedule,
     workersById,
@@ -2146,6 +2160,8 @@ const BoardViewScheduleCard: React.FC<{
     selectedDestination,
     recentlyUpdated,
     onSelectDestination,
+    onRemoveSupportTeam,
+    supportTeamRemovalDisabled,
 }) => {
     const { setNodeRef: setDropNodeRef, isOver } = useDroppable({
         id: `board-schedule-drop:${schedule.id}`,
@@ -2198,7 +2214,7 @@ const BoardViewScheduleCard: React.FC<{
     });
 
     const supportNameRows = schedule.supportTeams.map((team) => ({
-        id: `support:${team.id || team.name}`,
+        teamKey: team.id || team.name,
         label: isDailyReportCard
             ? `${team.name} ${toPositiveNumber(team.manDay, 1).toFixed(1)}`
             : team.name,
@@ -2358,37 +2374,51 @@ const BoardViewScheduleCard: React.FC<{
                             <div className="mb-1.5 flex items-center justify-center gap-1 border border-emerald-700 bg-emerald-600 px-2 py-0.5 text-[11px] font-black text-white shadow-sm">
                                 지원팀
                             </div>
-                            <div
-                                className="grid gap-1.5"
-                                style={{
-                                    gridAutoRows: 'max-content',
-                                    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                                }}
-                            >
+                            <div className={`grid auto-rows-max gap-1.5 ${onRemoveSupportTeam ? 'grid-cols-1' : 'grid-cols-2'}`}>
                                 {supportNameRows.map((row) => {
                                     const style = getBoardPayTypeStyle(row.payType);
                                     const teamColor = normalizeColor(row.teamColor) || '#22c55e';
                                     return (
-                                        <div
-                                            key={row.id}
-                                            className="min-w-0 border p-1 shadow-sm"
-                                            style={{
-                                                background: `linear-gradient(180deg, ${hexToRgba(teamColor, 0.9)}, ${teamColor})`,
-                                                borderColor: teamColor,
-                                            }}
-                                            title={`${row.label} · ${style.label}`}
-                                        >
+                                        <div key={row.teamKey} className="flex min-w-0 items-center gap-2">
                                             <div
-                                                className="min-w-0 border px-1.5 py-0.5 text-center text-[13px] font-black leading-[1.35] shadow-sm"
+                                                className="min-w-0 flex-1 border p-1 shadow-sm"
                                                 style={{
-                                                    background: style.background,
-                                                    borderColor: style.borderColor,
-                                                    color: style.color,
-                                                    boxShadow: style.shadow,
+                                                    background: `linear-gradient(180deg, ${hexToRgba(teamColor, 0.9)}, ${teamColor})`,
+                                                    borderColor: teamColor,
                                                 }}
+                                                title={`${row.label} · ${style.label}`}
                                             >
-                                                <span data-capture-text-safe="true" className="block truncate pb-px">{row.label}</span>
+                                                <div
+                                                    className="min-w-0 border px-1.5 py-0.5 text-center text-[13px] font-black leading-[1.35] shadow-sm"
+                                                    style={{
+                                                        background: style.background,
+                                                        borderColor: style.borderColor,
+                                                        color: style.color,
+                                                        boxShadow: style.shadow,
+                                                    }}
+                                                >
+                                                    <span data-capture-text-safe="true" className={`block pb-px ${onRemoveSupportTeam ? 'break-words' : 'truncate'}`}>{row.label}</span>
+                                                </div>
                                             </div>
+                                            {onRemoveSupportTeam && (
+                                                <button
+                                                    type="button"
+                                                    data-board-capture-ignore="true"
+                                                    data-capture-exclude="true"
+                                                    aria-label={`${schedule.siteName} ${row.label} 지원팀 배정 삭제`}
+                                                    disabled={supportTeamRemovalDisabled}
+                                                    className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 text-xs font-bold text-rose-700 active:bg-rose-50 disabled:opacity-50 print:hidden"
+                                                    onClick={(event) => {
+                                                        event.stopPropagation();
+                                                        if (window.confirm(`‘${schedule.siteName}’에서 ‘${row.label}’ 배정을 삭제할까요?\n다른 현장의 배정은 그대로 유지됩니다.`)) {
+                                                            onRemoveSupportTeam(row.teamKey);
+                                                        }
+                                                    }}
+                                                >
+                                                    <Trash2 size={15} aria-hidden="true" />
+                                                    삭제
+                                                </button>
+                                            )}
                                         </div>
                                     );
                                 })}
@@ -3173,14 +3203,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                         color: getTeamColorWithFallback(currentSupportTeam, supportTeam.color),
                     };
                 }),
-                ...(raw.supportTeamIds || []).map((supportTeamId) => {
-                    const supportTeam = findTeamInRows(teams, supportTeamId);
-                    return {
-                        id: supportTeamId,
-                        name: supportTeam?.name || supportTeamId,
-                        color: getTeamColor(supportTeam),
-                    };
-                }),
+                ...resolveSupportTeamReferences(raw, teams),
                 ...(isSupportAssignment && team && (!isPersonnelInputMode || workerIds.length === 0) ? [{ id: teamId, name: team.name, color: teamColor }] : []),
             ]);
             const vehicleLabels = vehicleIds.map((id) => vehiclesById.get(id)?.licensePlate || raw.vehicleLabel || '');
@@ -3556,14 +3579,7 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                             color: getTeamColorWithFallback(currentSupportTeam, supportTeam.color),
                         };
                     }),
-                    ...(raw.supportTeamIds || []).map((supportTeamId) => {
-                        const supportTeam = findTeamInRows(teamRows, supportTeamId);
-                        return {
-                            id: supportTeamId,
-                            name: supportTeam?.name || supportTeamId,
-                            color: getTeamColor(supportTeam),
-                        };
-                    }),
+                    ...resolveSupportTeamReferences(raw, teamRows),
                     ...(isSupportAssignment && team && (!isPersonnelInputMode || workerIds.length === 0) ? [{ id: teamId, name: team.name, color: teamColor }] : []),
                 ]);
                 const vehicleLabels = vehicleIds.map((id) => vehicleMap.get(id)?.licensePlate || raw.vehicleLabel || '');
@@ -6011,6 +6027,14 @@ export default function FieldSchedulePlannerPage({ mode = 'dispatch' }: FieldSch
                                                     vehiclesById={vehiclesById}
                                                     vehicleAssignedTeamColorById={vehicleAssignedTeamColorById}
                                                     mode={mode}
+                                                    supportTeamRemovalDisabled={saveLocked}
+                                                    onRemoveSupportTeam={mode === 'dispatch' && isMobileBoardLayout && !capturingBoard
+                                                        ? (teamKey) => {
+                                                            removeSupportTeamFromSchedule(schedule.id, teamKey);
+                                                            setMessage('');
+                                                            notice.info('저장을 누르면 이 현장의 지원팀 배정만 삭제됩니다.');
+                                                        }
+                                                        : undefined}
                                                     selectedDestination={Boolean(selectedDestinationScheduleKey && scheduleKey === selectedDestinationScheduleKey)}
                                                     recentlyUpdated={Boolean(recentlyUpdatedSiteKey && scheduleKey === recentlyUpdatedSiteKey)}
                                                     onSelectDestination={() => {

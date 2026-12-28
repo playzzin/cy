@@ -83,6 +83,7 @@ test('지원팀명으로 두 현장에 배정하여 저장하고 한 곳만 해�
     const { unmount } = mount();
     await screen.findByRole('heading', { name: '가상 부천' });
     click('보드보기');
+    expect(screen.queryByRole('button', { name: /지원팀 배정 삭제/ })).not.toBeInTheDocument();
     for (const name of ['가상 부천', '가상 안산']) {
         expect(within(card(name)).getAllByText('가상 지원반')).toHaveLength(1);
     }
@@ -135,4 +136,50 @@ test('지원팀 목록이 없던 옛 일정은 팀 ID로 복원하고 목록이 
     expect(within(card('가상 부천')).getByText('가상 지원반')).toBeInTheDocument();
     expect(within(card('가상 안산')).getByText('가상 외부반')).toBeInTheDocument();
     expect(within(card('가상 안산')).queryByText('가상 지원반')).not.toBeInTheDocument();
+});
+
+test('모바일 보드에서 지원팀 삭제를 취소하거나 한 현장에서만 삭제한 뒤 저장·재조회한다', async () => {
+    const originalWidth = window.innerWidth;
+    const confirmRemoval = jest.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    try {
+        window.innerWidth = 384;
+        const crew = { id: 'crew', name: '가상 지원반', color: '#16a34a', manDay: 1.5, unitPrice: 65000 };
+        const archived = { id: 'old', name: '가상 이전 지원반', color: '#334155', manDay: 1, unitPrice: 72000 };
+        saved = [
+            { siteId: 'a', siteName: '가상 부천', workerIds: ['person'], vehicleIds: [], teamId: 'crew',
+                supportTeamIds: ['crew', 'old'], supportTeams: [crew, archived] },
+            { siteId: 'b', siteName: '가상 안산', workerIds: [], vehicleIds: [], teamId: 'crew',
+                supportTeamIds: ['crew'], supportTeams: [crew] },
+        ];
+        const view = mount();
+        await screen.findByRole('heading', { name: '가상 부천' });
+        click('보드보기');
+        const remove = within(card('가상 부천')).getByRole('button', { name: '가상 부천 가상 지원반 지원팀 배정 삭제' });
+        expect(remove).toHaveAttribute('data-board-capture-ignore', 'true');
+        expect(remove).toHaveAttribute('data-capture-exclude', 'true');
+        fireEvent.click(remove);
+        expect(confirmRemoval).toHaveBeenCalledWith(expect.stringMatching(/가상 부천.*가상 지원반/));
+        expect(screen.getByRole('button', { name: '저장됨' })).toBeDisabled();
+        expect(within(card('가상 부천')).getByText('가상 지원반')).toBeInTheDocument();
+        fireEvent.click(remove);
+        expect(within(card('가상 부천')).queryByText('가상 지원반')).not.toBeInTheDocument();
+        expect(dispatchService.saveDispatch).not.toHaveBeenCalled();
+        await save();
+        expect(saved.find(row => row.siteId === 'a')).toMatchObject({
+            workerIds: ['person'], supportTeamIds: ['old'], supportTeams: [archived],
+        });
+        expect(saved.find(row => row.siteId === 'b')).toMatchObject({
+            supportTeamIds: ['crew'], supportTeams: [crew],
+        });
+        view.unmount();
+        mount();
+        await screen.findByRole('heading', { name: '가상 안산' });
+        click('보드보기');
+        expect(within(card('가상 부천')).queryByText('가상 지원반')).not.toBeInTheDocument();
+        expect(within(card('가상 부천')).getByText('가상 이전 지원반')).toBeInTheDocument();
+        expect(within(card('가상 안산')).getAllByText('가상 지원반')).toHaveLength(1);
+    } finally {
+        window.innerWidth = originalWidth;
+        confirmRemoval.mockRestore();
+    }
 });
