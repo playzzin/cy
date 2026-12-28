@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="steel" x2=".65" y2="1">
+      <stop stop-color="#29445b"/>
+      <stop offset="1" stop-color="#0a1e33"/>
+    </linearGradient>
+    <linearGradient id="beam" x2=".3" y2="1">
+      <stop stop-color="#ffedca"/>
+      <stop offset="1" stop-color="#ec9c41"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#steel)" d="M0 0h128v128H0z"/>
+  <path fill="none" stroke="#fff" stroke-width="10" d="M19 87V41h15a23 23 0 0 1 0 46z"/>
+  <path fill="none" stroke="url(#beam)" stroke-width="10" d="m57 36 14 51h2l11-35 11 35h2l14-51"/>
+  <path stroke="#ffd797" stroke-width="4" d="M14 26h101M14 102h101"/>
+</svg>
