@@ -1,5 +1,5 @@
 import type { OrganizationCompany, OrganizationSite } from '../organizationModel';
-import { HUB, inCapital, resolveArea, StreetLookup } from './geoIndex';
+import { coordinates, HUB, inCapital, resolveArea, StreetLookup } from './geoIndex';
 import { locateSite, MatchSource, matchLabel } from './siteArea';
 export { HUB, resolveArea, createLookup, areaLabel, shortLabel, inCapital, coordinates } from './geoIndex';
 export type { StreetLookup } from './geoIndex';
@@ -129,4 +129,28 @@ export function tourStops(rows: FlowRow[], inbound: boolean, pass: number): Flow
     const group = near.length ? near : far;
     if (group.length < 2) return group;
     return [group[(2 * pass) % group.length], group[(2 * pass + 1) % group.length]];
+}
+
+// Rotate the first stop through every mapped region, then spread the other
+// two routes out. Never create a destination outside the current site filter.
+export function deliveryStops(rows: FlowRow[], wave: number): FlowRow[] {
+    const destinations = rows.filter(r => r.area !== HUB && r.count > 0);
+    if (!destinations.length) return rows.filter(r => r.area === HUB && r.count > 0);
+    const chosen = [destinations[wave % destinations.length]];
+    while (chosen.length < Math.min(3, destinations.length)) {
+        const remaining = destinations.filter(row => !chosen.includes(row));
+        const capital = remaining.filter(row => inCapital(row.area));
+        const pool = capital.length && !chosen.some(r => inCapital(r.area)) ? capital : remaining;
+        const ranked = pool.map(row => {
+            const [x, y] = coordinates[row.area];
+            const gap = Math.min(...[HUB, ...chosen.map(r => r.area)].map(area => {
+                const [px, py] = coordinates[area];
+                return Math.hypot(x - px, y - py);
+            }));
+            return { row, gap };
+        }).sort((a, b) => b.gap - a.gap);
+        // Vary the long routes too, rather than repeating the same remote site.
+        chosen.push(ranked[wave % Math.ceil(ranked.length / 5)].row);
+    }
+    return chosen;
 }

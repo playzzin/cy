@@ -1,5 +1,5 @@
 import { buildOrganization, OrganizationData } from '../organizationModel';
-import { collectFlows, createLookup, HUB, resolveArea, coordinates, FlowRow, tourStops } from './flowModel';
+import { collectFlows, createLookup, deliveryStops, HUB, resolveArea, coordinates, FlowRow, tourStops } from './flowModel';
 import { arrangeMap } from './geometry';
 import streets from './streets.json';
 import localities from './localities.json';
@@ -129,4 +129,34 @@ it('alternates capital and other regions in travel order, rotating stops and ski
     expect(tourStops(rows.slice(0, 3), false, 1)).toEqual(rows.slice(1, 3));
     expect(tourStops(rows.slice(0, 2), true, 1)).toEqual([rows[1]]);
     expect(tourStops([rows[0], rows[5]], true, 0)).toEqual([]);
+});
+
+describe('동시 자재 납품', () => {
+    const rows: FlowRow[] = [HUB, '서울 마포구', '경기 이천시', '경기 파주시', '울산 동구', '강원 강릉시']
+        .map(area => ({ area, count: 1, sites: [] }));
+    it('각 지역을 차례로 포함하고 빈 경로나 중복 목적지를 만들지 않는다', () => {
+        const batches = rows.slice(1).map((_, i) => deliveryStops(rows, i).map(r => r.area));
+        expect(batches.every(batch => new Set(batch).size === 3 && !batch.includes(HUB))).toBe(true);
+        expect(new Set(batches.flat())).toEqual(new Set(rows.slice(1).map(r => r.area)));
+        expect(deliveryStops(rows.slice(0,3), 1)).toHaveLength(2);
+        expect(deliveryStops(rows.slice(0,2), 0)).toEqual([rows[1]]);
+        expect(deliveryStops([rows[0]], 0)).toEqual([rows[0]]);
+        expect(deliveryStops([{...rows[0], count: 0}], 0)).toEqual([]);
+    });
+    it.each([296, 376, 580])('폭 %i에서 출발 시 차량과 자재가 겹치지 않고 목적지는 실제 지도에 남는다', width => {
+        for (const metro of [true, false]) {
+            const visible = metro ? rows.slice(0,4) : rows;
+            const areas = deliveryStops(visible, 0).map(r => r.area);
+            const { fleet, hub } = arrangeMap(rows, width, 368, metro, false, '', false, 0, areas);
+            expect(fleet.map(t => t.stop?.area)).toEqual(areas);
+            fleet.forEach(({ offset, stop, size }, i) => {
+                expect(size * 50).toBeGreaterThanOrEqual(60);
+                expect(stop?.route.startsWith(`M${hub.x},${hub.y}Q`)).toBe(true);
+                expect(stop?.route.endsWith(` ${stop.x},${stop.y}`)).toBe(true);
+                for (const other of fleet.slice(i+1)) {
+                    expect(Math.abs(offset.x-other.offset.x) > 50*size || Math.abs(offset.y-other.offset.y) > 28*size).toBe(true);
+                }
+            });
+        }
+    });
 });
