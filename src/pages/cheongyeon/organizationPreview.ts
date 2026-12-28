@@ -17,6 +17,8 @@ export function organizationPreview() {
         sites: [
             { id: 's', name: '안산 예시 현장', code: 'SAMPLE', status: 'active', address: '경기도 안산시' },
             { id: 'near', name: '파주 예시 현장', code: 'SAMPLE-2', status: 'active', address: '경기도 파주시', responsibleTeamId: 'a' },
+            { id: 'west', name: '인천 예시 현장', code: 'SAMPLE-4', status: 'active', address: '인천광역시 연수구', responsibleTeamId: 'a' },
+            { id: 'east', name: '이천 예시 현장', code: 'SAMPLE-5', status: 'active', address: '경기도 이천시', responsibleTeamId: 'b' },
             { id: 'far', name: '부산 예시 현장', code: 'SAMPLE-3', status: 'active', address: '부산광역시 동구', responsibleTeamId: 'b' },
         ],
     }, [{

@@ -2,6 +2,7 @@ import React from 'react';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { buildOrganization } from '../organizationModel';
+import { organizationPreview } from '../organizationPreview';
 import FlowView from './FlowView';
 import { useFlowView } from './useFlowView';
 
@@ -78,6 +79,22 @@ function Tour() {
     const tour = useFlowView();
     return <FlowView {...props} tour={tour} mode={tour.mode} />;
 }
+
+it('여러 납품 경로를 동시에 표시하고 수도권·지역 선택에 따라 차량 범위를 좁힌다', () => {
+    render(<FlowView {...props} company={organizationPreview().groups[0]} mode="sites" published />);
+    const destinations = () => within(screen.getByLabelText('자재 납품 경로'));
+    expect(destinations().getByText('부산 동구')).toBeVisible();
+    expect(destinations().getByText('이천')).toBeVisible();
+    expect(destinations().getByText('파주')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '수도권' }));
+    expect(destinations().queryByText('부산 동구')).toBeNull();
+    expect(destinations().getByText('연수구')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /파주시/ }));
+    expect(screen.queryByLabelText('자재 납품 경로')).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('안산 → 경기 파주시');
+    fireEvent.click(screen.getByRole('button', { name: '지역 선택 해제' }));
+    expect(destinations().getByText('파주')).toBeVisible();
+});
 
 it('현장 지도 안에서만 납품을 재생하고 선택 자재와 현장 필터를 반영한다', () => {
     jest.useFakeTimers('modern');
