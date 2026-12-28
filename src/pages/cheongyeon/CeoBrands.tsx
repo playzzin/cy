@@ -23,7 +23,7 @@ const brands = [
     },
     {
         name: '전국시스템', role: '협력사', logo: jeonguk, color: '#8bcaff', Scene: Network,
-        lead: '전국 100여 팀이 현장을 잇습니다.',
+        lead: '안산에서 전국 100여 팀을 연결합니다.',
         description: '지역별 시공팀과 협력해 공사 규모와 일정에 맞는 팀을 연결합니다. 여러 현장에서 동시에 지원을 요청하면 각 현장의 공정에 맞춰 투입 시기를 조율합니다.',
     },
     {

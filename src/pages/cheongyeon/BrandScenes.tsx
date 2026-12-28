@@ -1,6 +1,7 @@
 import React from 'react';
 import { Check, HardHat, UsersRound } from 'lucide-react';
 import korea from './flow/korea.json';
+import centers from './flow/centers.json';
 
 // Each scene uses the same 420 × 300 drawing board and inherits the selected brand's colour.
 export function Construction() {
@@ -58,23 +59,47 @@ export function Rental() {
     );
 }
 
+// Representative points on the organization map, not a directory of offices or live worksites.
+const destinations = [
+    '경기 파주시', '강원 춘천시', '강원 속초시', '강원 강릉시', '강원 원주시',
+    '충북 충주시', '경북 안동시', '경북 포항시', '대구', '부산',
+    '경남 진주시', '전남 여수시', '충북 청주시', '대전', '전북 전주시',
+    '광주', '충남 서산시', '충남 보령시', '전남 목포시', '제주',
+] as const;
+
 export function Network() {
-    const points = [[-46, -188], [84, -192], [135, 80], [-55, 103], [-83, 273], [98, -39]];
+    const [hubX, hubY] = centers['경기 안산시'];
     return (
-        <g transform="translate(207 151) scale(.46)" stroke="currentColor">
-            {korea.map.map(({ name, d }) => (
-                <path d={d} key={name} fillRule="evenodd" fill="currentColor" fillOpacity=".16" strokeOpacity=".6" />
-            ))}
-            {points.map(([x, y], i) => (
-                <g key={x}>
-                    <path className="cy-draw" style={{ animationDelay: i * 140 + 'ms' }} pathLength="1"
-                        d={`M-10 -54 Q${x} -60 ${x} ${y}`} strokeWidth="3" />
-                    <circle cx={x} cy={y} r="8" fill="white" />
-                    <circle className="cy-ping" style={{ animationDelay: i * 140 + 'ms' }} cx={x} cy={y} r="18" strokeWidth="3" />
+        <g>
+            <g transform="translate(207 151) scale(.46)" stroke="currentColor">
+                {korea.map.map(({ name, d }) => (
+                    <path d={d} key={name} fillRule="evenodd" fill="currentColor" fillOpacity=".15" strokeOpacity=".55" />
+                ))}
+                {destinations.map((place, i) => {
+                    const [x, y] = centers[place];
+                    // Bend the west coast routes away from the inland routes so they fan out from Ansan.
+                    const bend = x < hubX ? -.23 : .16;
+                    const cx = (hubX + x) / 2 + (y - hubY) * bend;
+                    const cy = (hubY + y) / 2 - (x - hubX) * bend;
+                    const route = `M${hubX} ${hubY} Q${cx} ${cy} ${x} ${y}`;
+                    return (
+                        <g key={place} className="cy-brand-route" style={{ '--depart': 350 + i * 145 + 'ms' } as React.CSSProperties}>
+                            <path d={route} pathLength="1" strokeWidth="2.5" strokeOpacity=".8" />
+                            <path d={route} pathLength="1" strokeWidth="5" stroke="#fff5be" opacity="0" />
+                            <circle cx={x} cy={y} r="6" fill="white" strokeWidth="2" />
+                            <circle cx={x} cy={y} r="11" strokeWidth="2" opacity="0" />
+                        </g>
+                    );
+                })}
+                <g transform={`translate(${hubX} ${hubY})`} stroke="#ffcf79" strokeWidth="3">
+                    <path d="M-12 0H-76L-114 -38H-149" />
+                    <rect x="-285" y="-76" width="136" height="75" rx="37" fill="#ffcf79" />
+                    <text x="-217" y="-24" fill="#102337" textAnchor="middle" stroke="none" fontSize="42" fontWeight="800">안산</text>
+                    <circle r="18" fill="#122c40" /><circle r="9" fill="#ffcf79" />
+                    <circle className="cy-brand-beacon" r="16" opacity="0" />
                 </g>
-            ))}
-            <circle cx="-10" cy="-54" r="16" fill="currentColor" />
-            <circle cx="-10" cy="-54" r="7" fill="white" />
+            </g>
+            <text x="406" y="280" textAnchor="end" fill="#b8d6ed" fontSize="17">협력망 예시</text>
         </g>
     );
 }
