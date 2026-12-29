@@ -11,8 +11,6 @@ import { LedgerMeasure } from './LedgerMeasure';
 import { MaterialViewer } from './MaterialViewer';
 import PartDimensions from './PartDimensions';
 
-const MaterialProjects = React.lazy(()=>import('./MaterialProjects'));
-
 const two = (n: number) => String(n).padStart(2, '0');
 const source = (page: number) => pdfUrl + '#page=' + page;
 
@@ -65,7 +63,8 @@ function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<
     const active = Number(choice.part || '1') - 1;
     const setActive = (i: number) => select({part:String(i+1)});
     const [part, description, page] = assembly.parts[active];
-    const [panel,setPanel]=useState<'dimensions'|'sites'>();
+    const [dimensionsOpen, setDimensionsOpen] = useState(false);
+    const dimensionsId = React.useId();
     const station = useRef<HTMLDivElement>(null);
     const caption = <><span><strong>{active+1} · {part}</strong>{description}</span>
         <Link to={href(page)}>{part} 규격 <ArrowRight /></Link></>;
@@ -83,12 +82,13 @@ function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<
             <div className="mc-active-part" aria-live="polite">{caption}</div>
         </div>
         <div className="mc-toolbox">
-            <div className="mc-view-tools">
-                <button type="button" aria-pressed={panel==='dimensions'} onClick={()=>setPanel(panel==='dimensions'?undefined:'dimensions')}>치수 보기</button>
-                <button type="button" aria-pressed={panel==='sites'} onClick={()=>setPanel(panel==='sites'?undefined:'sites')}>현장 보기</button>
+            <button type="button" className="mc-dimension-toggle" aria-expanded={dimensionsOpen}
+                aria-controls={dimensionsId} onClick={() => setDimensionsOpen(open => !open)}>
+                <Ruler aria-hidden="true" />치수 보기<ChevronDown aria-hidden="true" />
+            </button>
+            <div id={dimensionsId} hidden={!dimensionsOpen}>
+                {dimensionsOpen && <PartDimensions part={assembly.parts[active]} key={active} />}
             </div>
-            {panel==='dimensions' && <PartDimensions part={assembly.parts[active]} key={active} />}
-            {panel==='sites' && <React.Suspense fallback={<p>시공실적 불러오는 중…</p>}><MaterialProjects /></React.Suspense>}
         </div>
         <div className="mc-parts">{assembly.parts.map(([name, role, to], i) => <div key={name} data-selected={active === i}>
             <button type="button" aria-pressed={active === i} onClick={() => {
