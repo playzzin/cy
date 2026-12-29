@@ -140,6 +140,24 @@ it.each([5,9])('%i쪽은 현장 선택 없이 부재 치수만 펼치고 접는�
     expect(screen.queryByRole('combobox', {name:'수직재 규격 선택'})).not.toBeInTheDocument();
 });
 
+it('부재 전환과 치수 접기 뒤에도 발판 폭과 길이를 유지한다', () => {
+    open(9);
+    fireEvent.click(screen.getByRole('button',{name:'안전발판 위치'}));
+    const toggle=screen.getByRole('button',{name:'치수 보기'});
+    fireEvent.click(toggle);
+    fireEvent.change(screen.getByLabelText('발판 폭 선택'),{target:{value:'250'}});
+    fireEvent.change(screen.getByLabelText('안전발판 규격 선택'),{target:{value:'3'}});
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole('button',{name:'수평재 위치'}));
+    fireEvent.click(toggle);
+    expect(screen.getByText('1,769')).toBeVisible();
+    expect(screen.getByText('1,817')).toBeVisible();
+    fireEvent.click(screen.getByRole('button',{name:'안전발판 위치'}));
+    expect(screen.getByLabelText('발판 폭 선택')).toHaveValue('250');
+    expect(screen.getByLabelText('안전발판 규격 선택')).toHaveValue('3');
+    expect(screen.getByRole('link',{name:/선택 규격 열기/})).toHaveAttribute('href','/company/materials?page=12&length=902&width=250');
+});
+
 it('비계 발판의 치수 보기에서 고른 폭과 길이를 상세에서도 함께 유지한다', () => {
     open(9);
     fireEvent.click(screen.getByRole('button',{name:'안전발판 위치'}));

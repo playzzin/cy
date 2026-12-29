@@ -5,7 +5,16 @@
     background:linear-gradient(90deg,#92bcd416 1px,transparent 1px) 50%/28px 28px,
         linear-gradient(#92bcd416 1px,transparent 1px) 50%/28px 28px,radial-gradient(ellipse at 49% 40%,#164a5a,#0b2338 85%);
 }
-.mc-viewer canvas { display:block; width:100%; height:clamp(320px,38cqw,448px); cursor:grab; touch-action:pan-y; }
+.mc-model-stage { position:relative; }
+.mc-viewer[data-ready=false] .mc-model-stage { position:absolute; inset:0; }
+.mc-viewer[data-cover=true] .mc-model-stage { height:100%; }
+.mc-viewer[data-cover=false][data-ready=true] { padding-top:48px; }
+.mc-viewer canvas { display:block; width:100%; height:clamp(300px,34cqw,410px); cursor:grab; touch-action:pan-y; }
+.mc-model-stage .mc-measure-lines { position:absolute; inset:0; width:100%; height:100%; overflow:hidden; pointer-events:none; }
+.mc-measure-lines path { stroke:#a1f9ed; stroke-width:1.35; fill:none; stroke-linecap:round; filter:drop-shadow(0 1px 1px #012037); }
+.mc-measure-lines rect { fill:#062337; stroke:#7ed5cb; stroke-width:1; }
+.mc-measure-lines text { font-family:inherit; fill:#dbfff6; font-size:12px; font-weight:680; }
+.mc-scale-note { font-size:12px; color:#b6d7e2; text-align:center; padding:2px 0; line-height:1.4; }
 .mc-viewer[data-cover=true] canvas { height:100%; }
 .mc-viewer canvas:active { cursor:grabbing; }
 .mc-viewer[data-ready=false] canvas { position:absolute; inset:0; pointer-events:none; opacity:0; }

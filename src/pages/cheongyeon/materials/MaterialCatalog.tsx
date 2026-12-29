@@ -10,6 +10,7 @@ import CatalogCover from './CatalogCover';
 import { LedgerMeasure } from './LedgerMeasure';
 import { MaterialViewer } from './MaterialViewer';
 import PartDimensions from './PartDimensions';
+import { getPartSpec, type PartChoice } from './partSpecs';
 
 const two = (n: number) => String(n).padStart(2, '0');
 const source = (page: number) => pdfUrl + '#page=' + page;
@@ -64,6 +65,9 @@ function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<
     const setActive = (i: number) => select({part:String(i+1)});
     const [part, description, page] = assembly.parts[active];
     const [dimensionsOpen, setDimensionsOpen] = useState(false);
+    const [lines,setLines]=useState(false);
+    const [choices,setChoices]=useState<Record<number,PartChoice>>({});
+    const spec=React.useMemo(()=>getPartSpec(assembly.parts[active],choices[active]),[assembly,active,choices]);
     const dimensionsId = React.useId();
     const station = useRef<HTMLDivElement>(null);
     const caption = <><span><strong>{active+1} · {part}</strong>{description}</span>
@@ -78,6 +82,10 @@ function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<
     return <div className="mc-assembly">
         <div className="mc-station" ref={station}>
             <MaterialViewer page={system} active={choice.part ? active : -1} partName={part}
+                spec={spec} lines={lines} onLines={next=>{
+                    setLines(next);
+                    if (next) setDimensionsOpen(true);
+                }}
                 onPick={setActive} fallback={diagram} />
             <div className="mc-active-part" aria-live="polite">{caption}</div>
         </div>
@@ -87,7 +95,11 @@ function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<
                 <Ruler aria-hidden="true" />치수 보기<ChevronDown aria-hidden="true" />
             </button>
             <div id={dimensionsId} hidden={!dimensionsOpen}>
-                {dimensionsOpen && <PartDimensions part={assembly.parts[active]} key={active} />}
+                {dimensionsOpen && spec && <PartDimensions spec={spec} onChange={value=>{
+                    setChoices(current=>({...current,[active]:value}));
+                    setLines(true);
+                }} />}
+                {dimensionsOpen && !spec && <Link to={href(page)}>{part} 규격 보기</Link>}
             </div>
         </div>
         <div className="mc-parts">{assembly.parts.map(([name, role, to], i) => <div key={name} data-selected={active === i}>

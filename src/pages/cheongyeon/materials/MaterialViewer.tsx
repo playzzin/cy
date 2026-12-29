@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Box, Image, Pause, Play, RotateCcw, Scan, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Box, Image, Pause, Play, RotateCcw, Ruler, Scan, ZoomIn, ZoomOut } from 'lucide-react';
+import type { PartSpec } from './partSpecs';
 import type { SystemPage } from './materialRig';
 import type { createMaterialScene, ViewMode } from './materialScene';
 import './MaterialViewer.css';
@@ -11,6 +12,9 @@ type Props = {
     partName?:string;
     onPick:(part:number)=>void;
     cover?:boolean;
+    spec?:PartSpec;
+    lines?:boolean;
+    onLines?:(show:boolean)=>void;
     fallback:React.ReactNode;
 };
 
@@ -20,8 +24,9 @@ function prefersIllustration() {
         (device.hardwareConcurrency || 8)<4 || !window.WebGL2RenderingContext || !window.IntersectionObserver;
 }
 
-export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallback}:Props) {
+export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallback,spec,lines,onLines}:Props) {
     const canvas=useRef<HTMLCanvasElement>(null);
+    const overlay=useRef<SVGSVGElement>(null);
     const renderer=useRef<Renderer>();
     const pick=useRef(onPick);
     pick.current=onPick;
@@ -68,8 +73,11 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
         };
     },[page,cover,flat]);
     useEffect(()=>{
-        if (ready) renderer.current?.setView({mode:view,spinning:rotating,part:solo ? Math.max(active,0) : active,solo});
-    },[ready,view,rotating,active,solo]);
+        if (ready) renderer.current?.setView({
+            mode:view,spinning:rotating,part:solo || lines ? Math.max(active,0) : active,solo,
+            overlay:lines ? overlay.current : null, spec,
+        });
+    },[ready,view,rotating,active,solo,lines,spec]);
 
     const choose = (next:ViewMode) => {
         setSolo(false);
@@ -79,9 +87,20 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
     const label=page===9?'시스템비계':'시스템동바리';
     return <div className="mc-viewer" data-cover={cover} data-ready={ready} data-solo={solo}>
         {!ready && fallback}
-        {!flat && <canvas ref={canvas} aria-label={label+' 3D 개념도'} role="img" />}
+        {!flat && <div className="mc-model-stage">
+            <canvas ref={canvas} aria-label={label+' 3D 개념도'} role="img" />
+            {ready && lines && spec && <svg ref={overlay} className="mc-measure-lines" role="img"
+                aria-label={partName+' '+spec.dimensions(solo).map(d=>d.text).join(', ')}>
+                {spec.dimensions(solo).map(d=><g key={d.axis}>
+                    <path /><rect rx="5" height="22" /><text textAnchor="middle">{d.text}</text>
+                </g>)}
+            </svg>}
+        </div>}
         {ready && <>
-            <div className="mc-model-label">{active >= 0 || solo ? partName : label} · {solo?'단독':'3D 예시'}</div>
+            <div className="mc-model-label">{active >= 0 || solo || lines ? partName : label} · {solo?'단독':'3D 예시'}</div>
+            {lines && spec && <div className="mc-scale-note">
+                {spec.model && <strong>{spec.model} · </strong>}카탈로그 치수 · 축척 무관
+            </div>}
             <div className="mc-model-actions">
                 <button type="button" aria-label={rotating?'자동 회전 정지':'자동 회전 시작'} onClick={()=>setRotating(v=>!v)}>
                     {rotating?<Pause />:<Play />}
@@ -104,6 +123,10 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
                     choose('assembled');
                     setSolo(!solo);
                 }}><Scan aria-hidden="true" />{solo?'전체 보기':'부재만 보기'}</button>
+                {spec && <button type="button" aria-pressed={!!lines} onClick={()=>{
+                    if (!lines && active<0) onPick(0);
+                    onLines?.(!lines);
+                }}><Ruler aria-hidden="true" />치수선</button>}
             </div>}
             {!cover && <div className="mc-views" role="group" aria-label="구조 보기">
                 <button type="button" aria-pressed={!solo && view==='assembled'} onClick={()=>choose('assembled')}>조립</button>

@@ -1,5 +1,7 @@
 import { DirectionalLight, HemisphereLight, MathUtils, OrthographicCamera, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three';
 import { makeMaterialRig, type Member, type SystemPage } from './materialRig';
+import { detailScale, measurementLayout, paintMeasurements } from './materialMeasurements';
+import type { Dimension, PartSpec } from './partSpecs';
 
 type Options = {
     page:SystemPage;
@@ -14,6 +16,8 @@ interface SceneView {
     spinning:boolean;
     part:number;
     solo:boolean;
+    overlay:SVGSVGElement|null;
+    spec?:PartSpec;
 }
 
 export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick, stop, failure}:Options) {
@@ -33,6 +37,11 @@ export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick
     const center=new Vector3(0,1.46,0);
     const target=center.clone();
     const size = new Vector3();
+    const scale = new Vector3(1,1,1);
+    const shift = new Vector3();
+    const anchor = new Vector3();
+    let overlay:SVGSVGElement|null=null;
+    let dimensions:Dimension[]=[];
     let selected: Member | undefined;
     let solo=false;
     let azimuth=.63, elevation=.29, zoom=1, mode:ViewMode='assembled';
@@ -51,7 +60,17 @@ export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick
         const explosion=mode==='expanded'?1:0, joint=mode==='joint'?1:0;
         separated=approach(separated,explosion);
         close=approach(close,joint);
+        if (selected) {
+            selected.bounds.getCenter(anchor);
+            shift.copy(anchor).multiply(scale).negate().add(anchor).addScaledVector(selected.offset,separated);
+        }
         for (const {mesh,offset,part} of rig.pieces) {
+            if (!mesh.visible) continue;
+            mesh.scale.copy(scale);
+            if (solo) {
+                mesh.position.copy(shift);
+                continue;
+            }
             const lag=[.12,.24,.34,.43,.49,0][part];
             const offsetScale=MathUtils.smoothstep(initial+lag,.5,1);
             mesh.position.copy(offset).multiplyScalar(separated+offsetScale);
@@ -63,7 +82,7 @@ export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick
         let span=MathUtils.lerp(fullHeight,.85,close);
         if (solo && selected) {
             selected.bounds.getCenter(target).addScaledVector(selected.offset,separated);
-            selected.bounds.getSize(size);
+            selected.bounds.getSize(size).multiply(scale);
             span=1.23*Math.max(size.length()/aspect,size.y+Math.hypot(size.x,size.z)*Math.abs(Math.sin(elevation)),.1);
         } else target.lerpVectors(center,rig.joint,close);
         const half=span/2/zoom;
@@ -73,6 +92,9 @@ export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick
         camera.updateProjectionMatrix();
         try {
             renderer.render(scene,camera);
+            if (overlay && selected) {
+                paintMeasurements(overlay,measurementLayout(selected, dimensions,camera,scale,shift,width,height));
+            }
         } catch {
             failure();
             return;
@@ -178,7 +200,7 @@ export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick
     } catch(error) { dispose(); throw error; }
     return {
         dispose,turn,magnify,
-        setView({mode:next,spinning:rotate,part,solo:isolate}:SceneView) {
+        setView({mode:next,spinning:rotate,part,solo:isolate,overlay:labels,spec}:SceneView) {
             const current = selected?.part===part ? selected : rig.primary[part];
             if (solo!==isolate || (isolate && selected!==current)) {
                 zoom=1;
@@ -188,6 +210,9 @@ export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick
             selected=current;
             solo=isolate;
             rig.isolate(solo ? selected : undefined);
+            overlay=labels;
+            dimensions=labels && spec ? spec.dimensions(solo) : [];
+            detailScale(spec,solo,scale);
             if (mode!==next) {
                 mode=next;
                 zoom=1;
