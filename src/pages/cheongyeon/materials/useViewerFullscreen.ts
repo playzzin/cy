@@ -76,8 +76,9 @@ export function useViewerFullscreen(viewer:RefObject<HTMLDivElement>, enabled:bo
             trigger?.focus({preventScroll:true});
             requestAnimationFrame(()=>{
                 if (!trigger?.isConnected || panel.dataset.full==='true') return;
-                const bounds=trigger.getBoundingClientRect();
-                if (bounds.top<parseFloat(getComputedStyle(panel).scrollMarginTop) || bounds.bottom>window.innerHeight) {
+                const bounds=panel.getBoundingClientRect();
+                const inset=parseFloat(getComputedStyle(panel).scrollMarginTop)||0;
+                if (bounds.top<inset-1 || bounds.bottom>window.innerHeight+1) {
                     panel.scrollIntoView?.({block:'start',behavior:'instant'});
                 }
             });

@@ -164,12 +164,12 @@ export function MaterialViewer({page,active=-1,partName,onPick,onAccess,cover=fa
     },[page,cover,flat]);
     useEffect(()=>{
         if (ready) renderer.current?.setView({
-            mode:view,spinning:rotating,part:touring || hidden.includes(active) ? -1 :
+            mode:view,fullscreen:full,spinning:rotating,part:touring || hidden.includes(active) ? -1 :
                 solo || showLines || view==='joint' ? Math.max(active,0) : active,solo,focusRequest,
             overlay:showLines ? overlay.current : null, spec,access,hatchOpen,xray,
             hidden:touring ? steps.slice(stage+1).map(i=>i.part) : hidden,stage:steps[stage]?.part,
         });
-    },[ready,view,rotating,active,solo,showLines,spec,focusRequest,access,hatchOpen,xray,hidden,steps,stage,touring]);
+    },[ready,full,view,rotating,active,solo,showLines,spec,focusRequest,access,hatchOpen,xray,hidden,steps,stage,touring]);
 
     const choose = (next:ViewMode) => {
         if (next==='joint' && active<0) onPick(0);

@@ -16,13 +16,13 @@
     .mc-station .mc-viewer .mc-model-label { left:9px; font-size:12px; }
 }
 
-/* The fixed layout also works when native element fullscreen is unavailable.
-   Remove the article's animated transform so it cannot contain the fixed panel. */
+/* Keep the original entrance, but drop its transform when it finishes. Toggling
+   the animation itself would replay the 16px slide on every fullscreen exit. */
+.mc-reading article:has(.mc-viewer[data-cover=false]) { animation-fill-mode:backwards; }
 html:has(.mc-viewer[data-full=true]),body:has(.mc-viewer[data-full=true]) {
     overflow:hidden; overscroll-behavior:none;
 }
 .cy-materials:has(.mc-viewer[data-full=true]) { position:relative; z-index:2147483646; }
-.mc-reading article:has(.mc-viewer[data-full=true]) { animation:none; }
 .mc-station .mc-viewer[data-full=true] {
     --top:max(6px,env(safe-area-inset-top));
     --bottom:max(6px,env(safe-area-inset-bottom));

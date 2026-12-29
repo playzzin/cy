@@ -34,6 +34,7 @@ it.each([5,9] as const)('%i쪽 전체화면과 도구 전환 중 캔버스와 �
     fireEvent.change(screen.getByRole('slider'),{target:{value:'37'}});
     fireEvent.click(trigger);
     expect(screen.getByRole('dialog')).toHaveAttribute('aria-modal','true');
+    expect(api.setView).toHaveBeenLastCalledWith(expect.objectContaining({mode:37,fullscreen:true}));
     expect(other).toHaveAttribute('inert');
     fireEvent.change(screen.getByLabelText('부재 선택'),{target:{value:'1'}});
     expect(pick).toHaveBeenCalledWith(1);
@@ -49,6 +50,7 @@ it.each([5,9] as const)('%i쪽 전체화면과 도구 전환 중 캔버스와 �
     expect(other).not.toHaveAttribute('inert');
     expect(screen.getByRole('img')).toBe(canvas);
     expect(screen.getByRole('slider')).toHaveValue('37');
+    expect(api.setView).toHaveBeenLastCalledWith(expect.objectContaining({mode:37,fullscreen:false}));
     expect(api.dispose).not.toHaveBeenCalled();
     fireEvent.click(trigger);
     unmount();
