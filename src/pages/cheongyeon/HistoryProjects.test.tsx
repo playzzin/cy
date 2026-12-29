@@ -79,12 +79,25 @@ test('일반 시공실적에는 착공 연도에만 한 번씩, 공사기간 조
     expect(onYear).toHaveBeenCalledWith(2017);
 });
 
+test('가산동 STT와 시흥하중은 정정된 착공월을 표시하고 공사기간에 속하는 연도에만 검색된다', () => {
+    expect(periodLabel(site(17))).toBe('2023.12 – 2025.06');
+    expect(findProjects(2023, 'stt 데이터센터')).toEqual([site(17)]);
+    expect(findProjects(2025, 'STT')).toEqual([site(17)]);
+    expect(findProjects(2026, 'STT')).toEqual([]);
+
+    expect(periodLabel(site(28))).toBe('2026.03 – 2028.02');
+    expect(site(28).status).toBe('진행중');
+    expect(findProjects(2025, '시흥하중')).toEqual([]);
+    for (const year of [2026, 2027, 2028]) {
+        expect(findProjects(year, '시흥 하중')).toEqual([site(28)]);
+    }
+    expect(findProjects(2029, '시흥하중')).toEqual([]);
+});
+
 test('지역·시공사·협력사·이전 현장명으로 찾고 자료의 미상 월과 진행 표기를 구분한다', () => {
     expect(findProjects(2015, '안산시 우창건설')).toEqual([site(2)]);
     expect(findProjects(null, 'TP타워 삼성물산')).toEqual([site(6)]);
-    expect(findProjects(2023, 'stt 데이터센터')).toEqual([site(17)]);
-    expect(findProjects(2026, 'STT')).toEqual([]);
-    expect(periodLabel(site(17))).toContain('월 미상');
+    expect(periodLabel({ ...site(17), startMonth: null })).toContain('월 미상');
     expect(historyProjects.filter(item => item.status)).toHaveLength(5);
     expect(site(13).status).toBe('');
     expect(site(13).period).toContain('총 33개월');
@@ -141,7 +154,7 @@ test('책에서 키보드와 목차로 이동하며 사진을 열어도 현재 �
         expect(screen.queryByRole('dialog')).toBeNull();
         expect(screen.getByRole('button', { name: '이전 페이지' })).toBeDisabled();
         fireEvent.keyDown(book, { key: 'ArrowRight' });
-        expect(book).toHaveTextContent('월 미상');
+        expect(book).toHaveTextContent('2023년 12월 ~ 2025년 06월');
         fireEvent.click(screen.getByRole('button', { name: /사진 2 크게 보기/ }));
         expect(screen.getByRole('link', { name: '원본 열기' })).toHaveAttribute('href', photoPath(site(17).photos[1]));
         fireEvent.click(screen.getByRole('button', { name: '상세 닫기' }));
@@ -168,7 +181,7 @@ test('상세에서 두 사진을 전환·확대하고 현장 항목 전체를 �
     try {
         const { unmount } = render(<ProjectDetails project={project} group={[project, site(29)]} dark onClose={close} />);
         const dialog = screen.getByRole('dialog', { name: project.name });
-        for (const text of [project.location, project.contractor, project.partner, project.scale, '2023년 (월 미상) ~ 2025년 06월']) {
+        for (const text of [project.location, project.contractor, project.partner, project.scale, '2023년 12월 ~ 2025년 06월']) {
             expect(dialog).toHaveTextContent(text);
         }
         const checkPhoto = (index: number) => {
