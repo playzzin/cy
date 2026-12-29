@@ -1,6 +1,24 @@
 import {makeMaterialRig} from './materialRig';
 import {sheets} from './catalog';
-import { Matrix4 } from 'three';
+import { Matrix4, Vector3 } from 'three';
+import { cameraAngles, cameraFrame, nearestAngle } from './materialCamera';
+
+it.each([5,9] as const)('%i쪽 모든 부재의 선택과 결합부 확대가 실제 선택 위치와 분해 위치를 따른다',page=>{
+    const rig=makeMaterialRig(page);
+    const target=new Vector3(), scale=new Vector3(1,1,1), size=new Vector3();
+    try {
+        for (const member of rig.members) for (const mode of ['solo','joint','member'] as const) {
+            const {azimuth,elevation}=cameraAngles(member,mode);
+            expect(Math.abs(nearestAngle(12,azimuth)-12)).toBeLessThanOrEqual(Math.PI);
+            const center=mode==='joint' ? member.joint : member.bounds.getCenter(new Vector3());
+            for (const fraction of [0,.37,1,0]) {
+                const height=cameraFrame(member,mode,.86,azimuth,elevation,fraction,scale,target,size);
+                expect(height).toBeGreaterThan(0);
+                expect(target).toEqual(center.clone().addScaledVector(member.offset,fraction));
+            }
+        }
+    } finally {rig.dispose();}
+});
 
 it.each([5,9] as const)('%i쪽 각 물리 부재의 단독 표시와 복귀가 인스턴스를 보존한다',page=>{
     const rig=makeMaterialRig(page);

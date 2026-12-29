@@ -14,6 +14,7 @@ type Props = {
     cover?:boolean;
     spec?:PartSpec;
     lines?:boolean;
+    focusRequest?:number;
     onLines?:(show:boolean)=>void;
     fallback:React.ReactNode;
 };
@@ -24,7 +25,7 @@ function prefersIllustration() {
         (device.hardwareConcurrency || 8)<4 || !window.WebGL2RenderingContext || !window.IntersectionObserver;
 }
 
-export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallback,spec,lines,onLines}:Props) {
+export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallback,spec,lines,onLines,focusRequest=0}:Props) {
     const canvas=useRef<HTMLCanvasElement>(null);
     const overlay=useRef<SVGSVGElement>(null);
     const renderer=useRef<Renderer>();
@@ -76,12 +77,13 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
     },[page,cover,flat]);
     useEffect(()=>{
         if (ready) renderer.current?.setView({
-            mode:view,spinning:rotating,part:solo || lines ? Math.max(active,0) : active,solo,
+            mode:view,spinning:rotating,part:solo || lines || view==='joint' ? Math.max(active,0) : active,solo,focusRequest,
             overlay:lines ? overlay.current : null, spec,
         });
-    },[ready,view,rotating,active,solo,lines,spec]);
+    },[ready,view,rotating,active,solo,lines,spec,focusRequest]);
 
     const choose = (next:ViewMode) => {
+        if (next==='joint' && active<0) onPick(0);
         setSolo(false);
         setView(next);
         setRotating(false);
@@ -99,7 +101,7 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
             </svg>}
         </div>}
         {ready && <>
-            <div className="mc-model-label">{active >= 0 || solo || lines ? partName : label} · {solo?'단독':'3D 예시'}</div>
+            <div className="mc-model-label">{active >= 0 || solo || lines ? partName : label} · {solo?'단독':view==='joint'?'결합부':'3D 예시'}</div>
             {lines && spec && <div className="mc-scale-note">
                 {spec.model && <strong>{spec.model} · </strong>}카탈로그 치수 · 축척 무관
             </div>}

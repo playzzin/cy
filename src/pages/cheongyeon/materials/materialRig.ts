@@ -187,7 +187,6 @@ export function makeMaterialRig(page: SystemPage) {
                 mesh.boundingSphere=null;
             }
         },
-        joint: new Vector3(dx,levels[2],dz),
         highlight(active:number) {
             for (const {mesh,part,tint} of pieces) {
                 mesh.material.emissive.setHex(active===part ? 0x00a286 : 0x000000);

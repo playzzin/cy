@@ -65,6 +65,7 @@ function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<
     const setActive = (i: number) => select({part:String(i+1)});
     const [part, description, page] = assembly.parts[active];
     const [dimensionsOpen, setDimensionsOpen] = useState(false);
+    const [focusRequest,refocus]=React.useReducer((value:number)=>value+1,0);
     const [lines,setLines]=useState(false);
     const [choices,setChoices]=useState<Record<number,PartChoice>>({});
     const spec=React.useMemo(()=>getPartSpec(assembly.parts[active],choices[active]),[assembly,active,choices]);
@@ -86,7 +87,7 @@ function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<
                     setLines(next);
                     if (next) setDimensionsOpen(true);
                 }}
-                onPick={setActive} fallback={diagram} />
+                focusRequest={focusRequest} onPick={setActive} fallback={diagram} />
             <div className="mc-active-part" aria-live="polite">{caption}</div>
         </div>
         <div className="mc-toolbox">
@@ -104,6 +105,7 @@ function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<
         </div>
         <div className="mc-parts">{assembly.parts.map(([name, role, to], i) => <div key={name} data-selected={active === i}>
             <button type="button" aria-pressed={active === i} onClick={() => {
+                refocus();
                 setActive(i);
                 if (station.current && station.current.getBoundingClientRect().top < 65) {
                     station.current.scrollIntoView?.({block:'start'});
