@@ -1,6 +1,15 @@
 // 청연ENG 가설자재 카탈로그. Preserve the printed precision, model identifiers and separate measurement bases.
+import { EXCEL_MATERIAL_CATALOG } from '../../../constants/materialCatalog';
+
 export const pdfUrl = '/company-materials/cheongyeon-eng.pdf';
 export const figure = (key: string) => '/company-materials/' + key + '.webp';
+// The ruler uses the assembled model from above. Use the matching oblique
+// illustration when enlarged so the upturned lid and hinge are visible.
+export const hatchFigure = {
+    plan: '13-hatch-top', open: '13-hatch-open', label: '세로 개방 구조 예시 · AI 생성 이미지',
+    notice: '청연 보유품의 덮개 크기, 개방 각도와 걸쇠 형상은 미확인입니다.',
+    source: 'https://www.myungjin.kr/bbs/content.php?co_id=03_01',
+};
 
 export const chapters = [
     { name: '크기 비교', start: 3, image: '4-1' },
@@ -12,6 +21,7 @@ export const chapters = [
     { name: 'B/T 틀비계', start: 20, image: '21-5' },
     { name: '안전시설재', start: 22, image: '22-5' },
     { name: '참고 자료', start: 24, image: '19-1' },
+    { name: '상부 지지와 승강', start: 25, image: '25-beam' },
 ];
 
 export interface Spec {
@@ -58,16 +68,23 @@ const ledger = (shoring: boolean): Spec => ({
     note: 'H-18의 수직재 중심 간격은 동바리에서 1,829 mm, 비계에서 1,817 mm입니다. 두 규격은 15쪽에서 비교할 수 있습니다.',
 });
 const assemblyNote = '그림은 부재를 구별하기 위한 예시입니다. 실제 배치와 연결 방법은 현장별 설계도서와 제품 시방서를 따르세요.';
+const beamLengths = EXCEL_MATERIAL_CATALOG.find(item=>item.category==='동바리' && item.itemName==='멍에재')!.specs;
+const accessRows = [['시스템 계단','500 × 2,637'],['시스템 계단','400 × 2,637'],['개폐형 발판','500 × 1,817'],['수직사다리','400 × 1,700']];
+export type Access = 'deck' | 'hatch' | 'stairs';
+export function accessFor(part:number):Access {
+    return part===8 ? 'stairs' : part===6 || part===7 ? 'hatch' : 'deck';
+}
 
 export const sheets: Sheet[] = [
     { page: 3, title: '대표 자재 길이 비교', intro: '같은 눈금에서 열 가지 자재를 비교하세요. 길이 조절형은 최대로 늘린 상태이며 수직재는 상부 삽입부를 뺀 길이입니다.', blocks: [] },
     { page: 4, title: '실물 크기 단면 비교', intro: '화면에서는 외경의 비율을 비교하세요. 실제 크기는 PDF 4쪽을 A4에 100%로 인쇄하고 검증선이 50 mm인지 확인하세요.', blocks: [],
         caution: '실제 크기로 인쇄해도 외경만 1:1입니다. 안쪽 구멍과 두께는 형태 참고용입니다. 나사봉은 8쪽의 잭 베이스와 U헤드, 대각가새는 명진공업 제품 기준입니다.' },
-    { page: 5, title: '시스템동바리 구성', intro: '거푸집을 받치는 구조입니다. 위에서부터 U헤드, 수직재, 잭 베이스 순으로 하중이 전달됩니다.',
-        assembly: { image: '5-1', parts: [
-            ['수직재', '상부 하중을 아래로 전달', 6, 9, 51], ['수평재', '수직재 사이를 가로로 연결', 6, 30, 68],
-            ['대각재', '수평력에 의한 변형을 억제', 7, 47, 39], ['U헤드', '상단에서 멍에를 받치는 부재', 8, 9, 14],
-            ['커플링', '삽입관과 U헤드를 연결', 8, 63, 28], ['잭 베이스', '바닥과 기둥 사이의 높이를 조절', 8, 63, 93],
+    { page: 5, title: '시스템동바리 구성', intro: '거푸집을 받치는 구조입니다. 상단 멍에재부터 U헤드, 수직재, 잭 베이스까지 연결 위치를 확인하세요.',
+        assembly: { image: '5-beam', parts: [
+            ['수직재', '상부 하중을 아래로 전달', 6, 13, 53], ['수평재', '수직재 사이를 가로로 연결', 6, 38, 81],
+            ['대각재', '수평력에 의한 변형을 억제', 7, 38, 61], ['U헤드', '상단에서 멍에를 받치는 부재', 8, 13, 21],
+            ['커플링', '삽입관과 U헤드를 연결', 8, 65, 35], ['잭 베이스', '바닥과 기둥 사이의 높이를 조절', 8, 65, 89],
+            ['멍에재','U헤드 위에서 장선을 받치는 수평 부재',25,78,20],
         ] },
         blocks: [{ name: '수직재와 수평재의 결합부', headers: [], rows: [], pictures: [], detail: '5-2',
             caption: '수평재 끝의 결합부가 수직재의 연결판에 걸립니다. 수평재 규격은 양쪽 수직재의 중심 사이 거리로 구분합니다.' }], caution: assemblyNote },
@@ -90,11 +107,14 @@ export const sheets: Sheet[] = [
             rows: [['잭 베이스','Ø43 × 600','140','5.8'],['U헤드','Ø43 × 600','210','5.8'],['커플링','Ø60.5 × 120','—','—']],
             detail: '8-4', caption: '커플링은 수직재 상부 삽입관과 U헤드를 연결할 때 사용합니다.' },
     ] },
-    { page: 9, title: '시스템비계 구성', intro: '작업발판과 통로를 지지하는 구조입니다. 발판 가장자리의 파란색 부재는 발끝막이판입니다.',
-        assembly: { image: '9-1', parts: [
-            ['수직재','발판과 난간을 지지하는 기둥',10,8,59], ['수평재','기둥 사이의 간격을 유지',10,43,82],
-            ['대각가새','비계의 좌우 흔들림을 억제',11,47,59], ['안전발판','작업자가 서거나 이동하는 면',12,56,39],
-            ['난간용 수평재','작업발판 가장자리의 난간',10,26,21], ['잭 베이스','기둥 아래에서 높이를 조절',14,71,94],
+    { page: 9, title: '시스템비계 구성', intro: '기본 작업발판과 두 가지 승강 방식을 비교하세요. 발판 가장자리의 파란색 부재는 발끝막이판입니다.',
+        assembly: { image: '9-deck', parts: [
+            ['수직재','발판과 난간을 지지하는 기둥',10,14,50], ['수평재','기둥 사이의 간격을 유지',10,44,82],
+            ['대각가새','비계의 좌우 흔들림을 억제',11,44,63], ['안전발판','작업자가 서거나 이동하는 면',12,48,39],
+            ['난간용 수평재','작업발판 가장자리의 난간',10,44,20], ['잭 베이스','기둥 아래에서 높이를 조절',14,75,88],
+            ['해치발판','덮개를 열어 오르내리는 개폐형 발판',13,57,30],
+            ['수직사다리','해치발판의 개구부로 연결되는 사다리',13,72,55],
+            ['시스템 계단','워킹타워의 계단참 사이를 잇는 부재',13,52,65],
         ] },
         blocks: [{ name: '연결판과 결합 방향', headers: [], rows: [], pictures: [], detail: '9-2',
             caption: '수직재의 원형 연결판에 수평재와 대각가새가 연결됩니다. 연결판 형식과 구멍 수는 제품에 따라 다릅니다.' }], caution: assemblyNote },
@@ -117,10 +137,10 @@ export const sheets: Sheet[] = [
             pictures: ['12-1','12-2','3-9',...pictures(12,4,12)], detail: '12-16', caption: '발판 양 끝에 걸쇠가 있고 윗면에는 미끄럼을 줄이는 돌기가 있습니다.' },
     ], caution: '폭 250 mm는 명진공업의 공개 규격입니다. 발주할 때는 폭, 길이와 함께 걸쇠 형식을 확인하세요.' },
     { page: 13, title: '계단 · 개폐형 발판 · 사다리', intro: '계단은 경사면을 따라 잰 길이이며 수직 높이와 다릅니다. 개폐형 발판과 사다리는 긴 쪽이 길이입니다.', blocks: [
-        { name: '승강 자재 4종', headers: ['품명','폭 × 길이'], pictures: ['3-6',...pictures(13,2,3)], layout: 'length',
-            rows: [['시스템 계단','500 × 2,637'],['시스템 계단','400 × 2,637'],['개폐형 발판','500 × 1,817'],['수직사다리','400 × 1,700']],
+        { name: '승강 자재 4종', headers: ['품명','폭 × 길이'], pictures: ['3-6','13-2',hatchFigure.plan,'13-4'], layout: 'length',
+            rows: accessRows,
             detail: '13-5', caption: '시스템 계단의 발판 폭은 400 mm와 500 mm입니다.' },
-        { name: '개폐형 발판', headers: [], rows: [], pictures: [], detail: '13-6', caption: '덮개가 열리는 부분에 수직사다리를 연결합니다.' },
+        { name: '개폐형 발판', headers: [], rows: [], pictures: [], detail: hatchFigure.open, caption: '사다리 위의 작은 덮개만 세로로 여는 모습을 표현했습니다. ' + hatchFigure.label },
     ], caution: '명진공업·협동의 공개 규격을 참고했습니다.' },
     { page: 14, title: '브래킷 · 벽이음재 · 잭 베이스', intro: '명진공업의 제품별 규격입니다. 브래킷의 상하 결합부 간격은 협동의 같은 치수 제품을 참고했습니다.', blocks: [
         { name: '비계 브래킷', headers: ['모델','내민 길이','중량 (kg)'], pictures: ['14-1','14-2'], layout: 'gallery',
@@ -186,7 +206,22 @@ export const sheets: Sheet[] = [
     ] },
     { page: 24, title: '규격 기준과 참고 자료', intro: '같은 품명이라도 제조사와 제품군에 따라 부재 길이, 중량, 연결 방식이 다를 수 있습니다.', blocks: [],
         caution: '공개 규격은 비교용입니다. 실제 청연ENG 공급 품목, 중량과 호환 여부는 발주 전에 확인하세요. 3D 이미지는 부재 식별용입니다. 허용하중과 설치 조건은 해당 제품의 인증서와 현장 설계도서에서 확인하세요.' },
+    { page: 25, title: '동바리 멍에재와 U헤드', intro: '멍에재는 장선을 받쳐 상부 하중을 U헤드로 전달합니다. 멍에 길이는 부재 양 끝 사이의 길이입니다.',
+        blocks: [
+            {name:'멍에재',headers:['품목 규격','길이 L'], rows:beamLengths.map(code=>[code,(parseFloat(code)*1000).toLocaleString('ko-KR')]),
+                pictures:[], detail:'25-beam', caption:'멍에재와 U헤드의 위치 관계 · 단면 형상은 예시입니다.',
+                note:'청연 자재 품목표의 동바리 멍에재 기준입니다. 단면 치수와 중량은 품목표에 기재되어 있지 않습니다.'},
+        ], caution:assemblyNote },
+    { page: 26, title: '비계 해치·사다리와 워킹타워', intro:'해치발판과 수직사다리를 연결한 예시와 별도의 계단식 승강 구조인 워킹타워를 비교합니다.',
+        blocks:[
+            {name:'수직 이동',headers:[],rows:[],pictures:[],detail:'9-hatch',caption:'개폐형 발판(해치발판)의 덮개와 아래쪽 수직사다리입니다.',
+                note:'해치발판 '+accessRows[2][1]+' mm · 수직사다리 '+accessRows[3][1]+' mm. '+hatchFigure.notice},
+            {name:'워킹타워',headers:[],rows:[],pictures:[],detail:'9-stairs',caption:'두 계단이 중간 계단참에서 방향을 바꿉니다. 청연 예시의 난간은 외곽 기둥 사이의 수평재입니다. 계단 길이는 경사를 따라 잰 값입니다.',
+                note:'시스템 계단 '+accessRows[0][1]+' mm 또는 '+accessRows[1][1]+' mm · 명진공업 공개 규격 예시'},
+        ], caution:assemblyNote },
 ];
+
+export const lastPage=sheets[sheets.length-1].page;
 
 export const references = [
     ['한국건설가설협회','시스템 동바리용 수직재','본체 길이와 연결조인트 구분','https://www.kaseol.or.kr/page/htm/301.htm'],
@@ -196,8 +231,11 @@ export const references = [
     ['한국시스템','시스템동바리','부재 길이와 동바리 기둥 간격','http://hks.kr/page/ma01'],
     ['한국시스템','시스템비계','부재 길이와 비계 기둥 간격','http://hks.kr/page/ma02'],
     ['명진공업','시스템비계','외경, 대각가새, 벽이음재와 받침','https://www.myungjin.kr/bbs/content.php?co_id=03_02'],
-    ['명진공업','안전발판','폭 250 발판, 개폐형 발판과 계단','https://www.myungjin.kr/bbs/content.php?co_id=03_01'],
+    ['명진공업','안전발판','폭 250 발판, 개폐형 발판과 계단',hatchFigure.source],
     ['협동','시스템비계','브래킷 결합 간격과 승강 자재','http://hdhdsystem.com/sub/sub2_1.html'],
+    ['안전보건공단','거푸집 및 동바리','D-C-9-2026 · 그림 10, U헤드와 멍에 위치','https://portal.kosha.or.kr/openapi/v1/file/down/CTC2026012914300744191890/2#page=22'],
+    ['안전보건공단','비계 구조와 안전작업','D-C-7-2026 · 시스템비계와 작업계단','https://portal.kosha.or.kr/openapi/v1/file/down/CTC2026012914243912403149/3'],
+    ['건설기술정보시스템','거푸집 및 동바리공사','KCS 21 50 05 (2023) · 상부 지지 관계','https://www.codil.or.kr/filebank/moct2014/202302/MOCT3005_0.PDF?nserialno=3005#page=17'],
 ];
 
 export const chapterOf = (page: number) => chapters.filter(item => page >= item.start).slice(-1)[0];
@@ -227,7 +265,8 @@ export function searchCatalog(term: string) {
             return options.flatMap(width => {
                 const dimensions = platform ? [row[0], row[1].slice(1,-1)].map(length =>
                     width + '×' + length + ' 폭' + width + ' 길이' + length).join(' ') : row.join(' ');
-                if (!matches(description + ' ' + dimensions)) return [];
+                const alias = row[0]==='개폐형 발판' ? '해치 해치발판' : row[0]==='시스템 계단' ? '계단발판' : '';
+                if (!matches(description + ' ' + dimensions+' '+alias)) return [];
                 const model = block.headers[0] === '모델' ? row[0] : undefined;
                 const selection: Record<string, string> = {};
                 if (platform) {

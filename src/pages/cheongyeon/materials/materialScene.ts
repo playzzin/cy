@@ -1,16 +1,33 @@
 import { DirectionalLight, HemisphereLight, MathUtils, OrthographicCamera, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three';
-import { makeMaterialRig, type SystemPage } from './materialRig';
+import { makeMaterialRig, poseLid, type Member, type SystemPage } from './materialRig';
+import { detailScale, measurementLayout, paintMeasurements } from './materialMeasurements';
+import { cameraAngles, cameraFrame, nearestAngle, type Framing } from './materialCamera';
+import type { Access } from './catalog';
+import type { Dimension, PartSpec } from './partSpecs';
 
 type Options = {
     page:SystemPage;
     intro:boolean;
     pick:(part:number)=>void;
     stop:()=>void;
+    toggleLid:()=>void;
     failure:()=>void;
 };
-export type ViewMode = 'assembled' | 'expanded' | 'joint';
+// Button presets animate. A numeric position follows the range control directly (0–100).
+export type ViewMode = 'assembled' | 'expanded' | 'joint' | number;
+interface SceneView {
+    mode:ViewMode;
+    spinning:boolean;
+    part:number;
+    solo:boolean;
+    focusRequest:number;
+    access:Access;
+    hatchOpen:boolean;
+    overlay:SVGSVGElement|null;
+    spec?:PartSpec;
+}
 
-export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick, stop, failure}:Options) {
+export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick, stop, failure,toggleLid}:Options) {
     const renderer = new WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'low-power'});
     const scene = new Scene();
     const rig=makeMaterialRig(page);
@@ -24,11 +41,22 @@ export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick
     const camera=new OrthographicCamera(-2,2,2,-2,.05,40);
     const ray=new Raycaster();
     const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
-    const center=new Vector3(0,1.46,0);
-    const target=center.clone();
+    const target=new Vector3(0,1.46,0), destination=target.clone();
+    const size = new Vector3();
+    const scale = new Vector3(1,1,1);
+    const shift = new Vector3();
+    const anchor = new Vector3();
+    let overlay:SVGSVGElement|null=null;
+    let dimensions:Dimension[]=[];
+    let selected: Member | undefined;
+    let solo=false;
     let azimuth=.63, elevation=.29, zoom=1, mode:ViewMode='assembled';
+    let desiredAzimuth=azimuth, desiredElevation=elevation, span=0, lastRequest=0;
+    let framing:Framing='overview';
+    let activeAccess:Access='deck';
     let initial=intro && !motion.matches ? 1 : 0;
-    let separated=0, close=0;
+    let separated=0;
+    let lidPosition=0,lidTarget=0;
     let spinning=false, disposed=false, visible=true, frame=0, previous=0;
     let width=1, height=1;
     const paint = (now:number) => {
@@ -36,34 +64,52 @@ export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick
         if (disposed || !visible || document.hidden) {previous=0;return;}
         const dt=previous ? Math.min(.35,(now-previous)/1000) : .016;
         previous=now;
-        if (spinning) azimuth+=Math.min(dt,.1)*.18;
+        if (spinning) desiredAzimuth=azimuth+=Math.min(dt,.1)*.18;
         initial=motion.matches ? 0 : Math.max(0,initial-dt*.56);
         const approach = (from:number,to:number) => Math.abs(from-to)<.001 || motion.matches ? to : MathUtils.damp(from,to,8,dt);
-        const explosion=mode==='expanded'?1:0, joint=mode==='joint'?1:0;
-        separated=approach(separated,explosion);
-        close=approach(close,joint);
-        for (const {mesh,offset,part} of rig.pieces) {
-            const lag=[.12,.24,.34,.43,.49,0][part];
-            const offsetScale=MathUtils.smoothstep(initial+lag,.5,1);
-            mesh.position.copy(offset).multiplyScalar(separated+offsetScale);
-            if (initial && part===0) mesh.position.y+=offsetScale*.65;
+        const explosion=typeof mode==='number' ? mode/100 : mode==='expanded' ? 1 : 0;
+        const scrubbing=typeof mode==='number' && separated!==explosion;
+        separated=typeof mode==='number' ? explosion : approach(separated,explosion);
+        azimuth=approach(azimuth,desiredAzimuth);
+        elevation=approach(elevation,desiredElevation);
+        lidPosition=approach(lidPosition,lidTarget);
+        if (selected) {
+            selected.bounds.getCenter(anchor);
+            shift.copy(anchor).multiply(scale).negate().add(anchor).addScaledVector(selected.offset,separated);
         }
-        target.lerpVectors(center,rig.joint,close);
+        for (const {mesh,offset,part,lid,assemblyOnly} of rig.pieces) {
+            if (!mesh.visible) continue;
+            mesh.scale.copy(scale);
+            if (solo) mesh.position.copy(shift);
+            else {
+                const lag=[.12,.24,.34,.43,.49,0,.49,.4,.45][part];
+                const offsetScale=MathUtils.smoothstep(initial+lag,.5,1);
+                mesh.position.copy(offset).multiplyScalar(assemblyOnly && part===8 ? 0 : separated+offsetScale);
+                if (initial && part===0) mesh.position.y+=offsetScale*.65;
+            }
+            if (lid) poseLid(mesh,lidPosition,mesh.position);
+        }
         const aspect=width/height;
-        const space=Math.max(separated,initial);
-        const fullHeight=Math.max(3.91+space*1.4,(2.72+space*1.89)/aspect);
-        const half=MathUtils.lerp(fullHeight,.85,close)/2/zoom;
+        const fit=cameraFrame(selected,framing,aspect,azimuth,elevation,Math.max(separated,initial),scale,destination,size);
+        const immediate=!span || scrubbing;
+        span=immediate ? fit : approach(span,fit);
+        for (const axis of ['x','y','z'] as const) target[axis]=immediate ? destination[axis] : approach(target[axis],destination[axis]);
+        const half=span/2/zoom;
         camera.top=half; camera.bottom=-half; camera.left=-half*aspect; camera.right=half*aspect;
         camera.position.setFromSphericalCoords(9,Math.PI/2-elevation,azimuth).add(target);
         camera.lookAt(target);
         camera.updateProjectionMatrix();
         try {
             renderer.render(scene,camera);
+            if (overlay && selected) {
+                paintMeasurements(overlay,measurementLayout(selected, dimensions,camera,scale,shift,width,height));
+            }
         } catch {
             failure();
             return;
         }
-        if (initial || spinning || separated!==explosion || close!==joint) draw();
+        if (initial || spinning || separated!==explosion || lidPosition!==lidTarget || azimuth!==desiredAzimuth ||
+            elevation!==desiredElevation || span!==fit || !target.equals(destination)) draw();
         else previous=0;
     };
     function draw() {
@@ -80,10 +126,23 @@ export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick
         initial=0;
         if (spinning) {spinning=false;stop();}
     }
+    function aim(view:Framing) {
+        framing=view;
+        const angles=cameraAngles(selected,view);
+        desiredAzimuth=nearestAngle(azimuth,angles.azimuth);
+        desiredElevation=angles.elevation;
+        zoom=1;
+        halt();
+        draw();
+    }
+    function highlight() {
+        const groupView=selected?.part===8 && framing==='overview';
+        rig.highlight(solo ? -1 : selected?.part ?? -1,solo || groupView ? undefined : selected);
+    }
     function turn(dx:number,dy:number) {
         halt();
-        azimuth+=dx;
-        elevation=MathUtils.clamp(elevation+dy,-1.13,1.16);
+        desiredAzimuth=azimuth+=dx;
+        desiredElevation=elevation=MathUtils.clamp(elevation+dy,-1.13,1.16);
         draw();
     }
     function magnify(factor:number) {
@@ -122,8 +181,16 @@ export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick
         if (!pointers.delete(e.pointerId) || drag || e.type!=='pointerup') return;
         const rect=canvas.getBoundingClientRect();
         ray.setFromCamera(new Vector2(2*(e.clientX-rect.left)/rect.width-1,1-2*(e.clientY-rect.top)/rect.height),camera);
-        const hit=ray.intersectObjects(meshes,false)[0];
-        if (hit) pick(hit.object.userData.part);
+        const hit=ray.intersectObjects(meshes.filter(m=>m.visible),false)[0];
+        if (hit && hit.instanceId!==undefined) {
+            if (hit.object.userData.lid && selected?.variant==='hatch' && selected.part===6) {toggleLid();return;}
+            selected=rig.memberAt(hit.object,hit.instanceId);
+            if (selected) {
+                aim(solo ? 'solo' : mode==='joint' ? 'joint' : 'member');
+                highlight();
+                pick(selected.part);
+            }
+        }
     };
     function reduce() { if (motion.matches) halt(); draw(); }
     function pageVisibility() { previous=0;draw(); }
@@ -161,19 +228,31 @@ export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick
     } catch(error) { dispose(); throw error; }
     return {
         dispose,turn,magnify,
-        setView(next:ViewMode,rotate:boolean,part:number) {
-            if (mode!==next) {
-                mode=next;
-                zoom=1;
-                initial=0;
-                if(mode==='joint') {azimuth=.76;elevation=.5;}
-            }
+        setView({mode:next,spinning:rotate,part,solo:isolate,overlay:labels,spec,focusRequest,access,hatchOpen}:SceneView) {
+            lidTarget=access==='hatch' && hatchOpen ? 1 : 0;
+            const current = activeAccess===access && selected?.part===part &&
+                lastRequest===focusRequest ? selected : rig.representative(part,access);
+            activeAccess=access;
+            const refocus=current!==selected || lastRequest!==focusRequest;
+            const switchView=solo!==isolate || (mode==='joint')!==(next==='joint');
+            lastRequest=focusRequest;
+            selected=current;
+            solo=isolate;
+            rig.isolate(solo ? selected : undefined,access);
+            overlay=labels;
+            dimensions=labels && spec ? spec.dimensions(solo) : [];
+            detailScale(spec,solo,scale);
+            if (mode!==next) initial=0;
+            mode=next;
             if (spinning && !rotate) initial=0;
             spinning=rotate;
-            rig.highlight(part);
+            if (!intro && (refocus || switchView)) {
+                aim(solo ? 'solo' : mode==='joint' ? 'joint' : refocus && selected && part!==8 ? 'member' : 'overview');
+            }
+            highlight();
             draw();
         },
-        reset() {azimuth=.63;elevation=.29;zoom=1;halt();draw();},
+        reset() {aim('overview');highlight();},
         replay() {initial=motion.matches ? 0 : 1;draw();},
     };
 }
