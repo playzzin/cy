@@ -120,8 +120,11 @@
 .mc-shell dialog { margin:auto; position:fixed; background:white; color:#102a40; border:none; border-radius:18px; padding:26px; width:min(90vw,960px); max-height:90dvh; }
 .mc-shell dialog::backdrop { background:#051727cc; }
 .mc-shell dialog img { width:100%; height:60dvh; object-fit:contain; padding:20px; }
-.mc-shell dialog strong { display:block; padding-right:38px; line-height:1.5; }
+.mc-shell dialog strong { display:block; padding-right:52px; line-height:1.5; }
 .mc-shell dialog[data-hatch=true] img { display:block; padding:0; margin-top:20px; height:auto; max-height:60dvh; }
+.mc-shell .mc-hatch-note { display:block; color:var(--mc-muted); font-size:14px; line-height:1.6; margin:8px 0 12px; }
+.mc-shell dialog .mc-hatch-note { color:#44576b; margin:16px 0 0; }
+.mc-hatch-note a { display:inline-flex; min-height:44px; align-items:center; gap:3px; text-decoration:underline; text-underline-offset:3px; font-weight:680; }
 .mc-shell dialog button { position:absolute; top:11px; right:10px; height:44px; width:44px; display:grid; place-items:center; }
 .mc-reading footer { margin-top:40px; padding:18px 0; border-top:1px solid var(--mc-border); }
 .mc-reading footer a { padding:0 10px; border-radius:8px; }

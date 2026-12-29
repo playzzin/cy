@@ -88,7 +88,7 @@ function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<
             <figcaption aria-live="polite">{caption}</figcaption>
         </figure>;
     return <div className="mc-assembly">
-        <div className="mc-station" ref={station}>
+        <div className="mc-station" data-access={access} ref={station}>
             {system===9 && <div role="group" className="mc-access" aria-label="작업발판과 승강 방식">
                 {([['기본 발판',3],['해치·사다리',6],['워킹타워',8]] as const).map(([text,i])=>
                     <button type="button" key={i} aria-pressed={access===accessFor(i)}
@@ -101,6 +101,7 @@ function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<
                 }}
                 focusRequest={focusRequest} assemblyRequest={assemblyRequest} onPick={setActive} fallback={diagram} />
             <div className="mc-active-part" aria-live="polite">{caption}</div>
+            {access==='hatch' && <small className="mc-hatch-note">구조 예시입니다. {hatchFigure.notice}</small>}
         </div>
         <div className="mc-toolbox">
             <button type="button" className="mc-dimension-toggle" aria-expanded={dimensionsOpen}
@@ -186,6 +187,10 @@ function Block(props: BlockProps) {
     const {block, zoom, index, choice} = props;
     return <section className="mc-block">
         <h2>{block.name}</h2>
+        {block.pictures.includes(hatchFigure.plan) && <div className="mc-hatch-note">
+            <strong>개폐형 발판은 구조 예시입니다.</strong> {hatchFigure.notice}{' '}
+            <a href={hatchFigure.source} target="_blank" rel="noreferrer">명진공업 제품 사진·규격 <ArrowUpRight aria-hidden="true" /></a>
+        </div>}
         <Diagram {...props} />
         {block.headers.length > 1 && <table aria-label={block.name + ' 규격'}>
             <thead><tr>{block.headers.map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
@@ -278,7 +283,9 @@ function Details({ sheet }: { sheet: Sheet }) {
             <Link to={href(page === lastPage ? 3 : page+1)}>{page === lastPage ? '처음' : '다음'}<ArrowRight /></Link>
         </footer>
         <dialog ref={dialog} aria-label="자재 확대 보기" data-hatch={zoomed?.key===hatchFigure.open} onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
-            {zoomed && <div><strong>{zoomed.label}</strong><img src={figure(zoomed.key)} alt={zoomed.label} /></div>}
+            {zoomed && <div><strong>{zoomed.label}</strong><img src={figure(zoomed.key)} alt={zoomed.label} />
+                {zoomed.key===hatchFigure.open && <p className="mc-hatch-note">{hatchFigure.notice}</p>}
+            </div>}
             <button type="button" aria-label="확대 보기 닫기" onClick={() => dialog.current?.close()}><X /></button>
         </dialog>
     </>;

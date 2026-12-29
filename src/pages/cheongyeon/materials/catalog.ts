@@ -5,7 +5,11 @@ export const pdfUrl = '/company-materials/cheongyeon-eng.pdf';
 export const figure = (key: string) => '/company-materials/' + key + '.webp';
 // The ruler uses the assembled model from above. Use the matching oblique
 // illustration when enlarged so the upturned lid and hinge are visible.
-export const hatchFigure = { plan: '13-hatch-top', open: '13-hatch-open', label: '세로 개방 구조 예시 · AI 생성 이미지' };
+export const hatchFigure = {
+    plan: '13-hatch-top', open: '13-hatch-open', label: '세로 개방 구조 예시 · AI 생성 이미지',
+    notice: '청연 보유품의 덮개 크기, 개방 각도와 걸쇠 형상은 미확인입니다.',
+    source: 'https://www.myungjin.kr/bbs/content.php?co_id=03_01',
+};
 
 export const chapters = [
     { name: '크기 비교', start: 3, image: '4-1' },
@@ -136,7 +140,7 @@ export const sheets: Sheet[] = [
         { name: '승강 자재 4종', headers: ['품명','폭 × 길이'], pictures: ['3-6','13-2',hatchFigure.plan,'13-4'], layout: 'length',
             rows: accessRows,
             detail: '13-5', caption: '시스템 계단의 발판 폭은 400 mm와 500 mm입니다.' },
-        { name: '개폐형 발판', headers: [], rows: [], pictures: [], detail: hatchFigure.open, caption: '사다리 위의 작은 덮개만 짧은 변을 축으로 세로로 열립니다. 나머지 발판은 고정됩니다. ' + hatchFigure.label },
+        { name: '개폐형 발판', headers: [], rows: [], pictures: [], detail: hatchFigure.open, caption: '사다리 위의 작은 덮개만 세로로 여는 모습을 표현했습니다. ' + hatchFigure.label },
     ], caution: '명진공업·협동의 공개 규격을 참고했습니다.' },
     { page: 14, title: '브래킷 · 벽이음재 · 잭 베이스', intro: '명진공업의 제품별 규격입니다. 브래킷의 상하 결합부 간격은 협동의 같은 치수 제품을 참고했습니다.', blocks: [
         { name: '비계 브래킷', headers: ['모델','내민 길이','중량 (kg)'], pictures: ['14-1','14-2'], layout: 'gallery',
@@ -211,7 +215,7 @@ export const sheets: Sheet[] = [
     { page: 26, title: '비계 해치·사다리와 워킹타워', intro:'해치발판과 수직사다리를 연결한 예시와 별도의 계단식 승강 구조인 워킹타워를 비교합니다.',
         blocks:[
             {name:'수직 이동',headers:[],rows:[],pictures:[],detail:'9-hatch',caption:'개폐형 발판(해치발판)의 덮개와 아래쪽 수직사다리입니다.',
-                note:'해치발판 '+accessRows[2][1]+' mm · 수직사다리 '+accessRows[3][1]+' mm'},
+                note:'해치발판 '+accessRows[2][1]+' mm · 수직사다리 '+accessRows[3][1]+' mm. '+hatchFigure.notice},
             {name:'워킹타워',headers:[],rows:[],pictures:[],detail:'9-stairs',caption:'두 계단이 중간 계단참에서 방향을 바꿉니다. 청연 예시의 난간은 외곽 기둥 사이의 수평재입니다. 계단 길이는 경사를 따라 잰 값입니다.',
                 note:'시스템 계단 '+accessRows[0][1]+' mm 또는 '+accessRows[1][1]+' mm · 명진공업 공개 규격 예시'},
         ], caution:assemblyNote },
@@ -227,7 +231,7 @@ export const references = [
     ['한국시스템','시스템동바리','부재 길이와 동바리 기둥 간격','http://hks.kr/page/ma01'],
     ['한국시스템','시스템비계','부재 길이와 비계 기둥 간격','http://hks.kr/page/ma02'],
     ['명진공업','시스템비계','외경, 대각가새, 벽이음재와 받침','https://www.myungjin.kr/bbs/content.php?co_id=03_02'],
-    ['명진공업','안전발판','폭 250 발판, 개폐형 발판과 계단','https://www.myungjin.kr/bbs/content.php?co_id=03_01'],
+    ['명진공업','안전발판','폭 250 발판, 개폐형 발판과 계단',hatchFigure.source],
     ['협동','시스템비계','브래킷 결합 간격과 승강 자재','http://hdhdsystem.com/sub/sub2_1.html'],
     ['안전보건공단','거푸집 및 동바리','D-C-9-2026 · 그림 10, U헤드와 멍에 위치','https://portal.kosha.or.kr/openapi/v1/file/down/CTC2026012914300744191890/2#page=22'],
     ['안전보건공단','비계 구조와 안전작업','D-C-7-2026 · 시스템비계와 작업계단','https://portal.kosha.or.kr/openapi/v1/file/down/CTC2026012914243912403149/3'],

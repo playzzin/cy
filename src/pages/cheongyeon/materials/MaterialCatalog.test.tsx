@@ -52,10 +52,13 @@ it('13쪽 개폐형 발판의 길이 비교와 상세를 확대하면 같은 세
     const modal = HTMLDialogElement.prototype.showModal;
     HTMLDialogElement.prototype.showModal = function () { this.open = true; };
     try {
+        expect(screen.getByRole('link',{name:/명진공업 제품 사진·규격/})).toHaveAttribute('href','https://www.myungjin.kr/bbs/content.php?co_id=03_01');
+        expect(screen.getByText(/청연 보유품의 덮개 크기/)).toBeInTheDocument();
         const row=screen.getByRole('button',{name:'개폐형 발판 · 500 × 1,817 mm 확대'});
         expect(within(row).getByAltText('')).toHaveAttribute('src','/company-materials/13-hatch-top.webp');
         for(const trigger of [row,screen.getByRole('button',{name:/사다리 위의 작은 덮개/})]){
             fireEvent.click(trigger);
+            expect(within(screen.getByRole('dialog')).getByText(/걸쇠 형상은 미확인/)).toBeVisible();
             expect(screen.getByRole('img',{name:/개폐형 발판.*세로 개방 구조 예시.*AI 생성/}))
                 .toHaveAttribute('src','/company-materials/13-hatch-open.webp');
         }
