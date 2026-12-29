@@ -2,8 +2,9 @@ import React, { useState } from 'react';
 import { HistoryProject, periodLabel, photoPath } from '../../historyProjectData';
 import { ProjectPicture } from '../../ProjectPicture';
 import { useCompanyActivity } from '../../companyActivity';
-import { LiveTotals } from '../../showcase/NetworkTour';
+// Match Day's stylesheet order in this lazy chunk (DocumentWorkflow before stories).
 import { Records } from '../../showcase/Day';
+import { LiveTotals } from '../../showcase/NetworkTour';
 import { buildings, Building } from './model';
 
 export function ProjectPanel({project,rows,select,type,change}:{
