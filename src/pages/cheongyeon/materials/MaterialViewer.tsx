@@ -33,6 +33,8 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
     const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const [rotating,setRotating]=useState(cover && !reduced);
     const [view,setView]=useState<ViewMode>('assembled');
+    const level=typeof view==='number' ? view : view==='expanded' ? 100 : 0;
+    const sliderId=React.useId();
     const [solo,setSolo]=useState(false);
     const [flat,setFlat]=useState(prefersIllustration);
     const [status,setStatus]=useState<'loading'|'ready'|'failed'>('loading');
@@ -128,17 +130,24 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
                     onLines?.(!lines);
                 }}><Ruler aria-hidden="true" />치수선</button>}
             </div>}
+            {!cover && <div className="mc-explode" data-disabled={solo}>
+                <label htmlFor={sliderId}>분해 정도</label>
+                <input id={sliderId} type="range" min={0} max={100} step={1} value={level}
+                    aria-valuetext={level+'%'} disabled={solo} onChange={e=>choose(e.currentTarget.valueAsNumber)} />
+                <output htmlFor={sliderId} aria-live="off">{solo?'단독':level+'%'}</output>
+            </div>}
             {!cover && <div className="mc-views" role="group" aria-label="구조 보기">
-                <button type="button" aria-pressed={!solo && view==='assembled'} onClick={()=>choose('assembled')}>조립</button>
-                <button type="button" aria-pressed={view==='expanded'} onClick={()=>choose('expanded')}>분해</button>
+                <button type="button" aria-pressed={!solo && !level && view!=='joint'} onClick={()=>choose('assembled')}>
+                    {level || solo ? '재조립' : '조립'}
+                </button>
+                <button type="button" aria-pressed={level===100} onClick={()=>choose('expanded')}>분해</button>
                 <button type="button" aria-pressed={view==='joint'} onClick={()=>choose('joint')}>결합부 확대</button>
             </div>}
         </>}
         {!cover && status!=='failed' && <button type="button" className="mc-view-switch" onClick={()=>{
             setStatus('loading');
             setFlat(!flat);
-            setSolo(false);
-            setRotating(false);
+            choose('assembled');
         }}>{flat?<><Box />3D 보기</>:<><Image />그림 보기</>}</button>}
         {!cover && status==='failed' && <p role="status">이 환경에서는 2D 조립도로 표시합니다.</p>}
     </div>;

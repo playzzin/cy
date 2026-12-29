@@ -10,7 +10,8 @@ type Options = {
     stop:()=>void;
     failure:()=>void;
 };
-export type ViewMode = 'assembled' | 'expanded' | 'joint';
+// Button presets animate. A numeric position follows the range control directly (0–100).
+export type ViewMode = 'assembled' | 'expanded' | 'joint' | number;
 interface SceneView {
     mode:ViewMode;
     spinning:boolean;
@@ -57,8 +58,9 @@ export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick
         if (spinning) azimuth+=Math.min(dt,.1)*.18;
         initial=motion.matches ? 0 : Math.max(0,initial-dt*.56);
         const approach = (from:number,to:number) => Math.abs(from-to)<.001 || motion.matches ? to : MathUtils.damp(from,to,8,dt);
-        const explosion=mode==='expanded'?1:0, joint=mode==='joint'?1:0;
-        separated=approach(separated,explosion);
+        const explosion=typeof mode==='number' ? mode/100 : mode==='expanded' ? 1 : 0;
+        const joint=mode==='joint'?1:0;
+        separated=typeof mode==='number' ? explosion : approach(separated,explosion);
         close=approach(close,joint);
         if (selected) {
             selected.bounds.getCenter(anchor);
@@ -214,8 +216,8 @@ export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick
             dimensions=labels && spec ? spec.dimensions(solo) : [];
             detailScale(spec,solo,scale);
             if (mode!==next) {
+                if ((mode==='joint')!==(next==='joint')) zoom=1;
                 mode=next;
-                zoom=1;
                 initial=0;
                 if(mode==='joint') {azimuth=.76;elevation=.5;}
             }
