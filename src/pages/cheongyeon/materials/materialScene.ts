@@ -1,0 +1,179 @@
+import { DirectionalLight, HemisphereLight, MathUtils, OrthographicCamera, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three';
+import { makeMaterialRig, type SystemPage } from './materialRig';
+
+type Options = {
+    page:SystemPage;
+    intro:boolean;
+    pick:(part:number)=>void;
+    stop:()=>void;
+    failure:()=>void;
+};
+export type ViewMode = 'assembled' | 'expanded' | 'joint';
+
+export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick, stop, failure}:Options) {
+    const renderer = new WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'low-power'});
+    const scene = new Scene();
+    const rig=makeMaterialRig(page);
+    const meshes=rig.pieces.map(({mesh})=>mesh);
+    scene.add(...meshes,new HemisphereLight(0xf2fbff,0x68819a,1.55));
+    for(const [color,strength,x,y,z] of [[0xfff6e5,1.92,-3,6,4],[0x9be8ff,2.68,3,3,-4],[0xdcf8ff,.78,5,0,4]]) {
+        const lamp = new DirectionalLight(color,strength);
+        lamp.position.set(x,y,z);
+        scene.add(lamp);
+    }
+    const camera=new OrthographicCamera(-2,2,2,-2,.05,40);
+    const ray=new Raycaster();
+    const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
+    const center=new Vector3(0,1.46,0);
+    const target=center.clone();
+    let azimuth=.63, elevation=.29, zoom=1, mode:ViewMode='assembled';
+    let initial=intro && !motion.matches ? 1 : 0;
+    let separated=0, close=0;
+    let spinning=false, disposed=false, visible=true, frame=0, previous=0;
+    let width=1, height=1;
+    const paint = (now:number) => {
+        frame=0;
+        if (disposed || !visible || document.hidden) {previous=0;return;}
+        const dt=previous ? Math.min(.35,(now-previous)/1000) : .016;
+        previous=now;
+        if (spinning) azimuth+=Math.min(dt,.1)*.18;
+        initial=motion.matches ? 0 : Math.max(0,initial-dt*.56);
+        const approach = (from:number,to:number) => Math.abs(from-to)<.001 || motion.matches ? to : MathUtils.damp(from,to,8,dt);
+        const explosion=mode==='expanded'?1:0, joint=mode==='joint'?1:0;
+        separated=approach(separated,explosion);
+        close=approach(close,joint);
+        for (const {mesh,offset,part} of rig.pieces) {
+            const lag=[.12,.24,.34,.43,.49,0][part];
+            const offsetScale=MathUtils.smoothstep(initial+lag,.5,1);
+            mesh.position.copy(offset).multiplyScalar(separated+offsetScale);
+            if (initial && part===0) mesh.position.y+=offsetScale*.65;
+        }
+        target.lerpVectors(center,rig.joint,close);
+        const aspect=width/height;
+        const space=Math.max(separated,initial);
+        const fullHeight=Math.max(3.91+space*1.4,(2.72+space*1.89)/aspect);
+        const half=MathUtils.lerp(fullHeight,.85,close)/2/zoom;
+        camera.top=half; camera.bottom=-half; camera.left=-half*aspect; camera.right=half*aspect;
+        camera.position.setFromSphericalCoords(9,Math.PI/2-elevation,azimuth).add(target);
+        camera.lookAt(target);
+        camera.updateProjectionMatrix();
+        try {
+            renderer.render(scene,camera);
+        } catch {
+            failure();
+            return;
+        }
+        if (initial || spinning || separated!==explosion || close!==joint) draw();
+        else previous=0;
+    };
+    function draw() {
+        if (!frame && !disposed && visible && !document.hidden) frame=requestAnimationFrame(paint);
+    }
+    function resize() {
+        width=Math.max(1,canvas.clientWidth);
+        height=Math.max(1,canvas.clientHeight);
+        renderer.setPixelRatio(Math.min(1.75,window.devicePixelRatio || 1));
+        renderer.setSize(width,height,false);
+        draw();
+    }
+    function halt() {
+        initial=0;
+        if (spinning) {spinning=false;stop();}
+    }
+    function turn(dx:number,dy:number) {
+        halt();
+        azimuth+=dx;
+        elevation=MathUtils.clamp(elevation+dy,-1.13,1.16);
+        draw();
+    }
+    function magnify(factor:number) {
+        halt();
+        zoom=MathUtils.clamp(zoom*factor,.65,2.65);
+        draw();
+    }
+
+    const pointers=new Map<number,Vector2>();
+    let drag=false, travel=0;
+    const onDown = (e:PointerEvent) => {
+        if(e.button!==0) return;
+        canvas.setPointerCapture(e.pointerId);
+        pointers.set(e.pointerId,new Vector2(e.clientX,e.clientY));
+        drag=pointers.size>1;
+        travel=0;
+        halt();
+        draw();
+    };
+    const onMove = (e:PointerEvent) => {
+        const last=pointers.get(e.pointerId);
+        if (!last) return;
+        const dx=e.clientX-last.x,dy=e.clientY-last.y;
+        travel+=Math.hypot(dx,dy);
+        const other=Array.from(pointers.values()).find(p=>p!==last);
+        if (other) {
+            const dist=last.distanceTo(other);
+            if(dist>3) magnify(Math.hypot(other.x-e.clientX,other.y-e.clientY)/dist);
+        } else if (travel>4) {
+            drag=true;
+            turn(-dx*.012,dy*.01);
+        }
+        last.set(e.clientX,e.clientY);
+    };
+    const onUp = (e:PointerEvent) => {
+        if (!pointers.delete(e.pointerId) || drag || e.type!=='pointerup') return;
+        const rect=canvas.getBoundingClientRect();
+        ray.setFromCamera(new Vector2(2*(e.clientX-rect.left)/rect.width-1,1-2*(e.clientY-rect.top)/rect.height),camera);
+        const hit=ray.intersectObjects(meshes,false)[0];
+        if (hit) pick(hit.object.userData.part);
+    };
+    function reduce() { if (motion.matches) halt(); draw(); }
+    function pageVisibility() { previous=0;draw(); }
+    const resizeObserver=new ResizeObserver(resize);
+    const viewport=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;pageVisibility();});
+    function dispose() {
+        if(disposed) return;
+        disposed=true;
+        cancelAnimationFrame(frame);
+        resizeObserver.disconnect();
+        viewport.disconnect();
+        canvas.removeEventListener('pointerdown',onDown);
+        canvas.removeEventListener('pointermove',onMove);
+        canvas.removeEventListener('pointerup',onUp);
+        canvas.removeEventListener('pointercancel',onUp);
+        canvas.removeEventListener('lostpointercapture',onUp);
+        canvas.removeEventListener('webglcontextlost',failure);
+        document.removeEventListener('visibilitychange',pageVisibility);
+        motion.removeEventListener('change',reduce);
+        rig.dispose();
+        renderer.dispose();
+    }
+    try {
+        viewport.observe(canvas);
+        resizeObserver.observe(canvas);
+        canvas.addEventListener('pointerdown',onDown);
+        canvas.addEventListener('pointermove',onMove);
+        canvas.addEventListener('pointerup',onUp);
+        canvas.addEventListener('pointercancel',onUp);
+        canvas.addEventListener('lostpointercapture',onUp);
+        canvas.addEventListener('webglcontextlost',failure);
+        document.addEventListener('visibilitychange',pageVisibility);
+        motion.addEventListener('change',reduce);
+        resize();
+    } catch(error) { dispose(); throw error; }
+    return {
+        dispose,turn,magnify,
+        setView(next:ViewMode,rotate:boolean,part:number) {
+            if (mode!==next) {
+                mode=next;
+                zoom=1;
+                initial=0;
+                if(mode==='joint') {azimuth=.76;elevation=.5;}
+            }
+            if (spinning && !rotate) initial=0;
+            spinning=rotate;
+            rig.highlight(part);
+            draw();
+        },
+        reset() {azimuth=.63;elevation=.29;zoom=1;halt();draw();},
+        replay() {initial=motion.matches ? 0 : 1;draw();},
+    };
+}

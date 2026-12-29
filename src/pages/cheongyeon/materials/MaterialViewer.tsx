@@ -1,0 +1,112 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, Box, Image, Pause, Play, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import type { SystemPage } from './materialRig';
+import type { createMaterialScene, ViewMode } from './materialScene';
+import './MaterialViewer.css';
+
+type Renderer = ReturnType<typeof createMaterialScene>;
+type Props = {
+    page:SystemPage;
+    active?:number;
+    partName?:string;
+    onPick:(part:number)=>void;
+    cover?:boolean;
+    fallback:React.ReactNode;
+};
+
+function prefersIllustration() {
+    const device = navigator as Navigator & {deviceMemory?:number;connection?:{saveData?:boolean}};
+    return device.connection?.saveData || (device.deviceMemory ?? 8)<4 ||
+        (device.hardwareConcurrency || 8)<4 || !window.WebGL2RenderingContext || !window.IntersectionObserver;
+}
+
+export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallback}:Props) {
+    const canvas=useRef<HTMLCanvasElement>(null);
+    const renderer=useRef<Renderer>();
+    const pick=useRef(onPick);
+    pick.current=onPick;
+    const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const [rotating,setRotating]=useState(cover && !reduced);
+    const [view,setView]=useState<ViewMode>('assembled');
+    const [flat,setFlat]=useState(prefersIllustration);
+    const [status,setStatus]=useState<'loading'|'ready'|'failed'>('loading');
+    const ready=status==='ready' && !flat;
+    useEffect(()=>{
+        const element=canvas.current;
+        if (!element || flat) return;
+        let cancelled=false;
+        const failure=()=>{
+            if (!cancelled) {
+                setStatus('failed');
+                setFlat(true);
+                setRotating(false);
+            }
+        };
+        const load=async()=>{
+            try {
+                const {createMaterialScene: mount}=await import('./materialScene');
+                if(cancelled) return;
+                renderer.current=mount(element,{page,intro:cover,pick:i=>pick.current(i),stop:()=>setRotating(false),failure});
+                setStatus('ready');
+            } catch { failure(); }
+        };
+        // Do not request Three.js until this viewer is near the viewport.
+        if (!window.IntersectionObserver) {failure();return;}
+        const observer=new IntersectionObserver(entries=>{
+            if(entries.some(entry=>entry.isIntersecting)) {
+                observer.disconnect();
+                void load();
+            }
+        },{rootMargin:'160px'});
+        observer.observe(element);
+        return ()=>{
+            cancelled=true;
+            observer.disconnect();
+            renderer.current?.dispose();
+            renderer.current=undefined;
+        };
+    },[page,cover,flat]);
+    useEffect(()=>{
+        if(ready) renderer.current?.setView(view,rotating,active);
+    },[ready,view,rotating,active]);
+
+    const choose = (next:ViewMode) => {
+        setView(next);
+        setRotating(false);
+    };
+    const label=page===9?'시스템비계':'시스템동바리';
+    return <div className="mc-viewer" data-cover={cover} data-ready={ready}>
+        {!ready && fallback}
+        {!flat && <canvas ref={canvas} aria-label={label+' 3D 개념도'} role="img" />}
+        {ready && <>
+            <div className="mc-model-label">{active >= 0 ? partName : label} · 3D 예시</div>
+            <div className="mc-model-actions">
+                <button type="button" aria-label={rotating?'자동 회전 정지':'자동 회전 시작'} onClick={()=>setRotating(v=>!v)}>
+                    {rotating?<Pause />:<Play />}
+                </button>
+                {!cover && <>
+                    <button type="button" aria-label="왼쪽으로 회전" onClick={()=>renderer.current?.turn(-.4,0)}><ArrowLeft /></button>
+                    <button type="button" aria-label="오른쪽으로 회전" onClick={()=>renderer.current?.turn(.4,0)}><ArrowRight /></button>
+                    <button type="button" aria-label="모델 확대" onClick={()=>renderer.current?.magnify(1.25)}><ZoomIn /></button>
+                    <button type="button" aria-label="모델 축소" onClick={()=>renderer.current?.magnify(.8)}><ZoomOut /></button>
+                </>}
+                <button type="button" aria-label={cover?'조립 다시 보기':'기본 시점으로 복귀'} onClick={()=>{
+                    choose('assembled');
+                    renderer.current?.reset();
+                    if(cover) renderer.current?.replay();
+                }}><RotateCcw /></button>
+            </div>
+            {!cover && <div className="mc-views" role="group" aria-label="구조 보기">
+                <button type="button" aria-pressed={view==='assembled'} onClick={()=>choose('assembled')}>조립</button>
+                <button type="button" aria-pressed={view==='expanded'} onClick={()=>choose('expanded')}>분해</button>
+                <button type="button" aria-pressed={view==='joint'} onClick={()=>choose('joint')}>결합부 확대</button>
+            </div>}
+        </>}
+        {!cover && status!=='failed' && <button type="button" className="mc-view-switch" onClick={()=>{
+            setStatus('loading');
+            setFlat(!flat);
+            setRotating(false);
+        }}>{flat?<><Box />3D 보기</>:<><Image />그림 보기</>}</button>}
+        {!cover && status==='failed' && <p role="status">이 환경에서는 2D 조립도로 표시합니다.</p>}
+    </div>;
+}
