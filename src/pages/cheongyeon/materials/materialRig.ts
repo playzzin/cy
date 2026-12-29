@@ -17,7 +17,7 @@ export interface Member {
 }
 const finishes = {
     steel: 0xb0c3cf, cast: 0x839ba8, bright: 0xdde6ea, recess: 0x253e52,
-    deck: 0x9bb4c1, blue: 0x1875bf, gold: 0xe59a35, pin: 0xf1bc69, plate: 0xd3e2ee,
+    deck: 0x9bb4c1, gold: 0xe59a35, pin: 0xf1bc69, plate: 0xd3e2ee,
 };
 type Finish = keyof typeof finishes;
 const up = new Vector3(0,1,0);
@@ -171,13 +171,6 @@ export function makeMaterialRig(page: SystemPage) {
             for(let l=-11;l<=11;l++) for(let w=-2;w<=2;w++) {
                 add(3,'box','recess',shift,[l*.073,1.947,z+w*.083],[.042,.003,.022]);
             }
-            for (const x of [-.872,.872]) {
-                add(3,'box','blue',shift,[x,2,z],[.024,.155,.488],undefined,true);
-                add(3,'box','bright',shift,[x,2.081,z],[.026,.008,.488],undefined,true);
-            }
-            // The toe board and its lip remain in the frame, not on an isolated platform.
-            add(3,'box','blue',shift,[0,2,s*.493],[1.77,.156,.026],undefined,true);
-            add(3,'box','bright',shift,[0,2.081,s*.493],[1.77,.009,.027],undefined,true);
             for(const x of [-.91,.91]) for(const d of [-.16,.16]) {
                 add(3,'box','cast',shift,[x,1.884,z+d],[.1,.058,.04]);
             }
@@ -204,7 +197,6 @@ export function makeMaterialRig(page: SystemPage) {
             for(let i=0;i<13;i++) add(6,'box','recess',hatch,[-.85+i*.076,1.947,z+j*.075],[.042,.003,.018]);
             add(6,'box','recess',hatch,[.82,1.947,z+j*.075],[.042,.003,.018]);
         }
-        add(6,'box','blue',hatch,[0,2,.493],[1.77,.156,.026],undefined,true);
         const ladder:Point=[.37,-.26,.17];
         begin(7,[.68,.185,z],[.68,1.885,z],[.68,1.885,z+.18],ladder,true,'hatch');
         for(const s of [-1,1]) {
@@ -291,7 +283,7 @@ export function makeMaterialRig(page: SystemPage) {
             }
             for (const landing of level===0 ? [0,1] : [2]) {
                 const x=landing===1?1.175:-1.175, h=first+landing*rise;
-                add(8,'box','blue',shift,[x,h-.015,0],[.61,.082,1.08],undefined,true);
+                add(8,'box','cast',shift,[x,h-.015,0],[.61,.082,1.08],undefined,true);
                 add(8,'box','deck',shift,[x,h+.029,0],[.61,.014,1.08],undefined,true);
             }
         }
@@ -301,7 +293,7 @@ export function makeMaterialRig(page: SystemPage) {
         let material=finishesByPart.get(id);
         if (!material) {
             material = new MeshStandardMaterial({color:finishes[tint],
-                metalness:tint==='blue' ? .16 : .43,roughness:tint==='bright' || tint==='pin' ? .31 : .49});
+                metalness:.43,roughness:tint==='bright' || tint==='pin' ? .31 : .49});
             finishesByPart.set(id,material);
         }
         const mesh=new InstancedMesh(forms[kind],material,matrices.length);

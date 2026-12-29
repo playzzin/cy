@@ -93,6 +93,24 @@ it('해치는 사다리 위의 작은 덮개만 짧은 변을 축으로 세로 9
     } finally { rig.dispose(); }
 });
 
+it('기본·해치 발판에 별도 테두리가 없고 워킹타워의 금속 계단참은 유지된다',()=>{
+    const rig=makeMaterialRig(9);
+    try {
+        for (const mode of ['deck','hatch'] as const) {
+            rig.isolate(undefined,mode);
+            const decks=rig.pieces.filter(p=>p.mesh.visible && (p.part===3 || p.part===6));
+            expect(decks.some(p=>p.assemblyOnly)).toBe(false);
+            expect(decks.some(p=>p.tint==='deck')).toBe(true);
+            expect(decks.some(p=>p.lid)).toBe(mode==='hatch');
+        }
+        rig.isolate(undefined,'stairs');
+        const landings=rig.pieces.filter(p=>p.mesh.visible && p.part===8 && p.assemblyOnly);
+        for (const tint of ['cast','deck']) {
+            expect(landings.filter(p=>p.tint===tint).flatMap(p=>p.matrices)).toHaveLength(3);
+        }
+    } finally { rig.dispose(); }
+});
+
 it('비계의 기본 발판·해치와 별도 워킹타워는 겹치지 않고 워킹타워에 두 계단이 있다',()=>{
     const rig=makeMaterialRig(9);
     try {
