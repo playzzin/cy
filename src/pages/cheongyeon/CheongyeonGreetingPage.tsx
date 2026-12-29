@@ -1,12 +1,14 @@
 import React from 'react';
 import { useLocation } from 'react-router-dom';
-import { ArrowDown, ArrowUp, ArrowUpRight, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpRight, ChevronLeft, ChevronRight, Pause, Play, Plus, RotateCcw, SkipForward } from 'lucide-react';
 import { useReducedMotion } from 'framer-motion';
 import { useSiteMode } from '../../contexts/SiteModeContext';
 import portrait from '../../assets/ceo_portrait.png';
 import { historyProjects, photoPath } from './historyProjectData';
 import { usePhotoSwipe } from './usePhotoSwipe';
 import CeoBrands from './CeoBrands';
+import { GreetingSignature } from './GreetingSignature';
+import { isPaused, playGreeting, type InkPhase, type InkPlayback } from './greetingInk';
 import './CheongyeonGreetingPage.css';
 
 const vision = [
@@ -22,11 +24,45 @@ const principles = [
     { title: '협력사와의 상생', text: '자체팀과 협력사팀이 작업 순서와 안전 기준을 함께 정합니다. 공정이 바뀌면 담당자와 작업 범위를 다시 확인하겠습니다.', siteId: 29 },
 ];
 
+function phrase(text:string,offset:number) {
+    return Array.from(text,(glyph,i)=>glyph===' ' ? ' ' :
+        <i key={i} style={{animationDelay:(offset+i)*62+130+'ms'}}>{glyph}</i>);
+}
+
 export default function CheongyeonGreetingPage() {
     const { isDarkMode } = useSiteMode();
     const reduced = useReducedMotion();
     const { hash } = useLocation();
     const root = React.useRef<HTMLDivElement>(null);
+    const letter=React.useRef<HTMLDivElement>(null);
+    const playback=React.useRef<InkPlayback>();
+    const playButton=React.useRef<HTMLButtonElement>(null);
+    const skipButton=React.useRef<HTMLButtonElement>(null);
+    const [phase,setPhase]=React.useState<InkPhase>('done');
+    const replay=phase==='done'||phase==='waiting';
+    const penAction=phase==='signing'?'서명 일시정지':phase==='sign-paused'?'서명 계속 쓰기':
+        phase==='waiting'?'서명 쓰기':'서명 다시 쓰기';
+    const [animated,setAnimated]=React.useState(false);
+    React.useLayoutEffect(()=>{
+        const onPhase=(next:InkPhase)=>{
+            // The skip button disappears when playback ends, also on automatic completion.
+            if (next==='done' && document.activeElement===skipButton.current) {
+                playButton.current?.focus({preventScroll:true});
+            }
+            setPhase(next);
+        };
+        const controls=!reduced && letter.current ? playGreeting(letter.current,onPhase) : undefined;
+        playback.current=controls;
+        setAnimated(!!controls);
+        const preference=window.matchMedia?.('(prefers-reduced-motion: reduce)');
+        const finishOnReduce=()=>{if(preference?.matches) controls?.finish();};
+        preference?.addEventListener?.('change',finishOnReduce);
+        return ()=>{
+            preference?.removeEventListener?.('change',finishOnReduce);
+            controls?.dispose();
+            playback.current=undefined;
+        };
+    },[reduced]);
     const [active, setActive] = React.useState(0);
     const site = historyProjects.find(item => item.id === principles[active].siteId)!;
     const move = (step: number) => setActive(current => (current + step + principles.length) % principles.length);
@@ -47,7 +83,7 @@ export default function CheongyeonGreetingPage() {
     }, [reduced]);
 
     React.useEffect(() => {
-        if (hash !== '#ceo-values' && hash !== '#ceo-vision' && hash !== '#ceo-brands') return;
+        if (hash !== '#ceo-letter' && hash !== '#ceo-values' && hash !== '#ceo-vision' && hash !== '#ceo-brands') return;
         const frame = requestAnimationFrame(() => {
             const section = root.current?.querySelector<HTMLElement>(hash);
             section?.focus({ preventScroll: true });
@@ -70,13 +106,18 @@ export default function CheongyeonGreetingPage() {
                         <path pathLength="1" d="M0 146 188 55 450 174V500 M188 55V500 M320 500V215L490 136 600 188 M490 136V500" />
                         <path pathLength="1" d="M0 214 188 123 450 242 M0 282 188 191 450 310 M0 350 188 259 450 378 M0 418 188 327 450 446" />
                         <path pathLength="1" d="M320 500 490 414 600 466 M320 432 490 346 600 398 M320 364 490 278 600 330 M320 296 490 210 600 262" />
+                        <g className="cy-ink-nodes">
+                            <circle cx="188" cy="55" r="4" /><circle cx="320" cy="215" r="4" />
+                            <circle cx="188" cy="327" r="4" /><circle cx="490" cy="278" r="4" />
+                        </g>
                     </svg>
                     <div className="cy-ceo-copy">
                         <h1>대표이사 인사말</h1>
                         <p>
-                            <span><span>신뢰는 </span></span>
-                            <span><span><em>투명한 운영</em>에서 </span></span>
-                            <span><span>시작됩니다.</span></span>
+                            <span className="cy-ink-accessible">신뢰는 투명한 운영에서 시작됩니다.</span>
+                            <span aria-hidden="true">{phrase('신뢰는 ',0)}</span>
+                            <span aria-hidden="true"><em>{phrase('투명한 운영',4)}</em>{phrase('에서 ',10)}</span>
+                            <span aria-hidden="true">{phrase('시작됩니다.',13)}</span>
                         </p>
                         <div>주식회사 청연이엔지 대표이사 <strong>이재욱</strong></div>
                     </div>
@@ -90,13 +131,34 @@ export default function CheongyeonGreetingPage() {
                 </header>
 
                 <section id="ceo-letter" tabIndex={-1} className="cy-ceo-section" aria-labelledby="letter-title">
-                    <h2 id="letter-title" data-reveal><small>01</small>인사말</h2>
-                    <div className="cy-ceo-letter" data-reveal>
-                        <p>청연이엔지에 보내주시는 관심과 신뢰에 깊이 감사드립니다.</p>
-                        <p>사무실에서 세운 계획은 현장에서 지켜질 때 의미가 있습니다. 청연은 계약과 공정, 인력 배치와 정산을 하나로 연결합니다. 현장에서 작업 상황과 안전 정보를 기록하면 사무실에서도 바로 확인하고 필요한 결정을 내립니다.</p>
-                        <p>현장에서는 자체팀과 협력사팀이 공사 일정과 품질 기준을 공유합니다. 일을 시작하기 전부터 마무리하는 순간까지 안전을 먼저 살피고, 일한 만큼 정확히 정산받을 수 있도록 근로 기록을 꼼꼼히 확인하겠습니다.</p>
-                        <p>발주처가 안심하고 맡길 수 있는 시공, 함께 일하는 분들이 믿을 수 있는 현장을 만들겠습니다. 마지막 마감까지 책임지겠습니다.</p>
-                        <div>청연이엔지 대표이사 <strong>이재욱</strong></div>
+                    <div className="cy-ink-heading">
+                        <h2 id="letter-title" data-reveal><small>01</small>인사말</h2>
+                        {animated && <div className="cy-ink-actions" role="group" aria-label="인사말 재생">
+                            <button type="button" ref={playButton} onClick={()=>playback.current?.toggle()}>
+                                {replay ? <><RotateCcw />다시 쓰기</> : isPaused(phase) ? <><Play />계속 쓰기</> : <><Pause />일시정지</>}
+                            </button>
+                            {phase!=='done' && <button type="button" ref={skipButton} onClick={()=>playback.current?.finish()}><SkipForward />바로 읽기</button>}
+                        </div>}
+                    </div>
+                    <div className="cy-ceo-letter" ref={letter} data-phase={phase}>
+                        <div className="cy-ink-body">
+                            <p>청연이엔지에 보내주시는 관심과 신뢰에 깊이 감사드립니다.</p>
+                            <p>사무실에서 세운 계획은 현장에서 지켜질 때 의미가 있습니다. 청연은 계약과 공정, 인력 배치와 정산을 하나로 연결합니다. 현장에서 작업 상황과 안전 정보를 기록하면 사무실에서도 바로 확인하고 필요한 결정을 내립니다.</p>
+                            <p>현장에서는 자체팀과 협력사팀이 공사 일정과 품질 기준을 공유합니다. 일을 시작하기 전부터 마무리하는 순간까지 안전을 먼저 살피고, 일한 만큼 정확히 정산받을 수 있도록 근로 기록을 꼼꼼히 확인하겠습니다.</p>
+                            <p>발주처가 안심하고 맡길 수 있는 시공, 함께 일하는 분들이 믿을 수 있는 현장을 만들겠습니다. 마지막 마감까지 책임지겠습니다.</p>
+                            <span className="cy-ink-caret" aria-hidden="true" />
+                        </div>
+                        <div className="cy-ink-footer">
+                            <div className="cy-ink-byline">청연이엔지 대표이사 <strong>이재욱</strong></div>
+                            <div className="cy-ink-sign">
+                                <GreetingSignature />
+                                {animated && (replay || phase==='signing' || phase==='sign-paused') &&
+                                    <button type="button" aria-label={penAction} title={penAction}
+                                        onClick={()=>replay ? playback.current?.sign() : playback.current?.toggle()}>
+                                        {phase==='signing' ? <Pause size={16} /> : phase==='done' ? <RotateCcw size={16} /> : <Play size={16} />}
+                                    </button>}
+                            </div>
+                        </div>
                     </div>
                 </section>
 
