@@ -11,6 +11,7 @@ export function presentation(page:SystemPage,access:Access) {
 }
 
 export const presets={iso:'전체',front:'정면',side:'측면',top:'상부'};
+export const accessOptions=[['기본 발판',3],['해치·사다리',6],['워킹타워',8]] as const;
 export type Preset=keyof typeof presets;
 
 export function describeSpec(spec:PartSpec,solo:boolean) {

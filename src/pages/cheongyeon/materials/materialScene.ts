@@ -20,6 +20,7 @@ type Options = {
 export type ViewMode = 'assembled' | 'expanded' | 'joint' | number;
 interface SceneView {
     mode:ViewMode;
+    fullscreen:boolean;
     spinning:boolean;
     xray:boolean;
     hidden:readonly number[];
@@ -78,11 +79,14 @@ export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick
         if (renderer.getPixelRatio()!==ratio) renderer.setPixelRatio(ratio);
     }
     let lidPosition=0,lidTarget=0;
-    let spinning=false, disposed=false, visible=true, frame=0, previous=0;
+    let spinning=false, disposed=false, visible=true, fullscreen=false, frame=0, previous=0;
+    // During a rotation the in-page intersection can lag behind the fixed
+    // viewport. The framebuffer is cleared on resize and must be repainted.
+    const canPaint=()=>!disposed && (visible || fullscreen) && !document.hidden;
     let width=1, height=1;
     const paint = (now:number) => {
         frame=0;
-        if (disposed || !visible || document.hidden) {previous=0;return;}
+        if (!canPaint()) {previous=0;return;}
         const dt=previous ? Math.min(.35,(now-previous)/1000) : .016;
         previous=now;
         if (spinning) desiredAzimuth=azimuth+=Math.min(dt,.1)*.18;
@@ -141,7 +145,7 @@ export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick
         else previous=0;
     };
     function draw() {
-        if (!frame && !disposed && visible && !document.hidden) frame=requestAnimationFrame(paint);
+        if (!frame && canPaint()) frame=requestAnimationFrame(paint);
     }
     function resize() {
         width=Math.max(1,canvas.clientWidth);
@@ -242,7 +246,7 @@ export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick
     function reduce() { if (motion.matches) halt(); draw(); }
     function pageVisibility() { previous=0;draw(); }
     const resizeObserver=new ResizeObserver(resize);
-    const viewport=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;pageVisibility();});
+    const viewport=new IntersectionObserver(entries=>{visible=entries[entries.length-1].isIntersecting;pageVisibility();});
     function dispose() {
         if(disposed) return;
         disposed=true;
@@ -300,7 +304,8 @@ export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick
             }
         },
         setView({mode:next,spinning:rotate,part,solo:isolate,overlay:labels,spec,focusRequest,access,hatchOpen,
-            stage:step,hidden,xray:transparent}:SceneView) {
+            stage:step,hidden,xray:transparent,fullscreen:full}:SceneView) {
+            fullscreen=full;
             lidTarget=access==='hatch' && hatchOpen ? 1 : 0;
             const switching=access!==activeAccess;
             const nextDetail=isolate ? spec : undefined;
