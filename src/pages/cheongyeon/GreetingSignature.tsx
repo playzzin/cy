@@ -1,50 +1,18 @@
 import React from 'react';
 
-// Decorative lettering for the public greeting. The strokes are drawn for this
-// wordmark only, with no link to ERP document signatures or seals.
-const strokes:[string,number][]=[
-    ['M56 58 C43 47 22 63 19 83 C16 102 34 102 48 86 C61 71 61 53 48 54 C40 54 30 59 25 67',3.65],
-    ['M81 34 Q89 31 85 44 L66 117 Q64 124 71 117',4.25],
-    ['M94 61 Q97 66 108 62 L139 52 Q141 52 138 58 C131 70 111 91 90 103',3.95],
-    ['M118 79 Q123 80 137 99',3.35],
-    ['M156 46 Q161 47 158 55 L144 106',3.8],
-    ['M152 75 L173 69',3.65],
-    ['M183 33 Q187 35 183 49 L164 121',4.25],
-    ['M224 43 C205 43 190 57 197 67 C205 78 237 64 238 51 Q236 38 216 44',3.8],
-    ['M182 86 Q185 90 202 86 Q234 78 259 77',3.85],
-    ['M224 83 Q224 88 216 102',4.1],
-    ['M191 111 Q196 114 207 111 Q224 107 240 106 Q244 106 239 113 L226 133',4],
-    ['M46 139 C100 129 147 129 179 132 C202 135 256 145 281 124',1.8],
-];
-
+// Decorative lettering for the greeting only. No document signature or seal is used.
 export function GreetingSignature() {
-    const key=React.useId().replace(/:/g,'');
-    const lacquer=key+'-lacquer', gold=key+'-gold';
-    return <svg className="cy-ink-name" aria-hidden="true" viewBox="0 0 351 158" fill="none">
-        <defs>
-            <linearGradient id={gold}>
-                <stop stopColor="#775024" /><stop offset=".22" stopColor="#e5b663" />
-                <stop offset=".45" stopColor="#fff3bc" /><stop offset=".65" stopColor="#d6973b" />
-                <stop offset=".83" stopColor="#ffe19c" /><stop offset="1" stopColor="#8a5520" />
-            </linearGradient>
-            <linearGradient id={lacquer}>
-                <stop stopColor="#051524" /><stop offset=".28" stopColor="#154562" />
-                <stop offset=".39" stopColor="#608396" /><stop offset=".54" stopColor="#183d54" />
-                <stop offset=".87" stopColor="#041829" /><stop offset="1" stopColor="#0d3146" />
-            </linearGradient>
-        </defs>
-        <g data-strokes="" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
-            {strokes.map(([d,width],i)=><path pathLength="1" key={i} d={d} strokeWidth={width} />)}
-        </g>
-        <g data-pen="" opacity="0">
-            <g transform="rotate(38)" stroke="#091d30" strokeWidth=".7">
-                <path d="M-9-36 Q-11-84-8-107 Q0-116 8-107 Q11-84 9-36Z" fill={'url(#'+lacquer+')'}/>
-                <path d="M-9-97H9V-94H-9ZM-10-48H10V-43H-10Z" fill={'url(#'+gold+')'}/>
-                <path d="M-10-43H10L8-28H-8Z" fill={'url(#'+lacquer+')'}/>
-                <path d="M-9-31H9V-27H-9Z M-7-27H7L9-18Q4-13 0 0Q-4-13-9-18Z" fill={'url(#'+gold+')'}/>
-                <path d="M-5-24H5L6-19L0-9L-6-19Z M0-14V0" />
-                <circle cy="-16" r="1.5" fill="#182432"/>
-            </g>
-        </g>
-    </svg>;
+    return (
+        <svg className="cy-ink-name" viewBox="0 0 264 112" role="img" aria-label="이재욱 서명" fill="currentColor">
+            <path d="M40 31C29 33 13 51 13 64C13 76 25 74 36 64C50 51 54 34 46 31C39 28 30 32 22 38Q20 39 22 36C31 27 44 23 51 29C62 39 50 60 37 70C20 83 4 78 7 60C10 44 27 29 40 30Z" />
+            <path d="M78 9Q84 8 86 14C89 23 66 62 62 84Q61 92 69 86C93 69 119 43 126 30C115 34 101 41 93 40Q87 39 87 34C94 39 121 25 130 24C136 23 137 27 133 32C119 50 87 77 68 90C60 96 55 94 56 85C60 62 87 16 78 9Z" />
+            <path d="M110 53C115 56 117 63 124 65Q128 66 131 63C128 70 121 70 117 67C112 64 110 57 107 55Z" />
+            <path d="M143 20Q144 18 147 20Q151 22 149 28L141 50Q152 46 161 45L160 48Q151 49 139 55L130 78C128 83 124 81 125 76C130 59 139 40 143 26Q144 23 143 20Z" />
+            <path d="M170 7C173 4 179 10 176 17C168 39 156 69 153 91Q153 96 149 93C145 89 151 70 154 60L169 17Q172 10 170 7Z" />
+            <path d="M211 18C197 20 184 31 187 36C191 43 222 29 220 20C219 15 206 17 199 21Q195 22 198 19C205 14 219 11 224 17C233 29 197 48 185 40C176 34 189 18 208 16Z" />
+            <path d="M165 55C172 57 207 46 248 44Q257 44 257 48C233 47 198 53 174 60Q167 62 165 55Z" />
+            <path d="M208 51Q214 49 212 54C211 57 206 66 203 70Q201 72 201 69Q205 61 208 51Z" />
+            <path d="M175 77C183 80 214 67 228 67Q234 67 231 73C226 81 216 91 214 98C211 106 231 91 258 90C233 93 218 107 210 105C201 103 217 84 224 73C206 76 190 84 181 83Q175 82 175 77Z" />
+        </svg>
+    );
 }

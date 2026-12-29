@@ -1,98 +1,91 @@
 import { letterTiming, playGreeting } from './greetingInk';
 
-it('한글과 이모지는 글자 단위로 쓰고 쉼표와 마침표는 길게 쉰다', () => {
-    expect(letterTiming('청연, A😀.')).toEqual([0, 20, 40, 105, 114, 134, 154, 293]);
+it('한글 음절과 이모지를 나누지 않고 쉼표와 문장 끝을 입력한 뒤에 쉰다', () => {
+    const stops = letterTiming('청연,안녕.😀');
+    expect(stops).toHaveLength(8);
+    const taps = stops.slice(1).map((time, i) => time - stops[i]);
+    expect(taps[0]).not.toBe(taps[1]);
+    expect(taps[2]).toBeLessThan(60);
+    expect(taps[3]).toBeGreaterThan(100);
+    expect(taps[5]).toBeLessThan(60);
+    expect(taps[6]).toBeGreaterThan(taps[3]);
+    expect(letterTiming('청연,안녕.😀')).toEqual(stops);
 });
 
-it('본문은 화면에 들어와서 쓰고, 서명은 이름이 보일 때 시작하며 멈춤·완성·다시 쓰기를 지원한다', () => {
+it('본문과 직함만 차례로 입력하고 화면 밖이나 일시정지 중에는 타자를 진행하지 않는다', () => {
     const original = window.IntersectionObserver;
     const rect = Range.prototype.getBoundingClientRect;
     const disconnect = jest.fn();
-    const callbacks = new Map<number,FrameRequestCallback>();
+    const callbacks = new Map<number, FrameRequestCallback>();
     let next = 1;
-    jest.spyOn(window,'requestAnimationFrame').mockImplementation(cb => {
-        callbacks.set(next,cb);
+    jest.spyOn(window, 'requestAnimationFrame').mockImplementation(cb => {
+        callbacks.set(next, cb);
         return next++;
     });
-    jest.spyOn(window,'cancelAnimationFrame').mockImplementation(id=>{callbacks.delete(id);});
-    const step = (now:number) => {
+    jest.spyOn(window, 'cancelAnimationFrame').mockImplementation(id => { callbacks.delete(id); });
+    let now = 0;
+    const advance = (ms: number) => {
+        now += ms;
         const frames = [...callbacks.values()];
         callbacks.clear();
-        frames.forEach(frame=>frame(now));
+        frames.forEach(frame => frame(now));
     };
     const letter = document.createElement('div');
-    letter.innerHTML = '<div class="cy-ink-body"><p>청연입니다.</p><span class="cy-ink-caret"></span></div>' +
-        '<svg class="cy-ink-name"><g data-strokes><path /></g><g data-pen></g></svg>';
+    letter.innerHTML = '<div class="cy-ink-body"><p>청연입니다.</p></div>' +
+        '<span class="cy-ink-byline">청연이엔지 대표</span><span class="cy-ink-caret"></span>';
     const p = letter.querySelector('p')!;
-    const svg = letter.querySelector('svg')!;
-    const pen = letter.querySelector('[data-pen]')!;
-    const path = letter.querySelector('path')!;
-    Object.assign(path,{getTotalLength:()=>100,getPointAtLength:(x:number)=>({x,y:7})});
-    let observe!: (target:Element,ratio:number)=>void;
-    window.IntersectionObserver = jest.fn(cb=>{
-        observe=(target,ratio)=>cb([{target,isIntersecting:ratio>0,intersectionRatio:ratio}]);
-        return {observe:jest.fn(),disconnect};
+    const title = letter.querySelector<HTMLElement>('.cy-ink-byline')!;
+    let observe!: (visible: boolean) => void;
+    window.IntersectionObserver = jest.fn(cb => {
+        observe = visible => cb([{ target: letter, isIntersecting: visible }]);
+        return { observe: jest.fn(), disconnect };
     }) as unknown as typeof IntersectionObserver;
-    Range.prototype.getBoundingClientRect=()=>({top:0,bottom:20,right:21,height:20} as DOMRect);
-    const notify=jest.fn();
+    Range.prototype.getBoundingClientRect = () => ({ top: 0, bottom: 20, right: 21, height: 20 } as DOMRect);
+    const notify = jest.fn();
     try {
-        const playback = playGreeting(letter,notify)!;
+        const playback = playGreeting(letter, notify)!;
         expect(callbacks.size).toBe(0);
         expect(p.textContent).toBe('청연입니다.');
-        observe(letter,1);
-        step(1);
-        step(55);
+        observe(true);
+        advance(1);
+        advance(55);
+        expect(p.style.clipPath).toContain('polygon');
+        expect(title.style.clipPath).toContain('inset');
+        playback.toggle();
+        advance(3000);
+        expect(notify).toHaveBeenLastCalledWith('paused');
         expect(p.style.clipPath).toContain('polygon');
         playback.toggle();
-        step(3000);
-        expect(notify).toHaveBeenLastCalledWith('paused');
-        playback.toggle();
-        step(3100);
-        step(3800);
-        expect(notify).toHaveBeenLastCalledWith('waiting');
+        observe(false);
+        advance(3000);
+        expect(callbacks.size).toBe(0);
+        observe(true);
+        advance(3000);
+        expect(p.style.clipPath).toContain('polygon');
+        for (let i = 0; i < 6; i++) advance(100);
         expect(p.style.clipPath).toBe('');
-        expect(path.style.opacity).toBe('0');
-        observe(svg,.42);
-        expect(callbacks.size).toBe(0);
-        observe(svg,.8);
-        step(4000);
-        step(4095);
-        expect(notify).toHaveBeenLastCalledWith('signing');
-        expect(Number(path.style.strokeDashoffset)).toBeGreaterThan(0);
-        expect(Number(path.style.strokeDashoffset)).toBeLessThan(1);
-        expect(pen.getAttribute('opacity')).toBe('1');
-        const pausedAt=pen.getAttribute('transform');
-        playback.toggle();
-        step(4400);
-        expect(notify).toHaveBeenLastCalledWith('sign-paused');
-        expect(pen.getAttribute('transform')).toBe(pausedAt);
-        playback.toggle();
-        expect(notify).toHaveBeenLastCalledWith('signing');
-        expect(pen.getAttribute('transform')).toBe(pausedAt);
-        observe(letter,0);
-        step(6000);
-        expect(callbacks.size).toBe(0);
-        observe(letter,1);
-        step(6800);
-        step(7600);
+        expect(title.style.clipPath).toContain('polygon');
+        expect(notify).toHaveBeenLastCalledWith('writing');
+        for (let i = 0; i < 8; i++) advance(100);
         expect(notify).toHaveBeenLastCalledWith('done');
-        expect(pen.getAttribute('opacity')).toBe('0');
-        expect(path.style.strokeDashoffset).toBe('0');
+        expect(callbacks.size).toBe(0);
+        expect(title.style.clipPath).toBe('');
         playback.toggle();
         expect(p.style.clipPath).toContain('inset');
+        expect(title.style.clipPath).toContain('inset');
         playback.finish();
         expect(p.style.clipPath).toBe('');
-        expect(path.style.opacity).toBe('1');
-        playback.sign();
-        expect(path.style.opacity).toBe('0');
-        expect(p.style.clipPath).toBe('');
+        expect(title.style.clipPath).toBe('');
+        expect(callbacks.size).toBe(0);
+        playback.toggle();
         playback.dispose();
         expect(disconnect).toHaveBeenCalled();
         expect(callbacks.size).toBe(0);
-        expect(path.style.opacity).toBe('1');
+        expect(p.style.clipPath).toBe('');
+        expect(title.style.clipPath).toBe('');
     } finally {
-        window.IntersectionObserver=original;
-        Range.prototype.getBoundingClientRect=rect;
+        window.IntersectionObserver = original;
+        Range.prototype.getBoundingClientRect = rect;
         jest.restoreAllMocks();
     }
 });
