@@ -1,11 +1,13 @@
 import React, { useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ArrowUpRight, Download, Search, X } from 'lucide-react';
 import { figure, pdfUrl } from './catalog';
 import { catalogLink } from './catalogSelection';
+import { MaterialViewer } from './MaterialViewer';
 
 export default function CatalogCover({query, onQuery}: {query:string; onQuery:(value:string)=>void}) {
     const search = useRef<HTMLInputElement>(null);
+    const navigate = useNavigate();
     const searching = !!query.trim();
     return <header className="mc-cover" data-searching={searching}>
         <div className="mc-headline">
@@ -34,7 +36,8 @@ export default function CatalogCover({query, onQuery}: {query:string; onQuery:(v
                 <circle cx="240" cy="200" r="145" pathLength="1" strokeDasharray="1" />
                 <path d="M0 200H480M240 0V400M20 310 462 90M60 20 410 380" strokeDasharray="4 7" />
             </svg>
-            <img src={figure('1-0')} alt="가설자재 결합부 예시" />
+            <MaterialViewer page={9} cover onPick={i=>navigate(catalogLink(9,{part:String(i+1)}))}
+                fallback={<img src={figure('1-0')} alt="가설자재 결합부 예시" />} />
         </div>}
     </header>;
 }

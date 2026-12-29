@@ -125,3 +125,23 @@ it('첫 화면에서 비계와 동바리를 직접 열고 검색 중에는 상�
     expect(screen.getByRole('searchbox')).toHaveFocus();
     expect(screen.getByRole('navigation',{name:'품목별 목차'})).toBeInTheDocument();
 });
+
+it('비계 발판의 치수 보기에서 고른 폭과 길이를 상세에서도 함께 유지한다', () => {
+    open(9);
+    fireEvent.click(screen.getByRole('button',{name:'안전발판 위치'}));
+    fireEvent.click(screen.getByRole('button',{name:'치수 보기'}));
+    fireEvent.change(screen.getByRole('combobox',{name:'안전발판 규격 선택'}),{target:{value:'2'}});
+    fireEvent.change(screen.getByRole('combobox',{name:'발판 폭 선택'}),{target:{value:'500'}});
+    fireEvent.click(screen.getByRole('link',{name:/선택 규격 열기/}));
+    expect(screen.getByRole('button',{name:'500 × 1,207 확대'})).toHaveAttribute('data-picked','true');
+});
+
+it.each([5,9])('3D가 없는 환경에서 %i쪽 모든 부재와 규격을 선택할 수 있다', page=>{
+    open(page);
+    fireEvent.click(screen.getByRole('button',{name:'치수 보기'}));
+    for (const [name,,to] of sheets.find(s=>s.page===page)!.assembly!.parts) {
+        fireEvent.click(screen.getByRole('button',{name:name+' 위치'}));
+        expect(screen.getByRole('combobox',{name:name+' 규격 선택'})).toBeVisible();
+        expect(screen.getByRole('link',{name:/선택 규격 열기/})).toHaveAttribute('href',expect.stringContaining('?page='+to+'&'));
+    }
+});

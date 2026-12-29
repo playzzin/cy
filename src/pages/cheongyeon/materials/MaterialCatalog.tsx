@@ -2,12 +2,16 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Download, Expand, LayoutGrid, Ruler, X } from 'lucide-react';
 import { useSiteMode } from '../../../contexts/SiteModeContext';
+import './MaterialCatalog.css';
 import { chapterOf, chapters, contents, diameters, figure, lengths, pdfUrl, references, searchCatalog, sheets, widths, type Sheet, type Spec } from './catalog';
 import { catalogLink as href, isSelected, readChoice, rowChoice, type Choice, type SelectChoice } from './catalogSelection';
 import CatalogShare from './CatalogShare';
 import CatalogCover from './CatalogCover';
 import { LedgerMeasure } from './LedgerMeasure';
-import './MaterialCatalog.css';
+import { MaterialViewer } from './MaterialViewer';
+import PartDimensions from './PartDimensions';
+
+const MaterialProjects = React.lazy(()=>import('./MaterialProjects'));
 
 const two = (n: number) => String(n).padStart(2, '0');
 const source = (page: number) => pdfUrl + '#page=' + page;
@@ -57,22 +61,42 @@ function Comparisons({ page }: { page: number }) {
 
 type SelectionProps = { choice: Choice; select: SelectChoice };
 
-function Assembly({ assembly, choice, select }: { assembly: NonNullable<Sheet['assembly']> } & SelectionProps) {
+function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<Sheet['assembly']>; system:5|9 } & SelectionProps) {
     const active = Number(choice.part || '1') - 1;
     const setActive = (i: number) => select({part:String(i+1)});
     const [part, description, page] = assembly.parts[active];
-    return <div className="mc-assembly">
-        <figure><div>
+    const [panel,setPanel]=useState<'dimensions'|'sites'>();
+    const station = useRef<HTMLDivElement>(null);
+    const caption = <><span><strong>{active+1} · {part}</strong>{description}</span>
+        <Link to={href(page)}>{part} 규격 <ArrowRight /></Link></>;
+    const diagram = <figure><div>
             <img src={figure(assembly.image)} alt="조립된 부재 위치" />
             {assembly.parts.map(([name,,, x, y], i) => <button type="button" key={name} aria-label={name + ' 위치'}
                 aria-pressed={active === i} style={{ left: x + '%', top: y + '%' }} onClick={() => setActive(i)}>{i+1}</button>)}
         </div>
-            <figcaption aria-live="polite"><span><strong>{active+1} · {part}</strong>{description}</span>
-                <Link to={href(page)}>{part} 규격 <ArrowRight /></Link>
-            </figcaption>
-        </figure>
-        <div>{assembly.parts.map(([name, role, to], i) => <div key={name} data-selected={active === i}>
-            <button type="button" aria-pressed={active === i} onClick={() => setActive(i)}><b>{i+1}</b>
+            <figcaption aria-live="polite">{caption}</figcaption>
+        </figure>;
+    return <div className="mc-assembly">
+        <div className="mc-station" ref={station}>
+            <MaterialViewer page={system} active={choice.part ? active : -1} partName={part}
+                onPick={setActive} fallback={diagram} />
+            <div className="mc-active-part" aria-live="polite">{caption}</div>
+        </div>
+        <div className="mc-toolbox">
+            <div className="mc-view-tools">
+                <button type="button" aria-pressed={panel==='dimensions'} onClick={()=>setPanel(panel==='dimensions'?undefined:'dimensions')}>치수 보기</button>
+                <button type="button" aria-pressed={panel==='sites'} onClick={()=>setPanel(panel==='sites'?undefined:'sites')}>현장 보기</button>
+            </div>
+            {panel==='dimensions' && <PartDimensions part={assembly.parts[active]} key={active} />}
+            {panel==='sites' && <React.Suspense fallback={<p>시공실적 불러오는 중…</p>}><MaterialProjects /></React.Suspense>}
+        </div>
+        <div className="mc-parts">{assembly.parts.map(([name, role, to], i) => <div key={name} data-selected={active === i}>
+            <button type="button" aria-pressed={active === i} onClick={() => {
+                setActive(i);
+                if (station.current && station.current.getBoundingClientRect().top < 65) {
+                    station.current.scrollIntoView?.({block:'start'});
+                }
+            }}><b>{i+1}</b>
                 <span>{name}<small>{role}</small></span></button>
             <Link to={href(to)} aria-label={name + ' 상세 규격'}>{two(to)}쪽<ArrowUpRight /></Link>
         </div>)}</div>
@@ -199,7 +223,7 @@ function Details({ sheet }: { sheet: Sheet }) {
                 <CatalogShare search={share} key={share} /></div>
         </header>
         <Comparisons page={page} />
-        {assembly && <Assembly assembly={assembly} choice={choice} select={select} />}
+        {assembly && <Assembly assembly={assembly} choice={choice} select={select} system={page===5 ? 5 : 9} />}
         {page === 15 && <LedgerMeasure choice={choice} select={select} />}
         {blocks.map((block,index) => {
             const spec = <Block key={block.name} block={block} index={index} zoom={zoom} choice={choice} select={select} />;
