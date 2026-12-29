@@ -126,6 +126,20 @@ it('첫 화면에서 비계와 동바리를 직접 열고 검색 중에는 상�
     expect(screen.getByRole('navigation',{name:'품목별 목차'})).toBeInTheDocument();
 });
 
+it.each([5,9])('%i쪽은 현장 선택 없이 부재 치수만 펼치고 접는다', page => {
+    open(page);
+    expect(screen.queryByRole('button', {name: /현장\s*보기/})).not.toBeInTheDocument();
+    const toggle = screen.getByRole('button', {name:'치수 보기'});
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('combobox', {name:'수직재 규격 선택'})).toBeVisible();
+    expect(screen.queryByRole('combobox', {name:'시공 현장 선택'})).not.toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('combobox', {name:'수직재 규격 선택'})).not.toBeInTheDocument();
+});
+
 it('비계 발판의 치수 보기에서 고른 폭과 길이를 상세에서도 함께 유지한다', () => {
     open(9);
     fireEvent.click(screen.getByRole('button',{name:'안전발판 위치'}));
