@@ -203,7 +203,7 @@ const CheongyeonHome: React.FC<{ publicView?: boolean }> = ({ publicView = false
 
             <div className="cy-present-open"><button type="button" className="cy-action" onClick={()=>setPresent(true)}>▶　회사소개 자동 재생</button><span>7개 장면 · 2분 20초</span></div>
             {present && <React.Suspense fallback={<span className="cy-wait"/>}><Presentation url={dashboard2HeroVideoUrl} feed={activity} close={()=>setPresent(false)}/></React.Suspense>}
-            <WorkDay />
+            <WorkDay suspended={present}/>
             <CompanyOperations />
             <CompanyActivity feed={activity} />
 
