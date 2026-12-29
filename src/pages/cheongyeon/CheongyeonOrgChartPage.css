@@ -10,12 +10,14 @@
     font-family: Pretendard, "Noto Sans KR", sans-serif;
     padding: 48px 0 32px;
 }
-body.cy-organization-theme .app.cheongyeon-mode,
-body.cy-organization-theme .app.cheongyeon-mode #main-content { background: #08111f !important; }
 body.cy-organization-theme .app.cheongyeon-mode #main-content { padding: 0 !important; }
-body.cy-organization-theme .app.cheongyeon-mode #main-header { background: #0c1727 !important; border-bottom: 1px solid #27384d; }
-body.cy-organization-theme .app.cheongyeon-mode .cheongyeon-top-nav-link,
-body.cy-organization-theme .app.cheongyeon-mode .header-btn { color: #e2eaf4 !important; }
+@media screen {
+    body.cy-organization-theme .app.cheongyeon-mode:not(.cy-light),
+    body.cy-organization-theme .app.cheongyeon-mode:not(.cy-light) #main-content { background: #08111f !important; }
+    body.cy-organization-theme .app.cheongyeon-mode:not(.cy-light) #main-header { background: #0c1727 !important; border-bottom: 1px solid #27384d; }
+    body.cy-organization-theme .app.cheongyeon-mode:not(.cy-light) .cheongyeon-top-nav-link,
+    body.cy-organization-theme .app.cheongyeon-mode:not(.cy-light) .header-btn { color: #e2eaf4 !important; }
+}
 .cy-org *, .cy-org *::before, .cy-org *::after { box-sizing: border-box; }
 .cy-org button, .cy-org input, .cy-org select { font: inherit; }
 .cy-org button { cursor: pointer; }
