@@ -150,8 +150,10 @@
     .cy-ink-actions { display: none !important; }
 }
 @media print {
-    /* The last sheet extends beyond the public page into the app's dark startup background. */
-    body:has(.cy-public-site .cy-ceo) { background: white; }
+    /* The last sheet extends past the greeting into the public or dashboard shell. */
+    body:has(.cy-ceo) { background: white; }
+    #root .app:has(#main-content .cy-ceo),
+    #root .app #main-content:has(.cy-ceo) { background: white !important; }
     /* Only remove the fixed navigation for this document in either site shell. */
     #root:has(.cy-ceo) > [role="note"].sticky { position: static; }
     .cy-public-site:has(.cy-ceo) > .cy-public-header,
