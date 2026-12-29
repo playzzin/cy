@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Download, Expand, LayoutGrid, Ruler, Search, X } from 'lucide-react';
+import { ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Download, Expand, LayoutGrid, Ruler, X } from 'lucide-react';
 import { useSiteMode } from '../../../contexts/SiteModeContext';
 import { chapterOf, chapters, contents, diameters, figure, lengths, pdfUrl, references, searchCatalog, sheets, widths, type Sheet, type Spec } from './catalog';
 import { catalogLink as href, isSelected, readChoice, rowChoice, type Choice, type SelectChoice } from './catalogSelection';
 import CatalogShare from './CatalogShare';
+import CatalogCover from './CatalogCover';
 import './MaterialCatalog.css';
 
 const two = (n: number) => String(n).padStart(2, '0');
@@ -13,34 +14,13 @@ const source = (page: number) => pdfUrl + '#page=' + page;
 function Index({ query, onQuery }: { query: string; onQuery: (value: string) => void }) {
     const matches = query.trim() ? searchCatalog(query) : [];
     return <>
-        <header className="mc-cover">
-            <div className="mc-blueprint" aria-hidden="true">
-                <svg viewBox="0 0 480 400" fill="none">
-                    <circle cx="240" cy="200" r="165" strokeDasharray="1 8" strokeWidth="7" />
-                    <circle cx="240" cy="200" r="145" />
-                    <path d="M0 200H480M240 0V400M20 310 462 90M60 20 410 380" strokeDasharray="4 7" />
-                </svg>
-                <img src={figure('1-0')} alt="" />
-            </div>
-            <div className="mc-headline">
-                <span className="mc-eyebrow">청연ENG &nbsp; / &nbsp; 자재소개</span>
-                <h1>가설자재 <em>카탈로그</em></h1>
-                <p>시스템동바리부터 안전시설재까지<br />부재별 크기와 연결 방식을 비교하세요.</p>
-                <div><Link to={href(3)}>대표 자재 비교 <ArrowRight /></Link>
-                    <a href={pdfUrl} download="청연ENG_가설자재_카탈로그.pdf"><Download /> 원본 PDF</a></div>
-            </div>
-        </header>
-        <div className="mc-finder">
-            <h2>품목별 찾아보기</h2>
-            <label><Search aria-hidden="true" /><input type="search" aria-label="품목·모델·규격 검색" value={query}
-                onChange={event => onQuery(event.target.value)} placeholder="품목, 모델명, 규격 검색" /></label>
-        </div>
+        <CatalogCover query={query} onQuery={onQuery} />
         {query.trim() ? <div className="mc-results">
             <p role="status">{matches.length ? matches.length + '개 페이지' : '검색 결과가 없습니다. 다른 품목명이나 규격을 입력해 주세요.'}</p>
             {matches.map(({ page, title, selection, match }) => <Link to={href(page,selection)} key={page}>
                 <span>{two(page)}쪽 · {chapterOf(page).name}</span><b>{title}{match && <small>{match}</small>}</b><ArrowRight />
             </Link>)}
-        </div> : <nav aria-label="품목별 목차" className="mc-index">
+        </div> : <><h2 className="mc-index-title">품목별 찾아보기</h2><nav aria-label="품목별 목차" className="mc-index">
             {chapters.map(({ name, start, image }, i) => <section key={start}>
                 <Link to={href(start)} className="mc-category">
                     <span>{i ? two(i) : '비교'}</span><h3>{name}</h3><ArrowUpRight />
@@ -50,7 +30,7 @@ function Index({ query, onQuery }: { query: string; onQuery: (value: string) => 
                     {title}<span>{two(page)}쪽</span>
                 </Link>)}
             </section>)}
-        </nav>}
+        </nav></>}
         <p className="mc-note">제품 이미지는 규격을 바탕으로 만든 3D 예시입니다. 실제 납품 제품은 결합부 모양과 중량이 다를 수 있습니다.</p>
     </>;
 }

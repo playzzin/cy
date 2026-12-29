@@ -93,3 +93,16 @@ it('조립도에서 부재를 선택하면 그림 옆에 규격 링크를 표시
     fireEvent.click(screen.getByRole('button',{name:'안전발판 위치'}));
     expect(within(screen.getByRole('figure')).getByRole('link',{name:'안전발판 규격'})).toHaveAttribute('href','/company/materials?page=12');
 });
+
+it('첫 화면에서 비계와 동바리를 직접 열고 검색 중에는 상단을 접는다', () => {
+    open();
+    const shortcuts = within(screen.getByRole('navigation',{name:'주요 자재'}));
+    expect(shortcuts.getByRole('link',{name:'시스템비계'})).toHaveAttribute('href','/company/materials?page=9');
+    expect(shortcuts.getByRole('link',{name:'시스템동바리'})).toHaveAttribute('href','/company/materials?page=5');
+    fireEvent.click(screen.getByRole('button',{name:'500 × 1817'}));
+    expect(screen.queryByRole('navigation',{name:'주요 자재'})).not.toBeInTheDocument();
+    expect(screen.getByRole('link',{name:/12쪽 · 시스템비계/})).toHaveAttribute('href','/company/materials?page=12&width=500&length=1817');
+    fireEvent.click(screen.getByRole('button',{name:'검색어 지우기'}));
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+    expect(screen.getByRole('navigation',{name:'품목별 목차'})).toBeInTheDocument();
+});
