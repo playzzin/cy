@@ -61,6 +61,14 @@ it('본문은 화면에 들어와서 쓰고, 서명은 이름이 보일 때 시�
         expect(Number(path.style.strokeDashoffset)).toBeGreaterThan(0);
         expect(Number(path.style.strokeDashoffset)).toBeLessThan(1);
         expect(pen.getAttribute('opacity')).toBe('1');
+        const pausedAt=pen.getAttribute('transform');
+        playback.toggle();
+        step(4400);
+        expect(notify).toHaveBeenLastCalledWith('sign-paused');
+        expect(pen.getAttribute('transform')).toBe(pausedAt);
+        playback.toggle();
+        expect(notify).toHaveBeenLastCalledWith('signing');
+        expect(pen.getAttribute('transform')).toBe(pausedAt);
         observe(letter,0);
         step(6000);
         expect(callbacks.size).toBe(0);

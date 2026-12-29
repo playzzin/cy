@@ -2,10 +2,32 @@ import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import userEvent from '@testing-library/user-event';
+import { useReducedMotion } from 'framer-motion';
+import { playGreeting } from './greetingInk';
 import CheongyeonGreetingPage from './CheongyeonGreetingPage';
 
 jest.mock('../../contexts/SiteModeContext', () => ({ useSiteMode: () => ({ isDarkMode: false }) }));
-jest.mock('framer-motion', () => ({ useReducedMotion: () => true }));
+jest.mock('framer-motion', () => ({ useReducedMotion: jest.fn() }));
+jest.mock('./greetingInk', () => ({ ...jest.requireActual('./greetingInk'), playGreeting: jest.fn() }));
+
+beforeEach(()=>jest.mocked(useReducedMotion).mockReturnValue(true));
+
+it('바로 읽기와 서명 재생·정지 뒤 키보드 초점을 유지한다',()=>{
+    jest.mocked(useReducedMotion).mockReturnValue(false);
+    jest.mocked(playGreeting).mockImplementationOnce((_letter,notify)=>{
+        notify('writing');
+        return {finish:()=>notify('done'),sign:()=>notify('signing'),toggle:()=>notify('sign-paused'),dispose:jest.fn()};
+    });
+    render(<MemoryRouter><CheongyeonGreetingPage /></MemoryRouter>);
+    const button=(name:string)=>screen.getByRole('button',{name});
+    userEvent.click(button('바로 읽기'));
+    expect(button('다시 쓰기')).toHaveFocus();
+    userEvent.click(button('서명 다시 쓰기'));
+    expect(button('서명 일시정지')).toHaveFocus();
+    userEvent.keyboard('{Enter}');
+    expect(button('서명 계속 쓰기')).toHaveFocus();
+});
 
 it('동작 줄이기에서는 원문과 대표자명이 즉시 읽히며 재생 조작은 숨긴다', () => {
     render(<MemoryRouter><CheongyeonGreetingPage /></MemoryRouter>);

@@ -1,4 +1,5 @@
-export type InkPhase='ready'|'writing'|'waiting'|'signing'|'paused'|'done';
+export type InkPhase='ready'|'writing'|'waiting'|'signing'|'paused'|'sign-paused'|'done';
+export const isPaused=(phase:InkPhase)=>phase==='paused'||phase==='sign-paused';
 export type InkPlayback={toggle:()=>void;finish:()=>void;sign:()=>void;dispose:()=>void};
 
 const clamp=(n:number)=>Math.max(0,Math.min(1,n));
@@ -111,13 +112,13 @@ export function playGreeting(letter:HTMLElement,notify:(phase:InkPhase)=>void):I
         letter.style.setProperty('--written',String(clamp(ink/end)));
     };
     function schedule(){
-        if(disposed || document.hidden || !visible || phase==='paused'||phase==='done') return;
+        if(disposed || document.hidden || !visible || isPaused(phase)||phase==='done') return;
         if(ink>=end && !signatureVisible) {setPhase('waiting');return;}
         if(!frame) frame=requestAnimationFrame(tick);
     }
     function tick(now:number) {
         frame=0;
-        if(!visible || document.hidden || disposed || phase==='paused' || phase==='done') return;
+        if(!visible || document.hidden || disposed || isPaused(phase) || phase==='done') return;
         const dt=last ? now-last : 0;
         last=now;
         if(ink>=end && !signatureVisible) {setPhase('waiting');return;}
@@ -159,8 +160,8 @@ export function playGreeting(letter:HTMLElement,notify:(phase:InkPhase)=>void):I
         sign:()=>reset(end),
         toggle() {
             if (phase==='done'||phase==='waiting') reset(0);
-            else if(phase==='paused') reset(ink);
-            else setPhase('paused');
+            else if(isPaused(phase)) reset(ink);
+            else setPhase(phase==='signing'?'sign-paused':'paused');
         },
         dispose(){
             disposed=true;

@@ -8,7 +8,7 @@ import { historyProjects, photoPath } from './historyProjectData';
 import { usePhotoSwipe } from './usePhotoSwipe';
 import CeoBrands from './CeoBrands';
 import { GreetingSignature } from './GreetingSignature';
-import { playGreeting, type InkPhase, type InkPlayback } from './greetingInk';
+import { isPaused, playGreeting, type InkPhase, type InkPlayback } from './greetingInk';
 import './CheongyeonGreetingPage.css';
 
 const vision = [
@@ -36,11 +36,22 @@ export default function CheongyeonGreetingPage() {
     const root = React.useRef<HTMLDivElement>(null);
     const letter=React.useRef<HTMLDivElement>(null);
     const playback=React.useRef<InkPlayback>();
+    const playButton=React.useRef<HTMLButtonElement>(null);
+    const skipButton=React.useRef<HTMLButtonElement>(null);
     const [phase,setPhase]=React.useState<InkPhase>('done');
     const replay=phase==='done'||phase==='waiting';
+    const penAction=phase==='signing'?'서명 일시정지':phase==='sign-paused'?'서명 계속 쓰기':
+        phase==='waiting'?'서명 쓰기':'서명 다시 쓰기';
     const [animated,setAnimated]=React.useState(false);
     React.useLayoutEffect(()=>{
-        const controls=!reduced && letter.current ? playGreeting(letter.current,setPhase) : undefined;
+        const onPhase=(next:InkPhase)=>{
+            // The skip button disappears when playback ends, also on automatic completion.
+            if (next==='done' && document.activeElement===skipButton.current) {
+                playButton.current?.focus({preventScroll:true});
+            }
+            setPhase(next);
+        };
+        const controls=!reduced && letter.current ? playGreeting(letter.current,onPhase) : undefined;
         playback.current=controls;
         setAnimated(!!controls);
         const preference=window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -123,10 +134,10 @@ export default function CheongyeonGreetingPage() {
                     <div className="cy-ink-heading">
                         <h2 id="letter-title" data-reveal><small>01</small>인사말</h2>
                         {animated && <div className="cy-ink-actions" role="group" aria-label="인사말 재생">
-                            <button type="button" onClick={()=>playback.current?.toggle()}>
-                                {replay ? <><RotateCcw />다시 쓰기</> : phase==='paused' ? <><Play />계속 쓰기</> : <><Pause />일시정지</>}
+                            <button type="button" ref={playButton} onClick={()=>playback.current?.toggle()}>
+                                {replay ? <><RotateCcw />다시 쓰기</> : isPaused(phase) ? <><Play />계속 쓰기</> : <><Pause />일시정지</>}
                             </button>
-                            {phase!=='done' && <button type="button" onClick={()=>playback.current?.finish()}><SkipForward />바로 읽기</button>}
+                            {phase!=='done' && <button type="button" ref={skipButton} onClick={()=>playback.current?.finish()}><SkipForward />바로 읽기</button>}
                         </div>}
                     </div>
                     <div className="cy-ceo-letter" ref={letter} data-phase={phase}>
@@ -141,8 +152,11 @@ export default function CheongyeonGreetingPage() {
                             <div className="cy-ink-byline">청연이엔지 대표이사 <strong>이재욱</strong></div>
                             <div className="cy-ink-sign">
                                 <GreetingSignature />
-                                {animated && phase==='done' && <button type="button" aria-label="서명 다시 쓰기" title="서명 다시 쓰기"
-                                    onClick={()=>playback.current?.sign()}><RotateCcw size={16} /></button>}
+                                {animated && (replay || phase==='signing' || phase==='sign-paused') &&
+                                    <button type="button" aria-label={penAction} title={penAction}
+                                        onClick={()=>replay ? playback.current?.sign() : playback.current?.toggle()}>
+                                        {phase==='signing' ? <Pause size={16} /> : phase==='done' ? <RotateCcw size={16} /> : <Play size={16} />}
+                                    </button>}
                             </div>
                         </div>
                     </div>
