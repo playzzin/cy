@@ -37,7 +37,8 @@ export function cameraFrame(member:Member|undefined, view:Framing, aspect:number
     }
     if (view==='joint') {
         target.copy(member.joint).addScaledVector(member.offset,separated);
-        return Math.max(.86,.76/aspect);
+        const extent=member.part===4 && member.start.y!==member.end.y ? .6 : .73;
+        return Math.max(extent,extent/aspect);
     }
     member.bounds.getCenter(target).addScaledVector(member.offset,separated);
     member.bounds.getSize(size).multiply(scale);
