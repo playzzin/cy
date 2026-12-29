@@ -169,10 +169,55 @@
 }
 @media print, (prefers-reduced-motion: reduce) {
     .cy-ceo *, .cy-ceo *::before, .cy-ceo *::after { animation: none !important; transition: none !important; }
-    .cy-ink-actions, .cy-ink-sign button, .cy-ink-caret, .cy-ink-name [data-pen] { display: none !important; }
+    .cy-ink-caret, .cy-ink-name [data-pen] { display: none !important; }
     .cy-ink-body p { clip-path: none !important; }
     .cy-ink-name [data-strokes] path { stroke-dashoffset: 0 !important; opacity: 1 !important; }
     .cy-ink-byline { opacity: 1 !important; }
     .cy-ink-body::before { transform: none; }
     .cy-ink-heading { position: static; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .cy-ink-actions, .cy-ink-sign button { display: none !important; }
+}
+@media print {
+    /* Only remove the fixed navigation for this document in either site shell. */
+    #root:has(.cy-ceo) > [role="note"].sticky { position: static; }
+    .cy-public-site:has(.cy-ceo) > .cy-public-header,
+    .app:has(#main-content .cy-ceo) :is(#main-header, #sidebar, #backdrop),
+    .cy-ceo-lines, .cy-ceo-hero::before, .cy-ceo-hero::after, .cy-ceo-hero nav,
+    .cy-ceo-controls, .cy-ceo-steps, .cy-ceo .cy-ceo-top,
+    .cy-ink-actions:not(:focus-within), .cy-ink-sign button:not(:focus) { display: none !important; }
+    /* Keep the focused control mounted through Chrome's print preview. */
+    .cy-ink-actions:focus-within, .cy-ink-sign button:focus { position: absolute; opacity: 0; pointer-events: none; }
+    .cy-ceo[data-dark="true"] {
+        --ink: #102237; --muted: #465a6a; --accent: #006b78; --rule: #d3dfe4;
+        background: white; color: var(--ink);
+    }
+    .cy-ceo[data-dark="true"] .cy-ink-sign { color: #0f435a; }
+    .cy-ceo-content { padding: 0; }
+    .cy-ceo-hero {
+        display: flex; align-items: center; justify-content: space-between;
+        min-height: 0; height: auto; margin-inline: 4%; padding-block: 12px;
+        border-bottom: 1px solid var(--rule); border-radius: 0;
+        background: white; color: var(--ink); break-inside: avoid;
+    }
+    .cy-ceo-hero img { position: static; z-index: auto; width: 42%; height: 235px; border-radius: 8px; }
+    .cy-ceo-copy { position: static; }
+    .cy-ceo-copy p { font-size: 30px; margin-block: 14px; }
+    .cy-ceo-copy h1, .cy-ceo-copy em { color: var(--accent); background: none; }
+    .cy-ceo-copy div { font-size: 13px; color: var(--ink); }
+    .cy-ceo-section, .cy-ceo-values { padding-block: 24px; gap: 16px; }
+    .cy-ceo-letter { line-height: 1.75; }
+    .cy-ceo-letter p, .cy-ink-footer, .cy-ceo-values figure, .cy-ceo-vision article { break-inside: avoid; }
+    .cy-ink-footer { margin-top: 12px; gap: 8px; }
+    .cy-ink-sign { width: 200px; }
+    .cy-ceo-values { break-before: page; }
+    .cy-ceo-values figure { height: 280px; min-height: 0; }
+    .cy-ceo-values figure, .cy-brand-stage { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    .cy-ceo-principle, #ceo-vision, .cy-brands { break-inside: avoid; }
+    .cy-ceo-principle button svg, .cy-ceo .cy-brand-tools { display: none; }
+    .cy-ceo .cy-ceo-principle > div { grid-template-rows: 1fr; }
+    .cy-ceo .cy-brand-slide { grid-template-columns: 1.4fr 1fr; }
+    .cy-ceo .cy-brand-stage, .cy-ceo .cy-brands { padding-block: 16px; }
+    .cy-ceo .cy-brand-stories [aria-hidden="true"] { display: none; }
 }
