@@ -218,6 +218,70 @@
     .org-section-heading .cy-org-view-switch button svg { display: none; }
     .cy-org-dashboard .cy-org-view-switch button { padding-inline: 9px; }
 }
+/* Keep the map and orbit on their high-contrast surfaces. The surrounding
+   navigation and search follow the company site's light palette. */
+@media screen {
+    :is(.cy-public-site, .cy-light) .cy-org-loading { background: #fff; }
+    :is(.cy-public-site, .cy-light) .cy-org-loading h1 { color: #102237; }
+    :is(.cy-public-site, .cy-light) .cy-org-loading p { color: #475e70; }
+    :is(.cy-public-site, .cy-light) .cy-org-loading > svg { color: #006c65; }
+    :is(.cy-public-site, .cy-light) .cy-org-dashboard {
+        --org-ink: #102237;
+        --org-label: #475e70;
+        --org-line: #d2e0e7;
+        --org-teal: #006c65;
+        --org-tint: #e5f6f3;
+        background: linear-gradient(#fff, #f3f8fa 540px, #fff 1150px);
+        padding-top: clamp(12px, 2.4vw, 32px);
+    }
+    :is(.cy-public-site, .cy-light) .cy-org-dashboard .cy-org-shell {
+        width: min(1540px, 100% - 2 * clamp(12px, 2.4vw, 32px));
+    }
+    :is(.cy-public-site, .cy-light) .cy-org-dashboard :is(.org-mast, .org-section-heading, .cy-org-toolbar, .cy-org-results-bar) {
+        --org-accent: var(--org-teal);
+        color: var(--org-label);
+    }
+    :is(.cy-public-site, .cy-light) .cy-org-dashboard :is(.org-mast h1, .org-section-heading h2, .cy-org-results-bar strong,
+        .cy-org-search input, .cy-org-status-select select, .org-company select, .org-company option, .cy-org-status-select option) {
+        color: var(--org-ink);
+    }
+    :is(.cy-public-site, .cy-light) .cy-org-dashboard :is(.org-company, .org-mast button, .cy-org-search, .cy-org-status-select,
+        .cy-org-view-switch, .org-company option, .cy-org-status-select option) {
+        background: #fff;
+        border-color: var(--org-line);
+    }
+    :is(.cy-public-site, .cy-light) .org-mast nav { border-color: var(--org-line); }
+    :is(.cy-public-site, .cy-light) .cy-org-dashboard :is(.org-mast nav a, .org-mast button, .org-company svg, .cy-org-up,
+        .cy-org-view-switch button, .cy-org-search, .cy-org-search button, .cy-org-status-select, .cy-org-results-bar button,
+        .cy-org-updated, :where(.af-page:not(.af-expanded)) .af-info) { color: var(--org-label); }
+    :is(.cy-public-site, .cy-light) .cy-org-dashboard .cy-org-search input::placeholder { color: #5b7082; }
+    :is(.cy-public-site, .cy-light) .cy-org-dashboard :is(.org-mast nav a:first-child, .org-mast nav a:hover, .org-mast button:hover,
+        .cy-org-view-switch button[aria-pressed="true"], .cy-org-view-switch button:hover, .cy-org-up:hover) {
+        background: var(--org-tint);
+        color: var(--org-teal);
+    }
+    :is(.cy-public-site, .cy-light) .cy-org-dashboard :is(.org-company, .cy-org-search, .cy-org-status-select):focus-within {
+        border-color: var(--org-teal);
+    }
+    :is(.cy-public-site, .cy-light) .cy-org-dashboard :is(.org-section-heading, .cy-org-toolbar, .cy-org-results-bar,
+        .af-page:not(.af-expanded) .af-info) :focus-visible {
+        outline-color: var(--org-teal);
+    }
+    :is(.cy-public-site, .cy-light) .cy-org-dashboard .cy-org-sync-dot { background: #078572; }
+    :is(.cy-public-site, .cy-light) .cy-org-dashboard .cy-org-sync-dot.is-stale { background: #b45a05; }
+    :is(.cy-public-site, .cy-light) .cy-org-dashboard .cy-org-results-bar .org-issues-filter { color: #8b4706; }
+    :is(.cy-public-site, .cy-light) .cy-org-dashboard :is(.af-shell > .af-warning, .cy-org-notice, .cy-org-unassigned, .cy-org-filter-tag) {
+        color: #8b4706;
+        background: #fff6e8;
+        border-color: #f1d7ad;
+    }
+    :is(.cy-public-site, .cy-light) .cy-org-unassigned :is(p, summary span, small, div > span) { color: #70431e; }
+    :is(.cy-public-site, .cy-light) .cy-org-unassigned > div > span { background: #fff; }
+    :is(.cy-public-site, .cy-light) .cy-org-dashboard .cy-org-notice.is-error { color: #9f302b; background: #fff0ee; border-color: #f2d0ce; }
+    :is(.cy-public-site, .cy-light) .cy-org-dashboard :is(.af-page:not(.af-expanded) .af-board, .cy-org-map) {
+        box-shadow: 0 12px 32px -18px #14324a66;
+    }
+}
 @media print {
     .org-mast nav, .org-mast-tools, .org-flow-view, .cy-org-up, .org-section-heading svg { display: none !important; }
     .cy-org-dashboard, .cy-org-dashboard .cy-org-map,
