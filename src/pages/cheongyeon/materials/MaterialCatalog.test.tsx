@@ -47,6 +47,23 @@ it('멍에재와 승강 자재를 이름, 별칭과 규격으로 찾고 기존 �
     expect(readChoice(sheets.find(s=>s.page===9)!,new URLSearchParams('part=4&access=stairs'))).toEqual({part:'4'});
 });
 
+it('13쪽 개폐형 발판의 길이 비교와 상세를 확대하면 같은 세로 개방 예시가 표시된다',()=>{
+    open(13);
+    const modal = HTMLDialogElement.prototype.showModal;
+    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    try {
+        const row=screen.getByRole('button',{name:'개폐형 발판 · 500 × 1,817 mm 확대'});
+        expect(within(row).getByAltText('')).toHaveAttribute('src','/company-materials/13-hatch-top.webp');
+        for(const trigger of [row,screen.getByRole('button',{name:/사다리 위의 작은 덮개/})]){
+            fireEvent.click(trigger);
+            expect(screen.getByRole('img',{name:/개폐형 발판.*세로 개방 구조 예시.*AI 생성/}))
+                .toHaveAttribute('src','/company-materials/13-hatch-open.webp');
+        }
+    } finally {
+        HTMLDialogElement.prototype.showModal=modal;
+    }
+});
+
 it('해치·사다리와 워킹타워의 공통 부재를 고를 때 조립 예시가 유지된다',()=>{
     open(9);
     const press=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));

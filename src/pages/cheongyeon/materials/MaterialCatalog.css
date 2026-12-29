@@ -120,6 +120,8 @@
 .mc-shell dialog { margin:auto; position:fixed; background:white; color:#102a40; border:none; border-radius:18px; padding:26px; width:min(90vw,960px); max-height:90dvh; }
 .mc-shell dialog::backdrop { background:#051727cc; }
 .mc-shell dialog img { width:100%; height:60dvh; object-fit:contain; padding:20px; }
+.mc-shell dialog strong { display:block; padding-right:38px; line-height:1.5; }
+.mc-shell dialog[data-hatch=true] img { display:block; padding:0; margin-top:20px; height:auto; max-height:60dvh; }
 .mc-shell dialog button { position:absolute; top:11px; right:10px; height:44px; width:44px; display:grid; place-items:center; }
 .mc-reading footer { margin-top:40px; padding:18px 0; border-top:1px solid var(--mc-border); }
 .mc-reading footer a { padding:0 10px; border-radius:8px; }
@@ -217,6 +219,9 @@
     .mc-block td { grid-column:2; display:flex; justify-content:space-between; gap:8px; }
     .mc-block td::before { content:attr(data-label); color:var(--mc-muted); font-size:13px; text-align:left; align-self:center; }
     .mc-block .mc-detail { padding:12px; gap:12px; font-size:14px; }
+    .mc-block .mc-detail[data-hatch=true] { display:grid; grid-template-columns:1fr auto; }
+    .mc-detail[data-hatch=true] img { grid-column:1/-1; width:100%; height:auto; max-height:180px; }
+    .mc-shell dialog[data-hatch=true] { width:94vw; padding:18px 14px; }
     .mc-block dl { grid-template-columns:74px 1fr; }
     .mc-sheet-heading { padding:15px 14px 12px; }
     .mc-sheet-heading h1 { font-size:24px; margin:7px 0; }

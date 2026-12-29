@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Download, Expand, LayoutGrid, Ruler, X } from 'lucide-react';
 import { useSiteMode } from '../../../contexts/SiteModeContext';
 import './MaterialCatalog.css';
-import { accessFor, chapterOf, chapters, contents, diameters, figure, lastPage, lengths, pdfUrl, references, searchCatalog, sheets, widths, type Sheet, type Spec } from './catalog';
+import { accessFor, chapterOf, chapters, contents, diameters, figure, hatchFigure, lastPage, lengths, pdfUrl, references, searchCatalog, sheets, widths, type Sheet, type Spec } from './catalog';
 import { catalogLink as href, isSelected, readChoice, rowChoice, type Choice, type SelectChoice } from './catalogSelection';
 import CatalogShare from './CatalogShare';
 import CatalogCover from './CatalogCover';
@@ -199,7 +199,7 @@ function Block(props: BlockProps) {
             </tr>)}</tbody>
         </table>}
         {block.note && <p>{block.note}</p>}
-        {block.detail && <button type="button" className="mc-detail" onClick={() => zoom(block.detail!, block.name)}>
+        {block.detail && <button type="button" className="mc-detail" data-hatch={block.detail===hatchFigure.open} onClick={() => zoom(block.detail!, block.name)}>
             <img src={figure(block.detail)} alt="" loading="lazy" /><span>{block.caption}</span><Expand />
         </button>}
     </section>;
@@ -237,7 +237,9 @@ function Details({ sheet }: { sheet: Sheet }) {
     const [zoomed, setZoomed] = useState<{ key: string; label: string }>();
     const dialog = useRef<HTMLDialogElement>(null);
     const zoom: Zoom = (key, label) => {
-        setZoomed({ key, label });
+        setZoomed(key===hatchFigure.plan || key===hatchFigure.open
+            ? { key:hatchFigure.open, label:label+' · '+hatchFigure.label }
+            : { key, label });
         dialog.current?.showModal();
     };
     return <>
@@ -275,7 +277,7 @@ function Details({ sheet }: { sheet: Sheet }) {
             {page > 3 && <Link to="?"><LayoutGrid /> 목차</Link>}
             <Link to={href(page === lastPage ? 3 : page+1)}>{page === lastPage ? '처음' : '다음'}<ArrowRight /></Link>
         </footer>
-        <dialog ref={dialog} aria-label="자재 확대 보기" onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
+        <dialog ref={dialog} aria-label="자재 확대 보기" data-hatch={zoomed?.key===hatchFigure.open} onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
             {zoomed && <div><strong>{zoomed.label}</strong><img src={figure(zoomed.key)} alt={zoomed.label} /></div>}
             <button type="button" aria-label="확대 보기 닫기" onClick={() => dialog.current?.close()}><X /></button>
         </dialog>

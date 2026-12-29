@@ -3,6 +3,9 @@ import { EXCEL_MATERIAL_CATALOG } from '../../../constants/materialCatalog';
 
 export const pdfUrl = '/company-materials/cheongyeon-eng.pdf';
 export const figure = (key: string) => '/company-materials/' + key + '.webp';
+// The ruler uses the assembled model from above. Use the matching oblique
+// illustration when enlarged so the upturned lid and hinge are visible.
+export const hatchFigure = { plan: '13-hatch-top', open: '13-hatch-open', label: '세로 개방 구조 예시 · AI 생성 이미지' };
 
 export const chapters = [
     { name: '크기 비교', start: 3, image: '4-1' },
@@ -130,10 +133,10 @@ export const sheets: Sheet[] = [
             pictures: ['12-1','12-2','3-9',...pictures(12,4,12)], detail: '12-16', caption: '발판 양 끝에 걸쇠가 있고 윗면에는 미끄럼을 줄이는 돌기가 있습니다.' },
     ], caution: '폭 250 mm는 명진공업의 공개 규격입니다. 발주할 때는 폭, 길이와 함께 걸쇠 형식을 확인하세요.' },
     { page: 13, title: '계단 · 개폐형 발판 · 사다리', intro: '계단은 경사면을 따라 잰 길이이며 수직 높이와 다릅니다. 개폐형 발판과 사다리는 긴 쪽이 길이입니다.', blocks: [
-        { name: '승강 자재 4종', headers: ['품명','폭 × 길이'], pictures: ['3-6',...pictures(13,2,3)], layout: 'length',
+        { name: '승강 자재 4종', headers: ['품명','폭 × 길이'], pictures: ['3-6','13-2',hatchFigure.plan,'13-4'], layout: 'length',
             rows: accessRows,
             detail: '13-5', caption: '시스템 계단의 발판 폭은 400 mm와 500 mm입니다.' },
-        { name: '개폐형 발판', headers: [], rows: [], pictures: [], detail: '13-hatch', caption: '해치발판의 작은 덮개가 위로 열린 예시입니다. 개구부 아래에 수직사다리가 연결됩니다.' },
+        { name: '개폐형 발판', headers: [], rows: [], pictures: [], detail: hatchFigure.open, caption: '사다리 위의 작은 덮개만 짧은 변을 축으로 세로로 열립니다. 나머지 발판은 고정됩니다. ' + hatchFigure.label },
     ], caution: '명진공업·협동의 공개 규격을 참고했습니다.' },
     { page: 14, title: '브래킷 · 벽이음재 · 잭 베이스', intro: '명진공업의 제품별 규격입니다. 브래킷의 상하 결합부 간격은 협동의 같은 치수 제품을 참고했습니다.', blocks: [
         { name: '비계 브래킷', headers: ['모델','내민 길이','중량 (kg)'], pictures: ['14-1','14-2'], layout: 'gallery',
