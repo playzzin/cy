@@ -67,12 +67,12 @@ const destinations = [
     '광주', '충남 서산시', '충남 보령시', '전남 목포시', '제주',
 ] as const;
 
-export function Network() {
+export function Network({ground}:{ground?:React.ReactNode}={}) {
     const [hubX, hubY] = centers['경기 안산시'];
     return (
         <g>
             <g transform="translate(207 151) scale(.46)" stroke="currentColor">
-                {korea.map.map(({ name, d }) => (
+                {ground || korea.map.map(({ name, d }) => (
                     <path d={d} key={name} fillRule="evenodd" fill="currentColor" fillOpacity=".15" strokeOpacity=".55" />
                 ))}
                 {destinations.map((place, i) => {

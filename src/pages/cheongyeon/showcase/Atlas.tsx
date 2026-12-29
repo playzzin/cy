@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { MapPinned, Pause, Play } from 'lucide-react';
-import korea from '../flow/korea.json';
+import { MapGround } from './MapGround';
 import { coordinates, resolveArea } from '../flow/geoIndex';
 import { HistoryProject, periodLabel, photoPath } from '../historyProjectData';
 import { ProjectPicture } from '../ProjectPicture';
@@ -20,8 +20,7 @@ export function profile(p: HistoryProject) {
 
 export function Country({ children, focus }: React.PropsWithChildren<{ focus?: string }>) {
     return <svg viewBox="-210 -320 500 660" className="cy-country" aria-label="대한민국 지역 지도">
-        {korea.map.map(({ name, d }) => <path key={name} d={d} stroke="#fff" strokeWidth="1.8"
-            fill={focus && name.includes(focus) ? '#77c9c2' : '#c2dae4'} />)}
+        <MapGround focus={focus}/>
         {children}
     </svg>;
 }

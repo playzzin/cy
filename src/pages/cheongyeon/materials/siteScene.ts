@@ -62,10 +62,13 @@ export function siteScene(canvas:HTMLCanvasElement) {
     const rigs=[build(5,0,0),build(9,-1.55,2.26),build(9,1.55,2.26,true)];
     let pose:SitePose={phase:0,view:'전체',travel:0,running:false,page:9};
     let yaw=.48,pitch=.31,zoom=1,elapsed=0,start=0,id=0,visible=true;
+    let lastPaint=0;
     const paint=(now:number)=>{
         id=0;
         if(!visible || document.hidden) return;
         const {phase,view,travel,running,page}=pose;
+        if(running && now-lastPaint<(simple?54:32)) {id=requestAnimationFrame(paint);return;}
+        lastPaint=now;
         const walk=view==='계단'||view==='발판';
         if(running && start) elapsed+=now-start;
         start=now;
@@ -101,7 +104,7 @@ export function siteScene(canvas:HTMLCanvasElement) {
     const resize=new ResizeObserver(()=>{
         const w=canvas.clientWidth,h=canvas.clientHeight;
         if(!w||!h) return;
-        renderer.setPixelRatio(Math.min(devicePixelRatio,simple?1:1.6));
+        renderer.setPixelRatio(Math.min(devicePixelRatio,simple?1:1.5,Math.sqrt(1500000/(w*h))));
         renderer.setSize(w,h,false);
         camera.aspect=w/h; camera.updateProjectionMatrix(); render();
     });

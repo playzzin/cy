@@ -7,6 +7,8 @@ import { ActivityFeed } from '../companyActivity';
 import { collectFlows } from '../flow/flowModel';
 import { defaultCompany, OrganizationCompany } from '../organizationModel';
 import CompanyHeroMark from '../components/CompanyHeroMark';
+import { Network } from '../BrandScenes';
+import { MapGround } from './MapGround';
 import { useBrands } from '../CeoBrands';
 import { ProjectPicture } from '../ProjectPicture';
 import { useProjects } from './content';
@@ -87,7 +89,7 @@ function Player({url,feed}:Props) {
             {index===2 && <><div><p>“약속한 일정과 품질을 끝까지 지키겠습니다.”</p><small>청연이엔지 대표이사 인사말 중</small>
                 <h3>{brand.name} · {brand.role}</h3><p>{brand.lead}</p></div>
                 <div className="cy-reel-brand" key={brand.name}><img src={brand.logo} alt={brand.name}/>
-                    <svg viewBox="0 0 420 300" fill="none" strokeLinecap="round" strokeLinejoin="round"><brand.Scene/></svg></div></>}
+                    <svg viewBox="0 0 420 300" fill="none" strokeLinecap="round" strokeLinejoin="round">{brand.Scene===Network?<Network ground={<g opacity=".35"><MapGround/></g>}/>:<brand.Scene/>}</svg></div></>}
             {index===3 && <><Construction pose={{page:9,view:step>=11&&step<16?'단면':step>=16&&step<20?'계단':'전체',travel:(step%4)/4,phase,running}}/>
                 <div><h3>{['자재 반입','비계와 동바리 조립',step<16?'건물 안쪽의 동바리':'워킹타워와 발판','가설 구조 해체'][phase]}</h3>
                     <p>시스템비계 · 시스템동바리</p><small>공정 연출용 개념도</small></div></>}

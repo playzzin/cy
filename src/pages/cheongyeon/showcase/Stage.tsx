@@ -10,12 +10,12 @@ export function economy() {
     return Boolean(n.connection?.saveData || (n.deviceMemory || 8) <= 2 || (n.hardwareConcurrency || 8) <= 2);
 }
 
-export function useStage(length: number, ms: number, initial = 0, auto = true) {
+export function useStage(length: number, ms: number, initial = 0, auto = true, suspended = false) {
     const { ref, active, inView } = useActivityView<HTMLDivElement>();
     const [index, set] = useState(initial);
     const [play, toggle] = useState<boolean>();
     const playing = play ?? (auto && active && !economy());
-    const running = playing && inView;
+    const running = playing && inView && !suspended;
     const cues = React.useMemo(() => [ms], [ms]);
     useSceneClock(String(index), running, cues, () => set(i => (i + 1) % length));
     return { ref, index, set, playing, running, toggle, select: (i: number) => { toggle(false); set(i); } };
