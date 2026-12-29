@@ -5,11 +5,13 @@ import { useSiteMode } from '../../../contexts/SiteModeContext';
 import './MaterialCatalog.css';
 import { accessFor, chapterOf, chapters, contents, diameters, figure, hatchFigure, lastPage, lengths, pdfUrl, references, searchCatalog, sheets, widths, type Sheet, type Spec } from './catalog';
 import { catalogLink as href, isSelected, readChoice, rowChoice, type Choice, type SelectChoice } from './catalogSelection';
+import { useContent } from '../showcase/content';
 import CatalogShare from './CatalogShare';
 import CatalogCover from './CatalogCover';
 import { LedgerMeasure } from './LedgerMeasure';
 import { MaterialViewer } from './MaterialViewer';
 import { accessOptions } from './materialStudio';
+import { SiteTour } from './SiteTour';
 import { SpecSummary } from './SpecSummary';
 import PartDimensions from './PartDimensions';
 import { getPartSpec, type PartChoice } from './partSpecs';
@@ -74,6 +76,7 @@ function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<
     const [detailRequest,inspect]=React.useReducer((value:number)=>value+1,0);
     const [lines,setLines]=useState(false);
     const [choices,setChoices]=useState<Record<number,PartChoice>>({});
+    const snapshotRef=React.useRef<() => Promise<Blob | undefined>>();
     const spec=React.useMemo(()=>getPartSpec(assembly.parts[active],choices[active]),[assembly,active,choices]);
     const dimensionsId = React.useId();
     const station = useRef<HTMLDivElement>(null);
@@ -98,13 +101,14 @@ function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<
                     <button type="button" key={i} aria-pressed={access===accessFor(i)}
                         onClick={()=>changeAccess(i)}>{text}</button>)}
             </div>}
-            <MaterialViewer page={system} active={choice.part ? active : -1} partName={part} access={access}
+            <MaterialViewer snapshotRef={snapshotRef} page={system} active={choice.part ? active : -1} partName={part} access={access}
                 spec={spec} lines={lines} onLines={next=>{
                     setLines(next);
                     if (next) setDimensionsOpen(true);
                 }}
                 focusRequest={focusRequest} detailRequest={detailRequest} assemblyRequest={assemblyRequest}
                 onAccess={system===9 ? changeAccess : undefined} onPick={setActive} fallback={diagram} />
+            <SiteTour page={system}/>
             <div className="mc-active-part" aria-live="polite">{caption}</div>
             {access==='hatch' && <small className="mc-hatch-note">구조 예시입니다. {hatchFigure.notice}</small>}
         </div>
@@ -121,7 +125,7 @@ function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<
                 }} />}
                 {dimensionsOpen && !spec && <Link to={href(page)}>{part} 규격 보기</Link>}
             </div>
-            {spec && <SpecSummary key={system} spec={spec} label={system===5?'시스템동바리':'시스템비계'}/>}
+            {spec && <SpecSummary snapshotRef={snapshotRef} key={system} spec={spec} label={system===5?'시스템동바리':'시스템비계'}/>}
         </div>
         <div className="mc-parts">{assembly.parts.map(([name, role, to], i) => <div key={name} data-selected={active === i}>
             <button type="button" aria-pressed={active === i} onClick={() => {
@@ -299,6 +303,7 @@ function Details({ sheet }: { sheet: Sheet }) {
 }
 
 export default function MaterialCatalog() {
+    const {data}=useContent();
     const { isDarkMode } = useSiteMode();
     const [params, setParams] = useSearchParams();
     const [query, setQuery] = useState('');
@@ -333,7 +338,12 @@ export default function MaterialCatalog() {
                         </div>)}
                         <a href={pdfUrl} download="청연ENG_가설자재_카탈로그.pdf"><Download /> PDF 내려받기</a>
                     </nav>
-                    <article key={sheet.page}><Details sheet={sheet} /></article>
+                    <article key={sheet.page}><Details sheet={sheet} />
+                        {data.specs.filter(item=>item.page===sheet.page).map((item,i)=><aside key={i} className="cy-stage">
+                            <span className="cy-stage-kicker">추가 규격 · {sheet.page}쪽</span><h3>{item.name}</h3>
+                            <p>{item.value}</p><small>근거 자료 · {item.source}</small>
+                        </aside>)}
+                    </article>
                 </div>
             </> : <Index query={query} onQuery={setQuery} />}
         </div>

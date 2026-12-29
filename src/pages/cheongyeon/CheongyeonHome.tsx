@@ -7,15 +7,15 @@ import { useCompanyActivity } from './companyActivity';
 import { Link } from 'react-router-dom';
 import { useSiteMode } from '../../contexts/SiteModeContext';
 import CompanyHeroMark from './components/CompanyHeroMark';
+import { useContent } from './showcase/content';
+import { WorkDay } from './showcase/Day';
 import CompanyOperations from './components/CompanyOperations';
 import './CheongyeonHome.css';
 import logoConstruction from '../../assets/logo_construction.jpg';
 import ceoPortrait from '../../assets/ceo_portrait.png';
 
-const dashboard2HeroVideoId = 'itZAJ91VXLM';
-const dashboard2HeroVideoThumbnailUrl = `https://i.ytimg.com/vi/${dashboard2HeroVideoId}/hqdefault.jpg`;
-
-const getDashboard2HeroVideoUrl = () => {
+const Presentation = React.lazy(()=>import('./showcase/Presentation'));
+const getDashboard2HeroVideoUrl = (dashboard2HeroVideoId:string) => {
     const baseUrl = `https://www.youtube.com/embed/${dashboard2HeroVideoId}?autoplay=1&mute=1&loop=1&playlist=${dashboard2HeroVideoId}&playsinline=1&rel=0&controls=0&disablekb=1&fs=0&iv_load_policy=3&modestbranding=1`;
 
     if (typeof window === 'undefined') return baseUrl;
@@ -41,6 +41,7 @@ const formatBusinessNumber = (value: string): string => {
 const CheongyeonHome: React.FC<{ publicView?: boolean }> = ({ publicView = false }) => {
     const { isDarkMode, changeSite } = useSiteMode();
     const shouldReduceMotion = useReducedMotion();
+    const [present,setPresent] = useState(false);
     const activity = useCompanyActivity();
     const [companyProfile, setCompanyProfile] = useState<CompanyProfile>({
         name: '청연이엔지',
@@ -48,7 +49,9 @@ const CheongyeonHome: React.FC<{ publicView?: boolean }> = ({ publicView = false
         phone: '',
         address: '',
     });
-    const dashboard2HeroVideoUrl = useMemo(getDashboard2HeroVideoUrl, []);
+    const { data:{video} }=useContent();
+    const dashboard2HeroVideoThumbnailUrl = `https://i.ytimg.com/vi/${video}/hqdefault.jpg`;
+    const dashboard2HeroVideoUrl = useMemo(()=>getDashboard2HeroVideoUrl(video), [video]);
     const [isDashboard2HeroVideoVisible, setIsDashboard2HeroVideoVisible] = useState(false);
 
     const revealVariant = useMemo(() => ({
@@ -198,6 +201,9 @@ const CheongyeonHome: React.FC<{ publicView?: boolean }> = ({ publicView = false
                 </div>
             </section>
 
+            <div className="cy-present-open"><button type="button" className="cy-action" onClick={()=>setPresent(true)}>▶　회사소개 자동 재생</button><span>7개 장면 · 2분 20초</span></div>
+            {present && <React.Suspense fallback={<span className="cy-wait"/>}><Presentation url={dashboard2HeroVideoUrl} feed={activity} close={()=>setPresent(false)}/></React.Suspense>}
+            <WorkDay />
             <CompanyOperations />
             <CompanyActivity feed={activity} />
 

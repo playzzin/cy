@@ -1,3 +1,4 @@
+import { useMotionPlan } from '../cheongyeon/showcase/content';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -27,7 +28,9 @@ const BusinessMotionIntro: React.FC<Props> = ({ children, publicView }) => {
     const instanceId = useId().replace(/:/g, '');
     const sectionRef = useRef<HTMLElement>(null);
     const [replay, setReplay] = useState(0);
-    const [paused, setPaused] = useState(false);
+    const plan=useMotionPlan('business');
+    const [paused, setPaused] = useState(!plan.auto);
+    useEffect(()=>{if(!plan.auto)setPaused(true);},[plan.auto]);
     const [visible, setVisible] = useState(true);
     const [pageVisible, setPageVisible] = useState(true);
     const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);

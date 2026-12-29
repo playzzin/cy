@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { BarChart3, ChevronLeft, ChevronRight, CalendarDays, CircleAlert, Play, Pause, X, MapPin } from 'lucide-react';
 import type { OrganizationCompany } from '../organizationModel';
 import FlowAtlas from './FlowAtlas';
+import { SiteHistory } from '../showcase/NetworkTour';
 import { useSceneClock } from '../useSceneClock';
 import { areaLabel, inCapital, StreetLookup } from './geoIndex';
 import { matchLabel } from './siteArea';
@@ -258,6 +259,9 @@ export default function OutputView({
                 </div>
             ) : (
                 <>
+                    {!company.published && !!activeDays.length && <details className="cy-site-daily"><summary>현장별 인력 배치 기록</summary>
+                        <SiteHistory periods={Object.fromEntries(activeDays.map(d=>[d.day,{all:summarizeOutput(entries,teamId,d.day,includeEstimates)}]))}/>
+                    </details>}
                     <div className="af-days">
                         <div className="af-day-actions">
                             <button type="button" aria-pressed={!day} onClick={() => choose('')}>
