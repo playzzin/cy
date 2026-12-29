@@ -9,6 +9,7 @@ import CatalogShare from './CatalogShare';
 import CatalogCover from './CatalogCover';
 import { LedgerMeasure } from './LedgerMeasure';
 import { MaterialViewer } from './MaterialViewer';
+import { SpecSummary } from './SpecSummary';
 import PartDimensions from './PartDimensions';
 import { getPartSpec, type PartChoice } from './partSpecs';
 
@@ -68,6 +69,7 @@ function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<
     const [dimensionsOpen, setDimensionsOpen] = useState(false);
     const [focusRequest,refocus]=React.useReducer((value:number)=>value+1,0);
     const [assemblyRequest,showAssembly]=React.useReducer((value:number)=>value+1,0);
+    const [detailRequest,inspect]=React.useReducer((value:number)=>value+1,0);
     const [lines,setLines]=useState(false);
     const [choices,setChoices]=useState<Record<number,PartChoice>>({});
     const spec=React.useMemo(()=>getPartSpec(assembly.parts[active],choices[active]),[assembly,active,choices]);
@@ -99,7 +101,7 @@ function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<
                     setLines(next);
                     if (next) setDimensionsOpen(true);
                 }}
-                focusRequest={focusRequest} assemblyRequest={assemblyRequest} onPick={setActive} fallback={diagram} />
+                focusRequest={focusRequest} detailRequest={detailRequest} assemblyRequest={assemblyRequest} onPick={setActive} fallback={diagram} />
             <div className="mc-active-part" aria-live="polite">{caption}</div>
             {access==='hatch' && <small className="mc-hatch-note">구조 예시입니다. {hatchFigure.notice}</small>}
         </div>
@@ -111,10 +113,12 @@ function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<
             <div id={dimensionsId} hidden={!dimensionsOpen}>
                 {dimensionsOpen && spec && <PartDimensions spec={spec} onChange={value=>{
                     setChoices(current=>({...current,[active]:value}));
+                    inspect();
                     setLines(true);
                 }} />}
                 {dimensionsOpen && !spec && <Link to={href(page)}>{part} 규격 보기</Link>}
             </div>
+            {spec && <SpecSummary key={system} spec={spec} label={system===5?'시스템동바리':'시스템비계'}/>}
         </div>
         <div className="mc-parts">{assembly.parts.map(([name, role, to], i) => <div key={name} data-selected={active === i}>
             <button type="button" aria-pressed={active === i} onClick={() => {

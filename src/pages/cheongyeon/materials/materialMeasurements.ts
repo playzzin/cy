@@ -5,7 +5,15 @@ import { ledgers, millimeters, widths } from './catalog';
 
 // A detail view can vary the platform's proportions independently. Never resize
 // the structural frame or suggest that the selected spec has been fitted to it.
-export function detailScale(spec:PartSpec|undefined, solo:boolean, result:Vector3) {
+export function detailScale(spec:PartSpec|undefined, solo:boolean, result:Vector3, member?:Member) {
+    if (solo && spec && member) {
+        const ratio=(column:number)=>millimeters(spec.row[column])/millimeters(spec.options[0].row[column]);
+        if (member.part===2) {
+            const width=ratio(spec.block.headers.findIndex(h=>h.startsWith('폭 ')));
+            // Shoring braces list a height. Scaffold braces only share the listed width.
+            return result.set(width,spec.name==='대각재' ? ratio(2) : 1,1);
+        }
+    }
     if (solo && spec?.platform) {
         return result.set(millimeters(spec.row[0])/millimeters(ledgers[0][3]),1,spec.choice.width/Math.max(...widths));
     }

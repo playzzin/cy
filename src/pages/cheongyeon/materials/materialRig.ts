@@ -1,6 +1,7 @@
 import {
-    Box3, BoxGeometry, Color, CylinderGeometry, InstancedMesh, Matrix4, MeshPhongMaterial, Object3D, Quaternion, Vector3,
+    Box3, BoxGeometry, Color, CylinderGeometry, InstancedMesh, Matrix4, MeshStandardMaterial, Object3D, Quaternion, Vector3,
 } from 'three';
+import { connectionPlate, sleeveGeometry } from './jointGeometry';
 import type { Access } from './catalog';
 
 type Point = [number, number, number];
@@ -16,7 +17,7 @@ export interface Member {
 }
 const finishes = {
     steel: 0xb0c3cf, cast: 0x839ba8, bright: 0xdde6ea, recess: 0x253e52,
-    deck: 0x9bb4c1, blue: 0x157eb8, gold: 0xce9544,
+    deck: 0x9bb4c1, blue: 0x1875bf, gold: 0xe59a35, pin: 0xf1bc69, plate: 0xd3e2ee,
 };
 type Finish = keyof typeof finishes;
 const up = new Vector3(0,1,0);
@@ -39,8 +40,10 @@ export function makeMaterialRig(page: SystemPage) {
     const forms = {
         tube: new CylinderGeometry(1,1,1,20),
         box: new BoxGeometry(1,1,1),
+        plate: connectionPlate(scaffold),
+        sleeve: sleeveGeometry(),
     };
-    const finishesByPart = new Map<string,MeshPhongMaterial>();
+    const finishesByPart = new Map<string,MeshStandardMaterial>();
     const members: Member[] = [];
     const primary: Member[] = [];
     const batches = new Map<string, {part:number; kind:keyof typeof forms; tint:Finish; offset:Point; matrices:Matrix4[]; owners:Member[]; assemblyOnly:boolean;lid:boolean}>();
@@ -85,9 +88,12 @@ export function makeMaterialRig(page: SystemPage) {
         rod(part,[x-.109,y,z],[x+.109,y,z],.012,offset,'cast');
     }
 
-    const dx=.91, dz=.56;
-    const levels=scaffold ? [.32,1.08,1.84] : [.32,1.18,2.04];
-    const top=scaffold ? 2.89 : 2.43;
+    const dx=.91, dz=scaffold ? .56 : .75;
+    const levels=scaffold ? [.415,.89,1.365,1.84] : [.32,1.18,2.04];
+    const top=scaffold ? 2.91 : 2.43;
+    const upper=levels[levels.length-1];
+    const postRadius=scaffold ? .025 : .032;
+    const deckRails=[2.315,2.79];
     for (const sx of [-1,1]) for (const sz of [-1,1]) {
         const x=dx*sx, z=dz*sz;
         const front=sx===1 && sz===1;
@@ -95,30 +101,27 @@ export function makeMaterialRig(page: SystemPage) {
         begin(5,[x,0,z],[x,.32,z],[x,.24,z],base,front);
         add(5,'box','cast',base,[x,.015,z],[.21,.03,.21]);
         screw(5,x,.16,z,base);
-        begin(0,[x,.235,z],[x,top,z],[x,levels[2],z],still,front);
-        rod(0,[x,.235,z],[x,top,z],.035,still);
-        disc(0,x,top,z,.027,.002,still,'recess');
-        for (const y of (scaffold ? [...levels,2.32,2.81] : levels)) {
-            disc(0,x,y,z,.093,.017,still,'bright');
-            for(let i=0;i<8;i++) {
-                const angle=i*Math.PI/4;
-                disc(0,x+Math.cos(angle)*.065,y+.009,z+Math.sin(angle)*.065,.013,.002,still,'recess');
-            }
-            disc(0,x,y-.018,z,.042,.024,still);
+        begin(0,[x,.235,z],[x,top,z],[x,upper,z],still,front);
+        rod(0,[x,.235,z],[x,top,z],postRadius,still);
+        disc(0,x,top,z,postRadius*.8,.002,still,'recess');
+        for (const y of (scaffold ? [...levels,...deckRails] : levels)) {
+            add(0,'plate','plate',still,[x,y,z],[.095,.014,.095]);
+            disc(0,x,y-.018,z,postRadius+.006,.024,still);
+            if (!scaffold) disc(0,x,y+.04,z,.038,.067,still);
         }
         if (!scaffold) {
             const head:Point=[sx*.1,.55,sz*.1];
             const sleeve:Point=[0,.24,0];
             begin(4,[x,2.316,z],[x,2.494,z],[x,2.405,z],sleeve,front);
-            disc(4,x,2.405,z,.048,.178,sleeve,'cast');
-            for (const y of [2.336,2.48]) disc(4,x,y,z,.053,.017,sleeve,'bright');
+            add(4,'sleeve','cast',sleeve,[x,2.405,z],[.046,.178,.046]);
+            for (const y of [2.323,2.487]) add(4,'sleeve','bright',sleeve,[x,y,z],[.047,.014,.047]);
             begin(3,[x,2.445,z],[x,2.765,z],[x,2.49,z],head,front);
             screw(3,x,2.605,z,head);
             add(3,'box','steel',head,[x,2.76,z],[.23,.025,.19]);
             for(const side of [-1,1]) add(3,'box','bright',head,[x+side*.108,2.827,z],[.014,.145,.19]);
         }
     }
-    function perimeter(y:number,part:number) {
+    function perimeter(y:number,part:number,variant?:Access) {
         for(const sign of [-1,1]) {
             const out:Point=[0,part===4 ? .42 : 0,sign*.54];
             const side:Point=[sign*.5,part===4 ? .42 : 0,0];
@@ -127,21 +130,28 @@ export function makeMaterialRig(page: SystemPage) {
                 const half=horizontal ? dx : dz;
                 const shift=horizontal ? out : side;
                 begin(part,point(-half),point(half),point(half),shift,
-                    horizontal && sign===1 && y===(part===4 ? 2.81 : levels[2]));
-                rod(part,point(.05-half),point(half-.05),.027,shift);
+                    horizontal && sign===1 && y===(part===4 ? deckRails[1] : upper),variant);
+                rod(part,point(.103-half),point(half-.103),.022,shift);
                 for (const end of [-1,1]) {
-                    const v:Point=horizontal ? [(dx-.067)*end,y,dz*sign] : [dx*sign,y,(dz-.067)*end];
-                    add(part,'box','cast',shift,v,horizontal ? [.071,.067,.045] : [.045,.067,.071]);
-                    add(part,'box','bright',shift,[v[0],y+.012,v[2]],[.018,.105,.018]);
+                    const near=(distance:number,dy:number):Point=>{
+                        const [x,,z]=point((half-distance)*end);
+                        return [x,y+dy,z];
+                    };
+                    const shape=(length:number,h:number,w:number):Point=>horizontal ? [length,h,w] : [w,h,length];
+                    rod(part,near(.09,0),near(.15,0),.027,shift,'cast');
+                    // The fork seats on both faces of the plate. The pin crosses its slot.
+                    for(const side of [-1,1]) add(part,'box','cast',shift,near(.077,.019*side),shape(.072,.022,.041));
+                    add(part,'box','pin',shift,near(.066,.012),shape(.018,.119,.017));
+                    add(part,'box','pin',shift,near(.066,.073),shape(.032,.008,.026));
                 }
             }
         }
     }
-    levels.forEach(y=>perimeter(y,1));
+    (scaffold ? [levels[0],upper] : levels).forEach(y=>perimeter(y,1));
     for (const s of [-1,1]) {
         const offset:Point=[0,0,s*.94];
         const a:Point=[-dx+.035,levels[0],s*(dz+.066)];
-        const b:Point=[dx-.035,levels[2],s*(dz+.066)];
+        const b:Point=[dx-.035,upper,s*(dz+.066)];
         begin(2,a,b,b,offset,s===1);
         rod(2,a,b,.022,offset,'bright');
         for(const v of [a,b]) {
@@ -150,8 +160,9 @@ export function makeMaterialRig(page: SystemPage) {
         }
     }
     if (scaffold) {
-        perimeter(2.32,4);
-        perimeter(2.81,4);
+        deckRails.forEach(y=>perimeter(y,4));
+        // The hatch drawing (p. 26) has an additional intermediate perimeter.
+        perimeter(levels[1],1,'hatch');
         for(const s of [-1,1]) {
             const z=s*.245;
             const shift:Point=[0,.63,s*.27];
@@ -159,6 +170,10 @@ export function makeMaterialRig(page: SystemPage) {
             add(3,'box','deck',shift,[0,1.91,z],[1.8,.073,.48]);
             for(let l=-11;l<=11;l++) for(let w=-2;w<=2;w++) {
                 add(3,'box','recess',shift,[l*.073,1.947,z+w*.083],[.042,.003,.022]);
+            }
+            for (const x of [-.872,.872]) {
+                add(3,'box','blue',shift,[x,2,z],[.024,.155,.488],undefined,true);
+                add(3,'box','bright',shift,[x,2.081,z],[.026,.008,.488],undefined,true);
             }
             // The toe board and its lip remain in the frame, not on an isolated platform.
             add(3,'box','blue',shift,[0,2,s*.493],[1.77,.156,.026],undefined,true);
@@ -285,7 +300,8 @@ export function makeMaterialRig(page: SystemPage) {
         const id = part + ':' + tint;
         let material=finishesByPart.get(id);
         if (!material) {
-            material = new MeshPhongMaterial({color:finishes[tint],specular:0x8195a2,shininess:41});
+            material = new MeshStandardMaterial({color:finishes[tint],
+                metalness:tint==='blue' ? .16 : .43,roughness:tint==='bright' || tint==='pin' ? .31 : .49});
             finishesByPart.set(id,material);
         }
         const mesh=new InstancedMesh(forms[kind],material,matrices.length);
@@ -296,7 +312,7 @@ export function makeMaterialRig(page: SystemPage) {
     });
     let isolated: Member | undefined, variant:Access|undefined;
     const white=new Color(1,1,1), accent=new Color(.05,1.45,1.25);
-    let lastActive=-1,lastMember:Member|undefined;
+    let lastActive=-1,lastMember:Member|undefined,lastXray=false;
     const rig={
         pieces, members, primary,
         representative(part:number,access:Access) {
@@ -327,13 +343,24 @@ export function makeMaterialRig(page: SystemPage) {
                 mesh.boundingSphere=null;
             }
         },
-        highlight(active:number,member?:Member) {
-            if (lastActive===active && lastMember===member) return;
+        highlight(active:number,member?:Member,xray=false) {
+            if (lastActive===active && lastMember===member && lastXray===xray) return;
+            lastXray=xray;
             lastActive=active;
             lastMember=member;
             for (const {mesh,part,tint,owners} of pieces) {
                 const group=active===part;
                 mesh.material.emissive.setHex(group ? member ? 0x00201c : 0x00a286 : 0);
+                const fastening=tint==='pin' || tint==='plate' || (tint==='gold' && part!==6);
+                const ghost=xray && !fastening && (part!==active || (page===5 && part===4) || part===1 || (page===9 && part===4));
+                const material=mesh.material;
+                if(material.transparent!==ghost) {
+                    material.transparent=ghost;
+                    material.depthWrite=!ghost;
+                    material.needsUpdate=true;
+                }
+                material.opacity=ghost ? group ? .34 : .115 : 1;
+                if (xray && fastening) material.emissive.setHex(tint==='plate' ? 0x004d48 : 0x99450b);
                 mesh.material.color.setHex(finishes[tint]);
                 if (group && !member) mesh.material.color.multiplyScalar(.25);
                 if ((group && member) || mesh.instanceColor) {

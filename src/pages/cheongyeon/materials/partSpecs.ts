@@ -68,7 +68,8 @@ export function getPartSpec([name,,page]:Part, choice=defaultPartChoice) {
         return labels;
     };
     return {
-        name, block, row, options, choice, platform, dimensions,
+        name, page, block, row, options, choice, platform, dimensions,
+        diameter:diameter ? Number(diameter.replace(/^Ø/,'')) : undefined,
         access:page===13,
         memberLength:ledger?.[1], href:catalogLink(page,selection),
         model:block.headers[0]==='모델' ? row[0] : undefined,
