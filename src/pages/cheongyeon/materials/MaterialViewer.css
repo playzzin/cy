@@ -5,14 +5,35 @@
     background:linear-gradient(90deg,#92bcd416 1px,transparent 1px) 50%/28px 28px,
         linear-gradient(#92bcd416 1px,transparent 1px) 50%/28px 28px,radial-gradient(ellipse at 49% 40%,#164a5a,#0b2338 85%);
 }
-.mc-viewer canvas { display:block; width:100%; height:clamp(320px,38cqw,448px); cursor:grab; touch-action:pan-y; }
+.mc-model-stage { position:relative; }
+.mc-viewer[data-ready=false] .mc-model-stage { position:absolute; inset:0; }
+.mc-viewer[data-cover=true] .mc-model-stage { height:100%; }
+.mc-viewer[data-cover=false][data-ready=true] { padding-top:48px; }
+.mc-viewer canvas { display:block; width:100%; height:clamp(300px,34cqw,410px); cursor:grab; touch-action:pan-y; }
+.mc-model-stage .mc-measure-lines { position:absolute; inset:0; width:100%; height:100%; overflow:hidden; pointer-events:none; }
+.mc-measure-lines path { stroke:#a1f9ed; stroke-width:1.35; fill:none; stroke-linecap:round; filter:drop-shadow(0 1px 1px #012037); }
+.mc-measure-lines rect { fill:#062337; stroke:#7ed5cb; stroke-width:1; }
+.mc-measure-lines text { font-family:inherit; fill:#dbfff6; font-size:12px; font-weight:680; }
+.mc-scale-note { font-size:12px; color:#b6d7e2; text-align:center; padding:2px 0; line-height:1.4; }
 .mc-viewer[data-cover=true] canvas { height:100%; }
 .mc-viewer canvas:active { cursor:grabbing; }
 .mc-viewer[data-ready=false] canvas { position:absolute; inset:0; pointer-events:none; opacity:0; }
 .mc-viewer .mc-model-label { position:absolute; top:14px; left:15px; font-weight:660; color:#b9f3e8; font-size:13px; pointer-events:none; }
 .mc-model-actions,.mc-views { display:flex; justify-content:center; gap:3px; align-items:center; }
 .mc-model-actions button,.mc-viewer .mc-view-switch { display:inline-flex; justify-content:center; align-items:center; min-height:44px; width:44px; flex-shrink:1; border-radius:10px; color:inherit; }
-.mc-views { margin-top:6px; gap:6px; }
+.mc-inspect { display:flex; align-items:center; justify-content:center; gap:6px; margin-top:5px; }
+.mc-inspect button {
+    display:flex; align-items:center; justify-content:center; gap:6px; min-height:44px; flex:1;
+    color:#e4faff; font-size:14px; font-weight:670; border-radius:9px; border:1px solid #96dcdf66;
+}
+.mc-inspect button[aria-pressed=true] { color:#acfff1; border-color:#71dbc7; background:#0a514f; }
+.mc-explode { display:grid; grid-template-columns:auto minmax(0,1fr) 50px; align-items:center; gap:9px; padding:0 7px; font-size:13px; color:#e0f6fd; font-weight:660; }
+.mc-explode output { color:#95f6dc; text-align:right; font-size:14px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.mc-explode input[type=range] { width:100%; min-width:0; height:44px; padding:0; margin:0; accent-color:#76e7cb; cursor:ew-resize; touch-action:pan-y; background:none; }
+.mc-explode input[type=range]:focus-visible { outline:2px solid #9effef; outline-offset:1px; border-radius:6px; }
+.mc-explode[data-disabled=true] { opacity:.7; }
+.mc-explode input:disabled { cursor:default; }
+.mc-views { gap:6px; }
 .mc-views button { flex:1; background:#ffffff14; min-height:44px; font-weight:660; font-size:14px; border-radius:9px; }
 .mc-views button[aria-pressed=true] { background:#97f1df; color:#042d39; }
 .mc-model-actions button:hover,.mc-views button:not([aria-pressed=true]):hover { background:#ffffff24; }
@@ -22,6 +43,13 @@
 .mc-viewer[data-cover=true] .mc-model-label { top:auto; bottom:21px; left:16px; padding:4px 10px; border-radius:6px; background:#071e32b5; }
 .mc-viewer p { font-size:14px; color:var(--mc-muted); }
 .mc-assembly .mc-station { min-width:0; scroll-margin-top:calc(var(--header-height,80px) + 40px); grid-row:1/3; align-self:start; }
+.mc-access { display:flex; gap:4px; margin-bottom:6px; background:var(--mc-soft); border-radius:12px; padding:4px; }
+.mc-access button { flex:1; min-height:44px; font-size:14px; font-weight:700; color:var(--mc-ink); border-radius:9px; }
+.mc-access button[aria-pressed=true] { color:#fff; background:#07685f; }
+.mc-assembly .mc-station figure>div { width:min(95%,260px); }
+.mc-inspect .mc-lid { color:#ffdb9e; border-color:#e4b6659c; }
+.mc-guide { display:flex; flex-wrap:wrap; gap:6px; margin-top:18px; }
+.mc-guide a { display:flex; align-items:center; background:var(--mc-soft); border-radius:10px; padding:9px 14px; color:var(--mc-teal); font-weight:700; font-size:14px; min-height:44px; }
 .mc-assembly .mc-toolbox { min-width:0; grid-area:2/2; }
 .mc-assembly .mc-parts { grid-area:1/2; }
 .mc-assembly { grid-template-rows:auto 1fr; row-gap:6px; }
@@ -46,7 +74,10 @@
 @container (max-width:700px) {
     .mc-assembly { grid-template-rows:auto; }
     .mc-assembly .mc-station,.mc-assembly .mc-toolbox,.mc-assembly .mc-parts { grid-area:auto; }
-    .mc-station:has(.mc-viewer[data-ready=true]) { display:flex; flex-direction:column-reverse; gap:6px; }
+    .mc-station:has(.mc-viewer[data-ready=true]) { display:flex; flex-direction:column; gap:6px; }
+    .mc-station .mc-active-part { order:-1; }
+    .mc-access { margin:0; }
+    .mc-access button { font-size:13px; }
     .mc-station .mc-active-part { margin-top:0; font-size:13px; padding:7px 10px; }
     .mc-station .mc-active-part a { font-size:13px; gap:4px; }
     .mc-toolbox .mc-dimension-toggle { margin-top:0; }
@@ -54,8 +85,52 @@
     .mc-viewer[data-cover=true] .mc-model-label { left:9px; bottom:12px; }
     .mc-viewer[data-cover=true] .mc-model-actions { right:10px; bottom:6px; }
     .mc-model-actions { gap:0; }
+    .mc-inspect:has(.mc-lid) button { font-size:13px; }
+    .mc-inspect:has(.mc-lid) svg { display:none; }
     .mc-views button { font-size:13px; }
     .mc-viewer .mc-model-label { font-size:12px; }
     .mc-viewer .mc-view-switch { gap:4px; padding-inline:6px; }
     .mc-viewer[data-cover=false] canvas { height:clamp(270px,79cqw,360px); }
+}
+/* Leave room for the sticky header, the four control rows and dimensions.
+   The shortest displays use a side column instead of shrinking tap targets. */
+@container (max-width:900px) {
+    .mc-assembly .mc-station[data-access=hatch],
+    .mc-station[data-access=hatch] .mc-viewer { scroll-margin-top:calc(var(--header-height,72px) + 4px); }
+    .mc-station[data-access=hatch] .mc-active-part { order:0; }
+    .mc-station[data-access=hatch] .mc-viewer[data-ready=true] {
+        --available:calc(100dvh - var(--header-height,72px));
+        --space:238px;
+        padding-block:48px 4px;
+    }
+    .mc-station[data-access=hatch] .mc-viewer:has(.mc-scale-note) { --space:262px; }
+    .mc-station[data-access=hatch] .mc-viewer canvas { height:clamp(162px,calc(var(--available) - var(--space)),min(80cqw,360px)); }
+    .mc-station[data-access=hatch] .mc-inspect { margin-top:2px; }
+    .mc-station[data-access=hatch] .mc-model-actions { gap:0; }
+}
+@media (max-height:543px) {
+    @container (min-width:701px) and (max-width:900px) {
+        .mc-assembly:has(.mc-station[data-access=hatch]) { grid-template-columns:minmax(0,1fr); grid-template-rows:auto; }
+        .mc-assembly:has(.mc-station[data-access=hatch]) :is(.mc-station,.mc-parts,.mc-toolbox) { grid-area:auto; }
+    }
+    @container (max-width:900px) {
+        .mc-station[data-access=hatch] .mc-viewer[data-ready=true] {
+            display:grid; grid-template-columns:minmax(0,1fr) 88px; align-items:center;
+            --space:194px;
+        }
+        .mc-station[data-access=hatch] .mc-viewer[data-ready=true]:has(.mc-scale-note) { --space:218px; }
+        .mc-station[data-access=hatch] .mc-viewer canvas { height:clamp(136px,calc(var(--available) - var(--space)),280px); }
+        .mc-station[data-access=hatch] .mc-model-actions { grid-area:1/2; display:grid; grid-template-columns:repeat(2,44px); }
+        .mc-station[data-access=hatch] :is(.mc-scale-note,.mc-inspect,.mc-explode,.mc-views) { grid-column:1/-1; }
+    }
+    @container (min-width:540px) and (max-width:900px) {
+        .mc-station[data-access=hatch] .mc-viewer[data-ready=true] { grid-template-columns:minmax(0,1fr) 274px; column-gap:6px; }
+        .mc-station[data-access=hatch] .mc-model-stage { grid-area:1/1/5/2; }
+        .mc-station[data-access=hatch] .mc-viewer canvas { height:clamp(172px,calc(var(--available) - 86px),320px); }
+        .mc-station[data-access=hatch] .mc-model-actions { display:flex; }
+        .mc-station[data-access=hatch] .mc-inspect button { font-size:13px; }
+        .mc-station[data-access=hatch] .mc-inspect svg { display:none; }
+        .mc-station[data-access=hatch] :is(.mc-inspect,.mc-explode,.mc-views) { grid-column:2; }
+        .mc-station[data-access=hatch] .mc-scale-note { grid-row:5; }
+    }
 }
