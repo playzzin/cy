@@ -76,3 +76,32 @@ it.each([5,9] as const)('%i쪽 분해 정도와 조립 상태가 일치하고 �
     expect(screen.getByText('조립도')).toBeVisible();
     expect(api.dispose).toHaveBeenCalledTimes(1);
 });
+
+it.each([5,9] as const)('%i쪽에서 시점, 투시, 단계 조립과 부재 표시를 독립적으로 조작한다',async page=>{
+    const api={setView:jest.fn(),preset:jest.fn(),reset:jest.fn(),dispose:jest.fn()};
+    (createMaterialScene as jest.Mock).mockReturnValue(api);
+    render(<MaterialViewer page={page} active={1} onPick={jest.fn()} fallback={null}/>);
+    const press=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
+    const state=(expected:object)=>expect(api.setView).toHaveBeenLastCalledWith(expect.objectContaining(expected));
+    fireEvent.click(await screen.findByRole('button',{name:'자동 회전 시작'}));
+    press('정면');
+    expect(api.preset).toHaveBeenCalledWith('front');
+    state({spinning:false});
+    press('결합부 확대');
+    press('투시 보기');
+    state({mode:'joint',xray:true});
+    press('조립');
+    state({mode:'assembled',xray:false});
+    press('부재 표시');
+    fireEvent.click(screen.getByRole('checkbox',{name:page===9?'대각가새':'대각재'}));
+    state({hidden:[2]});
+    press('단계 조립');
+    state({stage:5,spinning:false});
+    press('단계 일시정지');
+    press('다음 단계');
+    state({stage:0});
+    press('이전 단계');
+    state({stage:5});
+    press('단계 종료');
+    state({stage:undefined,hidden:[]});
+});
