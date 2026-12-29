@@ -1,4 +1,8 @@
 .cy-brands { margin-inline: 5%; padding-top: clamp(40px, 6.2cqw, 86px); }
+.cy-brand-bridge { position:relative; height:18px; margin-top:-18px; }
+.cy-brand-bridge i { position:absolute; top:0; height:100%; width:2px; background:var(--accent,#07877b); transition:left .6s ease; }
+.cy-brand-service { display:inline-flex; min-height:44px; align-items:center; font-weight:700; color:inherit; text-underline-offset:4px; text-decoration:underline; }
+@media(prefers-reduced-motion:reduce){.cy-brand-bridge i{transition:none}}
 .cy-brand-choices { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); margin: 34px 0 18px; gap: 6px; }
 .cy-ceo .cy-brand-choices button {
     flex-direction: column; padding: 8px 0 18px; border-bottom: 2px solid var(--rule);

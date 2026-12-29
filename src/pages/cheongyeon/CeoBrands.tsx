@@ -5,12 +5,13 @@ import dawon from '../../assets/ceo-brands/dawon.svg';
 import jeonguk from '../../assets/ceo-brands/jeonguk.webp';
 import workforce from '../../assets/ceo-brands/workforce.webp';
 import geuttun from '../../assets/ceo-brands/geuttun.webp';
+import { useContent, publicImage, useMotionPlan } from './showcase/content';
 import { useActivityView } from './components/ActivityMotion';
 import { usePhotoSwipe } from './usePhotoSwipe';
 import { Construction, Rental, Network, Staffing, Platform } from './BrandScenes';
 import './CeoBrands.css';
 
-const brands = [
+export const brands = [
     {
         name: '청연ENG', role: '시공사', logo: cyeng, color: '#73eee2', Scene: Construction,
         lead: '현재 12개 팀, 100여 명이 함께합니다.',
@@ -38,12 +39,22 @@ const brands = [
     },
 ];
 
-const duration = 8500;
+export function useBrands(){
+    const {data,images}=useContent();
+    return brands.map((brand,i)=>{
+        const patch=data.brands[i];
+        return patch ? {...brand,...patch,logo:patch.logo?(images?.[patch.logo] || publicImage(patch.logo)):brand.logo} : brand;
+    });
+}
 
 export default function CeoBrands() {
+    const plan=useMotionPlan('greeting');
+    const duration=8500/plan.speed;
+    const brands=useBrands();
     const { ref, active, canAnimate } = useActivityView<HTMLDivElement>();
     const [index, setIndex] = React.useState(0);
     const [paused, setPaused] = React.useState(false);
+    React.useEffect(()=>{if(!plan.auto)setPaused(true);},[plan.auto]);
     const playing = active && !paused;
     const select = (next: number) => {
         setPaused(true);
@@ -56,7 +67,7 @@ export default function CeoBrands() {
         if (!playing) return;
         const timer = window.setTimeout(() => setIndex(i => (i + 1) % brands.length), duration);
         return () => window.clearTimeout(timer);
-    }, [index, playing]);
+    }, [index, playing, duration, brands.length]);
 
     return (
         <section id="ceo-brands" className="cy-brands" tabIndex={-1} aria-labelledby="brands-title"
@@ -75,6 +86,7 @@ export default function CeoBrands() {
                     </button>
                 ))}
             </div>
+            <div className="cy-brand-bridge" aria-hidden="true"><i style={{left:(index*20+10)+'%'}}/></div>
             <div ref={ref} id="cy-brand-stage" className="cy-brand-stage" data-active={active}
                 style={{ '--brand': color, '--tour': duration + 'ms' } as React.CSSProperties}>
                 <div {...swipe} className="cy-brand-slide">
@@ -86,6 +98,7 @@ export default function CeoBrands() {
                                 <h3>{name}</h3>
                                 <strong>{lead}</strong>
                                 <p>{description}</p>
+                                {i===index && <a className="cy-brand-service" href={'/company/business?module='+['system-dongbari-scaffolding','material-rental','partner-network','manpower-supply','erp-site-management'][i]+'#business-detail'}>사업 과정 보기 ↗</a>}
                             </div>
                         ))}
                     </div>

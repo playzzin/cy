@@ -32,7 +32,7 @@ export function useActivityView<T extends HTMLElement>() {
         };
     }, []);
 
-    return { ref, canAnimate, active: canAnimate && inView };
+    return { ref, inView, canAnimate, active: canAnimate && inView };
 }
 
 // Keep the final text in the layout and accessibility tree. Only the visual copy rolls.

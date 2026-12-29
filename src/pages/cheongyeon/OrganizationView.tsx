@@ -11,6 +11,7 @@ import { ArrowUp, Building2, ChevronDown, MapPinned, Network, Orbit, Route, Truc
 import { OrganizationFlow, useFlowView } from './flow/useFlowView';
 import { companyMapMode } from '../../constants/publicCompanyPages';
 import './OrganizationDashboard.css';
+import { NetworkTour } from './showcase/NetworkTour';
 
 const LeaderView = React.lazy(() => import('./leaders/LeaderView'));
 
@@ -216,6 +217,7 @@ const OrganizationView = ({ data, loading, error, siteError, updatedAt, refresh,
             {error && <div role="alert" className="cy-org-notice is-error">{error}</div>}
             {siteError && mode === 'workers' && <div role="alert" className="cy-org-notice">{siteError}<button onClick={refreshAll} disabled={loading}>다시 조회</button></div>}
             {company && <section id="org-delivery" tabIndex={-1} className="org-flow-view" aria-label="흐름 지도">
+                <NetworkTour company={company} updated={updatedAt}/>
                 <OrganizationFlow company={company} mode={mode} published={published} directory={data?.sites} teamId={mapTeam?.id || ''}
                     tour={tour} onTeamChange={focusTeam} onOpenTeam={openMapTeam} onReady={alignFocusedSection}
                     revision={revision} refresh={refreshAll} loading={loading} siteError={siteError} />
