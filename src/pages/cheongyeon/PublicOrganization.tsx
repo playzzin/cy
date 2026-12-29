@@ -3,7 +3,7 @@ import { isStaging } from '../../config/deploymentEnvironment';
 import OrganizationView from './OrganizationView';
 import type { PublicOrganizationData } from './publicOrganizationData';
 
-async function readOrganization(signal: AbortSignal): Promise<PublicOrganizationData> {
+export async function readOrganization(signal: AbortSignal): Promise<PublicOrganizationData> {
     if (isStaging) return (await import('./organizationPreview')).organizationPreview();
     const bucket = process.env.REACT_APP_FIREBASE_STORAGE_BUCKET;
     const file = encodeURIComponent('public/company/organization-v1.json');
@@ -36,6 +36,10 @@ export default function PublicOrganization() {
             .finally(() => { if (!signal.aborted) setLoading(false); });
         return () => controller.abort();
     }, [revision]);
+    useEffect(()=>{
+        const refresh=window.setInterval(()=>{ if(!document.hidden) setRevision(value=>value+1); },300000);
+        return ()=>window.clearInterval(refresh);
+    },[]);
     const data = useMemo(() => snapshot ? { groups: snapshot.groups, sites: [] } : null, [snapshot]);
     const error = snapshot ? '네트워크를 갱신하지 못해 이전 자료를 표시합니다.' : '연결 상태를 확인한 뒤 다시 시도해 주세요.';
     return <OrganizationView published data={data} loading={loading} error={failed ? error : ''} siteError=""
