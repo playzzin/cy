@@ -11,10 +11,10 @@ jest.mock('../../../contexts/SiteModeContext', () => ({ useSiteMode: () => ({ is
 const open = (page = 1) => render(<MemoryRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}} initialEntries={['/company/materials?page=' + page]}><MaterialCatalog /></MemoryRouter>);
 
 it('표지와 목차 다음의 모든 쪽을 한 번씩 연결하고 표의 열 수를 유지한다', () => {
-    expect(chapters.flatMap(item => contents(item.start).map(sheet => sheet.page))).toEqual(Array.from({length:22}, (_, i) => i + 3));
+    expect(chapters.flatMap(item => contents(item.start).map(sheet => sheet.page))).toEqual(Array.from({length:24}, (_, i) => i + 3));
     expect(lengths).toHaveLength(10);
     expect(diameters).toHaveLength(6);
-    expect(references).toHaveLength(9);
+    expect(references).toHaveLength(12);
     for (const sheet of sheets) {
         for (const block of sheet.blocks) {
             for (const row of block.rows) expect(row).toHaveLength(block.headers.length);
@@ -37,6 +37,48 @@ it('목차에서 모델을 찾고 해당 PDF 쪽과 제품 확대 화면을 연�
     fireEvent.click(screen.getByRole('button', {name: 'JB42 · 600 mm 확대'}));
     HTMLDialogElement.prototype.showModal = modal;
     expect(screen.getByAltText('JB42 · 600 mm')).toHaveAttribute('src','/company-materials/14-7.webp');
+});
+
+it('멍에재와 승강 자재를 이름, 별칭과 규격으로 찾고 기존 쪽 번호를 유지한다',()=>{
+    expect(searchCatalog('멍에 2500')[0]).toMatchObject({page:25,selection:{item:'1.3'}});
+    expect(searchCatalog('해치 500×1817')[0]).toMatchObject({page:13,selection:{item:'1.3'}});
+    expect(searchCatalog('계단 400×2637')[0]).toMatchObject({page:13,selection:{item:'1.2'}});
+    expect(searchCatalog('워킹타워').map(s=>s.page)).toEqual(expect.arrayContaining([9,26]));
+    expect(readChoice(sheets.find(s=>s.page===9)!,new URLSearchParams('part=4&access=stairs'))).toEqual({part:'4'});
+});
+
+it('13쪽 개폐형 발판의 길이 비교와 상세를 확대하면 같은 세로 개방 예시가 표시된다',()=>{
+    open(13);
+    const modal = HTMLDialogElement.prototype.showModal;
+    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    try {
+        expect(screen.getByRole('link',{name:/명진공업 제품 사진·규격/})).toHaveAttribute('href','https://www.myungjin.kr/bbs/content.php?co_id=03_01');
+        expect(screen.getByText(/청연 보유품의 덮개 크기/)).toBeInTheDocument();
+        const row=screen.getByRole('button',{name:'개폐형 발판 · 500 × 1,817 mm 확대'});
+        expect(within(row).getByAltText('')).toHaveAttribute('src','/company-materials/13-hatch-top.webp');
+        for(const trigger of [row,screen.getByRole('button',{name:/사다리 위의 작은 덮개/})]){
+            fireEvent.click(trigger);
+            expect(within(screen.getByRole('dialog')).getByText(/걸쇠 형상은 미확인/)).toBeVisible();
+            expect(screen.getByRole('img',{name:/개폐형 발판.*세로 개방 구조 예시.*AI 생성/}))
+                .toHaveAttribute('src','/company-materials/13-hatch-open.webp');
+        }
+    } finally {
+        HTMLDialogElement.prototype.showModal=modal;
+    }
+});
+
+it('해치·사다리와 워킹타워의 공통 부재를 고를 때 조립 예시가 유지된다',()=>{
+    open(9);
+    const press=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
+    press('해치·사다리');
+    press('수직재 위치');
+    expect(screen.getByRole('button',{name:'수직사다리 위치'})).toBeInTheDocument();
+    press('워킹타워');
+    expect(screen.queryByRole('button',{name:'수직사다리 위치'})).not.toBeInTheDocument();
+    press('잭 베이스 위치');
+    expect(screen.getByRole('button',{name:'시스템 계단 위치'})).toBeInTheDocument();
+    press('기본 발판');
+    expect(screen.getByRole('button',{name:'안전발판 위치'})).toHaveAttribute('aria-pressed','true');
 });
 
 it('두 종류 수평재의 중심 간격과 부재 자체 길이를 구분한다', () => {
@@ -140,6 +182,24 @@ it.each([5,9])('%i쪽은 현장 선택 없이 부재 치수만 펼치고 접는�
     expect(screen.queryByRole('combobox', {name:'수직재 규격 선택'})).not.toBeInTheDocument();
 });
 
+it('부재 전환과 치수 접기 뒤에도 발판 폭과 길이를 유지한다', () => {
+    open(9);
+    fireEvent.click(screen.getByRole('button',{name:'안전발판 위치'}));
+    const toggle=screen.getByRole('button',{name:'치수 보기'});
+    fireEvent.click(toggle);
+    fireEvent.change(screen.getByLabelText('발판 폭 선택'),{target:{value:'250'}});
+    fireEvent.change(screen.getByLabelText('안전발판 규격 선택'),{target:{value:'3'}});
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole('button',{name:'수평재 위치'}));
+    fireEvent.click(toggle);
+    expect(screen.getByText('1,769')).toBeVisible();
+    expect(screen.getByText('1,817')).toBeVisible();
+    fireEvent.click(screen.getByRole('button',{name:'안전발판 위치'}));
+    expect(screen.getByLabelText('발판 폭 선택')).toHaveValue('250');
+    expect(screen.getByLabelText('안전발판 규격 선택')).toHaveValue('3');
+    expect(screen.getByRole('link',{name:/선택 규격 열기/})).toHaveAttribute('href','/company/materials?page=12&length=902&width=250');
+});
+
 it('비계 발판의 치수 보기에서 고른 폭과 길이를 상세에서도 함께 유지한다', () => {
     open(9);
     fireEvent.click(screen.getByRole('button',{name:'안전발판 위치'}));
@@ -154,6 +214,8 @@ it.each([5,9])('3D가 없는 환경에서 %i쪽 모든 부재와 규격을 선�
     open(page);
     fireEvent.click(screen.getByRole('button',{name:'치수 보기'}));
     for (const [name,,to] of sheets.find(s=>s.page===page)!.assembly!.parts) {
+        if(name==='해치발판') fireEvent.click(screen.getByRole('button',{name:'해치·사다리'}));
+        if(name==='시스템 계단') fireEvent.click(screen.getByRole('button',{name:'워킹타워'}));
         fireEvent.click(screen.getByRole('button',{name:name+' 위치'}));
         expect(screen.getByRole('combobox',{name:name+' 규격 선택'})).toBeVisible();
         expect(screen.getByRole('link',{name:/선택 규격 열기/})).toHaveAttribute('href',expect.stringContaining('?page='+to+'&'));
