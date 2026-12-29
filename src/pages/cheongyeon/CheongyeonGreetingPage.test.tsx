@@ -13,32 +13,38 @@ jest.mock('./greetingInk', () => ({ ...jest.requireActual('./greetingInk'), play
 
 beforeEach(()=>jest.mocked(useReducedMotion).mockReturnValue(true));
 
-it('바로 읽기와 서명 재생·정지 뒤 키보드 초점을 유지한다',()=>{
+it('타자를 일시정지하고 바로 읽기와 다시 쓰기 후에도 키보드 초점을 유지한다', () => {
     jest.mocked(useReducedMotion).mockReturnValue(false);
-    jest.mocked(playGreeting).mockImplementationOnce((_letter,notify)=>{
+    jest.mocked(playGreeting).mockImplementationOnce((_letter, notify) => {
         notify('writing');
-        return {finish:()=>notify('done'),sign:()=>notify('signing'),toggle:()=>notify('sign-paused'),dispose:jest.fn()};
+        const toggle = jest.fn(() => notify('writing')).mockImplementationOnce(() => notify('paused'));
+        return { finish: () => notify('done'), toggle, dispose: jest.fn() };
     });
     render(<MemoryRouter><CheongyeonGreetingPage /></MemoryRouter>);
-    const button=(name:string)=>screen.getByRole('button',{name});
+    const button = (name: string) => screen.getByRole('button', { name });
+    userEvent.click(button('일시정지'));
+    expect(button('계속 쓰기')).toHaveFocus();
+    userEvent.keyboard('{Enter}');
+    expect(button('일시정지')).toHaveFocus();
     userEvent.click(button('바로 읽기'));
     expect(button('다시 쓰기')).toHaveFocus();
-    userEvent.click(button('서명 다시 쓰기'));
-    expect(button('서명 일시정지')).toHaveFocus();
     userEvent.keyboard('{Enter}');
-    expect(button('서명 계속 쓰기')).toHaveFocus();
+    expect(button('일시정지')).toHaveFocus();
+    expect(screen.queryByRole('button', { name: /서명/ })).toBeNull();
 });
 
-it('동작 줄이기에서는 원문과 대표자명이 즉시 읽히며 재생 조작은 숨긴다', () => {
+it('동작 줄이기에서는 인사말과 직함, 필기체 이름을 바로 보여주고 활자로 이름을 반복하지 않는다', () => {
     render(<MemoryRouter><CheongyeonGreetingPage /></MemoryRouter>);
     const letter = screen.getByRole('region', { name: /01\s*인사말$/ });
-    expect(within(letter).getByText(/청연이엔지에 보내주시는/)).toBeVisible();
-    expect(within(letter).getByText(/사무실에서 세운 계획/)).toBeVisible();
-    expect(within(letter).getByText(/현장에서는 자체팀과 협력사팀/)).toBeVisible();
-    expect(within(letter).getByText(/마지막 마감까지 책임지겠습니다/)).toBeVisible();
-    expect(within(letter).getByText('이재욱')).toBeVisible();
+    expect(within(letter).getByText(/청연이엔지를 찾아주신/)).toBeVisible();
+    expect(within(letter).getByText(/저희가 세운 비계/)).toBeVisible();
+    expect(within(letter).getByText(/일한 만큼 제때 정산/)).toBeVisible();
+    expect(within(letter).getByText(/공사를 맡겨 주셔서 감사합니다/)).toBeVisible();
+    const title = within(letter).getByText('청연이엔지 대표');
+    expect(title.nextElementSibling).toBe(within(letter).getByRole('img', { name: '이재욱 서명' }));
+    expect(document.body).not.toHaveTextContent('이재욱');
     expect(within(letter).queryByRole('button')).toBeNull();
-    expect(within(letter).queryByRole('img')).toBeNull();
+    expect(letter.querySelector('[data-pen]')).toBeNull();
 });
 
 it('대표 소개는 인사말·경영철학·기술비전·브랜드를 차례로 보여주고 이력과 견적 문의는 제외한다', () => {
