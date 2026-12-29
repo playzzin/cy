@@ -10,6 +10,7 @@ import { isDevPreviewFrame } from '../../utils/devPreviewRuntime';
 import Login from '../../components/auth/Login';
 import AppIntroScreen from '../../components/common/AppIntroScreen';
 import './PublicCompanySite.css';
+import { PageShare, economy } from './showcase/Stage';
 
 // This shell deliberately has no ERP menu subscription, employee directory or notification provider.
 export default function PublicCompanySite() {
@@ -22,6 +23,7 @@ export default function PublicCompanySite() {
     const toggle = useRef<HTMLButtonElement>(null);
     const header = useRef<HTMLElement>(null);
     const pages = useCompanyNavigation();
+    const page = pages.find(p => p.path === (pathname.replace(/\/$/, '') || '/'));
     const entry = currentUser ? ERP_ENTRY_PATH : '/login';
 
     // The development/staging notice above the router can wrap onto a second line.
@@ -88,9 +90,10 @@ export default function PublicCompanySite() {
                         <Link className="cy-public-login" to={entry}>
                             <LogIn size={17} />{currentUser ? 'ERP 접속' : 'ERP 로그인'}
                         </Link>
+                        {page && <PageShare key={page.path} {...page} />}
                     </div>
                 </header>
-                <main><Outlet /></main>
+                <main key={pathname} className={economy() ? '' : 'cy-page-enter'}><Outlet /></main>
             </div>
         </SiteModeProvider>
     );

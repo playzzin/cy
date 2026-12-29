@@ -7,9 +7,31 @@ import portrait from '../../assets/ceo_portrait.png';
 import { historyProjects, photoPath } from './historyProjectData';
 import { usePhotoSwipe } from './usePhotoSwipe';
 import CeoBrands from './CeoBrands';
+
 import { GreetingSignature } from './GreetingSignature';
 import { playGreeting, type InkPhase, type InkPlayback } from './greetingInk';
 import './CheongyeonGreetingPage.css';
+
+function ReadGreeting(){
+    const [reading,set]=React.useState(false);
+    const [error,fail]=React.useState(false);
+    const active=React.useRef<SpeechSynthesisUtterance>();
+    React.useEffect(()=>()=>{if(active.current){ active.current=undefined;window.speechSynthesis.cancel(); }},[]);
+    if(!window.speechSynthesis || !window.SpeechSynthesisUtterance) return null;
+    const toggle=()=>{
+        if(active.current){active.current=undefined;window.speechSynthesis.cancel();set(false);return;}
+        const words=Array.from(document.querySelectorAll('#ceo-letter .cy-ink-body p')).map(p=>p.textContent).join(' ');
+        const voice=new SpeechSynthesisUtterance(words);
+        voice.lang='ko-KR';
+        voice.onend=voice.onerror=(event:Event)=>{
+            if(active.current===voice){active.current=undefined;set(false);fail(event.type==='error');}
+        };
+        fail(false);active.current=voice;set(true);window.speechSynthesis.speak(voice);
+    };
+    return <div className="cy-ink-actions"><button type="button" aria-pressed={reading} onClick={toggle}>
+        {reading?'낭독 중지':'기기 음성으로 듣기'}</button>{error && <small>기기에서 한국어 음성을 사용할 수 없습니다.</small>}</div>;
+}
+
 
 const vision = [
     ['하나의 기록으로 연결하는 현장', '청연 ERP에서 팀 배치와 출역을 기록하고 공정, 계약, 급여 정산까지 연결합니다. 현장과 사무실이 같은 내역을 보며 변경 사항을 확인합니다.'],
@@ -124,6 +146,7 @@ export default function CheongyeonGreetingPage() {
                 <section id="ceo-letter" tabIndex={-1} className="cy-ceo-section" aria-labelledby="letter-title">
                     <div className="cy-ink-heading">
                         <h2 id="letter-title"><small>01</small>인사말</h2>
+                        <ReadGreeting/>
                         {animated && <div className="cy-ink-actions" role="group" aria-label="인사말 재생">
                             <button type="button" ref={playButton} onClick={() => playback.current?.toggle()}>
                                 {phase === 'done' ? <><RotateCcw />다시 쓰기</> : phase === 'paused' ? <><Play />계속 쓰기</> : <><Pause />일시정지</>}

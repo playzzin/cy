@@ -1,0 +1,21 @@
+.cy-public-bar .cy-share, .cy-stage-close { display:grid; place-items:center; color:#13645f; background:#e5f4f2; width:42px; height:42px; flex:none; border-radius:50%; cursor:pointer; border:0 }
+.cy-share-toast { position:absolute; top:calc(100% + 8px); left:50%; transform:translateX(-50%); background:#11364b; padding:10px 18px; color:#fff; border-radius:18px; font-size:14px }
+.cy-page-enter { animation:cy-stage-in .36s ease-out }
+@keyframes cy-stage-in { from{opacity:.25} to{opacity:1} }
+.cy-stage, .cy-stage-dialog { font-family:Pretendard,"Apple SD Gothic Neo",sans-serif; color:#102f45; text-align:left; word-break:keep-all; overflow-wrap:anywhere; line-height:1.5; letter-spacing:-.02em; color-scheme:light }
+.cy-stage, .cy-stage *, .cy-stage-dialog, .cy-stage-dialog * { box-sizing:border-box }
+.cy-stage { max-width:1180px; padding:clamp(16px,3vw,36px); margin:24px auto; border:1px solid #d9e7ec; border-radius:24px; background:#fff; box-shadow:0 14px 50px #173f5209 }
+.cy-stage :is(h2,h3,p),.cy-stage-dialog :is(h2,h3,p) { margin:0; line-height:1.38; color:inherit }
+.cy-stage :is(button,select),.cy-stage-dialog :is(button,select) { font:inherit; font-size:14px; cursor:pointer; touch-action:manipulation }
+.cy-row {display:flex;flex-wrap:wrap; gap:8px; align-items:center}
+.cy-row > :is(button,select,a),button.cy-action,a.cy-action { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:1px solid #c8dedf; font-weight:700; border-radius:14px; background:white; color:#12374d; min-height:44px; max-width:100%; padding:8px 14px; text-decoration:none; cursor:pointer; font-size:14px }
+.cy-row > :is(button[aria-pressed=true],button:hover,a:hover),button.cy-action,a.cy-action { color:white; background:#006e67; border-color:transparent }
+.cy-row > :disabled {opacity:.45}
+.cy-stage-kicker { display:block; color:#087a70; font-size:12px; font-weight:850; letter-spacing:.14em; margin-bottom:5px }
+dialog.cy-stage-dialog { position:fixed; inset:0; margin:0; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background:#f4f8fa; border:0; width:100vw; height:100vh; height:100dvh; max-width:none; max-height:none; overscroll-behavior:contain; overflow:auto }
+.cy-stage-close {position:fixed; right:max(10px,env(safe-area-inset-right)); top:max(10px,env(safe-area-inset-top)); z-index:10; box-shadow:0 3px 20px #1234}
+.cy-wait { display:grid; place-items:center; position:absolute; inset:0; z-index:1; color:#077970; font:bold 18px sans-serif; pointer-events:none; animation:cy-stage-in .7s alternate infinite }
+.cy-wait::before {content:"청연 ENG"; padding:12px; border-radius:14px; background:#ffffffef}
+@media(max-width:1060px){.cy-public-bar .cy-share{order:0}}
+@media(max-width:380px){.cy-public-bar .cy-share{width:36px; height:40px}.cy-public-site .cy-public-bar {gap:3px; padding-inline:8px}}
+@media(prefers-reduced-motion:reduce){.cy-page-enter,.cy-wait,.cy-stage *,.cy-stage-dialog * {animation:none!important; transition:none!important}}

@@ -13,6 +13,7 @@ import './ViewerFullscreen.css';
 type Renderer = ReturnType<typeof createMaterialScene>;
 type Props = {
     page:SystemPage;
+    snapshotRef?:React.MutableRefObject<(() => Promise<Blob | undefined>) | undefined>;
     access?:Access;
     active?:number;
     partName?:string;
@@ -34,7 +35,7 @@ function prefersIllustration() {
         (device.hardwareConcurrency || 8)<4 || !window.WebGL2RenderingContext || !window.IntersectionObserver;
 }
 
-export function MaterialViewer({page,active=-1,partName,onPick,onAccess,cover=false,fallback,spec,lines,onLines,focusRequest=0,assemblyRequest=0,detailRequest=0,access='deck'}:Props) {
+export function MaterialViewer({page,snapshotRef,active=-1,partName,onPick,onAccess,cover=false,fallback,spec,lines,onLines,focusRequest=0,assemblyRequest=0,detailRequest=0,access='deck'}:Props) {
     const viewer=useRef<HTMLDivElement>(null);
     const canvas=useRef<HTMLCanvasElement>(null);
     const overlay=useRef<SVGSVGElement>(null);
@@ -182,6 +183,11 @@ export function MaterialViewer({page,active=-1,partName,onPick,onAccess,cover=fa
         setRotating(false);
     };
     const label=page===9?'시스템비계':'시스템동바리';
+    useEffect(()=>{
+        if (!snapshotRef) return;
+        snapshotRef.current=async()=>ready ? renderer.current?.capture(label,'카탈로그 참고 이미지') : undefined;
+        return ()=>{snapshotRef.current=undefined;};
+    },[ready,label,snapshotRef]);
     const capture=async()=>{
         if (!renderer.current) return;
         const detail=spec && !touring && !hidden.includes(active) && (solo || active>=0 || showLines) ? describeSpec(spec,solo) : undefined;
@@ -233,6 +239,7 @@ export function MaterialViewer({page,active=-1,partName,onPick,onAccess,cover=fa
             </button>
         </div>}
         {!ready && fallback}
+        {!flat && status==='loading' && <span className="cy-wait" aria-label="3D 준비 중"/>}
         {!flat && <div className="mc-projection">
           <div className="mc-model-stage">
             <canvas ref={canvas} aria-label={label+' 3D 개념도'} role="img" tabIndex={cover ? undefined : 0}

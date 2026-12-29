@@ -3,7 +3,10 @@ import { ArrowDown, ArrowUp, PanelTop, Plus, X } from 'lucide-react';
 import { availableCompanyPages, type CompanyPage } from '../../../constants/publicCompanyPages';
 import { publishCompanyNavigation, readCompanyNavigation, serializeNavigation } from '../../../services/companyNavigation';
 
+const ContentEditor=React.lazy(()=>import('../../cheongyeon/showcase/Editor'));
+
 export default function CompanyNavigationEditor() {
+    const [editing,edit]=useState(false);
     const dialog = useRef<HTMLDialogElement>(null);
     const [pages, setPages] = useState<CompanyPage[]>([]);
     const [initial, setInitial] = useState('');
@@ -57,6 +60,8 @@ export default function CompanyNavigationEditor() {
                 <button type="button" disabled={busy} onClick={() => dialog.current?.close()} aria-label="상단 메뉴 설정 닫기" className="p-3"><X /></button>
             </div>
             <p className="mb-4 text-sm leading-6 text-slate-300">등록하면 로그인 전과 청연 사이트 모드에 같은 순서로 표시됩니다. 메뉴에서 빼도 페이지 주소는 유지됩니다.</p>
+            <button type="button" onClick={()=>edit(true)} className="rounded-lg bg-teal-800 px-3 py-2 mb-3">회사소개 콘텐츠 관리</button>
+            {editing && <React.Suspense fallback={<p>편집기 준비 중</p>}><ContentEditor close={()=>edit(false)}/></React.Suspense>}
             {!initial && !error && <p role="status">메뉴 불러오는 중</p>}
             {initial && <fieldset disabled={busy}>
                 <ol>

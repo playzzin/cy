@@ -11,6 +11,7 @@ export function ProjectPlaceholder() {
 
 export function ProjectPicture({ src, onMissing, ...props }: React.ImgHTMLAttributes<HTMLImageElement> & { onMissing?: () => void }) {
     const [failed, setFailed] = useState<string>();
+    const [loaded, setLoaded] = useState<string>();
     if (!src || failed === src) return <ProjectPlaceholder />;
-    return <img {...props} alt={props.alt || ''} src={src} onError={() => { setFailed(src); onMissing?.(); }} />;
+    return <>{loaded !== src && <span className="cy-wait" aria-hidden="true" />}<img {...props} onLoad={e => { setLoaded(src); props.onLoad?.(e); }} alt={props.alt || ''} src={src} onError={() => { setFailed(src); onMissing?.(); }} /></>;
 }

@@ -18,6 +18,8 @@ import {
 import { useSiteMode } from '../../contexts/SiteModeContext';
 import { historyProjects, type HistoryProject } from './historyProjectData';
 import { ProjectBrowser, ProjectDetails, ProjectSpotlight, YearProjects } from './HistoryProjects';
+import { useProjects } from './showcase/content';
+import { Explorer } from './showcase/Atlas';
 import HistoryProjectBook from './HistoryProjectBook';
 
 type HistoryItem = {
@@ -115,9 +117,14 @@ const HISTORY_ITEMS: HistoryItem[] = [
     }
 ];
 
-const years = HISTORY_ITEMS.map(item => item.year);
 
 function HistoryTimeline({ onYear, onOpen }: { onYear: (year: number) => void; onOpen: (site: HistoryProject) => void }) {
+    const {projects}=useProjects();
+    const items=React.useMemo(()=>{
+        const additional=Array.from(new Set(projects.map(p=>p.startYear))).filter(year=>!HISTORY_ITEMS.some(item=>item.year===year));
+        return [...HISTORY_ITEMS,...additional.map(year=>({year,title:'시공실적',summary:'등록된 공사 기록입니다.',details:[] as string[],icon:faBuilding}))].sort((a,b)=>a.year-b.year);
+    },[projects]);
+    const years=items.map(item=>item.year);
     const timeline = React.useRef<HTMLDivElement>(null);
     const rail = React.useRef<HTMLDivElement>(null);
     const [active, setActive] = React.useState(0);
@@ -144,7 +151,7 @@ function HistoryTimeline({ onYear, onOpen }: { onYear: (year: number) => void; o
             window.removeEventListener('scroll', update, true);
             window.removeEventListener('resize', update);
         };
-    }, []);
+    }, [items]);
 
     React.useEffect(() => {
         const row = rail.current!;
@@ -179,7 +186,7 @@ function HistoryTimeline({ onYear, onOpen }: { onYear: (year: number) => void; o
                 <div className="cy-history-line">
                     <motion.div style={{ scaleY: reduced ? 1 : scrollYProgress }} />
                 </div>
-                {HISTORY_ITEMS.map((item, index) => (
+                {items.map((item, index) => (
                     <article key={item.year} data-history-year={item.year} data-active={active === index} className="cy-history-entry">
                         <div className="cy-history-pin" aria-hidden />
                         <div className={`cy-history-pair${index % 2 ? ' cy-history-reverse' : ''}`}>
@@ -212,6 +219,7 @@ function HistoryTimeline({ onYear, onOpen }: { onYear: (year: number) => void; o
 }
 
 const CheongyeonHistoryPage: React.FC<{ portfolio?: boolean }> = ({ portfolio = false }) => {
+    const { projects, ordered } = useProjects();
     const { isDarkMode } = useSiteMode();
     const reduced = useReducedMotion();
     const browserRef = React.useRef<HTMLDivElement>(null);
@@ -221,7 +229,7 @@ const CheongyeonHistoryPage: React.FC<{ portfolio?: boolean }> = ({ portfolio = 
     const [gallery, setGallery] = React.useState(false);
     const [book, setBook] = React.useState(false);
     const browsing = portfolio || gallery || year !== null || Boolean(query.trim());
-    const openProject = (project: HistoryProject, group?: HistoryProject[]) => setSelected({ project, group });
+    const openProject = (project: HistoryProject, group?: HistoryProject[]) => setSelected({ project, group:group || (portfolio?ordered:projects) });
 
     React.useEffect(() => {
         if (!book) return;
@@ -252,6 +260,7 @@ const CheongyeonHistoryPage: React.FC<{ portfolio?: boolean }> = ({ portfolio = 
             <div data-dark={isDarkMode} className="cy-history">
                 <div className="cy-history-inner">
                     <ProjectSpotlight onOpen={openProject} onExplore={() => browse(null, false)} paused={Boolean(selected || book)} portfolio={portfolio} />
+                    {!book && <Explorer projects={portfolio?ordered:projects} open={openProject} portfolio={portfolio} />}
                     <div ref={browserRef} className="cy-history-browse" tabIndex={-1}>
                         <ProjectBrowser year={year} query={query} isBrowsing={browsing} onYear={setYear} portfolio={portfolio}
                             onSearch={setQuery} onToggle={() => browse(null, !browsing)} onOpen={openProject}

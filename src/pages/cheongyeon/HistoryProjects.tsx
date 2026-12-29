@@ -4,10 +4,12 @@ import { createPortal } from 'react-dom';
 import { useInView, useReducedMotion } from 'framer-motion';
 import { ArrowDown, ArrowUpRight, BookOpen, ChevronLeft, ChevronRight, Images, LayoutGrid, Maximize2, Minimize2, Pause, Play, Search, X } from 'lucide-react';
 import {
-    findProjects, historyProjects, periodLabel, photoPath, projectYears, projectsInYear, type HistoryProject,
+    findProjects, historyProjects, periodLabel, photoPath, projectsInYear, type HistoryProject,
 } from './historyProjectData';
 import { usePhotoSwipe } from './usePhotoSwipe';
 import './HistoryProjects.css';
+import { useProjects, useMotionPlan } from './showcase/content';
+import { ProjectSteps } from './showcase/Atlas';
 
 type OpenProject = { onOpen: (project: HistoryProject, group?: HistoryProject[]) => void };
 
@@ -20,12 +22,19 @@ interface SpotlightProps extends OpenProject {
 const featured = historyProjects.find(project => project.id === 7) ?? historyProjects[0];
 
 export function ProjectSpotlight({ onOpen, onExplore, paused, portfolio }: SpotlightProps) {
-    const interval = portfolio ? 7500 : 4000;
+    const plan=useMotionPlan(portfolio?'projects':'history');
+    const {ordered:historyProjects,featured:highlights,projects}=useProjects();
+    const interval = (portfolio ? 7500 : 4000)/plan.speed;
     const container = React.useRef<HTMLElement>(null);
     const inView = useInView(container, { amount: 0.35 });
     const reduced = useReducedMotion();
     const [slide, setSlide] = React.useState({ current: featured, previous: featured });
     const [automatic, setAutomatic] = React.useState(!reduced);
+    React.useEffect(()=>{
+        const cover=highlights!==projects ? highlights[0] : projects.find(p=>p.id===featured.id)!;
+        setSlide({current:cover,previous:cover});
+    },[highlights,projects]);
+    React.useEffect(()=>{ if(!plan.auto) setAutomatic(false); },[plan.auto]);
     const [hovering, setHovering] = React.useState(false);
     const playing = automatic && inView && !paused && !hovering;
     const project = slide.current;
@@ -36,7 +45,7 @@ export function ProjectSpotlight({ onOpen, onExplore, paused, portfolio }: Spotl
             current: historyProjects[(historyProjects.indexOf(current) + step + historyProjects.length) % historyProjects.length],
             previous: current,
         }));
-    }, []);
+    }, [historyProjects]);
     const swipe = usePhotoSwipe<HTMLButtonElement>(move);
 
     React.useEffect(() => {
@@ -102,7 +111,8 @@ function SiteCard({ project, onOpen }: OpenProject & { project: HistoryProject }
 }
 
 export function YearProjects({ year, onOpen, onYear }: OpenProject & { year: number; onYear: (year: number) => void }) {
-    const active = projectsInYear(year);
+    const {projects}=useProjects();
+    const active = projectsInYear(year,projects);
     const starts = active.filter(project => project.startYear === year);
     if (!active.length) return null;
     return (
@@ -141,7 +151,10 @@ interface BrowserProps extends OpenProject {
 }
 
 export function ProjectBrowser({ year, query, isBrowsing, onYear, onSearch, onToggle, onOpen, onRead, renderBook, portfolio }: BrowserProps) {
-    const matches = isBrowsing ? findProjects(year, query) : historyProjects;
+    const {projects,ordered}=useProjects();
+    const matches = isBrowsing ? findProjects(year, query, portfolio ? ordered : projects) : projects;
+    const first=Math.min(...projects.map(p=>p.startYear));
+    const last=Math.max(...projects.map(p=>p.endYear));
     return (
         <section className="cy-history-browser" aria-label="시공실적 찾기">
             <div className="cy-history-toolbar">
@@ -162,7 +175,7 @@ export function ProjectBrowser({ year, query, isBrowsing, onYear, onSearch, onTo
                     </label>
                     <select aria-label="공사 기간 연도" value={year ?? ''} onChange={e => onYear(Number(e.target.value) || null)}>
                         <option value="">전체 기간</option>
-                        {projectYears.map(y => <option key={y} value={y}>{y}년</option>)}
+                        {Array.from({length:last-first+1},(_,i)=>first+i).map(y => <option key={y} value={y}>{y}년</option>)}
                     </select>
                     <button type="button" onClick={onToggle}>
                         {isBrowsing ? <><X size={16} />{portfolio ? '검색 초기화' : '전체 시공실적'}</> : <><LayoutGrid size={16} />실적 모아보기</>}
@@ -273,6 +286,7 @@ export function ProjectDetails({ project: initial, group = historyProjects, init
                     <div className="cy-history-facts" key={project.id}>
                         <h2 aria-live="polite" id="cy-site-title">{project.name}</h2>
                         <dl>{fields.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
+                        <ProjectSteps project={project}/>
                     </div>
                 </div>
                 {group.length > 1 && !expanded && <nav className="cy-history-jump" aria-label="다른 현장 보기">

@@ -6,6 +6,8 @@ export type HistoryProject = typeof source[number] & {
     endYear: number;
     endMonth: number;
     status: string;
+    milestones?: string[];
+    system?: 5 | 9;
 };
 
 // 공사 실적의 원문과 진행 표기를 보존한다. 00월은 확인되지 않은 월이다.
@@ -28,17 +30,17 @@ export const photoCount = historyProjects.reduce((count, project) => count + pro
 const first = Math.min(...historyProjects.map(project => project.startYear));
 const last = Math.max(...historyProjects.map(project => project.endYear));
 export const projectYears = Array.from({ length: last - first + 1 }, (_, i) => first + i);
-export const photoPath = (file: string) => `/media/cheongyeon/history/${file}`;
+export const photoPath = (file: string) => /^(https:\/\/firebasestorage\.googleapis\.com\/|blob:)/.test(file) ? file : `/media/cheongyeon/history/${file}`;
 
-export function projectsInYear(year: number) {
-    return historyProjects.filter(project => project.startYear <= year && year <= project.endYear);
+export function projectsInYear(year: number, rows = historyProjects) {
+    return rows.filter(project => project.startYear <= year && year <= project.endYear);
 }
 
 const normalize = (value: string) => value.toLowerCase().replace(/\s+/g, '');
 
-export function findProjects(year: number | null, query: string) {
+export function findProjects(year: number | null, query: string, rows = historyProjects) {
     const terms = query.toLowerCase().trim().split(/\s+/);
-    const projects = year === null ? historyProjects : projectsInYear(year);
+    const projects = year === null ? rows : projectsInYear(year, rows);
     return projects.filter(({ name, location, contractor, partner, scale, period }) => {
         const text = normalize([name, location, contractor, partner, scale, period].join(' '));
         return terms.every(term => text.includes(term));

@@ -1,0 +1,18 @@
+.cy-editor{max-width:940px;width:calc(100% - 24px);padding:clamp(15px,4vw,42px)}
+.cy-editor h2{font-size:24px;font-weight:800;padding-right:46px}
+.cy-editor h3{font-size:19px;font-weight:800;margin-top:12px}
+.cy-editor p{color:#405d70;margin:12px 0}
+.cy-editor fieldset{min-width:0;display:grid;gap:18px;border:0;grid-template-columns:minmax(0,1fr)}
+.cy-editor label{font-size:14px;font-weight:720;display:block}
+.cy-editor :is(input:not([type=checkbox]),textarea,select){max-width:100%;width:100%;display:block;background:#f7fafb;color:#142d40;border:1px solid #bad3d9;border-radius:10px;padding:10px;margin-top:5px;font-size:16px}
+.cy-editor .cy-row>select{width:auto}
+.cy-editor input[type=checkbox]{width:18px;height:18px;vertical-align:middle;accent-color:#00766c}
+.cy-editor textarea{min-height:105px}
+.cy-editor img{display:block;max-height:120px;object-fit:contain;max-width:min(100%,210px)}
+.cy-editor button:disabled{opacity:.5;cursor:default}
+.cy-editor footer{border-top:1px solid #dde9ed;padding-top:18px}
+.cy-editor footer button:last-child{background:#006e67;color:white}
+.cy-proof article{padding:16px;background:#e9f3f5;margin-block:14px;border-radius:14px}
+.cy-proof a{color:#006b65;text-decoration:underline}
+.cy-proof ol{list-style:decimal;padding-left:22px}
+.cy-editor [role=status]{font-weight:750;color:#006c63}
