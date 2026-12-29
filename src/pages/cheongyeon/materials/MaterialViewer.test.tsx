@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MaterialViewer } from './MaterialViewer';
 import { createMaterialScene } from './materialScene';
@@ -19,6 +19,58 @@ afterEach(()=>{
     window.WebGL2RenderingContext=webgl;
     Reflect.deleteProperty(navigator,'hardwareConcurrency');
     jest.clearAllMocks();
+});
+
+it.each([5,9] as const)('%i쪽 전체화면과 도구 전환 중 캔버스와 분해 상태를 유지한다',async page=>{
+    const api={setView:jest.fn(),dispose:jest.fn()};
+    (createMaterialScene as jest.Mock).mockReturnValue(api);
+    const pick=jest.fn(),access=jest.fn();
+    const {unmount}=render(<><button>카탈로그</button>
+        <MaterialViewer page={page} onPick={pick} onAccess={page===9 ? access : undefined} fallback={null}/>
+    </>);
+    const trigger=await screen.findByRole('button',{name:'전체화면'});
+    const canvas=screen.getByRole('img');
+    const other=screen.getByText('카탈로그');
+    fireEvent.change(screen.getByRole('slider'),{target:{value:'37'}});
+    fireEvent.click(trigger);
+    expect(screen.getByRole('dialog')).toHaveAttribute('aria-modal','true');
+    expect(api.setView).toHaveBeenLastCalledWith(expect.objectContaining({mode:37,fullscreen:true}));
+    expect(other).toHaveAttribute('inert');
+    fireEvent.change(screen.getByLabelText('부재 선택'),{target:{value:'1'}});
+    expect(pick).toHaveBeenCalledWith(1);
+    const chooser=screen.queryByLabelText('승강 방식');
+    if (chooser) fireEvent.change(chooser,{target:{value:'6'}});
+    expect(access.mock.calls).toEqual(page===9 ? [[6]] : []);
+    fireEvent.click(screen.getByLabelText('조작 도구 숨기기'));
+    expect(screen.getByRole('dialog')).toHaveAttribute('data-clean','true');
+    fireEvent.click(screen.getByLabelText('조작 도구 보기'));
+    fireEvent.keyDown(document,{key:'Escape'});
+    expect(trigger).toHaveFocus();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(other).not.toHaveAttribute('inert');
+    expect(screen.getByRole('img')).toBe(canvas);
+    expect(screen.getByRole('slider')).toHaveValue('37');
+    expect(api.setView).toHaveBeenLastCalledWith(expect.objectContaining({mode:37,fullscreen:false}));
+    expect(api.dispose).not.toHaveBeenCalled();
+    fireEvent.click(trigger);
+    unmount();
+    expect(api.dispose).toHaveBeenCalledTimes(1);
+    expect(other).not.toHaveAttribute('inert');
+});
+
+it('브라우저에서 전체화면을 종료해도 조립 단계와 기존 비활성 영역을 보존한다',async()=>{
+    const api={setView:jest.fn(),dispose:jest.fn()};
+    (createMaterialScene as jest.Mock).mockReturnValue(api);
+    render(<><div>배경</div><MaterialViewer page={9} onPick={jest.fn()} fallback={null}/></>);
+    const other=screen.getByText('배경');
+    other.setAttribute('inert','');
+    fireEvent.click(await screen.findByText('단계 조립'));
+    fireEvent.click(screen.getByLabelText('다음 단계'));
+    fireEvent.click(screen.getByLabelText('전체화면'));
+    act(()=>{document.dispatchEvent(new Event('fullscreenchange'));});
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('2 / 6');
+    expect(other).toHaveAttribute('inert');
 });
 
 it('덮개 전환을 렌더러에 전달하고 워킹타워로 전환하면 계단 전체 구조로 복귀한다',async()=>{
