@@ -1,43 +1,31 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Download, Expand, LayoutGrid, Ruler, Search, X } from 'lucide-react';
+import { ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Download, Expand, LayoutGrid, Ruler, X } from 'lucide-react';
 import { useSiteMode } from '../../../contexts/SiteModeContext';
-import { chapterOf, chapters, contents, diameters, figure, lengths, pdfUrl, references, searchCatalog, sheets, type Sheet, type Spec } from './catalog';
 import './MaterialCatalog.css';
+import { chapterOf, chapters, contents, diameters, figure, lengths, pdfUrl, references, searchCatalog, sheets, widths, type Sheet, type Spec } from './catalog';
+import { catalogLink as href, isSelected, readChoice, rowChoice, type Choice, type SelectChoice } from './catalogSelection';
+import CatalogShare from './CatalogShare';
+import CatalogCover from './CatalogCover';
+import { LedgerMeasure } from './LedgerMeasure';
+import { MaterialViewer } from './MaterialViewer';
+import PartDimensions from './PartDimensions';
+
+const MaterialProjects = React.lazy(()=>import('./MaterialProjects'));
 
 const two = (n: number) => String(n).padStart(2, '0');
-const href = (page: number) => page > 2 ? '?page=' + page : '?';
 const source = (page: number) => pdfUrl + '#page=' + page;
 
 function Index({ query, onQuery }: { query: string; onQuery: (value: string) => void }) {
     const matches = query.trim() ? searchCatalog(query) : [];
     return <>
-        <header className="mc-cover">
-            <div className="mc-blueprint" aria-hidden="true">
-                <svg viewBox="0 0 480 400" fill="none">
-                    <circle cx="240" cy="200" r="165" strokeDasharray="1 8" strokeWidth="7" />
-                    <circle cx="240" cy="200" r="145" />
-                    <path d="M0 200H480M240 0V400M20 310 462 90M60 20 410 380" strokeDasharray="4 7" />
-                </svg>
-                <img src={figure('1-0')} alt="" />
-            </div>
-            <div className="mc-headline">
-                <span className="mc-eyebrow">청연ENG &nbsp; / &nbsp; 자재소개</span>
-                <h1>가설자재 <em>카탈로그</em></h1>
-                <p>시스템동바리부터 안전시설재까지<br />부재별 크기와 연결 방식을 비교하세요.</p>
-                <div><Link to={href(3)}>대표 자재 비교 <ArrowRight /></Link>
-                    <a href={pdfUrl} download="청연ENG_가설자재_카탈로그.pdf"><Download /> 원본 PDF</a></div>
-            </div>
-        </header>
-        <div className="mc-finder">
-            <h2>품목별 찾아보기</h2>
-            <label><Search aria-hidden="true" /><input type="search" aria-label="품목·모델·규격 검색" value={query}
-                onChange={event => onQuery(event.target.value)} placeholder="품목, 모델명, 규격 검색" /></label>
-        </div>
+        <CatalogCover query={query} onQuery={onQuery} />
         {query.trim() ? <div className="mc-results">
             <p role="status">{matches.length ? matches.length + '개 페이지' : '검색 결과가 없습니다. 다른 품목명이나 규격을 입력해 주세요.'}</p>
-            {matches.map(({ page, title }) => <Link to={href(page)} key={page}><span>{two(page)}쪽 · {chapterOf(page).name}</span><b>{title}</b><ArrowRight /></Link>)}
-        </div> : <nav aria-label="품목별 목차" className="mc-index">
+            {matches.map(({ page, title, selection, match }) => <Link to={href(page,selection)} key={page}>
+                <span>{two(page)}쪽 · {chapterOf(page).name}</span><b>{title}{match && <small>{match}</small>}</b><ArrowRight />
+            </Link>)}
+        </div> : <><h2 className="mc-index-title">품목별 찾아보기</h2><nav aria-label="품목별 목차" className="mc-index">
             {chapters.map(({ name, start, image }, i) => <section key={start}>
                 <Link to={href(start)} className="mc-category">
                     <span>{i ? two(i) : '비교'}</span><h3>{name}</h3><ArrowUpRight />
@@ -47,7 +35,7 @@ function Index({ query, onQuery }: { query: string; onQuery: (value: string) => 
                     {title}<span>{two(page)}쪽</span>
                 </Link>)}
             </section>)}
-        </nav>}
+        </nav></>}
         <p className="mc-note">제품 이미지는 규격을 바탕으로 만든 3D 예시입니다. 실제 납품 제품은 결합부 모양과 중량이 다를 수 있습니다.</p>
     </>;
 }
@@ -55,7 +43,8 @@ function Index({ query, onQuery }: { query: string; onQuery: (value: string) => 
 function Comparisons({ page }: { page: number }) {
     if (page === 3) return <div className="mc-comparison">
         <div className="mc-ticks">{[0, 1, 2, 3, 4, 5, 6].map(i => <span key={i}>{i * 1000}</span>)}</div>
-        {lengths.map(([name, label, length, to], i) => <Link to={href(to)} key={name}>
+        {lengths.map(([name, label, length, to], i) => <Link to={href(to, to === 12
+            ? {width:'500', length:String(length)} : searchCatalog(label).find(hit=>hit.page===to)?.selection)} key={name}>
             <span>{name}<small>{label}</small></span>
             <div><img alt="" style={{ width: length / 60 + '%', animationDelay: i * 55 + 'ms' }} src={figure('3-' + (i + 1))} /></div>
             <b>{length.toLocaleString('ko-KR')} <ArrowUpRight /></b>
@@ -70,16 +59,44 @@ function Comparisons({ page }: { page: number }) {
     return null;
 }
 
-function Assembly({ assembly }: { assembly: NonNullable<Sheet['assembly']> }) {
-    const [active, setActive] = useState(0);
-    return <div className="mc-assembly">
-        <figure><div>
+type SelectionProps = { choice: Choice; select: SelectChoice };
+
+function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<Sheet['assembly']>; system:5|9 } & SelectionProps) {
+    const active = Number(choice.part || '1') - 1;
+    const setActive = (i: number) => select({part:String(i+1)});
+    const [part, description, page] = assembly.parts[active];
+    const [panel,setPanel]=useState<'dimensions'|'sites'>();
+    const station = useRef<HTMLDivElement>(null);
+    const caption = <><span><strong>{active+1} · {part}</strong>{description}</span>
+        <Link to={href(page)}>{part} 규격 <ArrowRight /></Link></>;
+    const diagram = <figure><div>
             <img src={figure(assembly.image)} alt="조립된 부재 위치" />
             {assembly.parts.map(([name,,, x, y], i) => <button type="button" key={name} aria-label={name + ' 위치'}
                 aria-pressed={active === i} style={{ left: x + '%', top: y + '%' }} onClick={() => setActive(i)}>{i+1}</button>)}
-        </div></figure>
-        <div>{assembly.parts.map(([name, role, to], i) => <div key={name} data-selected={active === i}>
-            <button type="button" aria-pressed={active === i} onClick={() => setActive(i)}><b>{i+1}</b>
+        </div>
+            <figcaption aria-live="polite">{caption}</figcaption>
+        </figure>;
+    return <div className="mc-assembly">
+        <div className="mc-station" ref={station}>
+            <MaterialViewer page={system} active={choice.part ? active : -1} partName={part}
+                onPick={setActive} fallback={diagram} />
+            <div className="mc-active-part" aria-live="polite">{caption}</div>
+        </div>
+        <div className="mc-toolbox">
+            <div className="mc-view-tools">
+                <button type="button" aria-pressed={panel==='dimensions'} onClick={()=>setPanel(panel==='dimensions'?undefined:'dimensions')}>치수 보기</button>
+                <button type="button" aria-pressed={panel==='sites'} onClick={()=>setPanel(panel==='sites'?undefined:'sites')}>현장 보기</button>
+            </div>
+            {panel==='dimensions' && <PartDimensions part={assembly.parts[active]} key={active} />}
+            {panel==='sites' && <React.Suspense fallback={<p>시공실적 불러오는 중…</p>}><MaterialProjects /></React.Suspense>}
+        </div>
+        <div className="mc-parts">{assembly.parts.map(([name, role, to], i) => <div key={name} data-selected={active === i}>
+            <button type="button" aria-pressed={active === i} onClick={() => {
+                setActive(i);
+                if (station.current && station.current.getBoundingClientRect().top < 65) {
+                    station.current.scrollIntoView?.({block:'start'});
+                }
+            }}><b>{i+1}</b>
                 <span>{name}<small>{role}</small></span></button>
             <Link to={href(to)} aria-label={name + ' 상세 규격'}>{two(to)}쪽<ArrowUpRight /></Link>
         </div>)}</div>
@@ -87,20 +104,27 @@ function Assembly({ assembly }: { assembly: NonNullable<Sheet['assembly']> }) {
 }
 
 type Zoom = (key: string, label: string) => void;
-function Diagram({ block, zoom }: { block: Spec; zoom: Zoom }) {
+type BlockProps = SelectionProps & { block: Spec; index: number; zoom: Zoom };
+function Diagram({ block, index, zoom, choice, select }: BlockProps) {
     const { pictures, rows, layout } = block;
-    const [selected, setSelected] = useState(0);
+    const selected = Math.max(0,widths.indexOf(Number(choice.width)));
+    const pick = (row: number, key: string, label: string) => {
+        select(rowChoice(block,index,row));
+        zoom(key,label);
+    };
     if (!pictures.length) return null;
     if (layout === 'platform') return <>
         <div className="mc-widths" role="group" aria-label="발판 폭">
-            {[250, 400, 500].map((width, i) => <button type="button" key={width} aria-pressed={selected === i} onClick={() => setSelected(i)}>
+            {widths.map((width, i) => <button type="button" key={width} aria-pressed={selected === i} onClick={() => select({width:String(width)})}>
                 폭 {width} mm</button>)}
         </div>
-        <div className="mc-platforms" key={selected}>
+        {choice.length && <div className="mc-chosen" role="status">선택 규격　{widths[selected]} × {Number(choice.length).toLocaleString('ko-KR')} mm</div>}
+        <div className="mc-platforms">
             {rows.map(([length, both], i) => {
                 const value = Number(length.replace(',', ''));
-                const label = [250,400,500][selected] + ' × ' + length;
-                return <button type="button" key={length} aria-label={label + ' 확대'} onClick={() => zoom(pictures[i*3 + selected], label)}>
+                const label = widths[selected] + ' × ' + length;
+                return <button type="button" key={length} data-picked={isSelected(choice,block,index,i)}
+                    aria-label={label + ' 확대'} onClick={() => pick(i,pictures[i*3 + selected], label)}>
                     <span><img src={figure(pictures[i*3 + selected])} alt="" style={{ width: value/1817*100 + '%' }} /></span>
                     <b>{length}<small>{both}</small></b>
                 </button>;
@@ -117,7 +141,7 @@ function Diagram({ block, zoom }: { block: Spec; zoom: Zoom }) {
             {pictures.map((key,i) => {
                 const size = block.headers[1] === '폭 × 길이' ? rows[i][1] : values[i].toLocaleString('ko-KR');
                 const label = rows[i][0] + ' · ' + size + (block.headers[0] === '길이 (m)' ? ' m' : ' mm');
-                return <button type="button" key={key} onClick={() => zoom(key,label)} aria-label={label + ' 확대'}>
+                return <button type="button" key={key} data-picked={isSelected(choice,block,index,i)} onClick={() => pick(i,key,label)} aria-label={label + ' 확대'}>
                     <span>{rows[i][0]}</span>
                     <div><i style={{ width: values[i]/largest*100+'%', animationDelay: i*70+'ms' }}>
                         <img src={figure(key)} alt="" /></i></div>
@@ -127,19 +151,24 @@ function Diagram({ block, zoom }: { block: Spec; zoom: Zoom }) {
         </div>;
     }
     return <div className="mc-pictures">
-        {pictures.map((key,i) => <button key={key} type="button" onClick={() => zoom(key, rows[i][0])}>
+        {pictures.map((key,i) => <button key={key} type="button" data-picked={isSelected(choice,block,index,i)} onClick={() => pick(i,key, rows[i][0])}>
             <img src={figure(key)} loading="lazy" alt="" /><span>{rows[i][0]} <Expand /></span></button>)}
     </div>;
 }
 
-function Block({ block, zoom }: { block: Spec; zoom: Zoom }) {
+function Block(props: BlockProps) {
+    const {block, zoom, index, choice} = props;
     return <section className="mc-block">
         <h2>{block.name}</h2>
-        <Diagram block={block} zoom={zoom} />
+        <Diagram {...props} />
         {block.headers.length > 1 && <table aria-label={block.name + ' 규격'}>
             <thead><tr>{block.headers.map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
-            <tbody>{block.rows.map((row, i) => <tr key={i}>
-                <th scope="row">{row[0]}</th>
+            <tbody>{block.rows.map((row, i) => <tr key={i} data-picked={isSelected(choice,block,index,i)}>
+                <th scope="row">{block.headers.includes('간격 차이') ?
+                    <button type="button" onClick={e=>{
+                        props.select({model:row[0]});
+                        e.currentTarget.closest('article')?.querySelector<HTMLSelectElement>('.mc-measure select')?.focus();
+                    }}>{row[0]}</button> : row[0]}</th>
                 {row.slice(1).map((value, j) => <td key={j} data-label={block.headers[j+1]}>{value}</td>)}
             </tr>)}</tbody>
         </table>}
@@ -168,6 +197,16 @@ function References() {
 function Details({ sheet }: { sheet: Sheet }) {
     const { page, title, intro, assembly, blocks, caution } = sheet;
     const chapter = chapterOf(page);
+    const [params, setParams] = useSearchParams();
+    const choice = readChoice(sheet,params);
+    const select = (values: Choice) => {
+        const next = new URLSearchParams(params);
+        if ('model' in values) next.delete('item');
+        if ('item' in values) next.delete('model');
+        Object.entries(values).forEach(([key,value])=>next.set(key,value));
+        setParams(next, {replace:true, preventScrollReset:true});
+    };
+    const share = href(page,choice);
     const [zoomed, setZoomed] = useState<{ key: string; label: string }>();
     const dialog = useRef<HTMLDialogElement>(null);
     const zoom: Zoom = (key, label) => {
@@ -179,15 +218,22 @@ function Details({ sheet }: { sheet: Sheet }) {
             <span className="mc-eyebrow">{chapter.name} &nbsp; / &nbsp; {two(page)}쪽</span>
             <h1>{title}</h1>
             <p>{intro}</p>
-            <div><span><Ruler />{page === 18 ? '외경 mm · 길이 m' : '치수 mm · 중량 kg'}</span>
-                <a href={source(page)} target="_blank" rel="noreferrer">원본 {page}쪽 보기 <ArrowUpRight /></a></div>
+            <div><span className="mc-unit"><Ruler />{page === 18 ? '외경 mm · 길이 m' : '치수 mm · 중량 kg'}</span>
+                <a href={source(page)} target="_blank" rel="noreferrer">원본 {page}쪽 보기 <ArrowUpRight /></a>
+                <CatalogShare search={share} key={share} /></div>
         </header>
         <Comparisons page={page} />
-        {assembly && <Assembly assembly={assembly} />}
-        {blocks.map(block => <Block key={block.name} block={block} zoom={zoom} />)}
+        {assembly && <Assembly assembly={assembly} choice={choice} select={select} system={page===5 ? 5 : 9} />}
+        {page === 15 && <LedgerMeasure choice={choice} select={select} />}
+        {blocks.map((block,index) => {
+            const spec = <Block key={block.name} block={block} index={index} zoom={zoom} choice={choice} select={select} />;
+            return block.layout === 'ledger' ? <details key={block.name} className="mc-original">
+                <summary>원본 H-18 결합 전후 그림 및 규격</summary>{spec}
+            </details> : spec;
+        })}
         {page === 24 && <References />}
         {caution && <p className="mc-note">{caution}</p>}
-        {[5,6,10].includes(page) && <Link className="mc-related" to={href(15)}>수평재 길이와 기둥 간격 비교 <ArrowRight /></Link>}
+        {[5,6,10].includes(page) && <Link className="mc-related" to={href(15,choice.model?.startsWith('H-') ? {model:choice.model} : {})}>수평재 길이와 기둥 간격 비교 <ArrowRight /></Link>}
         <footer>
             <Link to={href(page-1)}><ArrowLeft />{page === 3 ? '목차' : '이전'}</Link>
             {page > 3 && <Link to="?"><LayoutGrid /> 목차</Link>}
@@ -207,7 +253,10 @@ export default function MaterialCatalog() {
     const sheet = sheets.find(s => s.page === Number(params.get('page')));
     const root = useRef<HTMLDivElement>(null);
     useEffect(() => {
-        root.current?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+        const picked = sheet?.page === 15 ? undefined : root.current?.querySelector<HTMLElement>('button[data-picked=true]');
+        if (picked && picked.getBoundingClientRect().bottom > window.innerHeight - 32) {
+            picked.scrollIntoView?.({block:'center',behavior:'instant'});
+        } else root.current?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
         root.current?.focus({ preventScroll: true });
     }, [sheet]);
     return <div className="cy-materials" data-dark={isDarkMode} ref={root} tabIndex={-1}>
