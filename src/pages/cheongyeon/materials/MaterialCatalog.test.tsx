@@ -11,10 +11,10 @@ jest.mock('../../../contexts/SiteModeContext', () => ({ useSiteMode: () => ({ is
 const open = (page = 1) => render(<MemoryRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}} initialEntries={['/company/materials?page=' + page]}><MaterialCatalog /></MemoryRouter>);
 
 it('표지와 목차 다음의 모든 쪽을 한 번씩 연결하고 표의 열 수를 유지한다', () => {
-    expect(chapters.flatMap(item => contents(item.start).map(sheet => sheet.page))).toEqual(Array.from({length:22}, (_, i) => i + 3));
+    expect(chapters.flatMap(item => contents(item.start).map(sheet => sheet.page))).toEqual(Array.from({length:24}, (_, i) => i + 3));
     expect(lengths).toHaveLength(10);
     expect(diameters).toHaveLength(6);
-    expect(references).toHaveLength(9);
+    expect(references).toHaveLength(12);
     for (const sheet of sheets) {
         for (const block of sheet.blocks) {
             for (const row of block.rows) expect(row).toHaveLength(block.headers.length);
@@ -37,6 +37,28 @@ it('목차에서 모델을 찾고 해당 PDF 쪽과 제품 확대 화면을 연�
     fireEvent.click(screen.getByRole('button', {name: 'JB42 · 600 mm 확대'}));
     HTMLDialogElement.prototype.showModal = modal;
     expect(screen.getByAltText('JB42 · 600 mm')).toHaveAttribute('src','/company-materials/14-7.webp');
+});
+
+it('멍에재와 승강 자재를 이름, 별칭과 규격으로 찾고 기존 쪽 번호를 유지한다',()=>{
+    expect(searchCatalog('멍에 2500')[0]).toMatchObject({page:25,selection:{item:'1.3'}});
+    expect(searchCatalog('해치 500×1817')[0]).toMatchObject({page:13,selection:{item:'1.3'}});
+    expect(searchCatalog('계단 400×2637')[0]).toMatchObject({page:13,selection:{item:'1.2'}});
+    expect(searchCatalog('워킹타워').map(s=>s.page)).toEqual(expect.arrayContaining([9,26]));
+    expect(readChoice(sheets.find(s=>s.page===9)!,new URLSearchParams('part=4&access=stairs'))).toEqual({part:'4'});
+});
+
+it('해치·사다리와 워킹타워의 공통 부재를 고를 때 조립 예시가 유지된다',()=>{
+    open(9);
+    const press=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
+    press('해치·사다리');
+    press('수직재 위치');
+    expect(screen.getByRole('button',{name:'수직사다리 위치'})).toBeInTheDocument();
+    press('워킹타워');
+    expect(screen.queryByRole('button',{name:'수직사다리 위치'})).not.toBeInTheDocument();
+    press('잭 베이스 위치');
+    expect(screen.getByRole('button',{name:'시스템 계단 위치'})).toBeInTheDocument();
+    press('기본 발판');
+    expect(screen.getByRole('button',{name:'안전발판 위치'})).toHaveAttribute('aria-pressed','true');
 });
 
 it('두 종류 수평재의 중심 간격과 부재 자체 길이를 구분한다', () => {
@@ -172,6 +194,8 @@ it.each([5,9])('3D가 없는 환경에서 %i쪽 모든 부재와 규격을 선�
     open(page);
     fireEvent.click(screen.getByRole('button',{name:'치수 보기'}));
     for (const [name,,to] of sheets.find(s=>s.page===page)!.assembly!.parts) {
+        if(name==='해치발판') fireEvent.click(screen.getByRole('button',{name:'해치·사다리'}));
+        if(name==='시스템 계단') fireEvent.click(screen.getByRole('button',{name:'워킹타워'}));
         fireEvent.click(screen.getByRole('button',{name:name+' 위치'}));
         expect(screen.getByRole('combobox',{name:name+' 규격 선택'})).toBeVisible();
         expect(screen.getByRole('link',{name:/선택 규격 열기/})).toHaveAttribute('href',expect.stringContaining('?page='+to+'&'));

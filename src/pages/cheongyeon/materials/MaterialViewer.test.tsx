@@ -21,6 +21,21 @@ afterEach(()=>{
     jest.clearAllMocks();
 });
 
+it('덮개 전환을 렌더러에 전달하고 워킹타워로 전환하면 계단 전체 구조로 복귀한다',async()=>{
+    const api={setView:jest.fn(),dispose:jest.fn()};
+    (createMaterialScene as jest.Mock).mockReturnValue(api);
+    const common={page:9 as const,onPick:jest.fn(),fallback:null};
+    const {rerender}=render(<MaterialViewer {...common} active={6} access="hatch" />);
+    fireEvent.click(await screen.findByRole('button',{name:'해치 닫기'}));
+    expect(api.setView).toHaveBeenLastCalledWith(expect.objectContaining({hatchOpen:false,access:'hatch'}));
+    fireEvent.click(screen.getByRole('button',{name:'부재만 보기'}));
+    fireEvent.click(screen.getByRole('button',{name:'해치 열기'}));
+    expect(api.setView).toHaveBeenLastCalledWith(expect.objectContaining({hatchOpen:true,solo:true}));
+    rerender(<MaterialViewer {...common} active={8} access="stairs" assemblyRequest={1} />);
+    expect(screen.queryByRole('button',{name:'해치 닫기'})).not.toBeInTheDocument();
+    expect(api.setView).toHaveBeenLastCalledWith(expect.objectContaining({mode:'assembled',solo:false,access:'stairs'}));
+});
+
 it.each([5,9] as const)('%i쪽 분해 정도와 조립 상태가 일치하고 단독·복귀·그림 보기에서 초기화한다',async page=>{
     const api={setView:jest.fn(),reset:jest.fn(),replay:jest.fn(),dispose:jest.fn(),turn:jest.fn(),magnify:jest.fn()};
     (createMaterialScene as jest.Mock).mockReturnValue(api);

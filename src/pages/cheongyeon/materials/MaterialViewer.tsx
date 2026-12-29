@@ -2,12 +2,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Box, Image, Pause, Play, RotateCcw, Ruler, Scan, ZoomIn, ZoomOut } from 'lucide-react';
 import type { PartSpec } from './partSpecs';
 import type { SystemPage } from './materialRig';
+import type { Access } from './catalog';
 import type { createMaterialScene, ViewMode } from './materialScene';
 import './MaterialViewer.css';
 
 type Renderer = ReturnType<typeof createMaterialScene>;
 type Props = {
     page:SystemPage;
+    access?:Access;
     active?:number;
     partName?:string;
     onPick:(part:number)=>void;
@@ -15,6 +17,7 @@ type Props = {
     spec?:PartSpec;
     lines?:boolean;
     focusRequest?:number;
+    assemblyRequest?:number;
     onLines?:(show:boolean)=>void;
     fallback:React.ReactNode;
 };
@@ -25,7 +28,7 @@ function prefersIllustration() {
         (device.hardwareConcurrency || 8)<4 || !window.WebGL2RenderingContext || !window.IntersectionObserver;
 }
 
-export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallback,spec,lines,onLines,focusRequest=0}:Props) {
+export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallback,spec,lines,onLines,focusRequest=0,assemblyRequest=0,access='deck'}:Props) {
     const canvas=useRef<HTMLCanvasElement>(null);
     const overlay=useRef<SVGSVGElement>(null);
     const renderer=useRef<Renderer>();
@@ -37,9 +40,18 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
     const level=typeof view==='number' ? view : view==='expanded' ? 100 : 0;
     const sliderId=React.useId();
     const [solo,setSolo]=useState(false);
+    const [hatchOpen,setHatchOpen]=useState(true);
     const [flat,setFlat]=useState(prefersIllustration);
     const [status,setStatus]=useState<'loading'|'ready'|'failed'>('loading');
     const ready=status==='ready' && !flat;
+    useEffect(()=>{
+        if (assemblyRequest) {
+            setSolo(false);
+            setRotating(false);
+            setView('assembled');
+            setHatchOpen(true);
+        }
+    },[assemblyRequest]);
     useEffect(()=>{
         const element=canvas.current;
         if (!element || flat) return;
@@ -55,7 +67,8 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
             try {
                 const {createMaterialScene: mount}=await import('./materialScene');
                 if(cancelled) return;
-                renderer.current=mount(element,{page,intro:cover,pick:i=>pick.current(i),stop:()=>setRotating(false),failure});
+                renderer.current=mount(element,{page,intro:cover,pick:i=>pick.current(i),stop:()=>setRotating(false),
+                    toggleLid:()=>setHatchOpen(open=>!open),failure});
                 setStatus('ready');
             } catch { failure(); }
         };
@@ -78,9 +91,9 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
     useEffect(()=>{
         if (ready) renderer.current?.setView({
             mode:view,spinning:rotating,part:solo || lines || view==='joint' ? Math.max(active,0) : active,solo,focusRequest,
-            overlay:lines ? overlay.current : null, spec,
+            overlay:lines ? overlay.current : null, spec,access,hatchOpen,
         });
-    },[ready,view,rotating,active,solo,lines,spec,focusRequest]);
+    },[ready,view,rotating,active,solo,lines,spec,focusRequest,access,hatchOpen]);
 
     const choose = (next:ViewMode) => {
         if (next==='joint' && active<0) onPick(0);
@@ -101,7 +114,8 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
             </svg>}
         </div>}
         {ready && <>
-            <div className="mc-model-label">{active >= 0 || solo || lines ? partName : label} · {solo?'단독':view==='joint'?'결합부':'3D 예시'}</div>
+            <div className="mc-model-label">{access==='stairs' && !solo && active===8 && view!=='joint' ? '워킹타워' :
+                active >= 0 || solo || lines ? partName : label} · {solo?'단독':view==='joint'?'결합부':'3D 예시'}</div>
             {lines && spec && <div className="mc-scale-note">
                 {spec.model && <strong>{spec.model} · </strong>}카탈로그 치수 · 축척 무관
             </div>}
@@ -127,6 +141,8 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
                     choose('assembled');
                     setSolo(!solo);
                 }}><Scan aria-hidden="true" />{solo?'전체 보기':'부재만 보기'}</button>
+                {access==='hatch' && (!solo || active===6) && <button type="button" className="mc-lid"
+                    onClick={()=>{setRotating(false);setHatchOpen(open=>!open);}}>{hatchOpen?'해치 닫기':'해치 열기'}</button>}
                 {spec && <button type="button" aria-pressed={!!lines} onClick={()=>{
                     if (!lines && active<0) onPick(0);
                     onLines?.(!lines);

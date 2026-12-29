@@ -24,6 +24,12 @@ it('규격표에서 모델에 맞는 중심 간격, 길이, 폭과 지름을 가
     expect(texts(5,5)).toEqual(['나사봉 600 mm','판 폭 140 mm','Ø43 mm']);
     expect(texts(9,5,0)).toEqual(['나사봉 600 mm','Ø34.0 mm']);
     expect(texts(9,5,1)).toEqual(['나사봉 600 mm','Ø42.7 mm']);
+    expect(spec(5,6).options.map((_,i)=>texts(5,6,i)[0])).toEqual(
+        ['4,000','3,000','2,500','2,000','1,500','1,000'].map(s=>'길이 '+s+' mm'));
+    expect(texts(9,6)).toEqual(['길이 1,817 mm','폭 500 mm']);
+    expect(texts(9,7)).toEqual(['길이 1,700 mm','폭 400 mm']);
+    expect(texts(9,8,0)).toEqual(['경사 길이 2,637 mm','폭 500 mm']);
+    expect(texts(9,8,1)).toEqual(['경사 길이 2,637 mm','폭 400 mm']);
 });
 
 it('발판 15개 조합에서 단독 발판만 비율을 조정하고 조립도는 원래 비율을 유지한다',()=>{
@@ -35,7 +41,7 @@ it('발판 15개 조합에서 단독 발판만 비율을 조정하고 조립도�
     }
 });
 
-it.each([5,9] as const)('%i쪽 여섯 부재의 치수선은 회전·부분 분해 중에도 화면 안에 서로 겹치지 않게 배치한다',page=>{
+it.each([5,9] as const)('%i쪽 모든 부재의 치수선은 회전·부분 분해 중에도 화면 안에 서로 겹치지 않게 배치한다',page=>{
     const rig=makeMaterialRig(page);
     try {
         for (const member of rig.primary) {

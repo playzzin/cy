@@ -11,10 +11,10 @@ interface Props {
 export default function PartDimensions({spec,onChange}:Props) {
     const {name,block,row,choice,options,href,platform,memberLength}=spec;
     return <div className="mc-dimensions">
-        <label>{name} · {block.headers[0]}
+        <label>{name} · {spec.access ? '폭 × 길이' : block.headers[0]}
             <select aria-label={name+' 규격 선택'} value={choice.index}
                 onChange={e=>onChange({...choice,index:Number(e.target.value)})}>
-                {options.map((option,n)=><option value={n} key={n}>{option.row[0]}</option>)}
+                {options.map((option,n)=><option value={n} key={n}>{option.row[spec.access ? 1 : 0]}</option>)}
             </select>
         </label>
         {platform && <label>발판 폭
@@ -29,7 +29,7 @@ export default function PartDimensions({spec,onChange}:Props) {
                 <dt>{block.headers[j+1]}</dt><dd>{platform && j===1 ? choice.width : value}</dd>
             </React.Fragment>)}
         </dl>
-        <p>카탈로그 참고 규격 · 치수 mm · 중량 kg</p>
+        <p>{name==='멍에재' ? '청연 자재 품목표 · 길이 mm' : spec.access ? '명진공업 공개 규격 예시 · mm' : '카탈로그 참고 규격 · 치수 mm · 중량 kg'}</p>
         <Link to={href}>선택 규격 열기 →</Link>
     </div>;
 }

@@ -9,6 +9,8 @@ export function detailScale(spec:PartSpec|undefined, solo:boolean, result:Vector
     if (solo && spec?.platform) {
         return result.set(millimeters(spec.row[0])/millimeters(ledgers[0][3]),1,spec.choice.width/Math.max(...widths));
     }
+    if (solo && spec?.name==='시스템 계단') return result.set(1,1,Number(spec.row[1].split(' × ')[0])/500);
+    if (solo && spec?.name==='멍에재') return result.set(1,1,millimeters(spec.row[1])/2000);
     return result.set(1,1,1);
 }
 
@@ -17,7 +19,7 @@ function endpoints(member:Member,axis:Dimension['axis']):[Vector3,Vector3] {
     const a=start.clone(), b=end.clone();
     if (axis==='width') {
         if (part===2) { b.y=a.y; } // Horizontal span of the diagonal.
-        else if (part===3 && start.x!==end.x) {
+        else if ((part===3 && start.x!==end.x) || part>=6) {
             a.copy(end);
             a.z=bounds.min.z;
             b.z=bounds.max.z;
