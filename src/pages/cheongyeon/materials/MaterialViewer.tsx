@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Box, Image, Pause, Play, RotateCcw, Ruler, Scan, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Box, ChevronDown, Eye, EyeOff, Image, Maximize, Minimize, Pause, Play, RotateCcw, Ruler, Scan, ZoomIn, ZoomOut } from 'lucide-react';
 import type { PartSpec } from './partSpecs';
 import type { SystemPage } from './materialRig';
-import type { Access } from './catalog';
+import { accessFor, type Access } from './catalog';
 import type { createMaterialScene, ViewMode } from './materialScene';
-import { presentation, describeSpec } from './materialStudio';
+import { accessOptions, presentation, describeSpec } from './materialStudio';
 import { StudioTools, saveBlob } from './StudioTools';
+import { useViewerFullscreen } from './useViewerFullscreen';
 import './MaterialViewer.css';
+import './ViewerFullscreen.css';
 
 type Renderer = ReturnType<typeof createMaterialScene>;
 type Props = {
@@ -15,6 +17,7 @@ type Props = {
     active?:number;
     partName?:string;
     onPick:(part:number)=>void;
+    onAccess?:(part:number)=>void;
     cover?:boolean;
     spec?:PartSpec;
     lines?:boolean;
@@ -31,7 +34,7 @@ function prefersIllustration() {
         (device.hardwareConcurrency || 8)<4 || !window.WebGL2RenderingContext || !window.IntersectionObserver;
 }
 
-export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallback,spec,lines,onLines,focusRequest=0,assemblyRequest=0,detailRequest=0,access='deck'}:Props) {
+export function MaterialViewer({page,active=-1,partName,onPick,onAccess,cover=false,fallback,spec,lines,onLines,focusRequest=0,assemblyRequest=0,detailRequest=0,access='deck'}:Props) {
     const viewer=useRef<HTMLDivElement>(null);
     const canvas=useRef<HTMLCanvasElement>(null);
     const overlay=useRef<SVGSVGElement>(null);
@@ -50,6 +53,7 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
     const [xray,setXray]=useState(false);
     const [hidden,hide]=useState<number[]>([]);
     const steps=React.useMemo(()=>presentation(page,access),[page,access]);
+    const accessChoice=accessOptions.find(([,i])=>accessFor(i)===access);
     const touring=stage>=0 && !!steps[stage];
     const showLines=lines && view!=='joint' && !touring && !hidden.includes(active);
     const advance=React.useCallback((step:number)=>{
@@ -85,6 +89,7 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
     const [flat,setFlat]=useState(prefersIllustration);
     const [status,setStatus]=useState<'loading'|'ready'|'failed'>('loading');
     const ready=status==='ready' && !flat;
+    const {full,clean,button,toggle,toggleTools}=useViewerFullscreen(viewer,ready && !cover);
     useEffect(()=>{
         const hatchLink=access==='hatch' && window.innerWidth<=900;
         if (cover || (!hatchLink && (!ready || (active<0 && !detailRequest)))) return;
@@ -93,7 +98,7 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
         const frame=requestAnimationFrame(()=>{
             const panel=viewer.current;
             const station=panel?.closest<HTMLElement>('.mc-station');
-            if (!panel || !station) return;
+            if (!panel || !station || panel.dataset.full==='true') return;
             const rect=panel.getBoundingClientRect();
             const inset=parseFloat(getComputedStyle(panel).scrollMarginTop)||0;
             if(rect.top>=inset-1 && rect.bottom<=window.innerHeight+1) return;
@@ -202,9 +207,34 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
         }
         event.preventDefault();
     };
-    return <div className="mc-viewer" ref={viewer} tabIndex={-1} role="group" aria-label={label+' 구조 살펴보기'} data-cover={cover} data-ready={ready} data-solo={solo}>
+    return <div className="mc-viewer" ref={viewer} tabIndex={-1} role={full?'dialog':'group'} aria-modal={full || undefined}
+        aria-label={label+' 구조 살펴보기'} data-cover={cover} data-ready={ready} data-solo={solo} data-full={full} data-clean={full && clean}>
+        {ready && !cover && <div className="mc-view-bar">
+            {full && <>
+                <label className="mc-chooser">
+                    <span>{active<0 ? '부재 선택' : partName}</span><ChevronDown aria-hidden="true"/>
+                    <select aria-label="부재 선택" value={active} onChange={e=>onPick(Number(e.target.value))}>
+                        <option disabled value={-1}>부재 선택</option>
+                        {steps.map(({part,name})=><option key={part} value={part}>{name}</option>)}
+                    </select>
+                </label>
+                {onAccess && accessChoice && <label className="mc-chooser">
+                    <span>{accessChoice[0]}</span><ChevronDown aria-hidden="true"/>
+                    <select aria-label="승강 방식" value={accessChoice[1]} onChange={e=>onAccess(Number(e.target.value))}>
+                        {accessOptions.map(([text,i])=><option key={i} value={i}>{text}</option>)}
+                    </select>
+                </label>}
+                <button type="button" aria-label={clean?'조작 도구 보기':'조작 도구 숨기기'} onClick={toggleTools}>
+                    {clean?<Eye/>:<EyeOff/>}
+                </button>
+            </>}
+            <button type="button" ref={button} className="mc-full-toggle" aria-label={full?'전체화면 종료':'전체화면'} onClick={toggle}>
+                {full?<Minimize/>:<><Maximize/>전체화면</>}
+            </button>
+        </div>}
         {!ready && fallback}
-        {!flat && <div className="mc-model-stage">
+        {!flat && <div className="mc-projection">
+          <div className="mc-model-stage">
             <canvas ref={canvas} aria-label={label+' 3D 개념도'} role="img" tabIndex={cover ? undefined : 0}
                 onKeyDown={onKey} title={cover ? undefined : '드래그로 회전 · 두 손가락 또는 클릭 후 휠로 확대 · 방향키와 +/− 지원'} />
             {ready && showLines && spec && <svg ref={overlay} className="mc-measure-lines" role="img"
@@ -213,16 +243,17 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
                     <path /><rect rx="5" height="22" /><text textAnchor="middle">{d.text}</text>
                 </g>)}
             </svg>}
+          </div>
+          {ready && view==='joint' && xray && <div className="mc-scale-note">
+              결합 위치를 보여 주는 투시 예시 · 실제 제품별 형상은 다를 수 있습니다
+          </div>}
+          {ready && showLines && spec && <div className="mc-scale-note">
+              {spec.model && <strong>{spec.model} · </strong>}카탈로그 치수 · 축척 무관
+          </div>}
         </div>}
         {ready && <>
-            <div className="mc-model-label">{touring || hidden.includes(active) ? label : access==='stairs' && !solo && active===8 && view!=='joint' ? '워킹타워' :
-                active >= 0 || solo || lines ? partName : label} · {solo?'단독':view==='joint'?'결합부':'3D 예시'}</div>
-            {view==='joint' && xray && <div className="mc-scale-note">
-                결합 위치를 보여 주는 투시 예시 · 실제 제품별 형상은 다를 수 있습니다
-            </div>}
-            {showLines && spec && <div className="mc-scale-note">
-                {spec.model && <strong>{spec.model} · </strong>}카탈로그 치수 · 축척 무관
-            </div>}
+            {!full && <div className="mc-model-label">{touring || hidden.includes(active) ? label : access==='stairs' && !solo && active===8 && view!=='joint' ? '워킹타워' :
+                active >= 0 || solo || lines ? partName : label} · {solo?'단독':view==='joint'?'결합부':'3D 예시'}</div>}
             <div className="mc-model-actions">
                 <button type="button" disabled={touring} aria-label={rotating?'자동 회전 정지':'자동 회전 시작'} onClick={()=>setRotating(v=>!v)}>
                     {rotating?<Pause />:<Play />}
@@ -277,11 +308,11 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
                 <button type="button" aria-pressed={view==='joint'} onClick={()=>choose('joint')}>결합부 확대</button>
             </div>}
         </>}
-        {!cover && status!=='failed' && <button type="button" className="mc-view-switch" onClick={()=>{
+        {!cover && !full && status!=='failed' && <button type="button" className="mc-view-switch" aria-label={flat?'3D 보기':'그림 보기'} onClick={()=>{
             setStatus('loading');
             setFlat(!flat);
             choose('assembled');
-        }}>{flat?<><Box />3D 보기</>:<><Image />그림 보기</>}</button>}
+        }}>{flat?<><Box />3D 보기</>:<><Image /><span>그림 보기</span></>}</button>}
         {!cover && status==='failed' && <p role="status">이 환경에서는 2D 조립도로 표시합니다.</p>}
     </div>;
 }

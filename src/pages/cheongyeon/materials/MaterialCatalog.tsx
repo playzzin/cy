@@ -9,6 +9,7 @@ import CatalogShare from './CatalogShare';
 import CatalogCover from './CatalogCover';
 import { LedgerMeasure } from './LedgerMeasure';
 import { MaterialViewer } from './MaterialViewer';
+import { accessOptions } from './materialStudio';
 import { SpecSummary } from './SpecSummary';
 import PartDimensions from './PartDimensions';
 import { getPartSpec, type PartChoice } from './partSpecs';
@@ -69,6 +70,7 @@ function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<
     const [dimensionsOpen, setDimensionsOpen] = useState(false);
     const [focusRequest,refocus]=React.useReducer((value:number)=>value+1,0);
     const [assemblyRequest,showAssembly]=React.useReducer((value:number)=>value+1,0);
+    const changeAccess=(i:number)=>{showAssembly();refocus();select({part:String(i+1)});};
     const [detailRequest,inspect]=React.useReducer((value:number)=>value+1,0);
     const [lines,setLines]=useState(false);
     const [choices,setChoices]=useState<Record<number,PartChoice>>({});
@@ -92,16 +94,17 @@ function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<
     return <div className="mc-assembly">
         <div className="mc-station" data-access={access} ref={station}>
             {system===9 && <div role="group" className="mc-access" aria-label="작업발판과 승강 방식">
-                {([['기본 발판',3],['해치·사다리',6],['워킹타워',8]] as const).map(([text,i])=>
+                {accessOptions.map(([text,i])=>
                     <button type="button" key={i} aria-pressed={access===accessFor(i)}
-                        onClick={()=>{showAssembly();refocus();select({part:String(i+1)});}}>{text}</button>)}
+                        onClick={()=>changeAccess(i)}>{text}</button>)}
             </div>}
             <MaterialViewer page={system} active={choice.part ? active : -1} partName={part} access={access}
                 spec={spec} lines={lines} onLines={next=>{
                     setLines(next);
                     if (next) setDimensionsOpen(true);
                 }}
-                focusRequest={focusRequest} detailRequest={detailRequest} assemblyRequest={assemblyRequest} onPick={setActive} fallback={diagram} />
+                focusRequest={focusRequest} detailRequest={detailRequest} assemblyRequest={assemblyRequest}
+                onAccess={system===9 ? changeAccess : undefined} onPick={setActive} fallback={diagram} />
             <div className="mc-active-part" aria-live="polite">{caption}</div>
             {access==='hatch' && <small className="mc-hatch-note">구조 예시입니다. {hatchFigure.notice}</small>}
         </div>
