@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Box, Image, Pause, Play, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Box, Image, Pause, Play, RotateCcw, Scan, ZoomIn, ZoomOut } from 'lucide-react';
 import type { SystemPage } from './materialRig';
 import type { createMaterialScene, ViewMode } from './materialScene';
 import './MaterialViewer.css';
@@ -28,6 +28,7 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
     const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const [rotating,setRotating]=useState(cover && !reduced);
     const [view,setView]=useState<ViewMode>('assembled');
+    const [solo,setSolo]=useState(false);
     const [flat,setFlat]=useState(prefersIllustration);
     const [status,setStatus]=useState<'loading'|'ready'|'failed'>('loading');
     const ready=status==='ready' && !flat;
@@ -67,19 +68,20 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
         };
     },[page,cover,flat]);
     useEffect(()=>{
-        if(ready) renderer.current?.setView(view,rotating,active);
-    },[ready,view,rotating,active]);
+        if (ready) renderer.current?.setView({mode:view,spinning:rotating,part:solo ? Math.max(active,0) : active,solo});
+    },[ready,view,rotating,active,solo]);
 
     const choose = (next:ViewMode) => {
+        setSolo(false);
         setView(next);
         setRotating(false);
     };
     const label=page===9?'시스템비계':'시스템동바리';
-    return <div className="mc-viewer" data-cover={cover} data-ready={ready}>
+    return <div className="mc-viewer" data-cover={cover} data-ready={ready} data-solo={solo}>
         {!ready && fallback}
         {!flat && <canvas ref={canvas} aria-label={label+' 3D 개념도'} role="img" />}
         {ready && <>
-            <div className="mc-model-label">{active >= 0 ? partName : label} · 3D 예시</div>
+            <div className="mc-model-label">{active >= 0 || solo ? partName : label} · {solo?'단독':'3D 예시'}</div>
             <div className="mc-model-actions">
                 <button type="button" aria-label={rotating?'자동 회전 정지':'자동 회전 시작'} onClick={()=>setRotating(v=>!v)}>
                     {rotating?<Pause />:<Play />}
@@ -96,8 +98,15 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
                     if(cover) renderer.current?.replay();
                 }}><RotateCcw /></button>
             </div>
+            {!cover && <div className="mc-inspect" role="group" aria-label="부재 살펴보기">
+                <button type="button" aria-pressed={solo} onClick={()=>{
+                    if (!solo && active<0) onPick(0);
+                    choose('assembled');
+                    setSolo(!solo);
+                }}><Scan aria-hidden="true" />{solo?'전체 보기':'부재만 보기'}</button>
+            </div>}
             {!cover && <div className="mc-views" role="group" aria-label="구조 보기">
-                <button type="button" aria-pressed={view==='assembled'} onClick={()=>choose('assembled')}>조립</button>
+                <button type="button" aria-pressed={!solo && view==='assembled'} onClick={()=>choose('assembled')}>조립</button>
                 <button type="button" aria-pressed={view==='expanded'} onClick={()=>choose('expanded')}>분해</button>
                 <button type="button" aria-pressed={view==='joint'} onClick={()=>choose('joint')}>결합부 확대</button>
             </div>}
@@ -105,6 +114,7 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
         {!cover && status!=='failed' && <button type="button" className="mc-view-switch" onClick={()=>{
             setStatus('loading');
             setFlat(!flat);
+            setSolo(false);
             setRotating(false);
         }}>{flat?<><Box />3D 보기</>:<><Image />그림 보기</>}</button>}
         {!cover && status==='failed' && <p role="status">이 환경에서는 2D 조립도로 표시합니다.</p>}

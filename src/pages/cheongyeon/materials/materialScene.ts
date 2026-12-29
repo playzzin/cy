@@ -1,5 +1,5 @@
 import { DirectionalLight, HemisphereLight, MathUtils, OrthographicCamera, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three';
-import { makeMaterialRig, type SystemPage } from './materialRig';
+import { makeMaterialRig, type Member, type SystemPage } from './materialRig';
 
 type Options = {
     page:SystemPage;
@@ -9,6 +9,12 @@ type Options = {
     failure:()=>void;
 };
 export type ViewMode = 'assembled' | 'expanded' | 'joint';
+interface SceneView {
+    mode:ViewMode;
+    spinning:boolean;
+    part:number;
+    solo:boolean;
+}
 
 export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick, stop, failure}:Options) {
     const renderer = new WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'low-power'});
@@ -26,6 +32,9 @@ export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick
     const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
     const center=new Vector3(0,1.46,0);
     const target=center.clone();
+    const size = new Vector3();
+    let selected: Member | undefined;
+    let solo=false;
     let azimuth=.63, elevation=.29, zoom=1, mode:ViewMode='assembled';
     let initial=intro && !motion.matches ? 1 : 0;
     let separated=0, close=0;
@@ -48,11 +57,16 @@ export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick
             mesh.position.copy(offset).multiplyScalar(separated+offsetScale);
             if (initial && part===0) mesh.position.y+=offsetScale*.65;
         }
-        target.lerpVectors(center,rig.joint,close);
         const aspect=width/height;
         const space=Math.max(separated,initial);
         const fullHeight=Math.max(3.91+space*1.4,(2.72+space*1.89)/aspect);
-        const half=MathUtils.lerp(fullHeight,.85,close)/2/zoom;
+        let span=MathUtils.lerp(fullHeight,.85,close);
+        if (solo && selected) {
+            selected.bounds.getCenter(target).addScaledVector(selected.offset,separated);
+            selected.bounds.getSize(size);
+            span=1.23*Math.max(size.length()/aspect,size.y+Math.hypot(size.x,size.z)*Math.abs(Math.sin(elevation)),.1);
+        } else target.lerpVectors(center,rig.joint,close);
+        const half=span/2/zoom;
         camera.top=half; camera.bottom=-half; camera.left=-half*aspect; camera.right=half*aspect;
         camera.position.setFromSphericalCoords(9,Math.PI/2-elevation,azimuth).add(target);
         camera.lookAt(target);
@@ -122,8 +136,11 @@ export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick
         if (!pointers.delete(e.pointerId) || drag || e.type!=='pointerup') return;
         const rect=canvas.getBoundingClientRect();
         ray.setFromCamera(new Vector2(2*(e.clientX-rect.left)/rect.width-1,1-2*(e.clientY-rect.top)/rect.height),camera);
-        const hit=ray.intersectObjects(meshes,false)[0];
-        if (hit) pick(hit.object.userData.part);
+        const hit=ray.intersectObjects(meshes.filter(m=>m.visible),false)[0];
+        if (hit && hit.instanceId!==undefined) {
+            selected=rig.memberAt(hit.object,hit.instanceId);
+            if (selected) pick(selected.part);
+        }
     };
     function reduce() { if (motion.matches) halt(); draw(); }
     function pageVisibility() { previous=0;draw(); }
@@ -161,7 +178,16 @@ export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick
     } catch(error) { dispose(); throw error; }
     return {
         dispose,turn,magnify,
-        setView(next:ViewMode,rotate:boolean,part:number) {
+        setView({mode:next,spinning:rotate,part,solo:isolate}:SceneView) {
+            const current = selected?.part===part ? selected : rig.primary[part];
+            if (solo!==isolate || (isolate && selected!==current)) {
+                zoom=1;
+                azimuth=isolate ? .4 : .63;
+                elevation=isolate ? .49 : .29;
+            }
+            selected=current;
+            solo=isolate;
+            rig.isolate(solo ? selected : undefined);
             if (mode!==next) {
                 mode=next;
                 zoom=1;
@@ -170,7 +196,7 @@ export function createMaterialScene(canvas:HTMLCanvasElement, {page, intro, pick
             }
             if (spinning && !rotate) initial=0;
             spinning=rotate;
-            rig.highlight(part);
+            rig.highlight(solo ? -1 : part);
             draw();
         },
         reset() {azimuth=.63;elevation=.29;zoom=1;halt();draw();},

@@ -1,5 +1,41 @@
 import {makeMaterialRig} from './materialRig';
 import {sheets} from './catalog';
+import { Matrix4 } from 'three';
+
+it.each([5,9] as const)('%i쪽 각 물리 부재의 단독 표시와 복귀가 인스턴스를 보존한다',page=>{
+    const rig=makeMaterialRig(page);
+    const matrix=new Matrix4();
+    try {
+        expect(rig.primary.map(m=>m.part)).toEqual([0,1,2,3,4,5]);
+        const original=rig.pieces.map(({mesh})=>Array.from(mesh.instanceMatrix.array));
+        for (const {mesh,part,offset,owners} of rig.pieces) {
+            owners.forEach((owner,index)=>{
+                expect(owner.part).toBe(part);
+                expect(owner.offset.equals(offset)).toBe(true);
+                expect(rig.memberAt(mesh,index)).toBe(owner);
+            });
+        }
+        for (const member of rig.members) {
+            rig.isolate(member);
+            expect(member.bounds.isEmpty()).toBe(false);
+            for (const {mesh,owners,matrices,assemblyOnly} of rig.pieces) {
+                const expected=matrices.filter((_,i)=>!assemblyOnly && owners[i]===member);
+                expect(mesh.count).toBe(expected.length);
+                expect(mesh.visible).toBe(expected.length>0);
+                expected.forEach((m,i)=>{
+                    mesh.getMatrixAt(i,matrix);
+                    expect(matrix.toArray()).toEqual(Array.from(new Float32Array(m.elements)));
+                    expect(rig.memberAt(mesh,i)).toBe(member);
+                });
+            }
+        }
+        rig.isolate();
+        rig.pieces.forEach(({mesh,matrices},i)=>{
+            expect(mesh.count).toBe(matrices.length);
+            expect(Array.from(mesh.instanceMatrix.array)).toEqual(original[i]);
+        });
+    } finally { rig.dispose(); }
+});
 
 it.each([5,9] as const)('조립도 %i의 여섯 부재 번호와 모델 선택 영역이 일치한다',page=>{
     const rig=makeMaterialRig(page);
