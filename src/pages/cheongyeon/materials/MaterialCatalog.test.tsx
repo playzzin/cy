@@ -50,6 +50,24 @@ it('두 종류 수평재의 중심 간격과 부재 자체 길이를 구분한�
     }
 });
 
+it('6개 수평재의 3개 측정 기준이 규격표 및 공유 주소와 일치한다', () => {
+    open(15);
+    const rows = within(screen.getByRole('table',{name:'모델별 길이와 중심 간격 규격'})).getAllByRole('row').slice(1);
+    const options = within(screen.getByRole('group',{name:'측정 기준'})).getAllByRole('button');
+    for (const row of rows) {
+        const model = within(row).getByRole('button');
+        fireEvent.click(model);
+        expect(screen.getByLabelText('수평재 모델')).toHaveValue(model.textContent);
+        options.forEach((option,i)=>{
+            fireEvent.click(option);
+            expect(option).toHaveAttribute('aria-pressed','true');
+            expect(screen.getByRole('status')).toHaveTextContent(within(row).getAllByRole('cell')[i].textContent!);
+        });
+    }
+    expect(readChoice(sheets.find(s=>s.page===15)!,new URLSearchParams('model=H-12&measure=scaffold')))
+        .toEqual({model:'H-12',measure:'scaffold'});
+});
+
 it('발판 폭이 바뀌어도 같은 길이의 겸용 규격을 유지한다', () => {
     open(12);
     for (const width of [250,400,500]) {
@@ -86,6 +104,7 @@ it('불명확한 규격 및 허용되지 않은 매개변수는 공유 대상에
     expect(searchCatalog('안전발판').find(s=>s.page===12)?.selection).toEqual({});
     expect(readChoice(sheets.find(s=>s.page===12)!,new URLSearchParams('width=470&length=0&token=secret'))).toEqual({});
     expect(searchCatalog('H-18').find(s=>s.page===6)?.selection.model).toBe('H-18');
+    expect(searchCatalog('H-18').find(s=>s.page===15)?.selection.model).toBe('H-18');
 });
 
 it('조립도에서 부재를 선택하면 그림 옆에 규격 링크를 표시한다', () => {

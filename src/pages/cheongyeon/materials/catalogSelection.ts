@@ -21,6 +21,8 @@ export function isSelected(choice: Choice, block: Spec, index: number, row: numb
 // Never include ERP route parameters or unrecognised values in a public link.
 export function readChoice(sheet: Sheet, params: URLSearchParams): Choice {
     const selection: Choice = {};
+    const measure = params.get('measure');
+    if (sheet.page === 15 && measure && ['length','shoring','scaffold'].includes(measure)) selection.measure = measure;
     const part = Number(params.get('part'));
     if (sheet.assembly?.parts[part - 1]) selection.part = String(part);
     if (sheet.page === 12) {

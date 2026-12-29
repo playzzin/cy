@@ -222,7 +222,7 @@
     .mc-sheet-heading h1 { font-size:24px; margin:7px 0; }
     .mc-sheet-heading p { font-size:14px; margin:4px 0; line-height:1.5; }
     .mc-sheet-heading .mc-copy { font-size:13px; padding-inline:9px; }
-    .mc-sheet-heading .mc-unit,.mc-sheet-heading>div span:first-child { min-height:25px; flex-basis:100%; justify-content:flex-start; }
+    .mc-sheet-heading .mc-unit { min-height:25px; flex-basis:100%; justify-content:flex-start; }
     .mc-sheet-heading .mc-unit svg { width:15px; }
     .mc-block { margin-top:24px; }
     .mc-block h2 { margin-bottom:12px; font-size:20px; }

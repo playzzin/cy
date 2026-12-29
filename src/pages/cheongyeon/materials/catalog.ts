@@ -130,7 +130,7 @@ export const sheets: Sheet[] = [
         { name: '잭 베이스', headers: ['모델','나사봉 외경','길이','중량 (kg)'], pictures: ['14-6','14-7'], layout: 'length',
             rows: [['JB34','Ø34.0','600','3.2'],['JB42','Ø42.7','600','5.5']], note: '나사봉 길이가 같아도 외경과 중량이 다릅니다.' },
     ] },
-    { page: 15, title: '수평재 길이와 기둥 간격', intro: '같은 모델이어도 부재 길이와 설치 후 기둥 중심 간격은 다릅니다. H-18을 기준으로 결합 전후를 비교하세요.', blocks: [
+    { page: 15, title: '수평재 길이와 기둥 간격', intro: '부재 양 끝과 기둥 중심, 두 기준을 비교하세요.', blocks: [
         { name: 'H-18 결합 전후', headers: ['구분','길이 또는 중심 간격'], layout: 'ledger', pictures: ['15-1','6-7','10-7'],
             rows: [['부재 길이','1,769'],['동바리','1,829'],['비계','1,817']], note: '동바리와 비계의 수치는 양쪽 기둥의 중심에서 중심까지 잰 거리입니다.' },
         { name: '모델별 길이와 중심 간격', headers: ['모델','수평재 길이','동바리 중심 간격','비계 중심 간격','간격 차이'],
@@ -241,7 +241,8 @@ export function searchCatalog(term: string) {
         }));
         if (!hits.length && !matches(text)) return [];
         // A heading or partial match must never silently choose one of several models.
-        const exact = hits.length === 1 ? hits[0] : undefined;
+        const modelHit = hits.find(hit=>hit.model && tokens.includes(normalize(hit.model)));
+        const exact = modelHit ?? (hits.length === 1 ? hits[0] : undefined);
         const selection: Record<string, string> = exact?.selection ?? {};
         if (hits.length > 1 && hits[0].width && hits.every(hit => hit.width === hits[0].width)) {
             selection.width = String(hits[0].width);

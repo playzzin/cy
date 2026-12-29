@@ -6,6 +6,7 @@ import { chapterOf, chapters, contents, diameters, figure, lengths, pdfUrl, refe
 import { catalogLink as href, isSelected, readChoice, rowChoice, type Choice, type SelectChoice } from './catalogSelection';
 import CatalogShare from './CatalogShare';
 import CatalogCover from './CatalogCover';
+import { LedgerMeasure } from './LedgerMeasure';
 import './MaterialCatalog.css';
 
 const two = (n: number) => String(n).padStart(2, '0');
@@ -139,7 +140,11 @@ function Block(props: BlockProps) {
         {block.headers.length > 1 && <table aria-label={block.name + ' 규격'}>
             <thead><tr>{block.headers.map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
             <tbody>{block.rows.map((row, i) => <tr key={i} data-picked={isSelected(choice,block,index,i)}>
-                <th scope="row">{row[0]}</th>
+                <th scope="row">{block.headers.includes('간격 차이') ?
+                    <button type="button" onClick={e=>{
+                        props.select({model:row[0]});
+                        e.currentTarget.closest('article')?.querySelector<HTMLSelectElement>('.mc-measure select')?.focus();
+                    }}>{row[0]}</button> : row[0]}</th>
                 {row.slice(1).map((value, j) => <td key={j} data-label={block.headers[j+1]}>{value}</td>)}
             </tr>)}</tbody>
         </table>}
@@ -195,7 +200,13 @@ function Details({ sheet }: { sheet: Sheet }) {
         </header>
         <Comparisons page={page} />
         {assembly && <Assembly assembly={assembly} choice={choice} select={select} />}
-        {blocks.map((block,index) => <Block key={block.name} block={block} index={index} zoom={zoom} choice={choice} select={select} />)}
+        {page === 15 && <LedgerMeasure choice={choice} select={select} />}
+        {blocks.map((block,index) => {
+            const spec = <Block key={block.name} block={block} index={index} zoom={zoom} choice={choice} select={select} />;
+            return block.layout === 'ledger' ? <details key={block.name} className="mc-original">
+                <summary>원본 H-18 결합 전후 그림 및 규격</summary>{spec}
+            </details> : spec;
+        })}
         {page === 24 && <References />}
         {caution && <p className="mc-note">{caution}</p>}
         {[5,6,10].includes(page) && <Link className="mc-related" to={href(15,choice.model?.startsWith('H-') ? {model:choice.model} : {})}>수평재 길이와 기둥 간격 비교 <ArrowRight /></Link>}
@@ -218,7 +229,7 @@ export default function MaterialCatalog() {
     const sheet = sheets.find(s => s.page === Number(params.get('page')));
     const root = useRef<HTMLDivElement>(null);
     useEffect(() => {
-        const picked = root.current?.querySelector<HTMLElement>('button[data-picked=true]');
+        const picked = sheet?.page === 15 ? undefined : root.current?.querySelector<HTMLElement>('button[data-picked=true]');
         if (picked && picked.getBoundingClientRect().bottom > window.innerHeight - 32) {
             picked.scrollIntoView?.({block:'center',behavior:'instant'});
         } else root.current?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
