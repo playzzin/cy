@@ -1,6 +1,7 @@
 .mc-viewer { min-width:0; position:relative; }
 .mc-viewer[data-cover=true] { position:absolute; inset:0; }
 .mc-viewer[data-cover=false][data-ready=true] {
+    scroll-margin-top:calc(var(--header-height,80px) + 6px);
     border-radius:16px; padding:0 9px 10px; color:#fff;
     background:linear-gradient(90deg,#92bcd416 1px,transparent 1px) 50%/28px 28px,
         linear-gradient(#92bcd416 1px,transparent 1px) 50%/28px 28px,radial-gradient(ellipse at 49% 40%,#164a5a,#0b2338 85%);
@@ -42,7 +43,7 @@
 .mc-viewer[data-cover=true] .mc-model-actions { position:absolute; bottom:12px; right:16px; border-radius:13px; background:#071e32cb; }
 .mc-viewer[data-cover=true] .mc-model-label { top:auto; bottom:21px; left:16px; padding:4px 10px; border-radius:6px; background:#071e32b5; }
 .mc-viewer p { font-size:14px; color:var(--mc-muted); }
-.mc-assembly .mc-station { min-width:0; scroll-margin-top:calc(var(--header-height,80px) + 40px); grid-row:1/3; align-self:start; }
+.mc-assembly .mc-station { min-width:0; scroll-margin-top:calc(var(--header-height,80px) + 6px); grid-row:1/3; align-self:start; }
 .mc-access { display:flex; gap:4px; margin-bottom:6px; background:var(--mc-soft); border-radius:12px; padding:4px; }
 .mc-access button { flex:1; min-height:44px; font-size:14px; font-weight:700; color:var(--mc-ink); border-radius:9px; }
 .mc-access button[aria-pressed=true] { color:#fff; background:#07685f; }

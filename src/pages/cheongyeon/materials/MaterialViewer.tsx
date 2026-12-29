@@ -86,16 +86,17 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
     const [status,setStatus]=useState<'loading'|'ready'|'failed'>('loading');
     const ready=status==='ready' && !flat;
     useEffect(()=>{
-        if (cover || access!=='hatch' || window.innerWidth>900) return;
-        // Align after the site has reset the page scroll. The first pass
-        // brings lazy 3D into view. Repeat once the canvas replaces the image.
+        const hatchLink=access==='hatch' && window.innerWidth<=900;
+        if (cover || (!hatchLink && (!ready || (active<0 && !detailRequest)))) return;
+        // A query change can move the page before the lazy viewer is ready.
+        // Align only if the selected part would sit behind the header or below the fold.
         const frame=requestAnimationFrame(()=>{
             const panel=viewer.current;
             const station=panel?.closest<HTMLElement>('.mc-station');
             if (!panel || !station) return;
             const rect=panel.getBoundingClientRect();
-            if (rect.bottom<=0) return;
             const inset=parseFloat(getComputedStyle(panel).scrollMarginTop)||0;
+            if(rect.top>=inset-1 && rect.bottom<=window.innerHeight+1) return;
             const fits=rect.bottom-station.getBoundingClientRect().top+inset<=window.innerHeight;
             const target=!ready || fits ? station : panel;
             target.scrollIntoView?.({block:'start',behavior:'instant'});
@@ -104,7 +105,7 @@ export function MaterialViewer({page,active=-1,partName,onPick,cover=false,fallb
                 focus.getBoundingClientRect().top<inset) panel.focus({preventScroll:true});
         });
         return ()=>cancelAnimationFrame(frame);
-    },[ready,access,cover,focusRequest,assemblyRequest,lines,hatchOpen]);
+    },[ready,access,active,cover,focusRequest,assemblyRequest,detailRequest,lines,hatchOpen]);
     useEffect(()=>{
         if (assemblyRequest) {
             setSolo(false);
