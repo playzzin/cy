@@ -37,7 +37,7 @@
 .mc-headline em { color:#99f4e2; font-style:normal; }
 .mc-sheet-heading p { font-size:clamp(16px,1.5cqw,20px); line-height:1.7; color:#d8e7f1; }
 .mc-finder,.mc-sheet-heading>div,.mc-tools,.mc-reading footer { display:flex; align-items:center; justify-content:space-between; gap:14px; }
-.mc-headline a,.mc-reading footer a,.mc-tools a,.mc-shell .mc-related,.mc-sheet-heading a,.mc-sheet-heading div span,.mc-reading nav>a { display:inline-flex; align-items:center; justify-content:center; gap:9px; min-height:44px; font-size:15px; font-weight:680; }
+.mc-headline a,.mc-reading footer a,.mc-tools a,.mc-shell .mc-related,.mc-sheet-heading a,.mc-sheet-heading div span,.mc-reading>nav>a { display:inline-flex; align-items:center; justify-content:center; gap:9px; min-height:44px; font-size:15px; font-weight:680; }
 .mc-headline nav { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
 .mc-headline nav a { min-height:47px; border:1px solid #c6e3eb55; padding:4px 10px; border-radius:10px; background:#09213591; }
 .mc-headline nav a:nth-child(-n+2) { color:#052c34; border-color:transparent; background:#90efdc; }
@@ -73,7 +73,7 @@
 .mc-entry,.mc-results a,.mc-source { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 4px; font-size:15px; font-weight:620; }
 .mc-entry span,.mc-results span,.mc-source span { color:var(--mc-muted); font-weight:500; font-size:14px; flex:none; }
 .mc-entry+.mc-entry,.mc-results a,.mc-source { border-top:1px solid var(--mc-border); }
-.mc-shell :is(.mc-entry,.mc-results a,.mc-source,.mc-reading nav a,.mc-reading footer a,.mc-comparison a):hover { color:var(--mc-teal); background:var(--mc-soft); }
+.mc-shell :is(.mc-entry,.mc-results a,.mc-source,.mc-reading>nav a,.mc-reading footer a,.mc-comparison a):hover { color:var(--mc-teal); background:var(--mc-soft); }
 .mc-results a,.mc-source { display:grid; grid-template-columns:1fr 2fr auto; min-height:70px; }
 .mc-results p { margin-bottom:18px; }
 .mc-results b small { display:block; color:var(--mc-teal); margin-top:4px; font-size:14px; }
@@ -83,11 +83,11 @@
 .mc-tools label svg { position:absolute; right:10px; pointer-events:none; }
 .mc-tools select { appearance:none; height:42px; padding-right:18px; text-overflow:ellipsis; }
 .mc-reading { display:grid; grid-template-columns:235px minmax(0,1fr); gap:clamp(22px,3cqw,44px); align-items:start; }
-.mc-reading nav { position:sticky; top:calc(var(--header-height,70px) + 12px); max-height:calc(100dvh - var(--header-height,70px) - 38px); overflow-y:auto; }
-.mc-reading nav div>a { display:flex; align-items:center; gap:6px; padding:9px 12px; font-size:14px; min-height:42px; color:var(--mc-muted); }
-.mc-reading nav div>a:first-child { font-size:16px; min-height:49px; font-weight:700; justify-content:space-between; border-top:1px solid var(--mc-border); color:var(--mc-ink); }
-.mc-reading nav div a:is([data-current=true],[aria-current]) { background:var(--mc-soft); color:var(--mc-teal); font-weight:700; }
-.mc-reading nav>a { margin-top:14px; padding-inline:12px; }
+.mc-reading>nav { position:sticky; top:calc(var(--header-height,70px) + 12px); max-height:calc(100dvh - var(--header-height,70px) - 38px); overflow-y:auto; }
+.mc-reading>nav div>a { display:flex; align-items:center; gap:6px; padding:9px 12px; font-size:14px; min-height:42px; color:var(--mc-muted); }
+.mc-reading>nav div>a:first-child { font-size:16px; min-height:49px; font-weight:700; justify-content:space-between; border-top:1px solid var(--mc-border); color:var(--mc-ink); }
+.mc-reading>nav div a:is([data-current=true],[aria-current]) { background:var(--mc-soft); color:var(--mc-teal); font-weight:700; }
+.mc-reading>nav>a { margin-top:14px; padding-inline:12px; }
 .mc-sheet-heading { padding:clamp(25px,3.6cqw,50px); border-radius:18px; }
 .mc-sheet-heading h1 { font-size:clamp(27px,3.35cqw,44px); margin:13px 0; }
 .mc-sheet-heading>div { border-top:1px solid #d1fbff42; margin-top:16px; padding-top:9px; flex-wrap:wrap; }
@@ -183,7 +183,7 @@
 @media (prefers-reduced-motion:reduce) { .mc-shell * { transition:none!important; } }
 @container (max-width:970px) {
     .mc-reading { display:block; }
-    .mc-reading nav { display:none; }
+    .mc-reading>nav { display:none; }
     .mc-tools label { width:55%; }
     .mc-index { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
