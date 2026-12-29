@@ -7,6 +7,18 @@ import CheongyeonGreetingPage from './CheongyeonGreetingPage';
 jest.mock('../../contexts/SiteModeContext', () => ({ useSiteMode: () => ({ isDarkMode: false }) }));
 jest.mock('framer-motion', () => ({ useReducedMotion: () => true }));
 
+it('동작 줄이기에서는 원문과 대표자명이 즉시 읽히며 재생 조작은 숨긴다', () => {
+    render(<MemoryRouter><CheongyeonGreetingPage /></MemoryRouter>);
+    const letter = screen.getByRole('region', { name: /01\s*인사말$/ });
+    expect(within(letter).getByText(/청연이엔지에 보내주시는/)).toBeVisible();
+    expect(within(letter).getByText(/사무실에서 세운 계획/)).toBeVisible();
+    expect(within(letter).getByText(/현장에서는 자체팀과 협력사팀/)).toBeVisible();
+    expect(within(letter).getByText(/마지막 마감까지 책임지겠습니다/)).toBeVisible();
+    expect(within(letter).getByText('이재욱')).toBeVisible();
+    expect(within(letter).queryByRole('button')).toBeNull();
+    expect(within(letter).queryByRole('img')).toBeNull();
+});
+
 it('대표 소개는 인사말·경영철학·기술비전·브랜드를 차례로 보여주고 이력과 견적 문의는 제외한다', () => {
     render(<MemoryRouter><CheongyeonGreetingPage /></MemoryRouter>);
     expect(screen.getByRole('img', { name: /이재욱 대표이사/ })).toBeVisible();
