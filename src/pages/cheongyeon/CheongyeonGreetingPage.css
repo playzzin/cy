@@ -182,6 +182,8 @@
     .cy-ink-actions, .cy-ink-sign button { display: none !important; }
 }
 @media print {
+    /* The last sheet extends beyond the public page into the app's dark startup background. */
+    body:has(.cy-public-site .cy-ceo) { background: white; }
     /* Only remove the fixed navigation for this document in either site shell. */
     #root:has(.cy-ceo) > [role="note"].sticky { position: static; }
     .cy-public-site:has(.cy-ceo) > .cy-public-header,
