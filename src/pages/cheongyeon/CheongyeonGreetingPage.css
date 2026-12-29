@@ -2,6 +2,8 @@
     --ink: #102237; --muted: #465a6a; --accent: #006b78; --rule: #d3dfe4;
     background: #fff; color: var(--ink); font-family: var(--cy-font-family); word-break: keep-all; overflow-wrap: anywhere;
     container-type: inline-size;
+    /* A4 changes the hero height. The focused play button must not move the viewport on return. */
+    overflow-anchor: none;
 }
 .cy-ceo[data-dark="true"] { background: #0c1829; --ink: #f1f5f9; --muted: #bccedd; --accent: #70e5e8; --rule: #314458; }
 .cy-ceo-content { max-width: 1240px; margin-inline: auto; padding: clamp(12px, 2.4cqw, 32px); }
