@@ -25,6 +25,8 @@ export function readChoice(sheet: Sheet, params: URLSearchParams): Choice {
     if (sheet.page === 15 && measure && ['length','shoring','scaffold'].includes(measure)) selection.measure = measure;
     const part = Number(params.get('part'));
     if (sheet.assembly?.parts[part - 1]) selection.part = String(part);
+    const access=params.get('access');
+    if (sheet.page===9 && selection.part && part<=6 && ((access==='stairs' && part!==4) || access==='hatch')) selection.access=access;
     if (sheet.page === 12) {
         const width = Number(params.get('width'));
         if (widths.includes(width)) selection.width = String(width);

@@ -3,13 +3,15 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Download, Expand, LayoutGrid, Ruler, X } from 'lucide-react';
 import { useSiteMode } from '../../../contexts/SiteModeContext';
 import './MaterialCatalog.css';
-import { chapterOf, chapters, contents, diameters, figure, lengths, pdfUrl, references, searchCatalog, sheets, widths, type Sheet, type Spec } from './catalog';
+import { accessFor, chapterOf, chapters, contents, diameters, figure, hatchFigure, lastPage, lengths, pdfUrl, references, searchCatalog, sheets, widths, type Sheet, type Spec } from './catalog';
 import { catalogLink as href, isSelected, readChoice, rowChoice, type Choice, type SelectChoice } from './catalogSelection';
 import CatalogShare from './CatalogShare';
 import CatalogCover from './CatalogCover';
 import { LedgerMeasure } from './LedgerMeasure';
 import { MaterialViewer } from './MaterialViewer';
+import { SpecSummary } from './SpecSummary';
 import PartDimensions from './PartDimensions';
+import { getPartSpec, type PartChoice } from './partSpecs';
 
 const two = (n: number) => String(n).padStart(2, '0');
 const source = (page: number) => pdfUrl + '#page=' + page;
@@ -61,25 +63,47 @@ type SelectionProps = { choice: Choice; select: SelectChoice };
 
 function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<Sheet['assembly']>; system:5|9 } & SelectionProps) {
     const active = Number(choice.part || '1') - 1;
-    const setActive = (i: number) => select({part:String(i+1)});
+    const access=choice.access==='hatch' || choice.access==='stairs' ? choice.access : system===9 ? accessFor(active) : 'deck';
+    const setActive = (i: number) => select({part:String(i+1),...(i<6 && access!=='deck' && !(access==='stairs' && i===3) ? {access} : {})});
     const [part, description, page] = assembly.parts[active];
     const [dimensionsOpen, setDimensionsOpen] = useState(false);
+    const [focusRequest,refocus]=React.useReducer((value:number)=>value+1,0);
+    const [assemblyRequest,showAssembly]=React.useReducer((value:number)=>value+1,0);
+    const [detailRequest,inspect]=React.useReducer((value:number)=>value+1,0);
+    const [lines,setLines]=useState(false);
+    const [choices,setChoices]=useState<Record<number,PartChoice>>({});
+    const spec=React.useMemo(()=>getPartSpec(assembly.parts[active],choices[active]),[assembly,active,choices]);
     const dimensionsId = React.useId();
     const station = useRef<HTMLDivElement>(null);
     const caption = <><span><strong>{active+1} · {part}</strong>{description}</span>
-        <Link to={href(page)}>{part} 규격 <ArrowRight /></Link></>;
+        <Link to={page===13 || page===25 ? spec?.href ?? href(page) : href(page)}>{part} 규격 <ArrowRight /></Link></>;
+    const accessPositions=access==='stairs' ? [[14,58],[56,86],[45,53],[0,0],[18,20],[85,85]] :
+        [[16,51],[64,78],[82,43],[33,38],[29,21],[42,90]];
     const diagram = <figure><div>
-            <img src={figure(assembly.image)} alt="조립된 부재 위치" />
-            {assembly.parts.map(([name,,, x, y], i) => <button type="button" key={name} aria-label={name + ' 위치'}
-                aria-pressed={active === i} style={{ left: x + '%', top: y + '%' }} onClick={() => setActive(i)}>{i+1}</button>)}
+            <img src={figure(access==='deck' ? assembly.image : '9-'+access)} alt="조립된 부재 위치" />
+            {assembly.parts.map(([name,,, x, y], i) => (system===5 || (i<6 && !(access==='stairs' && i===3)) || accessFor(i)===access) &&
+                <button type="button" key={name} aria-label={name + ' 위치'}
+                aria-pressed={active === i} style={access!=='deck' && i<6 ?
+                    {left:accessPositions[i][0]+'%',top:accessPositions[i][1]+'%'} : {left:x+'%',top:y+'%'}}
+                onClick={() => setActive(i)}>{i+1}</button>)}
         </div>
             <figcaption aria-live="polite">{caption}</figcaption>
         </figure>;
     return <div className="mc-assembly">
-        <div className="mc-station" ref={station}>
-            <MaterialViewer page={system} active={choice.part ? active : -1} partName={part}
-                onPick={setActive} fallback={diagram} />
+        <div className="mc-station" data-access={access} ref={station}>
+            {system===9 && <div role="group" className="mc-access" aria-label="작업발판과 승강 방식">
+                {([['기본 발판',3],['해치·사다리',6],['워킹타워',8]] as const).map(([text,i])=>
+                    <button type="button" key={i} aria-pressed={access===accessFor(i)}
+                        onClick={()=>{showAssembly();refocus();select({part:String(i+1)});}}>{text}</button>)}
+            </div>}
+            <MaterialViewer page={system} active={choice.part ? active : -1} partName={part} access={access}
+                spec={spec} lines={lines} onLines={next=>{
+                    setLines(next);
+                    if (next) setDimensionsOpen(true);
+                }}
+                focusRequest={focusRequest} detailRequest={detailRequest} assemblyRequest={assemblyRequest} onPick={setActive} fallback={diagram} />
             <div className="mc-active-part" aria-live="polite">{caption}</div>
+            {access==='hatch' && <small className="mc-hatch-note">구조 예시입니다. {hatchFigure.notice}</small>}
         </div>
         <div className="mc-toolbox">
             <button type="button" className="mc-dimension-toggle" aria-expanded={dimensionsOpen}
@@ -87,11 +111,18 @@ function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<
                 <Ruler aria-hidden="true" />치수 보기<ChevronDown aria-hidden="true" />
             </button>
             <div id={dimensionsId} hidden={!dimensionsOpen}>
-                {dimensionsOpen && <PartDimensions part={assembly.parts[active]} key={active} />}
+                {dimensionsOpen && spec && <PartDimensions spec={spec} onChange={value=>{
+                    setChoices(current=>({...current,[active]:value}));
+                    inspect();
+                    setLines(true);
+                }} />}
+                {dimensionsOpen && !spec && <Link to={href(page)}>{part} 규격 보기</Link>}
             </div>
+            {spec && <SpecSummary key={system} spec={spec} label={system===5?'시스템동바리':'시스템비계'}/>}
         </div>
         <div className="mc-parts">{assembly.parts.map(([name, role, to], i) => <div key={name} data-selected={active === i}>
             <button type="button" aria-pressed={active === i} onClick={() => {
+                refocus();
                 setActive(i);
                 if (station.current && station.current.getBoundingClientRect().top < 65) {
                     station.current.scrollIntoView?.({block:'start'});
@@ -160,6 +191,10 @@ function Block(props: BlockProps) {
     const {block, zoom, index, choice} = props;
     return <section className="mc-block">
         <h2>{block.name}</h2>
+        {block.pictures.includes(hatchFigure.plan) && <div className="mc-hatch-note">
+            <strong>개폐형 발판은 구조 예시입니다.</strong> {hatchFigure.notice}{' '}
+            <a href={hatchFigure.source} target="_blank" rel="noreferrer">명진공업 제품 사진·규격 <ArrowUpRight aria-hidden="true" /></a>
+        </div>}
         <Diagram {...props} />
         {block.headers.length > 1 && <table aria-label={block.name + ' 규격'}>
             <thead><tr>{block.headers.map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
@@ -173,7 +208,7 @@ function Block(props: BlockProps) {
             </tr>)}</tbody>
         </table>}
         {block.note && <p>{block.note}</p>}
-        {block.detail && <button type="button" className="mc-detail" onClick={() => zoom(block.detail!, block.name)}>
+        {block.detail && <button type="button" className="mc-detail" data-hatch={block.detail===hatchFigure.open} onClick={() => zoom(block.detail!, block.name)}>
             <img src={figure(block.detail)} alt="" loading="lazy" /><span>{block.caption}</span><Expand />
         </button>}
     </section>;
@@ -201,6 +236,7 @@ function Details({ sheet }: { sheet: Sheet }) {
     const choice = readChoice(sheet,params);
     const select = (values: Choice) => {
         const next = new URLSearchParams(params);
+        if ('part' in values) next.delete('access');
         if ('model' in values) next.delete('item');
         if ('item' in values) next.delete('model');
         Object.entries(values).forEach(([key,value])=>next.set(key,value));
@@ -210,7 +246,9 @@ function Details({ sheet }: { sheet: Sheet }) {
     const [zoomed, setZoomed] = useState<{ key: string; label: string }>();
     const dialog = useRef<HTMLDialogElement>(null);
     const zoom: Zoom = (key, label) => {
-        setZoomed({ key, label });
+        setZoomed(key===hatchFigure.plan || key===hatchFigure.open
+            ? { key:hatchFigure.open, label:label+' · '+hatchFigure.label }
+            : { key, label });
         dialog.current?.showModal();
     };
     return <>
@@ -232,15 +270,26 @@ function Details({ sheet }: { sheet: Sheet }) {
             </details> : spec;
         })}
         {page === 24 && <References />}
+        {[5,8,9,13,24,25,26].includes(page) && <nav className="mc-guide" aria-label="연결 자료">
+            {[5,8,24].includes(page) && <Link to={href(25)}>25쪽 · 멍에재 길이와 상부 지지</Link>}
+            {[9,13,24].includes(page) && <Link to={href(26)}>26쪽 · 해치와 워킹타워 비교</Link>}
+            {page===25 && <Link to={href(5,{part:'7'})}>멍에재 3D 보기</Link>}
+            {page===26 && <Link to={href(13)}>13쪽 · 승강 자재 규격표</Link>}
+            {(page===13 || page===26) && ['해치발판','수직사다리','워킹타워'].map((name,n)=>
+                <Link key={name} to={href(9,{part:String(7+n)})}>{name} 3D 보기</Link>)}
+            {page>=25 && <Link to={href(24)}>확인한 자료와 규격 기준</Link>}
+        </nav>}
         {caution && <p className="mc-note">{caution}</p>}
         {[5,6,10].includes(page) && <Link className="mc-related" to={href(15,choice.model?.startsWith('H-') ? {model:choice.model} : {})}>수평재 길이와 기둥 간격 비교 <ArrowRight /></Link>}
         <footer>
             <Link to={href(page-1)}><ArrowLeft />{page === 3 ? '목차' : '이전'}</Link>
             {page > 3 && <Link to="?"><LayoutGrid /> 목차</Link>}
-            <Link to={href(page === 24 ? 3 : page+1)}>{page === 24 ? '처음' : '다음'}<ArrowRight /></Link>
+            <Link to={href(page === lastPage ? 3 : page+1)}>{page === lastPage ? '처음' : '다음'}<ArrowRight /></Link>
         </footer>
-        <dialog ref={dialog} aria-label="자재 확대 보기" onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
-            {zoomed && <div><strong>{zoomed.label}</strong><img src={figure(zoomed.key)} alt={zoomed.label} /></div>}
+        <dialog ref={dialog} aria-label="자재 확대 보기" data-hatch={zoomed?.key===hatchFigure.open} onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
+            {zoomed && <div><strong>{zoomed.label}</strong><img src={figure(zoomed.key)} alt={zoomed.label} />
+                {zoomed.key===hatchFigure.open && <p className="mc-hatch-note">{hatchFigure.notice}</p>}
+            </div>}
             <button type="button" aria-label="확대 보기 닫기" onClick={() => dialog.current?.close()}><X /></button>
         </dialog>
     </>;

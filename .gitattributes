@@ -1,3 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
 ops/cloud/*.sh text eol=lf
+public/company-materials/*.pdf binary
