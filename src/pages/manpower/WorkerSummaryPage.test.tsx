@@ -174,6 +174,8 @@ test('팀장 명단은 전체보기와 공유 동의를 구분하고 PC 복사�
     expect(captures[1]).not.toMatch(/가상둘|신분증|통장사본/);
     fireEvent.click(screen.getByRole('button', { name: '모바일 공유' }));
     const dialog = await screen.findByRole('dialog', { name: '작업자 요약 공유 미리보기' });
+    // The preview canvas stays white, even when the team menu uses dark native controls.
+    expect(dialog).toHaveStyle({ colorScheme: 'light' });
     expect(captures[2]).toBe(captures[1]);
     expect(share).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: '공유창 열기' }));
