@@ -29,9 +29,9 @@ export function Records({step}:{step:number}){
     </div>;
 }
 
-export function WorkDay({suspended=false}:{suspended?:boolean}){
+export function WorkDay(){
     const plan=useMotionPlan('home');
-    const stage=useStage(dayScenes.length,6000/plan.speed,0,plan.auto,suspended);
+    const stage=useStage(dayScenes.length,6000/plan.speed,0,plan.auto);
     const [time,title,description]=dayScenes[stage.index];
     return <div className="cy-stage cy-day" ref={stage.ref} data-running={stage.running}>
         <div><span className="cy-stage-kicker">A DAY AT CHEONGYEON</span>

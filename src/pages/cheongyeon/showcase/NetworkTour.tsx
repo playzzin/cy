@@ -6,7 +6,7 @@ import { useCompanyActivity, ActivityFeed } from '../companyActivity';
 import { Country } from './Atlas';
 import { useMotionPlan } from './content';
 import { useStage, StageDialog } from './Stage';
-import './stories.css';
+import './networkTour.css';
 
 type Periods = PublicOutput[string];
 export function dailySites(periods:Periods) {
