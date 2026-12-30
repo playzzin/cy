@@ -44,6 +44,14 @@
 .worker-summary-page .ws-summary-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .worker-summary-page .ws-summary-table { min-width: 920px; }
 .worker-summary-page .ws-summary-table td { overflow-wrap: anywhere; }
+/* The shared PNG also uses the desktop table at a 1280px viewport. */
+@media (min-width: 769px) {
+    .worker-summary-page .ws-summary-table td[data-label="주민번호"],
+    .worker-summary-page .ws-summary-table td[data-label="연락처"] {
+        min-width: 160px;
+        font-variant-numeric: tabular-nums;
+    }
+}
 .worker-summary-page .ws-document-column { width: 112px; min-width: 112px; white-space: nowrap; }
 .worker-summary-page .ws-document-subtitle { display: block; margin-top: 2px; color: #64748b; font-size: 11px; font-weight: 400; line-height: 1.3; }
 .worker-summary-page .ws-document-status { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 78px; padding: 4px 9px; border: 1px solid; border-radius: 6px; font-size: 12px; font-weight: 600; line-height: 20px; white-space: nowrap; }
