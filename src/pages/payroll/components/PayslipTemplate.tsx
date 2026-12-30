@@ -143,12 +143,14 @@ interface Props {
     data: PaymentData;
     month: string;
     contractorName?: string;
+    /** Only the verified value for a team leader's explicitly selected image. Never display an internal worker ID. */
+    revealedResidentNumber?: string;
     applyUtilities?: boolean;
     insuranceTeamSiteOnly?: boolean;
     isTeamResponsibleSiteEntry?: (entry: WorkerWorkEntry, teamId?: string, teamName?: string) => boolean;
 }
 
-export const PayslipTemplate = forwardRef<HTMLDivElement, Props>(({ data, month, contractorName, applyUtilities = false, insuranceTeamSiteOnly = false, isTeamResponsibleSiteEntry }, ref) => {
+export const PayslipTemplate = forwardRef<HTMLDivElement, Props>(({ data, month, contractorName, revealedResidentNumber, applyUtilities = false, insuranceTeamSiteOnly = false, isTeamResponsibleSiteEntry }, ref) => {
     const workEntries = data.workEntries ?? [];
     const deductionBreakdown = data.deductionBreakdown ?? {
         standardLines: [],
@@ -279,7 +281,7 @@ export const PayslipTemplate = forwardRef<HTMLDivElement, Props>(({ data, month,
     const withholdingDetailText = resolveWithholdingDetailText(data.taxRateSnapshot);
     const paymentDateText = formatPayrollPaymentDate(data.month || month);
     const payComponents = buildPayslipPayComponents(data);
-    const maskedWorkerIdentifier = maskResidentId(data.idNumber || data.workerId);
+    const workerIdentifier = revealedResidentNumber?.trim() || maskResidentId(data.idNumber || data.workerId);
     const accountNumberText = data.accountNumber?.trim() || '계좌번호가 없습니다.';
 
     return (
@@ -306,7 +308,7 @@ export const PayslipTemplate = forwardRef<HTMLDivElement, Props>(({ data, month,
                 </div>
                 <div className="grid grid-cols-4 text-sm">
                     <div className="border-r border-b border-slate-200 p-2 text-center font-medium bg-slate-50">근로자 식별</div>
-                    <div className="border-r border-b border-slate-200 p-2 text-center font-mono">{maskedWorkerIdentifier}</div>
+                    <div className="border-r border-b border-slate-200 p-2 text-center font-mono">{workerIdentifier}</div>
                     <div className="border-r border-b border-slate-200 p-2 text-center font-medium bg-slate-50">시공사</div>
                     <div className="border-b border-slate-200 p-2 text-center">{contractorName || data.companyName || '-'}</div>
                 </div>

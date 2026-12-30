@@ -13,7 +13,6 @@ import {
     ChevronDown,
     ChevronRight,
     CheckCircle2,
-    Copy,
     Download,
     Eye,
     EyeOff,
@@ -27,7 +26,6 @@ import {
     Printer,
     RefreshCw,
     Search,
-    Send,
     ShieldCheck,
     SlidersHorizontal,
     UserRound,
@@ -44,6 +42,7 @@ import WorkerWorkHistory from '../../components/manpower/WorkerWorkHistory';
 import TeamResourceStatusControl from '../../components/manpower/TeamResourceStatusControl';
 import { getWorkerStatusGroup, getWorkerStatusLabel, workerStatusMatches } from '../../utils/workerStatus';
 import { maskedContact, maskedResidentNumber, useWorkerReportPrivacy } from './workerReportPrivacy';
+import WorkerContactShare from './WorkerContactShare';
 import { WorkerPrivacyControl, useWorkerIdentifierView } from './WorkerPrivacyControl';
 import ImageFileActions from '../../components/common/ImageFileActions';
 import type { DailyReportWorkerRow } from '../../services/dailyReportService';
@@ -473,6 +472,7 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
         JSON.stringify([detailView, mobileView, selectedMonth, selectedTeamId]), statusFilter !== 'active');
     const revealed = identifiers.rows?.get(selectedWorkerId);
     const showPersonal = showSensitive || identifiers.visible;
+    const includeOriginal = identifiers.shareOriginal && !!revealed;
 
     const selectedTeamWorkerIds = useMemo(
         () => new Set(allTeamWorkers.map(worker => String(worker.id ?? '')).filter(Boolean)),
@@ -654,7 +654,7 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
             totalDeduction: payrollSummary.totalTax + payrollSummary.deductions,
             totalAmount: payrollSummary.netPay,
             bankName: selectedWorker.bankName || undefined,
-            accountNumber: maskAccountNumber(selectedWorker.accountNumber, showSensitive),
+            accountNumber: maskAccountNumber(selectedWorker.accountNumber, showSensitive || includeOriginal),
             accountHolder: selectedWorker.accountHolder || selectedWorker.name || undefined,
             displayContent: `${selectedMonth} 노임명세서`,
             workEntries,
@@ -701,6 +701,7 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
         selectedTeam?.id,
         selectedWorker,
         showSensitive,
+        includeOriginal,
         teamById,
         workerOutputRows,
         workerStats.totalManDay,
@@ -1163,7 +1164,11 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
                                 <button type="button" role="tab" aria-selected={profileSection === 'info'} onClick={() => setProfileSection('info')}>기본정보</button>
                                 <button type="button" role="tab" aria-selected={profileSection === 'work'} onClick={() => setProfileSection('work')}>근무내역</button>
                             </div>}
-                            <WorkerPrivacyControl state={identifiers} />
+                            <WorkerPrivacyControl state={identifiers}
+                                shareFields={detailView === 'payslip' ? '주민번호·계좌번호' : '이름·주민번호·연락처·주소'} />
+                            {detailView === 'profile' && includeOriginal && <WorkerContactShare
+                                name={selectedWorker.name} idNumber={revealed.idNumber}
+                                contact={revealed.contact} address={selectedWorker.address} />}
                             {detailView === 'payslip' && identifiers.visible && <div className="tw-detail-grid print:hidden" aria-label="개인정보 확인">
                                 <DetailField label="주민번호" value={asText(revealed?.idNumber ?? selectedWorker.idNumber)} />
                                 <DetailField label="연락처" value={asText(revealed?.contact ?? selectedWorker.contact)} />
@@ -1289,13 +1294,15 @@ const TeamWorkerDetailPage: React.FC<{ view?: DetailView }> = ({ view: detailVie
                                 ) : payslipData && !loadingMaster && !accessScope.loading && !masterError && (
                                     <Suspense fallback={<div className="tw-empty-state" role="status">급여명세서를 준비하는 중입니다.</div>}>
                                     <PayslipImageActions
-                                        key={`${selectedWorkerId}:${selectedMonth}:${showSensitive}`}
+                                        key={`${selectedWorkerId}:${selectedMonth}:${showSensitive}:${includeOriginal}`}
+                                        includeOriginal={includeOriginal}
                                         targetRef={payslipRef}
                                         data={payslipData}
                                         month={selectedMonth}
                                     />
                                     <PayslipTemplate
                                         ref={attachPayslip}
+                                        revealedResidentNumber={includeOriginal ? revealed.idNumber : undefined}
                                         data={payslipData}
                                         month={selectedMonth}
                                     />
