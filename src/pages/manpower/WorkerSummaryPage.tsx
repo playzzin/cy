@@ -10,6 +10,7 @@ import { saveAs } from 'file-saver';
 import { maskedContact, maskedResidentNumber, useWorkerReportPrivacy } from './workerReportPrivacy';
 import { WorkerPrivacyControl, useWorkerIdentifierView } from './WorkerPrivacyControl';
 import { getTeamScopedRows } from '../../services/teamScopedReadService';
+import WorkerSummaryPreview from './WorkerSummaryPreview';
 import WorkerIdImageShare from './WorkerIdImageShare';
 import WorkerBankPhotoRegistration from './WorkerBankPhotoRegistration';
 import { supportTeamDocumentService, type SupportDocumentPerson } from '../../services/supportTeamDocumentService';
@@ -426,7 +427,7 @@ const WorkerSummaryPage: React.FC = () => {
                 teamName: person.teamName, role: person.role, status: person.status, isActive: person.isActive });
         });
         const visible = Array.from(merged.values()).filter(worker => isActiveWorker(worker) || (includeRetired && isRetiredWorker(worker)));
-        // Search, clipboard text and the captured table must use the same values.
+        // Keep the roster and search masked even while selected rows are revealed.
         return showIdentifiers ? visible : visible.map(worker => ({
             ...worker, idNumber: maskedResidentNumber(worker.idNumber), contact: maskedContact(worker.contact),
             address: worker.address ? '숨김' : '', bloodType: undefined,
@@ -583,7 +584,10 @@ const WorkerSummaryPage: React.FC = () => {
         .filter(worker => worker.id && selectedWorkerIds.has(worker.id))
         .map(worker => [worker.id!, worker])), [baseWorkers, selectedWorkerIds]);
     const identifiers = useWorkerIdentifierView(privacy, 'summary',
-        loading || loadError ? [] : Array.from(selection.keys()), JSON.stringify([mobileView, selectedTeam]), includeRetired);
+        loading || loadError ? [] : Array.from(selection.keys()),
+        JSON.stringify([mobileView, selectedTeam, selectedWorkers.map(worker => worker.id)]), includeRetired);
+    const allVerified = selectedWorkers.length === selection.size;
+    const includeOriginal = allVerified && identifiers.shareOriginal;
     const displayRows = identifiers.visible ? selectedWorkers.map(worker => {
         const source = selection.get(worker.id!);
         if (!source) return worker;
@@ -638,28 +642,16 @@ const WorkerSummaryPage: React.FC = () => {
         });
     };
 
-    // Generate Summary Text based on selected workers
-    const summaryText = useMemo(() => {
-        if (selectedWorkerIds.size === 0) return '작업자를 선택하면 요약 정보가 여기에 표시됩니다.';
+    const [preview, setPreview] = useState<File | null>(null);
+    const capture = React.useRef(0);
+    // A selection, account or visibility change invalidates both pending captures and ready files.
+    React.useLayoutEffect(() => {
+        setPreview(null);
+        setIsSendingImage(false);
+        return () => { capture.current++; };
+    }, [privacy.uid, selectedWorkers, identifiers.rows, includeOriginal, mobileView]);
 
-        const selected = workers.filter(w => selectedWorkerIds.has(w.id!));
-
-        // Format: 
-        // [팀명] 작업자명 (주민번호앞자리) - 연락처 / 주소 / 혈액형
-
-        return selected.map(w => {
-            const team = w.teamName ? `[${w.teamName}] ` : '';
-            const idNum = w.idNumber || '주민번호 없음';
-            const contact = w.contact || '연락처 없음';
-            const address = w.address || '주소 없음';
-            const bloodType = w.bloodType ? ` / ${w.bloodType}형` : '';
-            const name = w.name.replace(/[0-9]/g, '');
-            return `${team}${name} (${idNum}) / ${contact} / ${address}${bloodType}`;
-        }).join('\n');
-
-    }, [selectedWorkerIds, workers]);
-
-    const captureSummaryImageBlob = async (): Promise<Blob> => {
+    const captureSummaryImageBlob = async (request: number): Promise<Blob> => {
         const table = summaryRef.current;
         if (!table) {
             throw new Error('요약 테이블을 찾을 수 없습니다.');
@@ -673,14 +665,18 @@ const WorkerSummaryPage: React.FC = () => {
             onclone: (_document: Document, table: HTMLElement) => {
                 // Keep the exported image tabular even when the screen uses mobile cards.
                 table.setAttribute('data-export', 'true');
+                const shareVisible = includeOriginal && request === capture.current;
                 table.querySelectorAll<HTMLElement>('[data-share-value]').forEach(field => {
-                    field.textContent = field.dataset.shareValue || '-';
+                    const cell = field.closest('td');
+                    // Flatten screen-only badges so html2canvas doesn't clip their text.
+                    if (cell) cell.textContent = (shareVisible ? field.textContent : field.dataset.shareValue) || '-';
                 });
                 table.style.width = '1080px';
                 table.style.minWidth = '1080px';
             }
         };
         const { default: html2canvas } = await import('html2canvas');
+        if (request !== capture.current) throw new DOMException('Selection changed', 'AbortError');
         const canvas = await html2canvas(table, captureOptions);
 
         return await new Promise<Blob>((resolve, reject) => {
@@ -704,74 +700,52 @@ const WorkerSummaryPage: React.FC = () => {
         return `작업자요약_${today}_${selectedWorkerIds.size}명.png`;
     };
 
-    const handleCopyImage = async () => {
-        if (selectedWorkerIds.size === 0) {
-            toast.warning('선택된 작업자가 없습니다.');
-            return;
-        }
-
+    const deliverSummary = async (mobile: boolean) => {
+        if (!selectedWorkers.length || isSendingImage || identifiers.loading) return;
+        const request = ++capture.current;
+        const current = () => request === capture.current;
+        setIsSendingImage(true);
         try {
-            toast.info('이미지 생성 중...');
-            const blob = await captureSummaryImageBlob();
-            await writeImageBlobToClipboard(blob);
-            toast.success('이미지가 클립보드에 복사되었습니다.');
-        } catch (error) {
-            console.error('Image Copy Error:', error);
-            toast.error('이미지 복사에 실패했습니다.');
-        }
-    };
-
-    const handleSendKakao = async () => {
-        if (selectedWorkerIds.size === 0) {
-            toast.warning('선택된 작업자가 없습니다.');
-            return;
-        }
-
-        const shareNavigator = navigator as Navigator & {
-            canShare?: (data: { files?: File[] }) => boolean;
-            share?: (data: { title?: string; text?: string; files?: File[] }) => Promise<void>;
-        };
-        const title = `작업자 요약 ${selectedWorkerIds.size}명`;
-        const imageFileName = buildSummaryImageFileName();
-
-        let blob: Blob | null = null;
-
-        try {
-            setIsSendingImage(true);
-            toast.info('카톡으로 보낼 이미지 생성 중...');
-            blob = await captureSummaryImageBlob();
-            const file = new File([blob], imageFileName, { type: 'image/png' });
-
-            if (shareNavigator.share && (!shareNavigator.canShare || shareNavigator.canShare({ files: [file] }))) {
-                await shareNavigator.share({
-                    title,
-                    text: '작업자 요약 이미지입니다.',
-                    files: [file]
-                });
-                toast.success('공유창을 열었습니다. 카카오톡을 선택해서 보내세요.');
+            const blob = await captureSummaryImageBlob(request);
+            if (!current()) return;
+            if (!mobile) {
+                await writeImageBlobToClipboard(blob);
+                if (current()) toast.success('이미지가 클립보드에 복사되었습니다.');
                 return;
             }
-
+            const file = new File([blob], buildSummaryImageFileName(), { type: 'image/png' });
+            if (includeOriginal) {
+                // A fresh tap in the preview opens native sharing. Never silently save or copy a private file.
+                setPreview(file);
+                return;
+            }
+            if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+                try {
+                    await navigator.share({ title: `작업자 요약 ${selectedWorkers.length}명`,
+                        text: '작업자 요약 이미지입니다.', files: [file] });
+                    if (current()) toast.success('공유창을 열었습니다. 카카오톡을 선택해서 보내세요.');
+                    return;
+                } catch (error) {
+                    if (!current() || (error as DOMException)?.name === 'AbortError') return;
+                    saveAs(blob, file.name);
+                    toast.info('공유창을 열지 못해 PNG 파일로 저장했습니다. 카카오톡에서 파일을 첨부해 보내세요.');
+                    return;
+                }
+            }
             try {
                 await writeImageBlobToClipboard(blob);
-                toast.info('이 브라우저는 바로 공유를 지원하지 않아 이미지를 복사했습니다. 카카오톡 채팅방에 붙여넣어 보내세요.');
-            } catch (clipboardError) {
-                console.warn('Kakao Share clipboard fallback failed:', clipboardError);
-                saveAs(blob, imageFileName);
-                toast.info('이 브라우저는 바로 공유와 이미지 복사를 지원하지 않아 PNG 파일로 저장했습니다. 카카오톡에서 파일을 첨부해 보내세요.');
+                if (current()) toast.info('이미지를 복사했습니다. 카카오톡 채팅방에 붙여넣어 보내세요.');
+            } catch {
+                if (!current()) return;
+                saveAs(blob, file.name);
+                toast.info('PNG 파일로 저장했습니다. 카카오톡에서 파일을 첨부해 보내세요.');
             }
         } catch (error) {
-            if ((error as DOMException)?.name === 'AbortError') return;
-
-            console.error('Kakao Share Error:', error);
-            if (blob) {
-                saveAs(blob, imageFileName);
-                toast.info('공유창을 열지 못해 PNG 파일로 저장했습니다. 카카오톡에서 파일을 첨부해 보내세요.');
-                return;
+            if (current() && (error as DOMException)?.name !== 'AbortError') {
+                toast.error(mobile ? '공유 이미지를 만들지 못했습니다.' : '이미지를 복사하지 못했습니다. 모바일 공유를 이용해 주세요.');
             }
-            toast.error('카톡 보내기를 시작하지 못했습니다.');
         } finally {
-            setIsSendingImage(false);
+            if (current()) setIsSendingImage(false);
         }
     };
 
@@ -901,7 +875,7 @@ const WorkerSummaryPage: React.FC = () => {
                     <CardHeader className="ws-card-header">
                         <HeaderTitle ref={summaryHeadingRef} tabIndex={-1}>
                             작업자 요약
-                            <span>{selectedWorkerIds.size}명 선택됨</span>
+                            <span>{selectedWorkerIds.size}명 선택됨{includeOriginal && ' · 원문 포함'}</span>
                         </HeaderTitle>
                         <ActionButtons className="ws-actions">
                             <WorkerIdImageShare key={restricted ? 'team' : 'office'} workers={selectedDocumentWorkers} disabled={isSendingImage}
@@ -915,14 +889,14 @@ const WorkerSummaryPage: React.FC = () => {
                                 }))} />
                             <WorkerIdImageShare key={restricted ? 'team-bank' : 'office-bank'} workers={selectedDocumentWorkers} disabled={isSendingImage} kind="bank"
                                 loadImage={needsSupportRead ? readSupportBank : undefined} />
-                            <ActionButton onClick={handleCopyImage} title="서류 사진 없이 명단만 복사한 뒤 PC 카카오톡에 붙여넣기" className="ws-copy" disabled={selectedWorkerIds.size === 0 || isSendingImage}>
+                            <ActionButton onClick={() => void deliverSummary(false)} title="서류 사진 없이 명단만 복사한 뒤 PC 카카오톡에 붙여넣기" className="ws-copy" disabled={!selectedWorkers.length || identifiers.loading || isSendingImage}>
                                 <FontAwesomeIcon icon={faCopy} />
                                 PC 공유
                             </ActionButton>
                             <ActionButton
-                                onClick={handleSendKakao}
+                                onClick={() => void deliverSummary(true)}
                                 className="kakao"
-                                disabled={selectedWorkerIds.size === 0 || isSendingImage}
+                                disabled={!selectedWorkers.length || identifiers.loading || isSendingImage}
                                 title="모바일 공유창에서 카카오톡 등을 선택해 서류 사진 없이 명단만 보내기"
                             >
                                 <FontAwesomeIcon icon={faPaperPlane} />
@@ -930,13 +904,18 @@ const WorkerSummaryPage: React.FC = () => {
                             </ActionButton>
                         </ActionButtons>
                     </CardHeader>
-                    <WorkerPrivacyControl state={identifiers} />
-                    {identifiers.visible && <p className="ws-share-guide">개인정보 원문은 이 화면에서만 보입니다. 명단 공유 시에는 가려집니다.</p>}
-                    <p className="ws-share-guide">PC·모바일 공유는 명단만 보냅니다. 신분증·직불용 통장사본은 별도 공유 버튼을 이용해 주세요.
+                    <WorkerPrivacyControl state={identifiers} shareFields={allVerified ? '주민번호·연락처·주소·혈액형' : undefined} />
+                    {identifiers.visible && (!identifiers.canShareOriginal || !allVerified) && <p className="ws-share-guide">
+                        {allVerified ? '원문은 이 화면에서만 보입니다.' : '원문을 확인할 수 없는 인원이 선택돼 있어 명단 공유 시 개인정보를 가립니다.'}
+                    </p>}
+                    {preview && includeOriginal && <WorkerSummaryPreview file={preview} count={selectedWorkers.length} close={() => setPreview(null)} />}
+                    <details className="ws-share-guide">
+                        <summary className="cursor-pointer font-semibold">명단·서류 공유 안내</summary>
+                        PC·모바일 공유는 명단만 보냅니다. 신분증·직불용 통장사본은 별도 공유 버튼을 이용해 주세요.
                         {restricted && <span> 팀장도 지원 이력과 관계없이 목록의 다른 팀 인원·팀장 서류를 확인하고 공유할 수 있습니다. 사진 등록은 내 팀만 가능합니다.</span>}
                         {restricted && selectedDocumentWorkers.length < selectedWorkers.length && <span> 선택 인원 중 {selectedWorkers.length - selectedDocumentWorkers.length}명은 서류 공유 대상에서 제외됩니다.</span>}
-                    </p>
-                    {restricted && <div className="ws-share-guide flex flex-wrap items-center gap-2">
+                    </details>
+                    {restricted && (documentLoading || documentError) && <div className="ws-share-guide flex flex-wrap items-center gap-2">
                         {documentLoading && <span aria-live="polite">서류 상태 확인 중…</span>}
                         {documentError && <span role="alert">서류 상태를 불러오지 못했습니다. 잠시 후 다시 확인해 주세요.
                             <button type="button" onClick={() => setDocumentRevision(value => value + 1)} className="ml-2 underline">서류 다시 확인</button>
