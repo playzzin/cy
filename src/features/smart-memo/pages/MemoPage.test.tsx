@@ -202,11 +202,18 @@ describe('MemoPage dev-admin local storage mode', () => {
         render(<MemoPage />);
 
         expect(screen.getByRole('tab', { name: '메모 목록' }).getAttribute('aria-selected')).toBe('true');
+        const categories = screen.getByRole('button', { name: '카테고리 전체' });
+        expect(categories.getAttribute('aria-expanded')).toBe('false');
+        fireEvent.click(categories);
+        expect(categories.getAttribute('aria-expanded')).toBe('true');
         fireEvent.click(screen.getByRole('button', { name: '모바일 메모 분류 없음' }));
 
         await waitFor(() => {
             expect(screen.getByRole('tab', { name: '편집' }).getAttribute('aria-selected')).toBe('true');
         });
+        fireEvent.click(screen.getByRole('tab', { name: '메모 목록' }));
+        expect(screen.getByRole('tab', { name: '메모 목록' }).getAttribute('aria-selected')).toBe('true');
+        expect(screen.getByRole('button', { name: '모바일 메모 분류 없음' })).toBeTruthy();
     });
 
     it('keeps a newly added checklist row while an earlier checklist change auto-saves', async () => {

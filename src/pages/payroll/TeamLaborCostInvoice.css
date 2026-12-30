@@ -1,0 +1,108 @@
+@media screen and (max-width: 1023px) {
+    .team-invoice-page > div:first-child { padding: 14px; }
+    .team-invoice-page > div:first-child > div { margin: 0; }
+    .team-invoice-page h1 { font-size: 19px; line-height: 1.4; }
+    .team-invoice-page .team-invoice { padding: 0; margin: 0; min-height: 0; box-shadow: none; }
+    .team-invoice .team-invoice-controls { padding: 12px; }
+    .team-invoice :is(.team-invoice-scope, .team-invoice-actions) {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .team-invoice-scope > div { min-width: 0; flex-direction: column; align-items: stretch; gap: 4px; }
+    .team-invoice-scope > div:first-child { grid-column: 1 / -1; }
+    .team-invoice .team-invoice-controls :is(input, select, button) { min-height: 44px; }
+    .team-invoice-scope :is(input, select) {
+        width: 100%;
+        min-width: 0;
+        padding-inline: 6px;
+        font-size: 16px;
+    }
+    .team-invoice .team-invoice-actions button {
+        padding: 4px 8px;
+        justify-content: center;
+        font-size: 14px;
+    }
+    .team-invoice-options > :is(button, span) { flex: auto; justify-content: center; font-size: 13px; padding-inline: 8px; }
+    .team-invoice-ledger, .team-invoice-ledger tbody { display: block; }
+    .team-invoice-ledger thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        clip-path: inset(50%);
+        overflow: hidden;
+    }
+    .team-invoice-ledger tbody { padding: 8px; background: #f1f5f9; }
+    .team-invoice-ledger tbody tr {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        background: white;
+        border: 1px solid #dce4ee;
+        padding: 10px 12px;
+        border-radius: 12px;
+        font-variant-numeric: tabular-nums;
+    }
+    .team-invoice-ledger tr + tr { margin-top: 10px; }
+    .team-invoice-ledger tbody .payroll-total { background: #192940; }
+    .team-invoice-ledger td.payroll-name {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 0 0 6px;
+        border-width: 0 0 1px;
+        border-color: #cbd5e1;
+        font-size: 16px;
+        line-height: 1.4;
+        text-align: left;
+        overflow-wrap: anywhere;
+    }
+    .payroll-name > div > div { font-size: 13px; color: #52647b; }
+    .team-invoice-ledger .payroll-name button {
+        display: block;
+        flex: none;
+        min-height: 44px;
+        min-width: 78px;
+        padding-inline: 8px;
+        border-radius: 9px;
+        font-size: 14px;
+        background: #eef2ff;
+        color: #3730a3;
+    }
+    .team-invoice-ledger tbody td[data-label] {
+        display: flex;
+        gap: 10px;
+        justify-content: space-between;
+        align-items: baseline;
+        padding: 5px 2px;
+        border: none;
+        background: none;
+        font-size: 15px;
+        line-height: 1.4;
+        text-align: right;
+        white-space: nowrap;
+    }
+    .team-invoice-ledger tbody td[data-label]::before {
+        content: attr(data-label);
+        color: inherit;
+        font-weight: 500;
+        font-size: 13px;
+        text-align: left;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+    .team-invoice-ledger tbody td[data-summary="net"] { order: -1; font-size: 19px; font-weight: 800; }
+    .team-invoice-ledger tbody .payroll-name { order: -2; }
+    .team-invoice-ledger tbody td[data-summary="days"] { order: 0; }
+    .team-invoice-ledger tbody td[data-summary="gross"] { order: 1; }
+    .team-invoice-ledger tbody td[data-summary="deduction"] { order: 2; }
+    .team-invoice-ledger tbody td:is(.payroll-number, [data-empty-rate]) { display: none; }
+    .team-invoice-ledger tbody td[data-label]:not([data-summary]) {
+        order: 3;
+    }
+    .team-invoice-ledger tbody [data-expanded="false"] td[data-label]:not([data-summary]) {
+        display: none;
+    }
+    .team-invoice-ledger tbody td[data-label="신고 공수"] { border-top: 1px dashed #cbd5e1; padding-top: 8px; }
+    .team-invoice-ledger tbody tr:not(.payroll-total) td[data-summary="deduction"] { color: #be123c; }
+}

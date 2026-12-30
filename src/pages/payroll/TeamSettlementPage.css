@@ -177,6 +177,40 @@
 @container settlement (min-width: 1050px) {
   .team-settlement-page__ledger-grid { grid-template-columns: minmax(0, 2fr) minmax(340px, 1fr); }
 }
+/* Salary details are nested inside the deduction column, which can be much
+   narrower than the viewport. Use the available width of that column. */
+@media screen {
+  .team-settlement-page .overflow-auto:has(> table[aria-label="급여 상세 내역"]) { container: settlement-pay / inline-size; }
+  @container settlement-pay (max-width: 540px) {
+    .team-settlement-page table[aria-label="급여 상세 내역"],
+    .team-settlement-page table[aria-label="급여 상세 내역"] tbody { display: block; width: 100%; }
+    .team-settlement-page .overflow-auto > table[aria-label="급여 상세 내역"] > thead {
+      position: absolute; display: block; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+    }
+    .team-settlement-page table[aria-label="급여 상세 내역"] tbody tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      padding: 10px;
+      margin-bottom: 8px;
+      border-radius: 8px;
+      border: 1px solid var(--settlement-line);
+    }
+    .team-settlement-page .overflow-auto > table[aria-label="급여 상세 내역"] tbody td[data-label] {
+      display: flex; align-items: baseline; justify-content: space-between; gap: 6px;
+      padding: 4px; border: 0; text-align: right; font-size: 15px; font-variant-numeric: tabular-nums;
+    }
+    .team-settlement-page table[aria-label="급여 상세 내역"] tbody td[data-label]::before {
+      content: attr(data-label); flex: none; font-size: 12px; color: #52647b; font-weight: 500;
+    }
+    .team-settlement-page .overflow-auto > table[aria-label="급여 상세 내역"] tbody td[data-label="작업자"] {
+      display: block; text-align: left; overflow-wrap: anywhere; min-width: 0; font-weight: 700;
+    }
+    .team-settlement-page table[aria-label="급여 상세 내역"] tbody td[data-label="작업자"]::before { display: none; }
+    .team-settlement-page table[aria-label="급여 상세 내역"] td:is([data-label="급여"], [data-label="총급여"], [colspan]) { grid-column: 1 / -1; }
+    .team-settlement-page table[aria-label="급여 상세 내역"] td[data-label="총급여"] { font-weight: 700; }
+  }
+}
+
 /* Keep headings, values, and editable fields aligned across settlement tables. */
 .team-settlement-page .overflow-auto > table > :is(thead, tbody) > tr > :is(th, td[data-label]) {
   text-align: center;

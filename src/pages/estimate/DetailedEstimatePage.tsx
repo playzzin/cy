@@ -909,7 +909,7 @@ const DetailedEstimateManagePage: React.FC = () => {
     }, [estimates, searchText, statusFilter]);
 
     return (
-        <div className="estimate-editor flex h-[calc(100dvh-var(--header-height,60px)-24px)] flex-col overflow-hidden bg-slate-50 font-sans text-slate-900 xl:h-screen">
+        <div className="estimate-editor estimate-mobile-flow flex h-[calc(100dvh-var(--header-height,60px)-24px)] flex-col overflow-hidden bg-slate-50 font-sans text-slate-900 xl:h-screen">
             <style>{ESTIMATE_PRINT_STYLES}</style>
 
             <header className="z-30 flex flex-none flex-wrap items-center justify-between gap-3 border-b bg-white px-3 py-3 shadow-sm xl:px-6 xl:py-4 print:hidden">
@@ -927,7 +927,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                     </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="estimate-actions flex flex-wrap items-center gap-2">
                     <button
                         onClick={resetPage}
                         className="inline-flex items-center gap-2 rounded-xl border-2 border-slate-200 bg-white px-4 py-2.5 text-[12px] font-black text-slate-600 transition-all hover:border-indigo-500 hover:text-indigo-600 hover:shadow-md"
@@ -949,7 +949,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                     <button
                         onClick={saveEstimate}
                         disabled={saving}
-                        className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-6 py-2.5 text-[12px] font-black text-white shadow-xl transition-all hover:bg-indigo-600 disabled:opacity-50"
+                        className="estimate-desktop-save inline-flex items-center gap-2 rounded-xl bg-slate-900 px-6 py-2.5 text-[12px] font-black text-white shadow-xl transition-all hover:bg-indigo-600 disabled:opacity-50"
                     >
                         <FontAwesomeIcon icon={saving ? faClock : faFloppyDisk} spin={saving} />
                         {saving ? '저장 중...' : draft.id ? '수정 저장' : '문서 저장'}
@@ -957,7 +957,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                 </div>
             </header>
 
-            <EstimateViewButtons showDocument={showDocument} onChange={setShowDocument} />
+            <EstimateViewButtons showDocument={showDocument} onChange={setShowDocument} onSave={saveEstimate} saving={saving} />
             <div className="estimate-workspace flex min-h-0 flex-1 overflow-hidden">
                 <aside className={`${showDocument ? 'hidden' : 'flex'} w-full flex-none flex-col border-r bg-white shadow-[4px_0_10px_rgba(0,0,0,0.02)] xl:flex xl:w-[340px] print:hidden`}>
                     <div className="space-y-4 border-b bg-slate-50/50 p-5">
@@ -1039,6 +1039,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                 {item.projectName || item.title || '제목 없음'}
                                             </h3>
                                             <button
+                                                aria-label="견적서 삭제"
                                                 onClick={(event) => deleteEstimate(item.id!, event)}
                                                 className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-xl bg-rose-50 text-rose-500 opacity-0 shadow-sm transition-all hover:bg-rose-500 hover:text-white group-hover:opacity-100"
                                             >
@@ -1220,7 +1221,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                         <tbody className="divide-y divide-slate-100">
                                             {calculatedRc.map((row) => (
                                                 <tr key={row.id} className="group hover:bg-indigo-50/20">
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="구간명" className="px-4 py-2">
                                                         <DocumentInput
                                                             value={row.section}
                                                             onChange={(event) =>
@@ -1230,7 +1231,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             className="w-full rounded-lg border border-transparent bg-transparent px-2 py-1.5 text-[13px] font-bold outline-none transition-all group-hover:border-slate-200 focus:border-indigo-400"
                                                         />
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="높이(m)" className="px-4 py-2">
                                                         <select
                                                             value={row.height}
                                                             onChange={(event) =>
@@ -1245,7 +1246,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             ))}
                                                         </select>
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="물량(m³)" className="px-4 py-2">
                                                         <DocumentInput
                                                             type="number"
                                                             value={row.volume || ''}
@@ -1255,7 +1256,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-right text-[13px] font-medium outline-none focus:border-indigo-400"
                                                         />
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="포인트(P)" className="px-4 py-2">
                                                         <DocumentInput
                                                             type="number"
                                                             value={row.points || ''}
@@ -1265,7 +1266,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-right text-[13px] font-black text-indigo-600 outline-none focus:border-indigo-400"
                                                         />
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="기준단가" className="px-4 py-2">
                                                         <DocumentInput
                                                             type="number"
                                                             value={row.basePrice || ''}
@@ -1275,17 +1276,17 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-right text-[13px] outline-none focus:border-indigo-400"
                                                         />
                                                     </td>
-                                                    <td className="px-4 py-2 text-right text-[13px] font-black text-indigo-600">
+                                                    <td data-label="포인트단가" className="px-4 py-2 text-right text-[13px] font-black text-indigo-600">
                                                         {formatCurrency(row.pointUnitPrice)}
                                                     </td>
-                                                    <td className="px-4 py-2 text-right text-[13px] font-black text-slate-900">
+                                                    <td data-label="합계금액" className="px-4 py-2 text-right text-[13px] font-black text-slate-900">
                                                         {formatCurrency(row.totalAmount)}
                                                     </td>
-                                                    <td className="px-4 py-2 text-right text-[13px] font-black text-indigo-700">
+                                                    <td data-label="m³ 단가" className="px-4 py-2 text-right text-[13px] font-black text-indigo-700">
                                                         {formatCurrency(row.unitPricePerM3)}
                                                     </td>
-                                                    <td className="px-4 py-2 text-center">
-                                                        <button
+                                                    <td data-label="삭제" className="px-4 py-2 text-center">
+                                                        <button aria-label="항목 삭제"
                                                             onClick={() => removeRcRow(row.id)}
                                                             className="rounded-lg p-1.5 text-slate-300 transition-all hover:bg-rose-50 hover:text-rose-500"
                                                         >
@@ -1300,14 +1301,14 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                 <td className="px-4 py-4" colSpan={2}>
                                                     RC 합계
                                                 </td>
-                                                <td className="px-4 py-4 text-right text-slate-300">
+                                                <td data-label="물량" className="px-4 py-4 text-right text-slate-300">
                                                     {formatCurrency(rcTotalVolume)} m3
                                                 </td>
                                                 <td className="px-4 py-4" colSpan={3} />
-                                                <td className="px-4 py-4 text-right text-[18px]">
+                                                <td data-label="합계금액" className="px-4 py-4 text-right text-[18px]">
                                                     {formatCurrency(rcTotalAmount)}
                                                 </td>
-                                                <td className="px-4 py-4 text-right text-[18px] text-indigo-300">
+                                                <td data-label="m³ 단가" className="px-4 py-4 text-right text-[18px] text-indigo-300">
                                                     {formatCurrency(rcAverageUnitPrice)}
                                                 </td>
                                                 <td />
@@ -1351,7 +1352,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                         <tbody className="divide-y divide-slate-100">
                                             {calculatedDec.map((row) => (
                                                 <tr key={row.id} className="group hover:bg-emerald-50/20">
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="구간명" className="px-4 py-2">
                                                         <DocumentInput
                                                             value={row.section}
                                                             onChange={(event) =>
@@ -1361,7 +1362,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             className="w-full rounded-lg border border-transparent bg-transparent px-2 py-1.5 text-[13px] font-bold outline-none transition-all group-hover:border-slate-200 focus:border-emerald-400"
                                                         />
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="기준분류" className="px-4 py-2">
                                                         <select
                                                             value={row.type}
                                                             onChange={(event) =>
@@ -1373,7 +1374,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             <option value="install">설치물량</option>
                                                         </select>
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="타입" className="px-4 py-2">
                                                         <select
                                                             value={row.pType}
                                                             onChange={(event) =>
@@ -1386,7 +1387,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             <option value="4p">4P</option>
                                                         </select>
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="높이(m)" className="px-4 py-2">
                                                         <select
                                                             value={row.height}
                                                             onChange={(event) =>
@@ -1401,7 +1402,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             ))}
                                                         </select>
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="총물량(m³)" className="px-4 py-2">
                                                         <DocumentInput
                                                             type="number"
                                                             value={row.volume || ''}
@@ -1411,17 +1412,17 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-right text-[13px] font-black text-emerald-600 outline-none focus:border-emerald-400"
                                                         />
                                                     </td>
-                                                    <td className="px-4 py-2 text-right text-[13px] font-bold text-slate-700">
+                                                    <td data-label="적용단가" className="px-4 py-2 text-right text-[13px] font-bold text-slate-700">
                                                         {formatCurrency(row.finalUnitPrice)}
                                                     </td>
-                                                    <td className="px-4 py-2 text-right text-[13px] font-black text-slate-900">
+                                                    <td data-label="합계금액" className="px-4 py-2 text-right text-[13px] font-black text-slate-900">
                                                         {formatCurrency(row.totalAmount)}
                                                     </td>
-                                                    <td className="px-4 py-2 text-right text-[13px] font-black text-emerald-700">
+                                                    <td data-label="m³ 단가" className="px-4 py-2 text-right text-[13px] font-black text-emerald-700">
                                                         {formatCurrency(row.unitPricePerM3)}
                                                     </td>
-                                                    <td className="px-4 py-2 text-center">
-                                                        <button
+                                                    <td data-label="삭제" className="px-4 py-2 text-center">
+                                                        <button aria-label="항목 삭제"
                                                             onClick={() => removeDecRow(row.id)}
                                                             className="rounded-lg p-1.5 text-slate-300 transition-all hover:bg-rose-50 hover:text-rose-500"
                                                         >
@@ -1436,14 +1437,14 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                 <td className="px-4 py-4" colSpan={4}>
                                                     DEC 합계
                                                 </td>
-                                                <td className="px-4 py-4 text-right text-slate-300">
+                                                <td data-label="총물량" className="px-4 py-4 text-right text-slate-300">
                                                     {formatCurrency(decTotalVolume)} m3
                                                 </td>
                                                 <td />
-                                                <td className="px-4 py-4 text-right text-[18px]">
+                                                <td data-label="합계금액" className="px-4 py-4 text-right text-[18px]">
                                                     {formatCurrency(decTotalAmount)}
                                                 </td>
-                                                <td className="px-4 py-4 text-right text-[18px] text-emerald-300">
+                                                <td data-label="m³ 단가" className="px-4 py-4 text-right text-[18px] text-emerald-300">
                                                     {formatCurrency(decAverageUnitPrice)}
                                                 </td>
                                                 <td />
@@ -1488,7 +1489,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                         <tbody className="divide-y divide-slate-100">
                                             {calculatedHebe.map((row) => (
                                                 <tr key={row.id} className="group hover:bg-sky-50/20">
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="구간명" className="px-4 py-2">
                                                         <DocumentInput
                                                             value={row.section}
                                                             onChange={(event) =>
@@ -1498,7 +1499,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             className="w-full rounded-lg border border-transparent bg-transparent px-2 py-1.5 text-[13px] font-bold outline-none transition-all group-hover:border-slate-200 focus:border-sky-400"
                                                         />
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="품목" className="px-4 py-2">
                                                         <select
                                                             value={row.itemName}
                                                             onChange={(event) =>
@@ -1514,7 +1515,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             ))}
                                                         </select>
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="길이(m)" className="px-4 py-2">
                                                         <DocumentInput
                                                             type="number"
                                                             step="0.01"
@@ -1525,7 +1526,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-right text-[13px] outline-none focus:border-sky-400"
                                                         />
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="높이(m)" className="px-4 py-2">
                                                         <DocumentInput
                                                             type="number"
                                                             step="0.01"
@@ -1536,7 +1537,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-right text-[13px] outline-none focus:border-sky-400"
                                                         />
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="수량" className="px-4 py-2">
                                                         <DocumentInput
                                                             type="number"
                                                             step="1"
@@ -1547,10 +1548,10 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-right text-[13px] outline-none focus:border-sky-400"
                                                         />
                                                     </td>
-                                                    <td className="px-4 py-2 text-right text-[13px] font-black text-sky-700">
+                                                    <td data-label="산출면적(m²)" className="px-4 py-2 text-right text-[13px] font-black text-sky-700">
                                                         {formatCurrency(row.area)}
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="단가" className="px-4 py-2">
                                                         <DocumentInput
                                                             type="number"
                                                             value={row.unitPrice || ''}
@@ -1560,14 +1561,14 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-right text-[13px] font-bold outline-none focus:border-sky-400"
                                                         />
                                                     </td>
-                                                    <td className="px-4 py-2 text-right text-[13px] font-black text-slate-900">
+                                                    <td data-label="합계금액" className="px-4 py-2 text-right text-[13px] font-black text-slate-900">
                                                         {formatCurrency(row.totalAmount)}
                                                     </td>
-                                                    <td className="px-4 py-2 text-right text-[13px] font-black text-sky-700">
+                                                    <td data-label="m² 단가" className="px-4 py-2 text-right text-[13px] font-black text-sky-700">
                                                         {formatCurrency(row.unitPricePerM2)}
                                                     </td>
-                                                    <td className="px-4 py-2 text-center">
-                                                        <button
+                                                    <td data-label="삭제" className="px-4 py-2 text-center">
+                                                        <button aria-label="항목 삭제"
                                                             onClick={() => removeHebeRow(row.id)}
                                                             className="rounded-lg p-1.5 text-slate-300 transition-all hover:bg-rose-50 hover:text-rose-500"
                                                         >
@@ -1582,14 +1583,14 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                 <td className="px-4 py-4" colSpan={5}>
                                                     헤베 합계
                                                 </td>
-                                                <td className="px-4 py-4 text-right text-slate-300">
+                                                <td data-label="산출면적" className="px-4 py-4 text-right text-slate-300">
                                                     {formatCurrency(hebeTotalArea)} m2
                                                 </td>
                                                 <td />
-                                                <td className="px-4 py-4 text-right text-[18px]">
+                                                <td data-label="합계금액" className="px-4 py-4 text-right text-[18px]">
                                                     {formatCurrency(hebeTotalAmount)}
                                                 </td>
-                                                <td className="px-4 py-4 text-right text-[18px] text-sky-300">
+                                                <td data-label="m² 단가" className="px-4 py-4 text-right text-[18px] text-sky-300">
                                                     {formatCurrency(hebeAverageUnitPrice)}
                                                 </td>
                                                 <td />
@@ -1635,7 +1636,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                         <tbody className="divide-y divide-slate-100">
                                             {calculatedRube.map((row) => (
                                                 <tr key={row.id} className="group hover:bg-violet-50/20">
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="구간명" className="px-4 py-2">
                                                         <DocumentInput
                                                             value={row.section}
                                                             onChange={(event) =>
@@ -1645,7 +1646,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             className="w-full rounded-lg border border-transparent bg-transparent px-2 py-1.5 text-[13px] font-bold outline-none transition-all group-hover:border-slate-200 focus:border-violet-400"
                                                         />
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="품목" className="px-4 py-2">
                                                         <select
                                                             value={row.itemName}
                                                             onChange={(event) =>
@@ -1661,7 +1662,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             ))}
                                                         </select>
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="길이(m)" className="px-4 py-2">
                                                         <DocumentInput
                                                             type="number"
                                                             step="0.01"
@@ -1672,7 +1673,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-right text-[13px] outline-none focus:border-violet-400"
                                                         />
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="폭(m)" className="px-4 py-2">
                                                         <DocumentInput
                                                             type="number"
                                                             step="0.01"
@@ -1683,7 +1684,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-right text-[13px] outline-none focus:border-violet-400"
                                                         />
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="높이(m)" className="px-4 py-2">
                                                         <DocumentInput
                                                             type="number"
                                                             step="0.01"
@@ -1694,7 +1695,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-right text-[13px] outline-none focus:border-violet-400"
                                                         />
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="수량" className="px-4 py-2">
                                                         <DocumentInput
                                                             type="number"
                                                             step="1"
@@ -1705,10 +1706,10 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-right text-[13px] outline-none focus:border-violet-400"
                                                         />
                                                     </td>
-                                                    <td className="px-4 py-2 text-right text-[13px] font-black text-violet-700">
+                                                    <td data-label="산출부피(m³)" className="px-4 py-2 text-right text-[13px] font-black text-violet-700">
                                                         {formatCurrency(row.volume)}
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="단가" className="px-4 py-2">
                                                         <DocumentInput
                                                             type="number"
                                                             value={row.unitPrice || ''}
@@ -1718,14 +1719,14 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-right text-[13px] font-bold outline-none focus:border-violet-400"
                                                         />
                                                     </td>
-                                                    <td className="px-4 py-2 text-right text-[13px] font-black text-slate-900">
+                                                    <td data-label="합계금액" className="px-4 py-2 text-right text-[13px] font-black text-slate-900">
                                                         {formatCurrency(row.totalAmount)}
                                                     </td>
-                                                    <td className="px-4 py-2 text-right text-[13px] font-black text-violet-700">
+                                                    <td data-label="m³ 단가" className="px-4 py-2 text-right text-[13px] font-black text-violet-700">
                                                         {formatCurrency(row.unitPricePerM3)}
                                                     </td>
-                                                    <td className="px-4 py-2 text-center">
-                                                        <button
+                                                    <td data-label="삭제" className="px-4 py-2 text-center">
+                                                        <button aria-label="항목 삭제"
                                                             onClick={() => removeRubeRow(row.id)}
                                                             className="rounded-lg p-1.5 text-slate-300 transition-all hover:bg-rose-50 hover:text-rose-500"
                                                         >
@@ -1740,14 +1741,14 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                 <td className="px-4 py-4" colSpan={6}>
                                                     루베 합계
                                                 </td>
-                                                <td className="px-4 py-4 text-right text-slate-300">
+                                                <td data-label="산출부피" className="px-4 py-4 text-right text-slate-300">
                                                     {formatCurrency(rubeTotalVolume)} m3
                                                 </td>
                                                 <td />
-                                                <td className="px-4 py-4 text-right text-[18px]">
+                                                <td data-label="합계금액" className="px-4 py-4 text-right text-[18px]">
                                                     {formatCurrency(rubeTotalAmount)}
                                                 </td>
-                                                <td className="px-4 py-4 text-right text-[18px] text-violet-300">
+                                                <td data-label="m³ 단가" className="px-4 py-4 text-right text-[18px] text-violet-300">
                                                     {formatCurrency(rubeAverageUnitPrice)}
                                                 </td>
                                                 <td />
@@ -1789,7 +1790,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                         <tbody className="divide-y divide-slate-100">
                                             {calculatedSetEa.map((row) => (
                                                 <tr key={row.id} className="group hover:bg-orange-50/20">
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="품목" className="px-4 py-2">
                                                         <select
                                                             value={row.itemName}
                                                             onChange={(event) =>
@@ -1804,7 +1805,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             ))}
                                                         </select>
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="단위" className="px-4 py-2">
                                                         <select
                                                             value={row.unitMode}
                                                             onChange={(event) =>
@@ -1816,7 +1817,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             <option value="EA">EA</option>
                                                         </select>
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="수량" className="px-4 py-2">
                                                         <DocumentInput
                                                             type="number"
                                                             step="1"
@@ -1827,7 +1828,7 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-right text-[13px] font-black text-orange-600 outline-none focus:border-orange-400"
                                                         />
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="단가" className="px-4 py-2">
                                                         <DocumentInput
                                                             type="number"
                                                             value={row.unitPrice || ''}
@@ -1837,10 +1838,10 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-right text-[13px] font-bold outline-none focus:border-orange-400"
                                                         />
                                                     </td>
-                                                    <td className="px-4 py-2 text-right text-[13px] font-black text-orange-700">
+                                                    <td data-label="합계금액" className="px-4 py-2 text-right text-[13px] font-black text-orange-700">
                                                         {formatCurrency(row.totalAmount)}
                                                     </td>
-                                                    <td className="px-4 py-2">
+                                                    <td data-label="비고" className="px-4 py-2">
                                                         <DocumentInput
                                                             value={row.note}
                                                             onChange={(event) =>
@@ -1850,8 +1851,8 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                             className="w-full rounded-lg border border-transparent bg-transparent px-2 py-1.5 text-[13px] outline-none transition-all group-hover:border-slate-200 focus:border-orange-400"
                                                         />
                                                     </td>
-                                                    <td className="px-4 py-2 text-center">
-                                                        <button
+                                                    <td data-label="삭제" className="px-4 py-2 text-center">
+                                                        <button aria-label="항목 삭제"
                                                             onClick={() => removeSetEaRow(row.id)}
                                                             className="rounded-lg p-1.5 text-slate-300 transition-all hover:bg-rose-50 hover:text-rose-500"
                                                         >
@@ -1866,11 +1867,11 @@ const DetailedEstimateManagePage: React.FC = () => {
                                                 <td className="px-4 py-4" colSpan={2}>
                                                     SET/EA 합계
                                                 </td>
-                                                <td className="px-4 py-4 text-right text-slate-300">
+                                                <td data-label="수량" className="px-4 py-4 text-right text-slate-300">
                                                     {formatCurrency(setEaTotalQuantity)}
                                                 </td>
                                                 <td />
-                                                <td className="px-4 py-4 text-right text-[18px]">
+                                                <td data-label="합계금액" className="px-4 py-4 text-right text-[18px]">
                                                     {formatCurrency(setEaTotalAmount)}
                                                 </td>
                                                 <td />
