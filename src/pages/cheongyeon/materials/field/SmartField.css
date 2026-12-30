@@ -16,7 +16,7 @@
 .cyf small{font-size:12px;color:#b8cedc}
 .cyf .cyf-icon,.cyf-camera button{width:42px;padding:0;flex:none}
 .cyf-options,.cyf-controls,.cyf-tools,.cyf-play,.cyf-views{display:flex;gap:6px;align-items:center}
-.cyf main{position:relative;display:flex;min-height:0;overflow:hidden}
+.cyf-body{position:relative;display:flex;min-height:0;overflow:hidden}
 .cyf-view{position:relative;min-width:0;min-height:0;flex:1;overflow:hidden;background:#c9deee}
 .cyf-view canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab;outline:0}
 .cyf-view canvas:active{cursor:grabbing}
@@ -76,7 +76,7 @@
     .cyf header .cyf-options{grid-area:2/1/3/3}
     .cyf header select{flex:1;min-height:36px}
     .cyf-brand strong{font-size:15px}
-    .cyf main{flex-direction:column}
+    .cyf-body{flex-direction:column}
     .cyf aside{width:100%;height:47%;padding:0 14px 14px;gap:10px}
     .cyf aside .cyf-panel-head{padding:4px 0}
     .cyf[data-panel=true] footer,.cyf[data-panel=true] header .cyf-options{display:none}
