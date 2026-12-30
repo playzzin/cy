@@ -1,3 +1,5 @@
+import type { Access } from '../catalog';
+
 // Graphics coordinates only. These presets never supply dimensions, quantities or site records.
 export const buildings = {
     apartment: {name:'아파트', bays:5, depth:3, floors:4},
@@ -26,6 +28,7 @@ export function layout(type:Building){
     return {width:bays*span,depth:depth*span,levels:floors,height:floors*storey,bays,rows:depth};
 }
 export type FieldState={
+    access?:Access;
     type:Building; time:number; quality:number; view:View; level:number; system:5|9;
     part:number; lid:boolean; xray:boolean; progress:number; playing:boolean;
     travel:number; reset:number; opacity:number;

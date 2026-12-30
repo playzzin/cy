@@ -21,7 +21,7 @@ function reflectionMap(){
     return map;
 }
 
-type Events={tick:(value:number,travel:number)=>void; pick:(system:5|9,part:number)=>void;fail:()=>void;finish:(p:number)=>void;place:()=>void};
+type Events={tick:(value:number,travel:number)=>void; pick:(system:5|9,part:number)=>void;fail:()=>void;finish:(p:number)=>void;place:()=>void;turn:(p:number)=>void};
 export function fieldRenderer(canvas:HTMLCanvasElement,initial:FieldState,events:Events){
     const low=economy();
     const render=new T.WebGLRenderer({canvas,antialias:!low,powerPreference:'default',alpha:false});
@@ -32,7 +32,7 @@ export function fieldRenderer(canvas:HTMLCanvasElement,initial:FieldState,events
     const assets=kit();
     const location=yard(scene,initial.type,assets);
     let bench:ReturnType<typeof bay>|undefined;
-    let system=0;
+    let system='';
     const update=structure(world,initial.type,assets);
     const ray=new T.Raycaster();
     const soften=!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -52,14 +52,32 @@ export function fieldRenderer(canvas:HTMLCanvasElement,initial:FieldState,events
         const {system,parts}=hit.object.userData;
         const part=parts?parts[hit.instanceId]:hit.object.userData.part;
         if(state.workshop){
-            const stage=sceneAt(state.system,progress,state.reverse);
-            if(part===stage.part){events.place();return;}
-            if(!stage.steps.some(([i])=>i===part))return;
+            const stage=sceneAt(state.system,progress,state.reverse,state.access);
+            if(stage.kind==='hinge'&&!hit.object.userData.lid)return;
+            if(stage.kind==='landing'||stage.kind==='first'||stage.kind==='return'){
+                if(hit.object.userData.kind!==stage.kind)return;
+            }
+            if(part===stage.part)events.place();
+            return;
         }
         if(part>=0)events.pick(system,part);
     }
     function request(){if(!frame&&!disposed&&visible&&!document.hidden)frame=requestAnimationFrame(paint);}
-    const nav=navigation(canvas,request,pick,()=>{lastUI=0;});
+    // Only the wheel region in close-up owns a drag. Outside it, orbit and pinch still work.
+    const nav=navigation(canvas,request,pick,()=>{lastUI=0;},(x,y)=>{
+        if(!state.workshop||state.playing||!bench||state.macro===false)return;
+        const current=sceneAt(state.system,progress,state.reverse,state.access);
+        if(!current.adjusting)return;
+        const point=bench.grip.clone().project(camera);
+        const box=canvas.getBoundingClientRect();
+        const dx=x-box.left-(point.x+1)*box.width/2,dy=y-box.top-(1-point.y)*box.height/2;
+        if(Math.hypot(dx,dy)>Math.max(54,Math.min(box.width,box.height)*.23))return;
+        const start=progress;
+        return (distance:number)=>{
+            const next=start+distance/Math.min(400,box.width*.7)*(current.reverse?-1:1);
+            events.turn(clamp(next,current.index,current.index+1-.00001));
+        };
+    });
     function size(){
         const w=canvas.clientWidth,h=canvas.clientHeight;
         if(!w||!h)return false;
@@ -90,7 +108,7 @@ export function fieldRenderer(canvas:HTMLCanvasElement,initial:FieldState,events
         previous=now;
         if(state.playing){
             if(state.workshop){
-                const next=playhead(progress,dt*speed,chapters(state.system).length,!!state.single);
+                const next=playhead(progress,dt*speed,chapters(state.system,false,state.access).length,!!state.single);
                 progress=next.progress;
                 if(next.done){
                     state={...state,progress,playing:false};
@@ -98,9 +116,10 @@ export function fieldRenderer(canvas:HTMLCanvasElement,initial:FieldState,events
                 }
             }else progress=(progress+dt*speed/6)%story.length;
         }
-        const work=state.workshop?sceneAt(state.system,progress,state.reverse):null;
-        if(work&&system!==state.system){
-            bench?.dispose();bench=bay(scene,state.system);system=state.system;
+        const work=state.workshop?sceneAt(state.system,progress,state.reverse,state.access):null;
+        const rigKey=state.system+'/'+state.access;
+        if(work&&system!==rigKey){
+            bench?.dispose();bench=bay(scene,state.system,state.access);system=rigKey;
         }
         if(bench){
             bench.root.visible=!!work;
@@ -138,7 +157,8 @@ export function fieldRenderer(canvas:HTMLCanvasElement,initial:FieldState,events
         location.arm.rotation.y=-.24+.38*Math.sin(progress*.83);
         if(inspect)closeup?.update(lid,joint?(progress-3.18)*2:1);
         else if(!work)update(state,progress,cut,lid);
-        const shotId=work?'part-'+work.page+'-'+work.part+'-'+!!state.macro:state.view==='전체'?String(phase):state.view+state.level;
+        const macro=work && (state.macro ?? (work.adjusting||work.kind==='hinge'));
+        const shotId=work?'part-'+rigKey+'-'+work.part+'-'+work.kind+'-'+macro:state.view==='전체'?String(phase):state.view+state.level;
         if(shot!==shotId){
             // Keep a hard cut for macro and first-person shots rather than moving through walls.
             const wide=/^(0|2|4|5|현장소장|part)/;
@@ -146,7 +166,7 @@ export function fieldRenderer(canvas:HTMLCanvasElement,initial:FieldState,events
             shot=shotId;
             fromPosition.copy(camera.position);fromRotation.copy(camera.quaternion);
         }
-        const active=nav.place(camera,state,progress,dt,closeup?.distance||0,work?bench:undefined);
+        const active=nav.place(camera,work?{...state,macro:!!macro}:state,progress,dt,closeup?.distance||0,work?bench:undefined);
         if(blend){
             const t=clamp((now-blend)/420);
             camera.position.lerp(fromPosition,(1-t)**3);

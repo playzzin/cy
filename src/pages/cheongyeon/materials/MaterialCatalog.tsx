@@ -108,7 +108,7 @@ function Assembly({ assembly, choice, select, system }: { assembly: NonNullable<
                 }}
                 focusRequest={focusRequest} detailRequest={detailRequest} assemblyRequest={assemblyRequest}
                 onAccess={system===9 ? changeAccess : undefined} onPick={setActive} fallback={diagram} />
-            <SiteTour page={system}/>
+            <SiteTour page={system} access={access}/>
             <div className="mc-active-part" aria-live="polite">{caption}</div>
             {access==='hatch' && <small className="mc-hatch-note">구조 예시입니다. {hatchFigure.notice}</small>}
         </div>

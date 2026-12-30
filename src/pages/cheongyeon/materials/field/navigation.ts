@@ -1,7 +1,10 @@
 import * as T from 'three';
 import { clamp, FieldState, walking, layout, stairPosition, storey, ease } from './model';
 
-export function navigation(canvas:HTMLCanvasElement,draw:()=>void,select:(x:number,y:number)=>void,changed:()=>void){
+export function navigation(canvas:HTMLCanvasElement,draw:()=>void,select:(x:number,y:number)=>void,changed:()=>void,
+    grip?:(x:number,y:number)=>((distance:number)=>void)|undefined){
+    let turn:ReturnType<NonNullable<typeof grip>>;
+    let drag=0;
     const pressed=new Set<string>();
     const pointers=new Map<number,{x:number;y:number}>();
     const drone=new T.Vector3();
@@ -16,12 +19,17 @@ export function navigation(canvas:HTMLCanvasElement,draw:()=>void,select:(x:numb
         canvas.focus({preventScroll:true}); canvas.setPointerCapture(e.pointerId);
         pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
         moved=pointers.size>1?10:0;distance=pair();
+        turn=pointers.size===1?grip?.(e.clientX,e.clientY):undefined;
+        drag=0;
     };
     const move=(e:PointerEvent)=>{
         const p=pointers.get(e.pointerId);if(!p)return;
         const dx=e.clientX-p.x,dy=e.clientY-p.y;
         p.x=e.clientX;p.y=e.clientY;moved+=Math.hypot(dx,dy);
-        if(pointers.size>1){
+        if(turn){
+            drag+=dx-dy;
+            if(moved>=6)turn(drag);
+        }else if(pointers.size>1){
             const next=pair();
             if(distance>6&&next>6)magnify(next/distance);
             distance=next;
@@ -32,7 +40,7 @@ export function navigation(canvas:HTMLCanvasElement,draw:()=>void,select:(x:numb
     };
     const end=(e:PointerEvent)=>{
         if(!pointers.has(e.pointerId))return;
-        pointers.delete(e.pointerId);
+        pointers.delete(e.pointerId);turn=undefined;
         if(e.type==='pointerup'&&moved<6&&!pointers.size){
             const rect=canvas.getBoundingClientRect();
             select((e.clientX-rect.left)/rect.width*2-1,1-2*(e.clientY-rect.top)/rect.height);
@@ -47,14 +55,16 @@ export function navigation(canvas:HTMLCanvasElement,draw:()=>void,select:(x:numb
         }else pressed.delete(e.code);
         draw();
     };
-    const stop=()=>{pressed.clear();pointers.clear();axisX=axisY=lift=0;};
+    const stop=()=>{turn=undefined;pressed.clear();pointers.clear();axisX=axisY=lift=0;};
     canvas.addEventListener('pointerdown',start);canvas.addEventListener('pointermove',move);
     canvas.addEventListener('lostpointercapture',end);canvas.addEventListener('pointerup',end);canvas.addEventListener('pointercancel',end);
     canvas.addEventListener('wheel',wheel,{passive:false});
     canvas.addEventListener('keydown',key);canvas.addEventListener('keyup',key);canvas.addEventListener('blur',stop);
     window.addEventListener('blur',stop);
     const down=(k:string)=>Number(pressed.has(k));
-    function place(camera:T.PerspectiveCamera,s:FieldState,p:number,dt:number,isolated:number,work?:{focus:T.Vector3;center:T.Vector3}){
+    function place(camera:T.PerspectiveCamera,s:FieldState,p:number,dt:number,isolated:number,work?:{focus:T.Vector3;center:T.Vector3;shot:{
+        angle:number;pitch:number;radius:number;detailAngle:number;detailPitch:number;detailRadius:number;
+    }}){
         const {width,depth,height}=layout(s.type);
         const isWalk=walking(s.view);
         const phase=Math.floor(p),u=ease(p-phase);
@@ -105,9 +115,10 @@ export function navigation(canvas:HTMLCanvasElement,draw:()=>void,select:(x:numb
             if(work){
                 const focus=s.macro;
                 target.copy(focus?work.focus:work.center);
-                pitch=focus?.44:work.center.y<1?.46:.25;
-                angle=yaw+(focus?-.28:.53);
-                r=(focus?1.05:work.center.y<1?4.73:5.77)/Math.min(1,camera.aspect*1.19);
+                const {shot}=work;
+                pitch=focus?shot.detailPitch:shot.pitch;
+                angle=yaw+(focus?shot.detailAngle:shot.angle);
+                r=(focus?shot.detailRadius:shot.radius)/Math.min(1,camera.aspect*1.18);
             }else if(isolated){
                 r=isolated/fit;target.set(0,0,0);pitch=.21;angle+=s.view==='전체'?u*1.24:0;
             }else if(s.view==='단면'||(s.view==='전체'&&phase===1)){
