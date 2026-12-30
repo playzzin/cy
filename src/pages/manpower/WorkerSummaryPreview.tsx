@@ -4,6 +4,8 @@ import { canShareImageFile, copyImageFile, shareImageFile } from '../../utils/im
 
 type Props = { file: File; count: number; close: () => void };
 
+const secondaryAction = 'min-h-[44px] rounded-lg border border-slate-400 bg-white px-3 text-sm font-bold text-slate-800 hover:bg-slate-50 focus-visible:outline-blue-700';
+
 export default function WorkerSummaryPreview({ file, count, close }: Props) {
     const dialog = useRef<HTMLDialogElement>(null);
     const image = useRef<HTMLImageElement>(null);
@@ -36,11 +38,12 @@ export default function WorkerSummaryPreview({ file, count, close }: Props) {
     };
 
     return <dialog ref={dialog} aria-label="작업자 요약 공유 미리보기" onCancel={close}
-        className="m-auto w-[94vw] max-w-3xl rounded-2xl bg-white p-0 shadow-2xl backdrop:bg-slate-950/60 print:hidden">
+        style={{ colorScheme: 'light' }}
+        className="m-auto w-[94vw] max-w-3xl rounded-2xl bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/60 print:hidden">
         <div className="flex max-h-[90dvh] flex-col">
             <div className="flex items-center justify-between px-4 py-2">
                 <strong className="text-base text-slate-900">작업자 요약 · {count}명</strong>
-                <button className="min-h-[44px] px-3 text-sm font-bold" type="button" onClick={close}>닫기</button>
+                <button type="button" className={secondaryAction} onClick={close}>닫기</button>
             </div>
             <p className="bg-amber-50 px-4 py-3 text-sm font-medium text-amber-950">
                 개인정보가 포함됩니다. 받는 사람을 확인해 주세요.
@@ -54,8 +57,8 @@ export default function WorkerSummaryPreview({ file, count, close }: Props) {
             </div>
             {error && <p role="alert" className="px-4 py-2 text-sm text-red-700">{error}</p>}
             <div className="flex flex-wrap justify-end gap-2 p-3 text-sm font-bold">
-                <button type="button" className="min-h-[44px] rounded-lg border px-3" disabled={busy} onClick={() => saveAs(file, file.name)}>PNG 저장</button>
-                <button type="button" className="min-h-[44px] rounded-lg border px-3" disabled={busy} onClick={() => void deliver(true)}>이미지 복사</button>
+                <button type="button" className={secondaryAction} disabled={busy} onClick={() => saveAs(file, file.name)}>PNG 저장</button>
+                <button type="button" className={secondaryAction} disabled={busy} onClick={() => void deliver(true)}>이미지 복사</button>
                 {canShare && <button type="button" className="min-h-[44px] rounded-lg bg-blue-700 px-4 text-white" disabled={busy} onClick={() => void deliver(false)}>공유창 열기</button>}
             </div>
         </div>
