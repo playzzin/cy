@@ -29,7 +29,7 @@ export type FieldState={
     type:Building; time:number; quality:number; view:View; level:number; system:5|9;
     part:number; lid:boolean; xray:boolean; progress:number; playing:boolean;
     travel:number; reset:number; opacity:number;
-    workshop?:boolean; reverse?:boolean; macro?:boolean; single?:boolean;
+    workshop?:boolean; reverse?:boolean; macro?:boolean; single?:boolean; direct?:number;
 };
 export function assembly(progress:number){
     const leaving=ease((progress-5)/.77);

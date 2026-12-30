@@ -3,6 +3,7 @@ import { makeMaterialRig, Member, SystemPage } from '../materialRig';
 import { Chapter, memberPose } from './installation';
 import { ease } from './model';
 import { group } from './yard';
+import { fittingModel, FittingModel } from './fittingModel';
 
 const gold=0xffb82e, mint=0x35e5c0;
 const vector=()=>new T.Vector3();
@@ -43,7 +44,7 @@ export function bay(parent:T.Object3D,page:SystemPage){
         const outline=new T.InstancedMesh(mesh.geometry,footprint,mesh.count);
         matrices.forEach((matrix,i)=>outline.setMatrixAt(i,matrix));
         root.add(outline);
-        return {mesh:mesh as T.InstancedMesh,outline,part,pin,tint,base:mesh.material,matrices,poses:owners.map(owner=>poses.get(owner)!)};
+        return {mesh:mesh as T.InstancedMesh,outline,part,pin,tint,owners,base:mesh.material,matrices,poses:owners.map(owner=>poses.get(owner)!)};
     });
     const plate=new T.Mesh(new T.CircleGeometry(5.4,96),new T.MeshStandardMaterial({
         color:0x183a50,metalness:.13,roughness:.78,
@@ -74,11 +75,15 @@ export function bay(parent:T.Object3D,page:SystemPage){
     const focus=vector(),center=vector(),guideStart=vector();
     const dark=new T.Color(0x123047);
     let previous=-1,priorT=-1;
+    let direct:FittingModel|undefined,previousCursor='';
     return {
         root,focus,center,dark,
-        update(work:Chapter){
+        get direct(){return direct;},
+        update(work:Chapter,cursor?:number){
             const {part,position}=work;
-            if(previous===part&&priorT===position)return;
+            const key=cursor===undefined?'':cursor+'/'+work.reverse;
+            if(previous===part&&priorT===position&&key===previousCursor)return;
+            previousCursor=key;direct?.dispose();direct=undefined;
             previous=part;priorT=position;arrows.count=0;
             const selected=rig.representative(part,'deck');
             if(!selected)return;
@@ -152,10 +157,14 @@ export function bay(parent:T.Object3D,page:SystemPage){
                 }
                 b.mesh.instanceMatrix.needsUpdate=true;b.mesh.boundingSphere=null;
             }
+            if(cursor!==undefined){
+                direct=fittingModel(root,members,batches,work,cursor);
+                marker.visible=guide.visible=false;arrows.count=0;
+            }
         },
         face(camera:T.Camera){marker.quaternion.copy(camera.quaternion);},
         dispose(){
-            parent.remove(root);
+            direct?.dispose();parent.remove(root);
             batches.forEach(b=>b.outline.dispose());
             arrows.dispose();
             for(const item of [plate,grid,marker,guide,arrows,...rings]){

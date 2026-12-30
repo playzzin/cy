@@ -4,6 +4,7 @@ import { kit, group, yard } from './yard';
 import { structure, detail } from './structure';
 import { playhead, chapters, sceneAt } from './installation';
 import { bay } from './bay';
+import { fittingDrag } from './fittingDrag';
 import { navigation } from './navigation';
 import { economy } from '../../showcase/Stage';
 
@@ -21,8 +22,8 @@ function reflectionMap(){
     return map;
 }
 
-type Events={tick:(value:number,travel:number)=>void; pick:(system:5|9,part:number)=>void;fail:()=>void;finish:(p:number)=>void;place:()=>void};
-export function fieldRenderer(canvas:HTMLCanvasElement,initial:FieldState,events:Events){
+type Events={tick:(value:number,travel:number)=>void; pick:(system:5|9,part:number)=>void;fail:()=>void;finish:(p:number)=>void;place:()=>void} & Parameters<typeof fittingDrag>[4];
+export function fieldRenderer(canvas:HTMLCanvasElement,initial:FieldState,events:Events,guide:HTMLElement){
     const low=economy();
     const render=new T.WebGLRenderer({canvas,antialias:!low,powerPreference:'default',alpha:false});
     const camera=new T.PerspectiveCamera(46,1,.025,170);
@@ -42,7 +43,7 @@ export function fieldRenderer(canvas:HTMLCanvasElement,initial:FieldState,events
     let speed=1,lid=0,lastUI=0,profile=0,slow=0,key='',needResize=true,autoLow=low||window.innerWidth<850;
     let closeup:ReturnType<typeof detail>|undefined;
     function pick(x:number,y:number){
-        if(inspection.visible || state.playing)return;
+        if(inspection.visible||state.playing||state.direct!==undefined)return;
         const targets:T.Object3D[]=[];
         const pickRoot=bench?.root.visible?bench.root:world;
         pickRoot.traverseVisible(obj=>{if(obj instanceof T.InstancedMesh && obj.userData.system&&obj.userData.pickable!==false)targets.push(obj);});
@@ -59,7 +60,8 @@ export function fieldRenderer(canvas:HTMLCanvasElement,initial:FieldState,events
         if(part>=0)events.pick(system,part);
     }
     function request(){if(!frame&&!disposed&&visible&&!document.hidden)frame=requestAnimationFrame(paint);}
-    const nav=navigation(canvas,request,pick,()=>{lastUI=0;});
+    const drag=fittingDrag(canvas,camera,guide,request,events);
+    const nav=navigation(canvas,request,pick,()=>{lastUI=0;},drag);
     function size(){
         const w=canvas.clientWidth,h=canvas.clientHeight;
         if(!w||!h)return false;
@@ -104,7 +106,7 @@ export function fieldRenderer(canvas:HTMLCanvasElement,initial:FieldState,events
         }
         if(bench){
             bench.root.visible=!!work;
-            if(work)bench.update(work);
+            if(work)bench.update(work,work.t===1?undefined:state.direct);
         }
         const phase=Math.floor(progress);
         const target=Number(state.lid);
@@ -138,7 +140,7 @@ export function fieldRenderer(canvas:HTMLCanvasElement,initial:FieldState,events
         location.arm.rotation.y=-.24+.38*Math.sin(progress*.83);
         if(inspect)closeup?.update(lid,joint?(progress-3.18)*2:1);
         else if(!work)update(state,progress,cut,lid);
-        const shotId=work?'part-'+work.page+'-'+work.part+'-'+!!state.macro:state.view==='전체'?String(phase):state.view+state.level;
+        const shotId=work&&bench?.direct?'fit-'+bench.direct.view.key:work?'part-'+work.page+'-'+work.part+'-'+!!state.macro:state.view==='전체'?String(phase):state.view+state.level;
         if(shot!==shotId){
             // Keep a hard cut for macro and first-person shots rather than moving through walls.
             const wide=/^(0|2|4|5|현장소장|part)/;
@@ -154,15 +156,16 @@ export function fieldRenderer(canvas:HTMLCanvasElement,initial:FieldState,events
             if(t===1||active)blend=0;
         }
         if(work)bench?.face(camera);
-        if(profile!==3&&(state.playing||lid!==target))render.shadowMap.needsUpdate=true;
+        if(profile!==3&&(state.playing||lid!==target||bench?.direct))render.shadowMap.needsUpdate=true;
         render.render(scene,camera);
+        drag.sync(work?bench?.direct:undefined,!blend);
         if(!lastUI||now-lastUI>120){
             events.tick(progress,nav.travel());lastUI=now;
         }
         if(state.playing||active||blend||Math.abs(target-lid)>.001||needResize)request();
         else previous=0;
     }
-    function resize(){needResize=true;request();}
+    function resize(){nav.stop();needResize=true;request();}
     const sizeObserver=new ResizeObserver(resize);sizeObserver.observe(canvas);
     const visibility=()=>{previous=0;nav.stop();request();};
     const watch=new IntersectionObserver(entries=>{visible=entries[entries.length-1].isIntersecting;visibility();});
@@ -187,7 +190,7 @@ export function fieldRenderer(canvas:HTMLCanvasElement,initial:FieldState,events
             return new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('이미지 저장 실패')),'image/png'));
         },
         dispose(){
-            disposed=true;cancelAnimationFrame(frame);watch.disconnect();sizeObserver.disconnect();nav.dispose();
+            disposed=true;nav.stop();cancelAnimationFrame(frame);watch.disconnect();sizeObserver.disconnect();nav.dispose();
             document.removeEventListener('visibilitychange',visibility);canvas.removeEventListener('webglcontextlost',lost);
             bench?.dispose();closeup?.dispose();location.sun.shadow.dispose();assets.dispose(scene);reflection.dispose();render.dispose();
         }};
