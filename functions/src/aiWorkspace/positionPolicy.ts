@@ -3,7 +3,7 @@ import * as functions from 'firebase-functions/v1';
 import { isPreviewIdentity } from '../devPreviewPolicy';
 import { parseWorkspaceRuntime, workspaceRuntimeAllows, WorkspaceUnavailableError } from './runtime';
 
-export const FEATURES = ['read', 'export', 'save', 'schedule', 'support', 'usage'] as const;
+export const FEATURES = ['read', 'export', 'save', 'schedule', 'support', 'usage', 'receipt', 'worker', 'advance', 'memo', 'notice', 'preflight'] as const;
 export type Feature = typeof FEATURES[number];
 type Position = { id: string; name: string };
 type Grant = { positionId: string; features: Feature[]; version?: number };

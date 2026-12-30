@@ -80,7 +80,7 @@ function PermissionsDialog({ onClose }: { onClose: () => void }) {
     <header><div><small>통합메뉴관리 · AI 업무 도우미</small><h2 id="cy-agent-title">직책별 AI 권한</h2></div>
       <button type="button" disabled={busy} onClick={onClose}>닫기</button></header>
     {settings && <>
-      <p>기본은 DEV 전용입니다. 추가한 직책은 기존 ERP의 조회 범위 안에서만 사용할 수 있습니다. 이 설정은 메뉴 저장과 별도로 반영됩니다.</p>
+      <p>기본은 DEV 전용입니다. 경비·작업자 등록은 기존 사무실 직접 등록 권한, 가불·청구메모는 급여·재무 권한도 필요합니다. 이 설정은 메뉴 저장과 별도로 반영됩니다.</p>
       <div className="cy-agent-tags"><b>DEV · 기본 허용</b>
         {settings.grants.map(g => <button type="button" disabled={busy || review} key={g.positionId} onClick={() => select(g.positionId, settings)}>
           {settings.positions.find(p => p.id === g.positionId)?.name || '비활성 직책'} · {g.features.length}개</button>)}

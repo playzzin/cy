@@ -8,7 +8,11 @@ import { SavedMatches } from './SavedMatches';
 import { ScheduledReports } from './ScheduledReports';
 import { MissingBillingMetrics, MissingBillingResults } from './MissingBillingResults';
 import { EvidenceMetrics, EvidenceResults } from './EvidenceResults';
-import type { Feature } from './AgentAccess';
+import { Feature, featureLabels } from './AgentAccess';
+import { AgentOfficeTools, OfficeKind, officeIntent, officeKinds } from './AgentOfficeTools';
+import { ReceiptText, ContactRound } from 'lucide-react';
+import { AgentIntakePanel } from './AgentIntakePanel';
+import { IntakeKind, intakeIntent, intakeLabel } from './intake';
 import { ActionResult, handleAgentAction } from './agentActions';
 import './aiWorkspace.css';
 
@@ -21,6 +25,11 @@ const EXAMPLES = ['내가 저장한 분석 목록 보여줘', '지난달 확정 
 
 export function AiWorkspace({ client, features, manage }: { client: WorkspaceClient; features?: Feature[]; manage?: boolean }) {
   const can = (feature: Feature) => !features || features.includes(feature);
+  const [office, setOffice] = useState<OfficeKind>();
+  const [intake, setIntake] = useState<IntakeKind | undefined>(() => {
+    const value = new URLSearchParams(window.location.search).get('intake');
+    return value === 'receipt' || value === 'worker' ? value : undefined;
+  });
   const [action, setAction] = useState<ActionResult | null>(null);
   const [question, setQuestion] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
@@ -50,6 +59,20 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
   };
   const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis) => {
     if (!value.trim() || inFlight.current) return;
+    const tool = features && !plan && !saved && officeIntent(value);
+    if (tool) {
+      setQuestion('');
+      if (can(tool)) setOffice(tool);
+      else setError(featureLabels[tool] + ' 권한이 필요합니다.');
+      return;
+    }
+    const kind = features && !plan && !saved && intakeIntent(value);
+    if (kind) {
+      setQuestion('');
+      if (can(kind)) setIntake(kind);
+      else setError(intakeLabel[kind] + ' 권한이 필요합니다.');
+      return;
+    }
     inFlight.current = true;
     const request = ++sequence.current;
     setAction(null); setQuestion(''); setError(''); setBusy('조건을 확인하고 자료를 분석하고 있습니다.'); clearFiles();
@@ -104,12 +127,29 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
   const stop = () => { sequence.current++; inFlight.current = false; setBusy(''); setError('응답 표시를 중지했습니다. 서버에서 진행 중인 분석은 잠시 후 종료됩니다.'); };
   const showAmount = result?.plan.report.includeAmount !== false;
   const rows = result?.rows || [], largest = Math.max(...rows.map(row => row.manDay), 1);
+  const closeIntake = () => {
+    setIntake(undefined);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('intake')) {
+      url.searchParams.delete('intake');
+      window.history.replaceState(window.history.state, '', url);
+    }
+  };
+  if (features && office && can(office)) return <AgentOfficeTools kind={office} close={() => setOffice(undefined)} />;
+  if (features && intake && can(intake)) return <AgentIntakePanel key={intake} kind={intake} onClose={closeIntake} />;
   return <section className="ai-workspace" aria-label="AI 업무 도우미">
     <header className="ai-workspace__header"><div><h1>AI 업무 도우미</h1>
       {features && <span className="cy-agent-label">Gemini {process.env.REACT_APP_AGENT_LAB === 'true' && '· 가상 자료 전용'}</span>}<p>일보·인력·확정 정산을 질문하고 같은 결과를 보고서로 만드세요.</p></div><button type="button" onClick={reset} disabled={managing}>새 대화</button></header>
+    {features && (can('receipt') || can('worker')) && <nav className="intake-launchers" aria-label="문서로 등록">
+      {can('receipt') && <button disabled={isBusy} onClick={() => setIntake('receipt')}><ReceiptText size={26} />
+        <span><strong>{intakeLabel.receipt}</strong><small>영수증을 읽고 사용팀·청구팀 확인</small></span></button>}
+      {can('worker') && <button disabled={isBusy} onClick={() => setIntake('worker')}><ContactRound size={26} />
+        <span><strong>{intakeLabel.worker}</strong><small>신분증과 통장을 읽고 등록 전 검토</small></span></button>}
+    </nav>}
     {features && <nav className="cy-agent-tools" aria-label="빠른 업무">
       <button disabled={isBusy} onClick={() => void submit('지난달 현장별 공수와 일보 금액을 보여줘')}>현장별 공수</button>
       <button disabled={isBusy} onClick={() => void submit('어제 미제출 일보 확인')}>미제출 점검</button>
+      {officeKinds.filter(can).map(tool => <button key={tool} disabled={isBusy} onClick={() => setOffice(tool)}>{featureLabels[tool]}</button>)}
       <button disabled={isBusy} onClick={() => void submit('메뉴 찾기')}>내 메뉴 찾기</button>
       {can('support') && <button disabled={isBusy} onClick={() => void submit('지난달 외부지원간곳 노무내역서' + (can('export') ? ' 엑셀' : ''))}>외부지원 노무내역서</button>}
       {can('usage') && <button disabled={isBusy} onClick={() => void submit('Gemini 사용량')}>사용량</button>}

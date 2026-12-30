@@ -17,11 +17,11 @@ const seed=async admin=>{
  }
  if(!(await db.doc('settings/menus_v12').get()).exists)batch.set(db.doc('settings/menus_v12'),menus);
  if(!(await db.doc('server_settings/ai_workspace').get()).exists)set('server_settings/ai_workspace',{runtime:{version:1,revision:1,mode:'on',pilotUids:[],schedulerEnabled:true},agentPolicy:{devPositionId:'dev',revision:1,managerUids:['cy-agent-demo-dev'],grants:[]}});
- set('companies/home',{name:'가상 청연이엔지',type:'시공사'});
+ set('companies/home',{name:'청연이엔지',type:'시공사'});
  set('companies/out',{name:'가상 외부 건설',type:'시공사'});
  const {settlementDocument} = require('../functions/lib/aiWorkspace/settlementFixtures');
  const {settlementDocumentId} = require('../functions/lib/aiWorkspace/settlements');
- for(const [key,rows] of Object.entries(fixtureCatalog()))for(const row of rows)set(key+'s/'+row.id,{...row,...(key==='worker'?{name:'가상 작업자 '+row.id}:{}),status:'active',...(key==='team'?{companyName:'가상 청연이엔지',companyId:'home'}:key==='site'?{constructorCompanyId:'out',constructorCompanyName:'가상 외부 건설'}:{})});
+ for(const [key,rows] of Object.entries(fixtureCatalog()))for(const row of rows)set(key+'s/'+row.id,{...row,...(key==='worker'?{name:'가상 작업자 '+row.id}:{}),status:'active',...(key==='team'?{companyName:'청연이엔지',companyId:'home'}:key==='site'?{constructorCompanyId:'out',constructorCompanyName:'가상 외부 건설'}:{})});
  const [first,second]=fixtureReports();
  const now=new Date(Date.now()+32400000),last=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-1,1)).toISOString().slice(0,7);
  set('system_configs/'+settlementDocumentId(last,'t1'),settlementDocument('t1',last));

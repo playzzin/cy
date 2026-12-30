@@ -5,6 +5,8 @@ import { isDevPreviewFrame } from '../../utils/devPreviewRuntime';
 export const featureLabels = {
   read: '조회·분석', export: '엑셀·PDF 출력', save: '분석 저장·재실행',
   schedule: '정기 보고서', support: '외부지원 노무내역서', usage: '내 사용량·비용 분석',
+  receipt: '영수증 경비입력', worker: '신분증 작업자 등록',
+  advance: '가불 신청', memo: '월별 청구메모', notice: '미제출 안내문', preflight: '엑셀 사전 점검',
 };
 export type Feature = keyof typeof featureLabels;
 type Access = { enabled: boolean; dev: boolean; manage: boolean; positionId: string; features: Feature[]; revision: number; runtimeRevision: number };
@@ -14,7 +16,7 @@ export async function callAgent<T>(data: object, name = 'aiAgentPermissions'): P
   const [{ functions, auth }, { httpsCallable }] = await Promise.all([import('../../config/firebase'), import('firebase/functions')]);
   const uid = auth.currentUser?.uid;
   if (!uid || isDevPreviewFrame) throw new Error('로그인 계정을 확인해 주세요.');
-  const response = await httpsCallable<object, T>(functions, name, { timeout: 20000 })(data);
+  const response = await httpsCallable<object, T>(functions, name, { timeout: name === 'aiAgentIntake' ? 180000 : 20000 })(data);
   if (uid !== auth.currentUser?.uid) throw new Error('로그인 계정이 바뀌었습니다.');
   return response.data;
 }
