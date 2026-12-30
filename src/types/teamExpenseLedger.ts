@@ -42,7 +42,7 @@ export interface TeamExpenseClaim {
   status: TeamExpenseClaimStatus;
   memo?: string;
   attachments?: TeamExpenseClaimAttachment[];
-  sourceType?: 'manual' | 'office_fixed_expense' | 'team_request';
+  sourceType?: 'manual' | 'office_fixed_expense' | 'team_request' | 'agent_intake';
   sourceRequestId?: string;
   sourceFixedExpenseId?: string;
   sourceFixedExpenseName?: string;
@@ -75,7 +75,7 @@ export interface TeamExpenseClaimInput {
   status?: TeamExpenseClaimStatus;
   memo?: string;
   attachments?: TeamExpenseClaimAttachment[];
-  sourceType?: 'manual' | 'office_fixed_expense' | 'team_request';
+  sourceType?: 'manual' | 'office_fixed_expense' | 'team_request' | 'agent_intake';
   sourceFixedExpenseId?: string;
   sourceFixedExpenseName?: string;
   generatedForYearMonth?: string;

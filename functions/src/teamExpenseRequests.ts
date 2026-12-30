@@ -79,13 +79,14 @@ export async function actorFor(uid: string, db: FirebaseFirestore.Firestore = ad
         teams: teams.map((team: any) => ({ id: team.id, name: text(team.name), color: teamColor(team.color), icon: teamIcon(team) })) };
 }
 
-async function categoriesFor(db: FirebaseFirestore.Firestore = admin.firestore()) {
+export async function categoriesFor(db: FirebaseFirestore.Firestore = admin.firestore(), tx?: FirebaseFirestore.Transaction) {
     const defaults = [
         { id: 'meal', label: '식대' }, { id: 'parking', label: '주차비' }, { id: 'toll', label: '통행료' },
         { id: 'fieldGoods', label: '현장물품' }, { id: 'etc', label: '기타' },
     ];
     const rows = new Map(defaults.map(row => [row.id, row]));
-    const saved = await db.collection('team_expense_categories').select('isActive', 'scope', 'label').get();
+    const query = db.collection('team_expense_categories').select('isActive', 'scope', 'label');
+    const saved = await (tx ? tx.get(query) : query.get());
     saved.docs.forEach(doc => {
         const data = doc.data();
         if (data.isActive === false || !['teamCharge', 'both'].includes(data.scope)) rows.delete(doc.id);
@@ -119,6 +120,14 @@ export async function readTeamExpenseRequestList(db: FirebaseFirestore.Firestore
         ...(formOnly ? { historyLoaded: false } : {}), ...(paymentCards ? { paymentCards } : {}) };
 }
 
+export function agentReceiptBucket() {
+    if ((process.env.FUNCTIONS_EMULATOR === 'true' || process.env.FIRESTORE_EMULATOR_HOST) &&
+        !/^(?:127\.0\.0\.1|localhost):\d+$/.test(process.env.FIREBASE_STORAGE_EMULATOR_HOST || '')) {
+        fail('failed-precondition', '검증용 영수증 저장소 연결을 확인해 주세요.');
+    }
+    return admin.storage().bucket();
+}
+
 export const validateExpenseReceipt = (contentType: string, encoded: string): Buffer => {
     if (encoded.length > Math.ceil(MAX_FILE_BYTES / 3) * 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) fail('invalid-argument', '영수증은 파일당 5MB 이하로 올려 주세요.');
     const bytes = Buffer.from(encoded, 'base64');
@@ -138,7 +147,19 @@ export async function handleTeamExpenseRequest(input: any, context: functions.ht
     if (['drafts', 'discardDraft'].includes(action)) return maintainRequestDrafts(input, actor.canReview, COLLECTION, RECEIPTS);
     if (action === 'list') return readTeamExpenseRequestList(db, actor, input);
     if (action === 'receipt') {
-        const ref = db.collection(COLLECTION).doc(safeId(input.id));
+        // Direct office registrations have no team submission or self-review record.
+        // Only server-owned evidence can resolve a Storage path here.
+        const id = safeId(input.id);
+        if (/^agent-[a-f0-9]{32}$/.test(id)) {
+            const evidence = (await db.doc('server_settings/ai_workspace/intake_receipts/' + id).get()).data();
+            const shared = actor.teams.some(team => [evidence?.teamId, evidence?.chargeToTeamId].includes(team.id));
+            if (!evidence || (!actor.canReview && !shared)) fail('permission-denied', '영수증 열람 권한이 없습니다.');
+            const saved = evidence!.attachment;
+            if (!saved || saved.fullPath !== [RECEIPTS, evidence!.ownerUid, id, safeId(input.receiptId)].join('/')) fail('not-found', '영수증을 찾을 수 없습니다.');
+            const [bytes] = await agentReceiptBucket().file(saved.fullPath).download();
+            return { name: saved.name, contentType: saved.contentType, base64: bytes.toString('base64') };
+        }
+        const ref = db.collection(COLLECTION).doc(id);
         const row = (await ref.get()).data();
         const sharedTeam = row?.status === 'approved' && actor.teams.some(team => [row.teamId, row.chargeToTeamId].includes(team.id));
         if (!row || (!actor.canReview && row.ownerUid !== actor.uid && !sharedTeam)) fail('permission-denied', '영수증 열람 권한이 없습니다.');
