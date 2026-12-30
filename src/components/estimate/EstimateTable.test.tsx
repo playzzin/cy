@@ -32,8 +32,8 @@ describe('EstimateTable', () => {
 
         const rows = screen.getAllByRole('row');
         const grandTotalRow = rows[rows.length - 1];
-        expect(within(grandTotalRow).getByText('5,000')).toBeInTheDocument();
-        expect(within(grandTotalRow).getByText('3,000')).toBeInTheDocument();
+        expect(within(grandTotalRow).getByText('5,000')).toHaveAttribute('data-label', '인건비 금액');
+        expect(within(grandTotalRow).getByText('3,000')).toHaveAttribute('data-label', '임대료 금액');
         expect(within(grandTotalRow).queryByText('8,000')).not.toBeInTheDocument();
     });
 });

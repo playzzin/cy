@@ -264,7 +264,7 @@ const EstimateManagePage: React.FC = () => {
     }, [estimates, searchText, statusFilter]);
 
     return (
-        <div className="estimate-editor flex h-[calc(100dvh-var(--header-height,60px)-24px)] flex-col overflow-hidden bg-slate-50 font-sans text-slate-900 xl:h-screen" style={{ '--estimate-font-size-offset': '2pt', '--estimate-table-padding-offset': '1px', '--estimate-table-row-offset': '4px' } as React.CSSProperties}>
+        <div className="estimate-editor estimate-mobile-flow flex h-[calc(100dvh-var(--header-height,60px)-24px)] flex-col overflow-hidden bg-slate-50 font-sans text-slate-900 xl:h-screen" style={{ '--estimate-font-size-offset': '2pt', '--estimate-table-padding-offset': '1px', '--estimate-table-row-offset': '4px' } as React.CSSProperties}>
             <style>{ESTIMATE_PRINT_STYLES}</style>
             
             <header className="z-30 flex flex-none flex-wrap items-center justify-between gap-3 border-b bg-white px-3 py-3 shadow-sm xl:px-6 xl:py-4 print:hidden">
@@ -278,7 +278,7 @@ const EstimateManagePage: React.FC = () => {
                     </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 xl:gap-4">
+                <div className="estimate-config flex flex-wrap items-center gap-2 xl:gap-4">
                     <div className="flex p-0.5 bg-slate-100 rounded-xl border border-slate-200">
                         <button 
                             onClick={() => updateDraft('estimateMode', 'standard')} 
@@ -298,25 +298,25 @@ const EstimateManagePage: React.FC = () => {
 
                     <div className="flex items-center gap-2 bg-slate-100 px-4 py-2 rounded-xl border border-slate-200">
                         <span className="text-[14px] font-bold text-slate-500">인건비 비율</span>
-                        <input type="number" value={draft.installRatio} onChange={e => updateDraft('installRatio', Number(e.target.value))} className="w-12 bg-white border border-slate-300 rounded-lg px-1.5 py-0.5 text-[15px] font-black text-center focus:ring-2 focus:ring-indigo-500 outline-none" />
+                        <input aria-label="인건비 비율" type="number" value={draft.installRatio} onChange={e => updateDraft('installRatio', Number(e.target.value))} className="w-12 bg-white border border-slate-300 rounded-lg px-1.5 py-0.5 text-[15px] font-black text-center focus:ring-2 focus:ring-indigo-500 outline-none" />
                         <span className="text-[14px] font-bold text-slate-500">% / {100 - (draft.installRatio || 0)}%</span>
                     </div>
                     <div className="hidden h-8 w-px bg-slate-200 xl:block" />
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="estimate-actions flex flex-wrap items-center gap-2">
                         <button onClick={resetPage} className="inline-flex items-center gap-2 rounded-xl border-2 border-slate-200 bg-white px-4 py-2.5 text-[15px] font-black text-slate-600 hover:border-indigo-500 hover:text-indigo-600 transition-all hover:shadow-md">
                             <FontAwesomeIcon icon={faPlus} /> 새 견적서
                         </button>
                         <button onClick={handleExcelDownload} className="inline-flex items-center gap-2 rounded-xl border-2 border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[15px] font-black text-emerald-700 hover:bg-emerald-600 hover:text-white transition-all hover:shadow-md">
                             <FontAwesomeIcon icon={faFileExcel} /> 엑셀 다운로드
                         </button>
-                        <button onClick={saveEstimate} disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-slate-900 text-white px-6 py-2.5 text-[15px] font-black hover:bg-indigo-600 disabled:opacity-50 shadow-xl transition-all active:scale-95">
+                        <button onClick={saveEstimate} disabled={saving} className="estimate-desktop-save inline-flex items-center gap-2 rounded-xl bg-slate-900 text-white px-6 py-2.5 text-[15px] font-black hover:bg-indigo-600 disabled:opacity-50 shadow-xl transition-all active:scale-95">
                             <FontAwesomeIcon icon={saving ? faSpinner : faSave} spin={saving} /> {saving ? '저장 중...' : (draft.id ? '견적서 수정' : '견적서 저장')}
                         </button>
                     </div>
                 </div>
             </header>
 
-            <EstimateViewButtons showDocument={showDocument} onChange={setShowDocument} />
+            <EstimateViewButtons showDocument={showDocument} onChange={setShowDocument} onSave={saveEstimate} saving={saving} />
             <div className={`${showDocument ? 'block' : 'hidden'} shrink-0 xl:block print:hidden`}>
                 <SupplierInfoPanel draft={draft} updateDraft={updateDraft} disabled={loading || saving} />
             </div>
@@ -359,7 +359,7 @@ const EstimateManagePage: React.FC = () => {
                                 <div key={e.id} onClick={() => selectEstimate(e)} className={`group relative p-4 rounded-2xl border-2 transition-all cursor-pointer hover:shadow-lg active:scale-[0.98] ${draft.id === e.id ? 'bg-indigo-50 border-indigo-500 shadow-indigo-100/50' : 'bg-white border-slate-50 hover:border-slate-200'}`}>
                                     <div className="flex items-start justify-between mb-2">
                                         <h3 className={`text-[17px] font-black leading-tight flex-1 pr-6 ${draft.id === e.id ? 'text-indigo-900' : 'text-slate-800'}`}>{e.projectName || e.title || '제목 없음'}</h3>
-                                        <button onClick={ev => deleteEstimate(e.id!, ev)} className="opacity-0 group-hover:opacity-100 absolute top-3 right-3 w-8 h-8 flex items-center justify-center rounded-xl bg-rose-50 text-rose-500 hover:bg-rose-500 hover:text-white transition-all shadow-sm"><FontAwesomeIcon icon={faTrash} className="text-[11px]" /></button>
+                                        <button aria-label="견적서 삭제" onClick={ev => deleteEstimate(e.id!, ev)} className="opacity-0 group-hover:opacity-100 absolute top-3 right-3 w-8 h-8 flex items-center justify-center rounded-xl bg-rose-50 text-rose-500 hover:bg-rose-500 hover:text-white transition-all shadow-sm"><FontAwesomeIcon icon={faTrash} className="text-[11px]" /></button>
                                     </div>
                                     <div className="space-y-1.5">
                                         <div className="flex items-center gap-2 text-[14px] font-bold text-slate-500"><FontAwesomeIcon icon={faBuilding} className="w-3" /><span className="truncate">{e.clientCompany || '업체 미지정'}</span></div>

@@ -27,6 +27,7 @@ import {
   readIncidentCaseUploadFile,
   type IncidentCaseUploadParseResult,
 } from "../../utils/incidentCaseExcel";
+import "./IncidentCaseRegisterPage.css";
 
 type RecordDraft = UpsertIncidentCaseInput;
 type UploadPreview = {
@@ -100,6 +101,14 @@ const IncidentCaseRegisterPage: React.FC = () => {
   const [isImporting, setIsImporting] = useState(false);
   const [isDownloadingExcel, setIsDownloadingExcel] = useState(false);
   const [isCreatingInline, setIsCreatingInline] = useState(false);
+  const [showTools, setShowTools] = useState(false);
+  const newRow = useRef<HTMLTableRowElement>(null);
+
+  useEffect(() => {
+    if (isCreatingInline && window.matchMedia?.("(max-width: 1023px)").matches) {
+      newRow.current?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [isCreatingInline]);
   const [isCategoryOpen, setIsCategoryOpen] = useState(false);
   const [uploadPreview, setUploadPreview] = useState<UploadPreview | null>(
     null,
@@ -475,68 +484,79 @@ const IncidentCaseRegisterPage: React.FC = () => {
       .length || 0;
 
   return (
-    <div className="mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6 lg:p-8">
+    <div className="incident-register mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6 lg:p-8">
       <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-        <div className="grid gap-5 bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 px-6 py-7 text-white lg:grid-cols-[1fr_auto] lg:items-center">
+        <div className="incident-heading grid gap-5 bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 px-6 py-7 text-white lg:grid-cols-[1fr_auto] lg:items-center">
           <div>
             <div className="mb-3 flex items-center gap-2 text-sm font-bold text-indigo-200">
               <ShieldCheck size={18} /> 제한 접근 기록
             </div>
-            <h1 className="text-2xl font-black tracking-tight sm:text-3xl">
+            <h1 className="text-xl font-black tracking-tight sm:text-3xl">
               사건·사고 기록 관리
             </h1>
-            <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300">
+            <p className="hidden lg:block mt-2 max-w-3xl text-sm leading-6 text-slate-300">
               이름, 생년월일, 기록, 카테고리를 한 곳에서 등록·수정·삭제하고
               검색합니다.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <input
-              ref={uploadInputRef}
-              type="file"
-              accept=".xlsx,.xls"
-              className="hidden"
-              onChange={(event) => void handleUploadFile(event)}
-            />
+          <div className="incident-actions flex flex-wrap gap-2">
             <button
               type="button"
-              disabled={isDownloadingExcel || isImporting}
-              onClick={() => void downloadUploadTemplate()}
-              className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-60"
+              aria-expanded={showTools}
+              aria-controls="incident-tools"
+              onClick={() => setShowTools((value) => !value)}
+              className="rounded-xl border border-white/30 text-sm font-bold lg:hidden"
             >
-              <Download size={16} /> 업로드 양식
+              {showTools ? "도구 접기" : "엑셀 · 분류"}
             </button>
-            <button
-              type="button"
-              disabled={isDownloadingExcel || isImporting}
-              onClick={() => uploadInputRef.current?.click()}
-              className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {isImporting ? (
-                <Loader2 className="animate-spin" size={16} />
-              ) : (
-                <Upload size={16} />
-              )}{" "}
-              Excel 업로드
-            </button>
-            <button
-              type="button"
-              disabled={isDownloadingExcel || isImporting}
-              onClick={() => void downloadRecords()}
-              className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <Download size={16} /> Excel 다운로드
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                resetCategoryEditor();
-                setIsCategoryOpen(true);
-              }}
-              className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-white/15"
-            >
-              <Filter size={16} /> 카테고리 관리
-            </button>
+            <div id="incident-tools" className={showTools ? "contents" : "hidden lg:contents"}>
+              <input
+                ref={uploadInputRef}
+                type="file"
+                accept=".xlsx,.xls"
+                className="hidden"
+                onChange={(event) => void handleUploadFile(event)}
+              />
+              <button
+                type="button"
+                disabled={isDownloadingExcel || isImporting}
+                onClick={() => void downloadUploadTemplate()}
+                className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <Download size={16} /> 업로드 양식
+              </button>
+              <button
+                type="button"
+                disabled={isDownloadingExcel || isImporting}
+                onClick={() => uploadInputRef.current?.click()}
+                className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isImporting ? (
+                  <Loader2 className="animate-spin" size={16} />
+                ) : (
+                  <Upload size={16} />
+                )}{" "}
+                Excel 업로드
+              </button>
+              <button
+                type="button"
+                disabled={isDownloadingExcel || isImporting}
+                onClick={() => void downloadRecords()}
+                className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <Download size={16} /> Excel 다운로드
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  resetCategoryEditor();
+                  setIsCategoryOpen(true);
+                }}
+                className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-white/15"
+              >
+                <Filter size={16} /> 카테고리 관리
+              </button>
+            </div>
             <button
               type="button"
               onClick={openCreate}
@@ -546,7 +566,7 @@ const IncidentCaseRegisterPage: React.FC = () => {
             </button>
           </div>
         </div>
-        <div className="grid gap-3 border-t border-white/10 bg-slate-50 p-4 sm:p-5">
+        <div className="hidden lg:grid gap-3 border-t border-white/10 bg-slate-50 p-4 sm:p-5">
           <Metric
             label="전체 기록"
             value={records.length}
@@ -556,7 +576,7 @@ const IncidentCaseRegisterPage: React.FC = () => {
         </div>
       </section>
 
-      <section className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950">
+      <section className="rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 lg:px-4 lg:py-3 lg:text-sm lg:leading-6 text-amber-950">
         <div className="flex gap-3">
           <ShieldCheck className="mt-0.5 shrink-0 text-amber-700" size={19} />
           <p>
@@ -575,20 +595,21 @@ const IncidentCaseRegisterPage: React.FC = () => {
       )}
 
       <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-col gap-3 border-b border-slate-100 p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-col gap-3 border-b border-slate-100 p-3 lg:p-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="relative w-full lg:max-w-xl">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
               size={18}
             />
             <input
-              value={search}
+              aria-label="기록 검색"
+                value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="기록 · 이름 · 생년월일 · 카테고리 검색"
               className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3 text-sm outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-50"
             />
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="incident-filters flex flex-wrap gap-2">
             <button
               type="button"
               aria-pressed={categoryFilter === "all"}
@@ -599,7 +620,7 @@ const IncidentCaseRegisterPage: React.FC = () => {
                   : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
               }`}
             >
-              전체
+              전체<span className="lg:hidden"> {records.length}</span>
             </button>
             {categories.map((category) => {
               const isSelected = categoryFilter === category.id;
@@ -648,8 +669,8 @@ const IncidentCaseRegisterPage: React.FC = () => {
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-[760px] w-full border-collapse text-left text-sm">
+          <div className="lg:overflow-x-auto">
+            <table aria-label="사건·사고 기록" className="incident-cards lg:min-w-[760px] w-full border-collapse text-left text-sm">
               <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="px-4 py-3">카테고리</th>
@@ -662,6 +683,7 @@ const IncidentCaseRegisterPage: React.FC = () => {
               <tbody className="divide-y divide-slate-100">
                 {isCreatingInline && (
                   <InlineCreateRow
+                    rowRef={newRow}
                     draft={draft}
                     categories={activeCategories}
                     isSaving={isSaving}
@@ -924,8 +946,8 @@ const IncidentCaseRegisterPage: React.FC = () => {
                 빈 행 {uploadPreview.result.skippedRows}건은 제외했습니다.
               </p>
             )}
-            <div className="max-h-[48vh] overflow-auto rounded-xl border border-slate-200">
-              <table className="min-w-[840px] w-full border-collapse text-left text-xs">
+            <div className="lg:max-h-[48vh] lg:overflow-auto rounded-xl border border-slate-200">
+              <table aria-label="엑셀 검수" className="incident-cards incident-preview lg:min-w-[840px] w-full border-collapse text-left text-xs">
                 <thead className="sticky top-0 bg-slate-50 font-bold text-slate-600">
                   <tr>
                     <th className="px-3 py-3">행</th>
@@ -945,25 +967,25 @@ const IncidentCaseRegisterPage: React.FC = () => {
                         row.errors.length > 0 ? "bg-rose-50/70" : "bg-white"
                       }
                     >
-                      <td className="px-3 py-3 font-mono text-slate-500">
+                      <td data-label="행" className="px-3 py-3 font-mono text-slate-500">
                         {row.sourceRow}
                       </td>
-                      <td className="px-3 py-3 font-medium text-slate-800">
+                      <td data-label="이름" className="px-3 py-3 font-medium text-slate-800">
                         {row.personName || "-"}
                       </td>
-                      <td className="px-3 py-3 text-slate-700">
+                      <td data-label="생년월일" className="px-3 py-3 text-slate-700">
                         {row.birthDate || "-"}
                       </td>
-                      <td className="max-w-[300px] px-3 py-3 font-medium leading-5 text-slate-800">
+                      <td data-label="기록" className="max-w-[300px] px-3 py-3 font-medium leading-5 text-slate-800">
                         {row.record || "-"}
                       </td>
-                      <td className="px-3 py-3 text-slate-700">
+                      <td data-label="카테고리" className="px-3 py-3 text-slate-700">
                         {row.category || "-"}
                       </td>
-                      <td className="px-3 py-3 text-slate-700">
+                      <td data-label="발생일" className="px-3 py-3 text-slate-700">
                         {row.incidentDate || "-"}
                       </td>
-                      <td className="max-w-[250px] px-3 py-3 leading-5">
+                      <td data-label="검수 결과" className="max-w-[250px] px-3 py-3 leading-5">
                         {row.errors.length > 0 ? (
                           <span className="font-medium text-rose-700">
                             {row.errors.join(" ")}
@@ -1055,7 +1077,7 @@ const IncidentCaseRegisterPage: React.FC = () => {
                   key={category.id}
                   className="flex items-center justify-between rounded-xl border border-slate-200 px-3 py-2.5"
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex min-w-0 [overflow-wrap:anywhere] items-center gap-2">
                     <span
                       className="h-3 w-3 rounded-full"
                       style={{ background: category.color }}
@@ -1064,7 +1086,7 @@ const IncidentCaseRegisterPage: React.FC = () => {
                       {category.name}
                     </span>
                   </div>
-                  <div className="flex gap-1">
+                  <div className="flex shrink-0 gap-1">
                     <IconButton
                       label="수정"
                       onClick={() => {
@@ -1094,14 +1116,15 @@ const IncidentCaseRegisterPage: React.FC = () => {
 };
 
 const InlineCreateRow: React.FC<{
+  rowRef: React.RefObject<HTMLTableRowElement>;
   draft: RecordDraft;
   categories: IncidentCaseCategory[];
   isSaving: boolean;
   onChange: React.Dispatch<React.SetStateAction<RecordDraft>>;
   onSave: () => void;
   onCancel: () => void;
-}> = ({ draft, categories, isSaving, onChange, onSave, onCancel }) => (
-  <tr className="bg-indigo-50/70 align-top">
+}> = ({ rowRef, draft, categories, isSaving, onChange, onSave, onCancel }) => (
+  <tr ref={rowRef} className="incident-create bg-indigo-50/70 align-top">
     <td className="px-4 py-3">
       <CategorySelect
         categories={categories}
@@ -1111,7 +1134,7 @@ const InlineCreateRow: React.FC<{
         }
       />
     </td>
-    <td className="px-4 py-3">
+    <td data-label="이름" className="px-4 py-3">
       <input
         aria-label="이름"
         required
@@ -1127,7 +1150,7 @@ const InlineCreateRow: React.FC<{
         className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm outline-none focus:border-indigo-400"
       />
     </td>
-    <td className="px-4 py-3">
+    <td data-label="생년월일" className="px-4 py-3">
       <input
         aria-label="생년월일"
         required
@@ -1140,7 +1163,7 @@ const InlineCreateRow: React.FC<{
         className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm outline-none focus:border-indigo-400"
       />
     </td>
-    <td className="px-4 py-3">
+    <td data-label="기록" className="px-4 py-3">
       <input
         aria-label="기록"
         required
@@ -1236,10 +1259,12 @@ const DirectEditableCell: React.FC<{
     editingCell?.recordId === record.id && editingCell.field === field;
   const maxLength =
     field === "personName" ? 40 : field === "birthDate" ? 20 : 120;
+  const label = { personName: "이름", birthDate: "생년월일", title: "기록" }[field];
   return (
-    <td className="px-4 py-3">
+    <td data-label={label} className="px-4 py-3">
       {isEditing ? (
         <input
+          aria-label={label}
           autoFocus
           required
           maxLength={maxLength}
@@ -1255,6 +1280,7 @@ const DirectEditableCell: React.FC<{
       ) : (
         <button
           type="button"
+          aria-label={`${label} 수정 ${record[field] || "-"}`}
           onClick={() => onStart(record, field)}
           className="min-h-9 w-full rounded-lg px-2.5 py-2 text-left font-medium text-slate-800 transition hover:bg-indigo-50 focus:bg-indigo-50 focus:outline-none"
         >
@@ -1335,7 +1361,7 @@ const Dialog: React.FC<{
     aria-modal="true"
     aria-label={title}
   >
-    <div className="max-h-[94vh] w-full max-w-3xl overflow-y-auto rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
+    <div className="max-h-[94dvh] min-w-0 [overflow-wrap:anywhere] w-full max-w-3xl overflow-y-auto rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
       <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-5 py-4">
         <h2 className="text-lg font-black text-slate-900">{title}</h2>
         <button

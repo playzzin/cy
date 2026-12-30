@@ -1,0 +1,145 @@
+/* One vertical scroll surface, from supplier details through the last item.
+   Keep desktop panes and the A4 table layout outside these screen rules. */
+@media screen and (max-width: 1279px) {
+    .estimate-editor.estimate-mobile-flow {
+        height: auto;
+        overflow: visible;
+        scroll-margin-top: var(--header-height, 60px);
+        padding-bottom: calc(24px + env(safe-area-inset-bottom));
+    }
+    .estimate-mobile-flow :is(.estimate-workspace, .estimate-workspace > main, .estimate-workspace > aside > .overflow-y-auto, .estimate-supplier-fields) {
+        flex: none;
+        max-height: none;
+        width: 100%;
+        overflow: visible;
+    }
+    .estimate-mobile-flow .estimate-workspace > main > div { flex: none; padding-inline: 0; }
+    .estimate-mobile-flow .estimate-view-tabs {
+        position: sticky;
+        z-index: 12;
+        top: var(--header-height, 60px);
+        box-shadow: 0 3px 8px #0f172a0b;
+    }
+    .estimate-mobile-flow .estimate-desktop-save { display: none; }
+    .estimate-mobile-flow > header { padding: 10px; gap: 10px; z-index: auto; }
+    .estimate-mobile-flow > header p { display: none; }
+    .estimate-mobile-flow > header h1 { font-size: 17px; }
+    .estimate-mobile-flow > header > div:first-child > div:first-child { width: 32px; height: 32px; }
+    .estimate-mobile-flow .estimate-actions { flex: 1 0 100%; display: flex; gap: 6px; }
+    .estimate-mobile-flow .estimate-actions button {
+        justify-content: center;
+        padding: 6px;
+        flex: 1;
+        font-size: 13px;
+        gap: 4px;
+        white-space: nowrap;
+    }
+    .estimate-mobile-flow .estimate-config { width: 100%; gap: 6px; }
+    .estimate-mobile-flow .estimate-config > div:not(.hidden, .estimate-actions) {
+        flex: 1 1 auto;
+        justify-content: center;
+        padding: 0 4px;
+        gap: 5px;
+    }
+    .estimate-mobile-flow .estimate-config button { padding: 4px 7px; }
+    .estimate-mobile-flow :is(button, input, select, textarea) {
+        min-height: 44px;
+        scroll-margin-top: calc(var(--header-height, 60px) + 72px);
+    }
+    .estimate-mobile-flow :is(input, select, textarea) {
+        min-width: 0;
+        max-width: 100%;
+        font-size: 16px !important;
+    }
+    .estimate-mobile-flow .estimate-workspace aside > div { padding: 12px; }
+    .estimate-mobile-flow .estimate-workspace aside .overflow-x-auto { flex-wrap: wrap; gap: 4px; }
+    .estimate-mobile-flow aside button[aria-label="견적서 삭제"] { opacity: 1; width: 44px; }
+    .estimate-mobile-flow aside h3 { padding-right: 44px; overflow-wrap: anywhere; }
+    .estimate-mobile-flow [aria-label="공급자 정보 편집"] > div:first-child,
+    .estimate-mobile-flow .estimate-supplier-fields { padding-inline: 12px; }
+    .estimate-mobile-flow .estimate-supplier-fields input { scroll-margin-bottom: 20px; }
+    .estimate-mobile-flow .estimate-parties td { padding: 3px 5px !important; }
+    .estimate-mobile-flow .estimate-parties input:focus { box-shadow: inset 0 -2px #4f46e5; }
+    .estimate-mobile-flow .estimate-amount-bar td { font-size: 14px !important; padding: 8px 4px !important; }
+    .estimate-mobile-flow .estimate-amount-bar td:last-child { font-size: 18px !important; }
+    .estimate-mobile-flow .estimate-summary { grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); gap: 6px; }
+    .estimate-mobile-flow .estimate-summary > div { padding: 10px; overflow-wrap: anywhere; }
+    .estimate-mobile-flow .estimate-section > div:first-child { padding: 12px; flex-wrap: wrap; gap: 8px; }
+    .estimate-mobile-flow .estimate-section > div:first-child button { flex: auto; justify-content: center; }
+    .estimate-mobile-flow .estimate-items { overflow: visible; border: none; }
+    .estimate-mobile-flow .estimate-edit-table,
+    .estimate-mobile-flow .estimate-edit-table :is(tbody, tfoot) {
+        display: block;
+        min-width: 0 !important;
+        width: 100%;
+        white-space: normal !important;
+    }
+    .estimate-mobile-flow .estimate-edit-table colgroup { display: none; }
+    .estimate-mobile-flow .estimate-edit-table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+    .estimate-mobile-flow .estimate-edit-table :is(tbody, tfoot) > tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        height: auto !important;
+        padding: 10px;
+        border-bottom: 1px solid #d7dfe9;
+    }
+    .estimate-mobile-flow .estimate-edit-table tbody tr[data-filler],
+    .estimate-mobile-flow .estimate-edit-table td:empty { display: none; }
+    .estimate-mobile-flow .estimate-edit-table td {
+        min-width: 0;
+        padding: 6px !important;
+        border: 0;
+        letter-spacing: normal !important;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+    }
+    .estimate-mobile-flow .estimate-edit-table td[data-label] {
+        display: grid;
+        grid-template-columns: minmax(76px, 31%) minmax(0, 1fr);
+        align-items: center;
+        gap: 6px;
+        padding: 4px !important;
+        font-size: 15px !important;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+    }
+    .estimate-mobile-flow td[data-label]::before {
+        content: attr(data-label);
+        text-align: left;
+        font-size: 13px;
+        font-weight: 600;
+        color: #52647b;
+    }
+    .estimate-mobile-flow tfoot td[data-label]::before { color: #dbeafe; }
+    .estimate-mobile-flow .estimate-edit-table :is(input, select) {
+        background: #f8fafc !important;
+        border: 1px solid #dce3ee !important;
+        border-radius: 8px;
+        padding-inline: 6px !important;
+    }
+    .estimate-mobile-flow .estimate-edit-table :is(input, select):focus {
+        outline: 2px solid #4f46e5 !important;
+    }
+    .estimate-mobile-flow .estimate-edit-table td button {
+        justify-self: end;
+        min-width: 44px;
+        width: 44px !important;
+        border-radius: 8px;
+        color: #b42341;
+        background: #fff1f2;
+        font-size: 18px;
+    }
+}
+
+@media screen and (min-width: 600px) and (max-width: 1279px) {
+    .estimate-mobile-flow .estimate-edit-table :is(tbody, tfoot) > tr {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        column-gap: 14px;
+    }
+}
