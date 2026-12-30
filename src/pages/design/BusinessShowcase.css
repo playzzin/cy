@@ -86,7 +86,36 @@
 .business-tour .cyf header { padding-right:16px; }
 .business-tour .cyf[data-direct=false] canvas,.business-tour .cy-site-window canvas { touch-action:pan-y; }
 .business-tour .cy-tour { background:#edf6fa; color:#10374b; }
-.business-tour .cy-tour-title button { margin-right:12px; font-size:14px; }
+.business-tour .cy-tour-title .cy-action {
+    margin-right:12px; font-size:14px; font-weight:700; background:#006e67; color:white;
+}
+@media(orientation:landscape) and (max-height:550px) {
+    /* The embedded view has no dialog close button above the controls. */
+    .business-tour .cy-tour { grid-template-columns:minmax(0,1fr) 236px; }
+    .business-tour .cy-tour-panel { padding:5px; gap:4px; justify-items:stretch; }
+    .business-tour .cy-tour-panel .cy-row:not(:last-child) {
+        display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px;
+    }
+    .business-tour .cy-tour-panel .cy-row button { min-height:34px; padding:4px; font-size:13px; }
+    .business-tour .cy-tour-title .cy-action { min-height:36px; padding:4px 10px; }
+}
+@media(orientation:landscape) and (max-height:310px) {
+    .business-page.business-showcase .business-container { padding-bottom:4px; }
+    .business-tour .cy-inline-tour:has(.cy-tour) {
+        height:max(134px,calc(100svh - var(--header-height,72px) - 6px));
+        scroll-margin-block-start:var(--header-height,72px);
+    }
+    .business-tour .cy-tour { grid-template-columns:minmax(0,1fr) 286px; }
+    .business-tour .cy-tour-panel .cy-row:not(:last-child) {
+        display:flex; flex-wrap:nowrap; justify-content:space-between; gap:2px;
+    }
+    .business-tour .cy-tour-panel .cy-row button { flex:auto; font-size:12px; padding:4px; }
+    .business-tour .cy-tour-title { padding:3px 5px; }
+    .business-tour .cy-tour-title .cy-action { min-height:32px; padding-block:2px; }
+    .business-tour .cy-tour-title small { font-size:11px; }
+    .business-tour .cy-site-window .cy-row { bottom:3px; right:3px; gap:3px; }
+    .business-tour .cy-site-window .cy-row button { padding:3px 8px; min-height:32px; }
+}
 @media(max-width:1029px) {
     .business-tour .cyf header { padding-right:10px; }
 }
