@@ -35,10 +35,10 @@ export function ProjectPanel({project,rows,select,type,change}:{
 export function Operations({phase}:{phase:number}){
     const feed=useCompanyActivity();
     const [choice,choose]=useState<number>();
-    const current=choice??(phase<4?4:phase<8?5:6);
+    const current=choice??(phase<1?4:phase<5?5:6);
     return <>
         <LiveTotals feed={feed}/>
-        <small>선택한 프로젝트와 무관한 청연 전체 집계입니다. 차량·인력 배치와 서류 흐름은 예시입니다.</small>
+        <small>선택한 프로젝트와 무관한 청연 전체 집계입니다. 서류 흐름은 예시입니다.</small>
         <h4>현장 앱에서 본사 ERP로</h4>
         <div className="cyf-options">{['출역 기록','공수 집계','서류 전달'].map((s,i)=>
             <button key={s} onClick={()=>choose(i+4)} aria-pressed={current===i+4}>{s}</button>)}</div>

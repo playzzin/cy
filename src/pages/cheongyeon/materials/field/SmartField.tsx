@@ -4,6 +4,7 @@ import { useProjects, useMotionPlan } from '../../showcase/content';
 import { saveBlob } from '../StudioTools';
 import { figure } from '../catalog';
 import { FieldState, View, Building, buildings, clamp, lightNames, qualities, story, views, walking } from './model';
+import { sceneAt, resume } from './installation';
 import type { fieldRenderer } from './renderer';
 import { MaterialPanel } from './MaterialPanel';
 import { Operations, ProjectPanel } from './ProjectPanel';
@@ -40,8 +41,8 @@ export default function SmartField({page,projectId,classic}:{page:5|9;projectId:
     const project=ordered.find(p=>p.id===id);
     const [state,update]=useState<FieldState>(()=>{
         const start=plan.auto&&!reduced();
-        return {type:'apartment',time:1,quality:0,view:start?'전체':page===5?'단면':'전체',level:1,system:page,
-            part:0,lid:false,xray:false,progress:start?0:7,playing:start,travel:0,reset:0,opacity:1};
+        return {type:'apartment',time:1,quality:0,view:'전체',workshop:!projectId,reverse:false,macro:false,level:1,system:page,
+            part:0,lid:false,xray:false,progress:projectId?4:0,playing:start&&!projectId,travel:0,reset:0,opacity:1};
     });
     const [current,clock]=useState(state.progress);
     const [travel,step]=useState(0);
@@ -54,15 +55,21 @@ export default function SmartField({page,projectId,classic}:{page:5|9;projectId:
     const canvas=useRef<HTMLCanvasElement>(null);
     const api=useRef<Engine>();
     const initial=useRef(state);
-    const phase=Math.min(8,Math.floor(current));
+    const phase=Math.min(story.length-1,Math.floor(current));
+    const work=state.workshop?sceneAt(state.system,current,state.reverse):null;
+    const act=useRef<()=>void>(()=>{});
+    const finish=useCallback((progress:number)=>{
+        clock(progress);
+        update(s=>({...s,playing:false,progress}));
+    },[]);
     const cruise=state.view==='드론'||walking(state.view);
     const room=buildings[state.type];
     const set=useCallback((patch:Partial<FieldState>)=>{
         update(s=>({...s,...patch}));
     },[]);
     const pick=useCallback((system:5|9,part:number)=>{
-        show('자재');hide(false);clock(7);
-        update(s=>({...s,system,part,view:'자재',progress:7,playing:false,xray:false,lid:false,reset:s.reset+1}));
+        show('자재');hide(false);clock(4);
+        update(s=>({...s,system,part,workshop:false,view:'자재',progress:4,playing:false,xray:false,lid:false,reset:s.reset+1}));
     },[]);
     useEffect(()=>{
         let live=true;
@@ -71,12 +78,12 @@ export default function SmartField({page,projectId,classic}:{page:5|9;projectId:
         void import('./renderer').then(({fieldRenderer})=>{
             if(!live||!canvas.current)return;
             api.current=fieldRenderer(canvas.current,{...initial.current,type:state.type},{
-                tick:(p,dist)=>{clock(p);step(dist);},pick,fail,
+                tick:(p,dist)=>{clock(p);step(dist);},pick,fail,finish,place:()=>act.current(),
             });
             ready('ready');
         }).catch(fail);
         return ()=>{live=false;api.current?.dispose();api.current=undefined;};
-    },[state.type,pick]);
+    },[state.type,pick,finish]);
     useEffect(()=>{if(status==='ready')api.current?.set(state,speed);},[state,status,speed]);
     useEffect(()=>{
         if(!notice)return;
@@ -88,28 +95,44 @@ export default function SmartField({page,projectId,classic}:{page:5|9;projectId:
         step(0);
     };
     const changeType=(type:Building)=>{
-        reset({type,level:1,view:'전체',progress:7,playing:false,xray:false,lid:false});clock(7);
+        reset({type,level:1,view:'전체',workshop:false,progress:4,playing:false,xray:false,lid:false});clock(4);
     };
     const view=(v:View)=>{
         show(v==='자재'?'자재':null);
-        reset({view:v,progress:7,playing:false,xray:false,level:1,lid:false});clock(7);
+        reset({view:v,workshop:false,progress:4,playing:false,xray:false,level:1,lid:false});clock(4);
+    };
+    const enter=(system:5|9,reverse=false)=>{
+        show(null);
+        reset({system,view:'전체',part:0,progress:0,playing:false,workshop:true,reverse,macro:false,single:false,xray:false,lid:false});
+        clock(0);
+    };
+    const scrub=(progress:number,playing=false,single=false)=>{
+        clock(progress);set({progress,playing,single});
     };
     const seek=(p:number,play=false)=>{
         if(panel==='자재')show(null);
-        const progress=clamp(p,0,8.999);
-        reset({view:'전체',playing:play,progress,xray:false,lid:false});clock(progress);
+        const progress=clamp(p,0,story.length-.001);
+        reset({view:'전체',workshop:false,playing:play,progress,xray:false,lid:false});clock(progress);
     };
     const start=()=>{
         if(state.playing)set({playing:false,progress:api.current?.current()??current});
         else {
             show(null);
-            if(state.view==='전체'&&current<8.98&&current!==7)set({progress:current,playing:true});
+            if(work)scrub(resume(current,work.steps.length),true,false);
+            else if(state.view==='전체'&&current<story.length-.02&&current!==4)set({progress:current,playing:true});
             else seek(0,true);
         }
     };
+    const once=()=>{
+        if(!work)return;
+        if(state.playing){start();return;}
+        show(null);
+        scrub(resume(current,work.steps.length),true,true);
+    };
+    act.current=once;
     const open=(p:Panel)=>{
         if(p===panel){show(null);return;}
-        if(p==='자재'){pick(state.system,state.part);return;}
+        if(p==='자재'){pick(state.system,work?.part??state.part);return;}
         if(state.playing && p!=='ERP')set({playing:false,progress:api.current?.current()??current});
         show(p);
     };
@@ -119,19 +142,25 @@ export default function SmartField({page,projectId,classic}:{page:5|9;projectId:
             if(file)saveBlob(file,'청연ENG_'+room.name+'_가상시공예시.png');
         }catch{tell('사진을 저장하지 못했습니다.');}
     };
-    const modeButtons=(list:readonly View[])=>list.map(v=><button key={v} aria-pressed={state.view===v} onClick={()=>view(v)}>{modes[v]}</button>);
+    const modeButtons=(list:readonly View[])=>list.map(v=><button key={v} aria-pressed={!work&&state.view===v} onClick={()=>view(v)}>{modes[v]}</button>);
     const adjust=(d:number)=>state.view==='드론'?api.current?.nav.rise(d):api.current?.nav.magnify(d>0?1.22:.82);
     const activePhase=state.view==='전체';
     const controlText=actions[Number(state.playing)];
-    return <div className="cyf" data-panel={!!panel} data-clean={hidden}>
+    const direction=state.reverse?'해체':'설치';
+    return <div className="cyf" data-workshop={!!work} data-panel={!!panel} data-clean={hidden}>
         <header>
-            <div className="cyf-brand"><b>CY</b><div><strong>청연ENG 3D 스마트 건설현장</strong>
+            <div className="cyf-brand"><b>CY</b><div><strong>{work?'청연ENG 3D 설치 체험':'청연ENG 3D 스마트 건설현장'}</strong>
                 <small>가상 시공 체험관 · 연출 예시{project?' / '+project.name:''}</small></div></div>
             {!hidden&&<div className="cyf-options">
+                {work?<><select aria-label="체험 자재" value={state.system} onChange={e=>enter(+e.target.value as 5|9,state.reverse)}>
+                    <option value={5}>시스템동바리</option><option value={9}>시스템비계</option>
+                </select>
+                <button aria-pressed={!state.reverse} onClick={()=>enter(state.system)}>설치</button>
+                <button aria-pressed={!!state.reverse} onClick={()=>enter(state.system,true)}>해체</button></>:<>
                 <select aria-label="건물 유형" value={state.type} onChange={e=>changeType(e.target.value as Building)}>
                     {(Object.keys(buildings) as Building[]).map(k=><option key={k} value={k}>{buildings[k].name}</option>)}</select>
                 <select aria-label="시간대" value={state.time} onChange={e=>set({time:+e.target.value})}>
-                    {lightNames.map((n,i)=><option key={n} value={i}>{n}</option>)}</select></div>}
+                    {lightNames.map((n,i)=><option key={n} value={i}>{n}</option>)}</select></>}</div>}
             <button className="cyf-icon" aria-label={hidden?'도구 보기':'도구 숨기기'} onClick={()=>{show(null);hide(!hidden);}}>{hidden?<Eye/>:<EyeOff/>}</button>
         </header>
         <main>
@@ -145,15 +174,31 @@ export default function SmartField({page,projectId,classic}:{page:5|9;projectId:
                 {status==='failed'&&<div className="cyf-fallback"><img alt="원본 카탈로그 조립 예시" src={figure(page===5?'5-beam':'9-deck')}/>
                     <p>3D를 표시할 수 없어 조립 그림을 표시합니다.</p><button onClick={classic}>기존 간편 보기</button></div>}
                 {!hidden&&status==='ready'&&<>
-                    <div className="cyf-pin"><i/>{room.name}　/　{modes[state.view]}{['발판','단면'].includes(state.view)?' · '+state.level+'층':''}</div>
+                    {work?<div className="cyf-pin"><i/>{two(work.index+1)} / {two(work.steps.length)}　{work.name}</div>:<div className="cyf-pin"><i/>{room.name}　/　{modes[state.view]}{['발판','단면'].includes(state.view)?' · '+state.level+'층':''}</div>}
                     <div className="cyf-camera">
-                        <button aria-label="카메라 초기화" onClick={()=>reset({})}><RotateCcw/></button>
+                        <button aria-label="카메라 초기화" onClick={()=>reset({progress:api.current?.current()??current,macro:false})}><RotateCcw/></button>
                         {[1,-1].map(d=><button key={d} aria-label={state.view==='드론'?(d>0?'드론 상승':'드론 하강'):(d>0?'현장 확대':'현장 축소')}
                             onPointerDown={e=>{if(state.view==='드론'){e.currentTarget.setPointerCapture(e.pointerId);adjust(d);}}}
                             onLostPointerCapture={()=>api.current?.nav.rise(0)}
                             onClick={()=>{if(state.view!=='드론')adjust(d);}}>{d>0?<Plus/>:<Minus/>}</button>)}
                         <button aria-label="현재 장면 저장" onClick={download}><Camera/></button>
                     </div>
+                    {!panel&&work&&<nav className="cyf-chapters" aria-label={direction+' 단계'}>
+                        {work.steps.map(([id,name],i)=>{
+                            const complete=current>=i+1-.0001;
+                            return <button key={id} type="button" aria-current={i===work.index?'step':undefined}
+                                aria-label={name+' '+direction+' 재생'} onClick={()=>scrub(i,!reduced(),true)}>
+                                <b>{complete?'✓':two(i+1)}</b><span>{name}</span>
+                                {i===work.index&&<i style={{transform:'scaleX('+work.t+')'}}/>}
+                            </button>;
+                        })}
+                    </nav>}
+                    {!panel&&work&&<div className="cyf-install">
+                        <button className="cyf-accent" onClick={once}>{state.playing?'일시정지':current>=work.steps.length?'다시 보기':'한 단계 '+direction}</button>
+                        <button aria-pressed={!!state.macro} onClick={()=>set({macro:!state.macro})}>
+                            {state.macro?'전체 부재':'결합부 확대'}
+                        </button>
+                    </div>}
                     {cruise&&!panel&&<Stick api={api}/>}
                     {!panel&&<div className="cyf-level">
                         {(state.view==='단면'||state.view==='발판'||state.view==='현장소장')&&
@@ -172,7 +217,8 @@ export default function SmartField({page,projectId,classic}:{page:5|9;projectId:
             </div>
             {panel&&<aside aria-label={panel+' 도구'}>
                 <div className="cyf-panel-head"><h3>{panel==='ERP'?'현장 운영 · ERP':panel}</h3><button className="cyf-icon" aria-label="도구 패널 닫기" onClick={()=>show(null)}><X/></button></div>
-                {panel==='시점'&&<><div className="cyf-options">{modeButtons(views)}</div>
+                {panel==='시점'&&<><button className="cyf-accent" onClick={()=>enter(state.system)}>설치·해체 체험</button><div className="cyf-options">{modeButtons(views)}</div>
+                    <p>설치·해체 체험에서는 민트색 부재를 누르면 한 단계가 진행됩니다. 주황색 핀과 연결부는 확대해 볼 수 있습니다.</p>
                     <p>화면을 드래그해 둘러보거나 부재를 눌러 상세 규격을 확인하세요. 확대는 두 손가락 또는 마우스 휠로 조작합니다.</p>
                     <p>드론은 조이스틱과 상승·하강 버튼으로 이동합니다. 발판과 계단에서는 조이스틱을 앞뒤로 움직이세요.</p>
                     <small>PC에서는 화면을 클릭한 뒤 WASD 또는 방향키로 이동하고 Q·E로 드론 높이를 조절합니다. 숫자 1~7은 위 시점 순서로 전환하고 스페이스바는 재생·정지합니다.</small>
@@ -182,39 +228,50 @@ export default function SmartField({page,projectId,classic}:{page:5|9;projectId:
                 {panel==='프로젝트'&&<ProjectPanel project={project} rows={ordered} select={value=>{
                     select(value);
                     const system=ordered.find(p=>p.id===value)?.system;
-                    if(system)set({system,part:0,lid:false,xray:false});
+                    if(system){set({system,part:0,lid:false,xray:false,progress:work?0:4});clock(work?0:4);}
                 }} type={state.type} change={changeType}/>}
-                {panel==='ERP'&&<Operations phase={phase}/>}
+                {panel==='ERP'&&<Operations phase={work?1:phase}/>}
                 {panel==='설정'&&<>
                     <label>그래픽 품질<select value={state.quality} onChange={e=>set({quality:+e.target.value})}>
                         {qualities.map((v,i)=><option key={v} value={i}>{v}</option>)}</select></label>
                     <label>관람 속도<select value={speed} onChange={e=>rate(+e.target.value)}>
                         {[.5,.75,1,1.25,1.5,2].map(n=><option key={n} value={n}>{n}배</option>)}</select></label>
-                    <button onClick={()=>{show(null);seek(0,true);}}>처음부터 자동 관람</button>
+                    <button onClick={()=>{show(null);if(work)scrub(0,true);else seek(0,true);}}>처음부터 자동 관람</button>
                     <button onClick={classic}>기존 간편 보기</button>
                     <p>장면은 설명용 예시입니다. 실제 구조 검토나 시공 절차에 사용할 수 없습니다.</p>
                 </>}
             </aside>}
         </main>
         {!hidden&&<footer>
-            <div className="cyf-caption"><strong>{activePhase?two(phase+1)+'　'+story[phase][0]:modes[state.view]}</strong>
-                <span>{activePhase?story[phase][1]:state.view==='현장소장'?'주요 시공 부위를 선택해 가까이 살펴보세요.':cruise?'드래그로 둘러보기 · 조이스틱 또는 WASD로 이동':'부재를 선택해 결합부와 카탈로그 규격을 확인하세요.'}</span></div>
-            {walking(state.view)?<input aria-label="작업자 시점 이동" type="range" min={0} max={1} step=".001" value={travel}
+            {work?<div className="cyf-caption" aria-live="polite"><strong>{direction} · {work.phase}</strong>
+                <span>{work.detail}</span></div>:<div className="cyf-caption"><strong>{activePhase?two(phase+1)+'　'+story[phase][0]:modes[state.view]}</strong>
+                <span>{activePhase?story[phase][1]:state.view==='현장소장'?'주요 시공 부위를 선택해 가까이 살펴보세요.':cruise?'드래그로 둘러보기 · 조이스틱 또는 WASD로 이동':'부재를 선택해 결합부와 카탈로그 규격을 확인하세요.'}</span></div>}
+            {work?<input aria-label="설치·해체 진행도" type="range" min={0} max={work.steps.length} step=".001" value={current}
+                onChange={e=>scrub(+e.target.value)}/>:walking(state.view)?<input aria-label="발판·계단 이동" type="range" min={0} max={1} step=".001" value={travel}
                 onChange={e=>{step(+e.target.value);api.current?.nav.walk(+e.target.value);}}/>:
-                <input aria-label="공정 위치" type="range" min={0} max={8.999} step=".001" value={current} onChange={e=>seek(+e.target.value)}/>}
+                <input aria-label="공정 위치" type="range" min={0} max={story.length-.001} step=".001" value={current} onChange={e=>seek(+e.target.value)}/>}
             <div className="cyf-controls">
                 <div className="cyf-play">
-                    <button aria-label="이전 공정" onClick={()=>seek(((phase+8)%9)+.93)}><ChevronLeft/></button>
+                    {work?<><button aria-label="이전 단계" disabled={work.index===0} onClick={()=>scrub(work.index-1)}><ChevronLeft/></button>
+                    <button aria-label={state.playing?'공정 정지':'자동 재생'} onClick={start}>
+                        {state.playing?<Pause/>:<Play/>}<span>{state.playing?'정지':'자동 재생'}</span>
+                    </button>
+                    <button aria-label="다음 단계" disabled={work.index===work.steps.length-1} onClick={()=>scrub(work.index+1)}><ChevronRight/></button>
+                    <select aria-label="단계 선택" value={work.index} onChange={e=>scrub(+e.target.value)}>
+                        {work.steps.map(([id,n],i)=><option key={id} value={i}>{two(i+1)} · {n}</option>)}</select></>:<>
+                    <button aria-label="이전 공정" onClick={()=>seek(((phase+story.length-1)%story.length)+.93)}><ChevronLeft/></button>
                     <button className="cyf-accent" aria-label={controlText} onClick={start}>{state.playing?<Pause/>:<Play/>}<span>{controlText}</span></button>
-                    <button aria-label="다음 공정" onClick={()=>seek((phase+1)%9+.93)}><ChevronRight/></button>
+                    <button aria-label="다음 공정" onClick={()=>seek((phase+1)%story.length+.93)}><ChevronRight/></button>
                     <select aria-label="공정 선택" value={phase} onChange={e=>seek(+e.target.value+.92)}>
-                        {story.map(([n],i)=><option key={n} value={i}>{two(i+1)} · {n}</option>)}</select>
+                        {story.map(([n],i)=><option key={n} value={i}>{two(i+1)} · {n}</option>)}</select></>}
                 </div>
-                <div className="cyf-views">{modeButtons(['전체','단면','발판','계단'])}</div>
-                <div className="cyf-tools">{panels.map(p=><button key={p} aria-label={p} aria-pressed={p===panel} onClick={()=>open(p)}>
+                <div className="cyf-views">{modeButtons(['단면','발판','계단'])}</div>
+                <div className="cyf-tools">
+                    {work?<button onClick={()=>view('전체')}>현장</button>:<button onClick={()=>enter(state.system)}>설치 체험</button>}
+                    {panels.map(p=><button key={p} aria-label={p} aria-pressed={p===panel} onClick={()=>open(p)}>
                     {p==='설정'?<Settings2/>:p}</button>)}</div>
             </div>
-            <small>가상 모형 · 실제 시공 절차와 설계 기준은 별도 확인</small>
+            <small>{work?'부재 터치로 진행 · ':''}관람용 예시 · 시공 기준 별도 확인</small>
         </footer>}
     </div>;
 }

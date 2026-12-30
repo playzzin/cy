@@ -126,3 +126,41 @@
 }
 @media(max-width:350px){.cyf-controls button,.cyf-level :is(button,select){padding:4px 7px}.cyf-level :is(button,select){font-size:12px}.cyf-play select{padding:4px;font-size:12px}.cyf-caption span{display:none}}
 @media(prefers-reduced-motion:reduce){.cyf *{animation:none!important;transition:none!important}}
+.cyf-chapters{display:none}
+@media(min-width:1030px) and (min-height:720px){
+    .cyf-chapters{position:absolute;left:16px;top:62px;display:grid;gap:4px;width:170px}
+    .cyf .cyf-chapters button{position:relative;overflow:hidden;justify-content:flex-start;gap:14px;padding:0 13px;background:#0d2e46d9;border:1px solid #d6eeff24;min-height:39px;color:#e8f5fb}
+    .cyf-chapters b{width:19px;color:#98d2df;font-size:12px;font-variant-numeric:tabular-nums}
+    .cyf .cyf-chapters button:is([aria-current],:hover){background:#105150;color:var(--mint);border-color:#65e3d577}
+    .cyf-chapters i{position:absolute;bottom:0;left:0;right:0;height:2px;background:var(--mint);transform-origin:left;transition:transform .12s linear}
+}
+.cyf-install{position:absolute;bottom:14px;left:16px;display:flex;align-items:center;gap:6px}
+.cyf-install button:not(.cyf-accent){background:#092941ec;color:#f0faff;border-color:#6d97b5}
+.cyf .cyf-install button:hover{color:#063333;background:var(--mint)}
+.cyf .cyf-install button[aria-pressed=true]:not(:hover){color:#64eed3;border-color:currentColor}
+.cyf[data-workshop=true] .cyf-view{background:#123047}
+.cyf[data-workshop=true] .cyf-pin{border-radius:8px;background:#09233cc9}
+.cyf .cyf-controls button:disabled{opacity:.4;cursor:default}
+@media(max-width:1024px){.cyf .cyf-views{display:none}}
+@media(max-width:740px) and (orientation:portrait){
+    .cyf[data-workshop=true] header .cyf-options{gap:5px}
+    .cyf[data-workshop=true] header .cyf-options :is(button,select){padding:5px 9px;font-size:13px;min-height:38px}
+    .cyf-install{bottom:9px;left:9px}
+    .cyf-install button{font-size:13px;padding:7px 10px;min-height:40px}
+    .cyf .cyf-tools button{padding:5px;font-size:12px;flex:1 1 auto}
+    .cyf .cyf-tools button:last-child{flex:none;width:35px}
+    .cyf footer small{font-size:11px}
+}
+@media(max-height:560px) and (orientation:landscape){
+    .cyf-install{flex-direction:column;align-items:stretch;left:8px;bottom:7px;gap:4px}
+    .cyf-install button{font-size:12px}
+    .cyf .cyf-tools button{padding:5px 7px}
+    .cyf .cyf-views{display:none}
+}
+@media(max-height:560px) and (max-width:650px) and (orientation:landscape){
+    .cyf .cyf-tools button{font-size:12px;padding:5px}
+    .cyf-tools,.cyf-play{gap:3px}
+    .cyf .cyf-play select{padding:4px;max-width:136px}
+    .cyf .cyf-play button{width:34px}
+}
+@media(max-width:350px){.cyf footer small{display:none}}
