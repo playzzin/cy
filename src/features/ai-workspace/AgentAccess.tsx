@@ -1,0 +1,75 @@
+import React, { useEffect, useState } from 'react';
+import { useAuth } from '../../contexts/AuthContext';
+import { isDevPreviewFrame } from '../../utils/devPreviewRuntime';
+
+export const featureLabels = {
+  read: '조회·분석', export: '엑셀·PDF 출력', save: '분석 저장·재실행',
+  schedule: '정기 보고서', support: '외부지원 노무내역서', usage: '내 사용량·비용 분석',
+};
+export type Feature = keyof typeof featureLabels;
+type Access = { enabled: boolean; dev: boolean; manage: boolean; positionId: string; features: Feature[]; revision: number; runtimeRevision: number };
+const pending = new Map<string, Promise<Access>>();
+const event = 'cy-agent-role-change';
+export async function callAgent<T>(data: object, name = 'aiAgentPermissions'): Promise<T> {
+  const [{ functions, auth }, { httpsCallable }] = await Promise.all([import('../../config/firebase'), import('firebase/functions')]);
+  const uid = auth.currentUser?.uid;
+  if (!uid || isDevPreviewFrame) throw new Error('로그인 계정을 확인해 주세요.');
+  const response = await httpsCallable<object, T>(functions, name, { timeout: 20000 })(data);
+  if (uid !== auth.currentUser?.uid) throw new Error('로그인 계정이 바뀌었습니다.');
+  return response.data;
+}
+export function invalidateAgentAccess() {
+  pending.clear();
+  window.dispatchEvent(new Event(event));
+  try { localStorage.setItem(event, String(Date.now())); } catch { /* Current tab already updated. */ }
+}
+export function useAgentAccess(active = false) {
+  const { currentUser } = useAuth();
+  const uid = currentUser?.uid;
+  const [state, setState] = useState<{ uid: string; access?: Access; failed?: boolean }>();
+  useEffect(() => {
+    if (!uid || isDevPreviewFrame) return;
+    let seq = 0;
+    const load = () => {
+      const current = ++seq;
+      let promise = pending.get(uid);
+      if (!promise) {
+        promise = callAgent<Access>({ action: 'status' }).finally(() => { if (pending.get(uid) === promise) pending.delete(uid); });
+        pending.set(uid, promise);
+      }
+      promise.then(access => { if (current === seq) setState({ uid, access }); },
+        () => { if (current === seq) setState({ uid, failed: true }); });
+    };
+    const storage = (e: StorageEvent) => { if (e.key === event) load(); };
+    const refresh = () => { if (!document.hidden) load(); };
+    load();
+    window.addEventListener(event, load);
+    window.addEventListener('storage', storage);
+    document.addEventListener('visibilitychange', refresh);
+    const timer = active ? window.setInterval(refresh, 45000) : undefined;
+    return () => {
+      seq++;
+      window.clearInterval(timer);
+      window.removeEventListener(event, load);
+      window.removeEventListener('storage', storage);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [uid, active]);
+  const resolved = uid && state?.uid === uid ? state : undefined;
+  return { access: resolved?.access, failed: resolved?.failed, loading: !!uid && !isDevPreviewFrame && !resolved };
+}
+
+export function AgentGate({ children, devOnly, quiet, feature }: { children: React.ReactNode; devOnly?: boolean; quiet?: boolean; feature?: Feature }) {
+  const { access, loading, failed } = useAgentAccess(!quiet);
+  if (access?.enabled && (!devOnly || access.dev) && (!feature || access.features.includes(feature))) return <>{children}</>;
+  if (quiet) return null;
+  return <AgentAccessNotice loading={loading} failed={failed} />;
+}
+
+export function AgentAccessNotice({ loading, failed }: { loading: boolean; failed?: boolean }) {
+  return <div role="status" className="p-6 text-center">
+    {loading ? 'AI 업무 권한 확인 중…' : failed ? 'AI 권한 서버에 연결할 수 없습니다.' :
+      '현재 직책에는 이 AI 업무 권한이 없습니다. 통합메뉴관리 담당자에게 문의해 주세요.'}
+    {!loading && <button type="button" onClick={invalidateAgentAccess} className="block mx-auto mt-4 underline">다시 확인</button>}
+  </div>;
+}

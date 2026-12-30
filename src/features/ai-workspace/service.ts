@@ -28,7 +28,7 @@ export const workspaceError = (error: unknown): string => {
   if (['invalid-argument', 'failed-precondition', 'resource-exhausted', 'already-exists'].includes(key) && /[가-힣]/.test(message) && message.length < 500) return message;
   const messages: Record<string, string> = {
     unauthenticated: '로그인 시간이 만료되었습니다. 다시 로그인해 주세요.',
-    'permission-denied': '조회 권한을 확인해 주세요. 첫 버전은 활성 관리자와 작업자가 연결된 팀장 계정을 지원합니다.',
+    'permission-denied': '직책별 AI 업무 권한과 계정의 ERP 조회 권한을 확인해 주세요.',
     'not-found': 'AI 업무 도우미 서버가 아직 준비되지 않았습니다. 관리자에게 서버 배포를 요청해 주세요.',
     'deadline-exceeded': '응답이 지연되고 있습니다. 잠시 후 다시 시도해 주세요.',
   };
