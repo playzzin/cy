@@ -36,7 +36,7 @@ function Stick({api}:{api:React.MutableRefObject<Engine|undefined>}){
     }} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}><span ref={knob}/></div>;
 }
 
-export default function SmartField({page,projectId,classic}:{page:5|9;projectId:number;classic:()=>void}){
+export default function SmartField({page,projectId,classic,embedded=false}:{page:5|9;projectId:number;classic:()=>void;embedded?:boolean}){
     const plan=useMotionPlan('materials');
     const {ordered}=useProjects();
     const [id,select]=useState(projectId);
@@ -191,13 +191,13 @@ export default function SmartField({page,projectId,classic}:{page:5|9;projectId:
                     {lightNames.map((n,i)=><option key={n} value={i}>{n}</option>)}</select></>}</div>}
             <button className="cyf-icon" aria-label={hidden?'도구 보기':'도구 숨기기'} onClick={()=>{show(null);hide(!hidden);}}>{hidden?<Eye/>:<EyeOff/>}</button>
         </header>
-        <main>
+        <div className="cyf-body">
             <div className="cyf-view">
-                <canvas ref={canvas} tabIndex={0} onKeyDown={e=>{
+                <canvas ref={canvas} data-embedded={embedded||undefined} tabIndex={0} onKeyDown={e=>{
                     if(e.ctrlKey||e.altKey||e.metaKey)return;
                     if(/^[1-7]$/.test(e.key))view(views[Number(e.key)-1]);
                     if(e.key===' '&&!e.repeat){e.preventDefault();start();}
-                }} aria-label="가상 현장 3D 공간" title="드래그로 회전 · 휠 또는 두 손가락으로 확대"/>
+                }} aria-label="가상 현장 3D 공간" title={embedded?'드래그로 회전 · 확대 버튼 또는 두 손가락으로 확대':'드래그로 회전 · 휠 또는 두 손가락으로 확대'}/>
                 <div ref={guide} className="cyf-fit" aria-hidden="true" hidden><i/><b/><span/></div>
                 {status==='loading'&&<span className="cy-wait"/>}
                 {status==='failed'&&<div className="cyf-fallback"><img alt="원본 카탈로그 조립 예시" src={figure(page===5?'5-beam':'9-deck')}/>
@@ -254,7 +254,7 @@ export default function SmartField({page,projectId,classic}:{page:5|9;projectId:
                 {panel==='시점'&&<><button className="cyf-accent" onClick={()=>enter(state.system)}>설치·해체 체험</button><div className="cyf-options">{modeButtons(views)}</div>
                     <p>직접 조립·해체에서는 부재와 쐐기를 하나씩 끌어 원에 맞춥니다. 빈 곳을 끌면 회전하고 두 손가락으로 확대합니다.</p>
                     <p>설치·해체 체험에서는 민트색 부재를 누르면 한 단계가 진행됩니다. 주황색 핀과 연결부는 확대해 볼 수 있습니다.</p>
-                    <p>화면을 드래그해 둘러보거나 부재를 눌러 상세 규격을 확인하세요. 확대는 두 손가락 또는 마우스 휠로 조작합니다.</p>
+                    <p>화면을 드래그해 둘러보거나 부재를 눌러 상세 규격을 확인하세요. 확대는 두 손가락 또는 {embedded?'화면의 확대 버튼으로':'마우스 휠로'} 조작합니다.</p>
                     <p>드론은 조이스틱과 상승·하강 버튼으로 이동합니다. 발판과 계단에서는 조이스틱을 앞뒤로 움직이세요.</p>
                     <small>PC에서는 화면을 클릭한 뒤 WASD 또는 방향키로 이동하고 Q·E로 드론 높이를 조절합니다. 숫자 1~7은 위 시점 순서로 전환하고 스페이스바는 재생·정지합니다.</small>
                     <button onClick={classic}>기존 간편 보기</button></>}
@@ -275,7 +275,7 @@ export default function SmartField({page,projectId,classic}:{page:5|9;projectId:
                     <p>장면은 설명용 예시입니다. 실제 구조 검토나 시공 절차에 사용할 수 없습니다.</p>
                 </>}
             </aside>}
-        </main>
+        </div>
         {!hidden&&<footer>
             {manual&&work?<div className="cyf-caption" aria-live="polite">
                 <strong>{finished?direction+' 완료':stepText}</strong>

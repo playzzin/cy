@@ -20,6 +20,20 @@ const open = (search = '') => render(
     </MemoryRouter>
 );
 beforeEach(() => { Element.prototype.scrollIntoView = jest.fn(); });
+it.each([true, false])('사업영역 본문에서 창을 열지 않고 체험관을 제공한다 (공개 %s)', publicView => {
+    const path = publicView ? '/company/business' : '/design/management';
+    const materials = publicView ? '/company/materials' : '/cheongyeon/materials';
+    render(<MemoryRouter initialEntries={[path + '?module=material-rental']}>
+        <DesignManagementCodeitPage publicView={publicView} />
+    </MemoryRouter>);
+    const section = screen.getByRole('region', { name: '가상 시공 체험관' });
+    expect(within(section).getByRole('group', { name: '3D 시공 체험' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '가상 시공 체험관' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: '가상 시공 체험관' })).not.toBeInTheDocument();
+    expect(within(section).getByRole('link', { name: '동바리 조립과 규격' })).toHaveAttribute('href', materials + '?page=5');
+    expect(within(section).getByRole('link', { name: '비계 조립과 규격' })).toHaveAttribute('href', materials + '?page=9');
+});
+
 it('공개 사업영역은 내부 자재 내역을 열지 않고 공개 프로젝트로 연결한다', () => {
     render(
         <MemoryRouter initialEntries={['/company/business?module=material-rental']}>

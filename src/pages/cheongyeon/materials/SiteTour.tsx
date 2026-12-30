@@ -38,14 +38,14 @@ export function Construction({pose}:{pose:SitePose}) {
     </div>;
 }
 
-function Tour({page}:{page:SystemPage}) {
+function Tour({page,back}:{page:SystemPage;back?:()=>void}) {
     const plan=useMotionPlan('materials');
     const stage=useStage(4,5100/plan.speed,plan.auto?0:2,plan.auto);
     const [view,show]=useState<SiteView>(page===5?'단면':'전체');
     const [travel,walk]=useState(0);
     const walking=view==='발판'||view==='계단';
     return <div ref={stage.ref} className="cy-tour">
-        <div className="cy-tour-title"><strong>가상 시공 체험관</strong> <small>연출용 개념도 · 시공 절차와 설계 기준은 별도 확인</small></div>
+        <div className="cy-tour-title">{back?<button type="button" className="cy-action" onClick={back}>설치 체험으로 돌아가기</button>:<strong>가상 시공 체험관</strong>} <small>연출용 개념도 · 시공 절차와 설계 기준은 별도 확인</small></div>
         <Construction pose={{view,travel,phase:stage.index,page,running:stage.running}}/>
         <div className="cy-tour-panel">
             <div className="cy-row">{(['전체','단면','발판','계단'] as const).map(v=>
@@ -58,6 +58,32 @@ function Tour({page}:{page:SystemPage}) {
                 if(!stage.playing){show('전체');stage.set(0);} stage.toggle(!stage.playing);
             }}>{stage.playing?'공정 정지':'공정 재생'}</button><small>드래그하여 둘러보기</small></div>
         </div>
+    </div>;
+}
+
+// Reserve space immediately, then load WebGL once as the section approaches the viewport.
+// Keep it mounted while scrolling so manual assembly and the camera are preserved.
+export function InlineSiteTour({page}:{page:SystemPage}){
+    const frame=useRef<HTMLDivElement>(null);
+    const [loaded,load]=useState(false);
+    const [classic,mode]=useState(false);
+    useEffect(()=>{
+        if(!window.IntersectionObserver){load(true);return;}
+        const observer=new IntersectionObserver(entries=>{
+            if(entries.some(entry=>entry.isIntersecting)){
+                observer.disconnect();
+                load(true);
+            }
+        },{rootMargin:'240px 0px'});
+        observer.observe(frame.current!);
+        return ()=>observer.disconnect();
+    },[]);
+    const loading=<span className="cy-wait" role="status" aria-label="3D 체험관 불러오는 중"/>;
+    return <div ref={frame} className="cy-inline-tour" role="group" aria-label="3D 시공 체험">
+        {!loaded?loading:classic?<Tour page={page} back={()=>mode(false)}/>:
+            <React.Suspense fallback={loading}>
+                <SmartField page={page} projectId={0} classic={()=>mode(true)} embedded/>
+            </React.Suspense>}
     </div>;
 }
 
