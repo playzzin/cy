@@ -16,6 +16,11 @@ dialog.cy-stage-dialog { position:fixed; inset:0; margin:0; padding:env(safe-are
 .cy-stage-close {position:fixed; right:max(10px,env(safe-area-inset-right)); top:max(10px,env(safe-area-inset-top)); z-index:10; box-shadow:0 3px 20px #1234}
 .cy-wait { display:grid; place-items:center; position:absolute; inset:0; z-index:1; color:#077970; font:bold 18px sans-serif; pointer-events:none; animation:cy-stage-in .7s alternate infinite }
 .cy-wait::before {content:"청연 ENG"; padding:12px; border-radius:14px; background:#ffffffef}
+.cy-day h2,.cy-room h2{font-size:clamp(25px,3vw,42px);font-weight:800;letter-spacing:-.05em}
+.cy-day article,.cy-room-data,.cy-day-art{animation:cy-stage-in .48s ease-out}
+.cy-day h3,.cy-room h3{font-size:clamp(19px,2vw,28px);font-weight:760;margin-bottom:8px}
+.cy-room-data p,.cy-room-data small,.cy-day small{color:#48657a;display:block;margin-top:8px}
+@media(max-width:740px){.cy-day>.cy-row,.cy-room>.cy-row{gap:4px}.cy-day>.cy-row button,.cy-room>.cy-row button{padding:6px 9px;font-size:13px}}
 @media(max-width:1060px){.cy-public-bar .cy-share{order:0}}
 @media(max-width:380px){.cy-public-bar .cy-share{width:36px; height:40px}.cy-public-site .cy-public-bar {gap:3px; padding-inline:8px}}
 @media(prefers-reduced-motion:reduce){.cy-page-enter,.cy-wait,.cy-stage *,.cy-stage-dialog * {animation:none!important; transition:none!important}}

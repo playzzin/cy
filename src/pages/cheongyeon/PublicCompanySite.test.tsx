@@ -76,6 +76,9 @@ it('로그인 전 CRA 회사소개에는 공개 집계만 있고 원본 일보·
     expect(Object.fromEntries(src.searchParams)).toMatchObject({
         autoplay: '1', mute: '1', playsinline: '1', loop: '1', playlist: 'itZAJ91VXLM',
     });
+    expect(screen.queryByRole('button', { name: /회사소개 자동 재생/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/7개 장면|2분 20초/)).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '청연의 하루' })).toBeVisible();
     expect(screen.getByRole('group', { name: '서류 자동화' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: '인력 배치' })).toBeInTheDocument();
     expect(screen.queryByText(/상용 운영 패키지/)).toBeNull();
