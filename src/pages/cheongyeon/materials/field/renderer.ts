@@ -1,8 +1,9 @@
 import * as T from 'three';
-import { FieldState, clamp } from './model';
+import { FieldState, clamp, story } from './model';
 import { kit, group, yard } from './yard';
 import { structure, detail } from './structure';
-import { logistics } from './logistics';
+import { playhead, chapters, sceneAt } from './installation';
+import { bay } from './bay';
 import { navigation } from './navigation';
 import { economy } from '../../showcase/Stage';
 
@@ -20,7 +21,7 @@ function reflectionMap(){
     return map;
 }
 
-type Events={tick:(value:number,travel:number)=>void; pick:(system:5|9,part:number)=>void;fail:()=>void};
+type Events={tick:(value:number,travel:number)=>void; pick:(system:5|9,part:number)=>void;fail:()=>void;finish:(p:number)=>void;place:()=>void};
 export function fieldRenderer(canvas:HTMLCanvasElement,initial:FieldState,events:Events){
     const low=economy();
     const render=new T.WebGLRenderer({canvas,antialias:!low,powerPreference:'default',alpha:false});
@@ -30,9 +31,9 @@ export function fieldRenderer(canvas:HTMLCanvasElement,initial:FieldState,events
     const world=group(scene),inspection=group(scene);
     const assets=kit();
     const location=yard(scene,initial.type,assets);
-    const moving=group(world);
+    let bench:ReturnType<typeof bay>|undefined;
+    let system=0;
     const update=structure(world,initial.type,assets);
-    const convoy=logistics(moving,assets);
     const ray=new T.Raycaster();
     const soften=!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const fromPosition=new T.Vector3(),fromRotation=new T.Quaternion();
@@ -43,12 +44,18 @@ export function fieldRenderer(canvas:HTMLCanvasElement,initial:FieldState,events
     function pick(x:number,y:number){
         if(inspection.visible || state.playing)return;
         const targets:T.Object3D[]=[];
-        world.traverseVisible(obj=>{if(obj instanceof T.InstancedMesh && obj.userData.system)targets.push(obj);});
+        const pickRoot=bench?.root.visible?bench.root:world;
+        pickRoot.traverseVisible(obj=>{if(obj instanceof T.InstancedMesh && obj.userData.system&&obj.userData.pickable!==false)targets.push(obj);});
         ray.setFromCamera(new T.Vector2(x,y),camera);
         const hit=ray.intersectObjects(targets,false)[0];
         if(!hit || hit.instanceId===undefined)return;
         const {system,parts}=hit.object.userData;
-        const part=parts[hit.instanceId];
+        const part=parts?parts[hit.instanceId]:hit.object.userData.part;
+        if(state.workshop){
+            const stage=sceneAt(state.system,progress,state.reverse);
+            if(part===stage.part){events.place();return;}
+            if(!stage.steps.some(([i])=>i===part))return;
+        }
         if(part>=0)events.pick(system,part);
     }
     function request(){if(!frame&&!disposed&&visible&&!document.hidden)frame=requestAnimationFrame(paint);}
@@ -81,21 +88,41 @@ export function fieldRenderer(canvas:HTMLCanvasElement,initial:FieldState,events
         if(!state.quality&&!autoLow&&ms>85&&++slow>6){autoLow=true;needResize=true;}
         const dt=Math.min(.45,ms/1000);
         previous=now;
-        if(state.playing)progress=(progress+dt*speed/6)%9;
+        if(state.playing){
+            if(state.workshop){
+                const next=playhead(progress,dt*speed,chapters(state.system).length,!!state.single);
+                progress=next.progress;
+                if(next.done){
+                    state={...state,progress,playing:false};
+                    lastUI=0;events.finish(progress);
+                }
+            }else progress=(progress+dt*speed/6)%story.length;
+        }
+        const work=state.workshop?sceneAt(state.system,progress,state.reverse):null;
+        if(work&&system!==state.system){
+            bench?.dispose();bench=bay(scene,state.system);system=state.system;
+        }
+        if(bench){
+            bench.root.visible=!!work;
+            if(work)bench.update(work);
+        }
         const phase=Math.floor(progress);
         const target=Number(state.lid);
         lid+=clamp(target-lid,-dt*2.3,dt*2.3);
-        const joint=phase===6&&state.view==='전체';
+        const joint=!work&&phase===3&&state.view==='전체';
         const inspect=joint||state.view==='자재';
-        const cut=state.view==='단면'||(phase===4&&state.view==='전체');
+        const cut=state.view==='단면'||(phase===1&&state.view==='전체');
         const id=inspect?(joint?'joint':state.part)+'/'+state.system+'/'+state.xray:'';
         if(id!==key){
             closeup?.dispose();
             closeup=inspect?detail(inspection,state.system,joint?1:state.part,joint||state.xray):undefined;
             key=id;
         }
-        inspection.visible=inspect;world.visible=!inspect;location.city.visible=!inspect;
-        location.environment.visible=!inspect;
+        const surroundings=!inspect&&!work;
+        inspection.visible=inspect;world.visible=surroundings;
+        location.environment.visible=surroundings;
+        scene.background=work&&bench?bench.dark:location.sky;
+        scene.fog=work?null:location.fog;
         const concrete=location.concrete;
         concrete.opacity=cut?state.opacity:1;
         if(concrete.transparent!==(concrete.opacity<1)){
@@ -104,31 +131,29 @@ export function fieldRenderer(canvas:HTMLCanvasElement,initial:FieldState,events
             concrete.needsUpdate=true;
         }
         location.floors.forEach(({floor,lid},i)=>{
-            floor.visible=!inspect&&(!cut||i<state.level);
+            floor.visible=surroundings&&(!cut||i<state.level);
             lid.visible=!cut||i!==state.level-1;
         });
         scene.environmentIntensity=state.time===3?.16:.41;
         location.arm.rotation.y=-.24+.38*Math.sin(progress*.83);
-        if(inspect)closeup?.update(lid,joint?(progress-6.18)*2:1);
-        else{
-            convoy(progress);
-            update(state,progress,cut,lid);
-        }
-        const shotId=state.view==='전체'?String(phase):state.view+state.level;
+        if(inspect)closeup?.update(lid,joint?(progress-3.18)*2:1);
+        else if(!work)update(state,progress,cut,lid);
+        const shotId=work?'part-'+work.page+'-'+work.part+'-'+!!state.macro:state.view==='전체'?String(phase):state.view+state.level;
         if(shot!==shotId){
             // Keep a hard cut for macro and first-person shots rather than moving through walls.
-            const wide=/^(0|1|2|3|5|7|8|현장소장)/;
+            const wide=/^(0|2|4|5|현장소장|part)/;
             blend=soften&&wide.test(shot)&&wide.test(shotId)?now:0;
             shot=shotId;
             fromPosition.copy(camera.position);fromRotation.copy(camera.quaternion);
         }
-        const active=nav.place(camera,state,progress,dt,closeup?.distance||0);
+        const active=nav.place(camera,state,progress,dt,closeup?.distance||0,work?bench:undefined);
         if(blend){
             const t=clamp((now-blend)/420);
             camera.position.lerp(fromPosition,(1-t)**3);
             camera.quaternion.slerp(fromRotation,(1-t)**3);
             if(t===1||active)blend=0;
         }
+        if(work)bench?.face(camera);
         if(profile!==3&&(state.playing||lid!==target))render.shadowMap.needsUpdate=true;
         render.render(scene,camera);
         if(!lastUI||now-lastUI>120){
@@ -148,7 +173,7 @@ export function fieldRenderer(canvas:HTMLCanvasElement,initial:FieldState,events
     location.lights(state.time);request();
     return {nav,
         set(next:FieldState,rate:number){
-            if(next.progress!==state.progress || next.reset!==state.reset || next.playing!==state.playing){
+            if(next.progress!==state.progress || next.workshop!==state.workshop || next.reset!==state.reset || next.playing!==state.playing){
                 progress=next.progress;previous=0;lastUI=0;
             }
             if(state.time!==next.time)location.lights(next.time);
@@ -164,6 +189,6 @@ export function fieldRenderer(canvas:HTMLCanvasElement,initial:FieldState,events
         dispose(){
             disposed=true;cancelAnimationFrame(frame);watch.disconnect();sizeObserver.disconnect();nav.dispose();
             document.removeEventListener('visibilitychange',visibility);canvas.removeEventListener('webglcontextlost',lost);
-            closeup?.dispose();location.sun.shadow.dispose();assets.dispose(scene);reflection.dispose();render.dispose();
+            bench?.dispose();closeup?.dispose();location.sun.shadow.dispose();assets.dispose(scene);reflection.dispose();render.dispose();
         }};
 }

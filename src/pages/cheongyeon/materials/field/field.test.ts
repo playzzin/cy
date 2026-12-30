@@ -7,16 +7,16 @@ import { sheets } from '../catalog';
 
 function state(type:Building):FieldState{
     return {type,time:1,quality:0,view:'전체',level:1,system:9,part:0,lid:false,xray:false,
-        progress:7,playing:false,travel:0,reset:0,opacity:1};
+        progress:4,playing:false,travel:0,reset:0,opacity:1};
 }
 
 test('공정 이동과 역방향 탐색에서 조립 상태를 복원한다',()=>{
     expect(assembly(0)).toEqual({shoring:0,scaffold:0});
-    expect(assembly(5)).toEqual({shoring:1,scaffold:0});
-    expect(assembly(8.99)).toEqual(assembly(0));
-    expect(assembly(7.2)).toEqual({shoring:1,scaffold:1});
-    expect(assembly(8.35).shoring).toBeLessThan(1);
-    expect(assembly(8.35).scaffold).toBeGreaterThan(0);
+    expect(assembly(2)).toEqual({shoring:1,scaffold:0});
+    expect(assembly(5.99)).toEqual(assembly(0));
+    expect(assembly(4.2)).toEqual({shoring:1,scaffold:1});
+    expect(assembly(5.35).shoring).toBeLessThan(1);
+    expect(assembly(5.35).scaffold).toBeGreaterThan(0);
 });
 
 test('계단 경로가 각 계단참에서 이어지고 위아래 경계를 넘지 않는다',()=>{
@@ -43,18 +43,18 @@ test.each(Object.keys(buildings) as Building[])('%s 골조에 동바리와 비�
         return [...parts].sort();
     };
     const s=state(type);
-    expect(read(s,2)).toHaveLength(0);
-    const complete=read(s,7);
+    expect(read(s,.5)).toHaveLength(0);
+    const complete=read(s,4);
     for(const page of [5,9]){
         const names=sheets.find(x=>x.page===page)!.assembly!.parts;
         names.forEach((_,i)=>expect(complete).toContain(page+'-'+i));
     }
     const level=layout(type).levels;
-    const cut=read({...s,view:'단면',level},7,true);
+    const cut=read({...s,view:'단면',level},4,true);
     expect(cut).toEqual(complete.filter(v=>v.startsWith('5-')));
     expect(root.children.filter(f=>f.visible).map(f=>f.position.y)).toEqual([(level-1)*storey]);
-    expect(read(s,8.99)).toHaveLength(0);
-    expect(read(s,7)).toEqual(complete);
+    expect(read(s,5.99)).toHaveLength(0);
+    expect(read(s,4)).toEqual(complete);
     assets.dispose(root);
 });
 
@@ -79,7 +79,7 @@ test('발판 조이스틱과 드론 키 이동을 멈추고 공정 일시정지 
     const canvas=document.createElement('canvas'),draw=jest.fn();
     const api=navigation(canvas,draw,jest.fn(),jest.fn());
     const camera=new T.PerspectiveCamera(),s=state('apartment');
-    const tick=()=>api.place(camera,s,7.4,.2,0);
+    const tick=()=>api.place(camera,s,4.4,.2,0);
     s.playing=true;tick();
     const orientation=camera.quaternion.clone();
     s.playing=false;tick();

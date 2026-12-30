@@ -54,11 +54,11 @@ export function navigation(canvas:HTMLCanvasElement,draw:()=>void,select:(x:numb
     canvas.addEventListener('keydown',key);canvas.addEventListener('keyup',key);canvas.addEventListener('blur',stop);
     window.addEventListener('blur',stop);
     const down=(k:string)=>Number(pressed.has(k));
-    function place(camera:T.PerspectiveCamera,s:FieldState,p:number,dt:number,isolated:number){
+    function place(camera:T.PerspectiveCamera,s:FieldState,p:number,dt:number,isolated:number,work?:{focus:T.Vector3;center:T.Vector3}){
         const {width,depth,height}=layout(s.type);
         const isWalk=walking(s.view);
         const phase=Math.floor(p),u=ease(p-phase);
-        const token=[s.type,s.view,s.reset,isolated>0].join('/');
+        const token=[s.type,s.view,s.reset,isolated>0,!!work,work&&s.macro].join('/');
         if(mode!==token){
             mode=token;stop();travel=s.travel;yaw=tilt=0;zoom=1;
             drone.set(width*.43,height+4,depth+11);
@@ -102,26 +102,24 @@ export function navigation(canvas:HTMLCanvasElement,draw:()=>void,select:(x:numb
             const a=yaw+.28;
             camera.lookAt(drone.x-Math.sin(a),drone.y-Math.tan(clamp(tilt+.49,-1.16,1.36)),drone.z-Math.cos(a));
         }else{
-            if(isolated){
+            if(work){
+                const focus=s.macro;
+                target.copy(focus?work.focus:work.center);
+                pitch=focus?.44:work.center.y<1?.46:.25;
+                angle=yaw+(focus?-.28:.53);
+                r=(focus?1.05:work.center.y<1?4.73:5.77)/Math.min(1,camera.aspect*1.19);
+            }else if(isolated){
                 r=isolated/fit;target.set(0,0,0);pitch=.21;angle+=s.view==='전체'?u*1.24:0;
-            }else if(s.view==='단면'||(s.view==='전체'&&phase===4)){
+            }else if(s.view==='단면'||(s.view==='전체'&&phase===1)){
                 target.y=(s.level-.5)*storey;pitch=.5;angle=yaw+.39;r=(width+depth)*.79/fit;
             }else if(s.view==='현장소장'){
                 const stops=[[0,height*.5,front,-.7],[width*.5,height*.28,0,1.63],[-width*.5+1.2,1.74,front,-.49],[0,4.2,front+1.4,.55]];
                 const [x,y,z,a]=stops[s.level-1]||stops[0];
                 target.set(x,y,z);angle=yaw+a;r=(s.level===3?4.4:10)/fit;pitch=s.level===3?.3:.18;
             }else if(phase===0){angle+=1.1*(1-u);pitch+=.39*(1-u);r*=1.27-.26*u;}
-            else if(phase>=1&&phase<=3){
-                if(phase===1){
-                    target.set(-10,1.24,10.5);pitch=.46;angle=yaw+.65-u*.81;r=(20-8*u)/fit;
-                }else if(phase===2){
-                    target.set(-11.3,1,8.94);pitch=.56;angle=yaw-1.54-u*.54;r=9/fit;
-                }else{
-                    target.set(4.4,1.02,7.65);pitch=.34;angle=yaw-.83-.81*u;r=8/fit;
-                }
-            }else if(phase===5){target.y=2+(height*.52-2)*u;angle=yaw-.67+u*1.27;}
-            else if(phase===7){angle+=Math.PI*2*(p-phase);}
-            else if(phase===8){const pass=ease((p-8.29)*2.9);target.lerp(new T.Vector3(-10+ease((p-8.82)*6)*11,1.1,9.44),pass);angle-=pass*2.07;pitch+=.22*pass;r+=(10/fit-r)*pass;}
+            else if(phase===2){target.y=2+(height*.52-2)*u;angle=yaw-.67+u*1.27;}
+            else if(phase===4){angle+=Math.PI*2*(p-phase);}
+            else if(phase===5){angle+=u*.63;pitch+=u*.25;}
             pitch=clamp(pitch+tilt,isolated?-1.3:.035,1.44);
             r/=zoom;
             camera.position.set(Math.sin(angle)*Math.cos(pitch)*r,Math.sin(pitch)*r,Math.cos(angle)*Math.cos(pitch)*r).add(target);

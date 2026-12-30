@@ -222,7 +222,7 @@ export function yard(scene:T.Scene,type:Building,assets:Kit){
     });
     lights.finish(false);
     windows.children.forEach(obj=>{(obj as T.Mesh).material=lit;});
-    return {arm,city,environment,floors,sun,concrete,lights:(time:number)=>{
+    return {arm,city,environment,floors,sun,concrete,sky,fog,lights:(time:number)=>{
         const shade=[0xecbbb4,0xc9e7f4,0xf6baa0,0x142943][time];
         sky.setHex(shade);fog.color.setHex(shade);
         gradient.uniforms.zenith.value.setHex([0x5b76a2,0x3087ce,0x584b8c,0x030e20][time]);
