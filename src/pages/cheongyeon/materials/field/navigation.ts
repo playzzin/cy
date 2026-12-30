@@ -1,7 +1,9 @@
 import * as T from 'three';
+import type { FitView } from './fitting';
+import type { fittingDrag } from './fittingDrag';
 import { clamp, FieldState, walking, layout, stairPosition, storey, ease } from './model';
 
-export function navigation(canvas:HTMLCanvasElement,draw:()=>void,select:(x:number,y:number)=>void,changed:()=>void){
+export function navigation(canvas:HTMLCanvasElement,draw:()=>void,select:(x:number,y:number)=>void,changed:()=>void,fitDrag?:ReturnType<typeof fittingDrag>){
     const pressed=new Set<string>();
     const pointers=new Map<number,{x:number;y:number}>();
     const drone=new T.Vector3();
@@ -15,12 +17,15 @@ export function navigation(canvas:HTMLCanvasElement,draw:()=>void,select:(x:numb
     const start=(e:PointerEvent)=>{
         canvas.focus({preventScroll:true}); canvas.setPointerCapture(e.pointerId);
         pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+        if(pointers.size>1)fitDrag?.cancel();
+        else fitDrag?.begin(e);
         moved=pointers.size>1?10:0;distance=pair();
     };
     const move=(e:PointerEvent)=>{
         const p=pointers.get(e.pointerId);if(!p)return;
         const dx=e.clientX-p.x,dy=e.clientY-p.y;
         p.x=e.clientX;p.y=e.clientY;moved+=Math.hypot(dx,dy);
+        if(fitDrag?.move(e))return;
         if(pointers.size>1){
             const next=pair();
             if(distance>6&&next>6)magnify(next/distance);
@@ -33,12 +38,13 @@ export function navigation(canvas:HTMLCanvasElement,draw:()=>void,select:(x:numb
     const end=(e:PointerEvent)=>{
         if(!pointers.has(e.pointerId))return;
         pointers.delete(e.pointerId);
+        if(fitDrag?.end(e))return;
         if(e.type==='pointerup'&&moved<6&&!pointers.size){
             const rect=canvas.getBoundingClientRect();
             select((e.clientX-rect.left)/rect.width*2-1,1-2*(e.clientY-rect.top)/rect.height);
         }
     };
-    const wheel=(e:WheelEvent)=>{e.preventDefault();magnify(Math.exp(-clamp(e.deltaY,-160,160)*.0018));};
+    const wheel=(e:WheelEvent)=>{e.preventDefault();if(fitDrag?.dragging())return;magnify(Math.exp(-clamp(e.deltaY,-160,160)*.0018));};
     const key=(e:KeyboardEvent)=>{
         if(e.ctrlKey||e.altKey||e.metaKey || !['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ArrowUp','ArrowRight','ArrowLeft','ArrowDown','Equal','Minus'].includes(e.code))return;
         e.preventDefault();
@@ -47,18 +53,18 @@ export function navigation(canvas:HTMLCanvasElement,draw:()=>void,select:(x:numb
         }else pressed.delete(e.code);
         draw();
     };
-    const stop=()=>{pressed.clear();pointers.clear();axisX=axisY=lift=0;};
+    const stop=()=>{fitDrag?.cancel();pressed.clear();pointers.clear();axisX=axisY=lift=0;};
     canvas.addEventListener('pointerdown',start);canvas.addEventListener('pointermove',move);
     canvas.addEventListener('lostpointercapture',end);canvas.addEventListener('pointerup',end);canvas.addEventListener('pointercancel',end);
     canvas.addEventListener('wheel',wheel,{passive:false});
     canvas.addEventListener('keydown',key);canvas.addEventListener('keyup',key);canvas.addEventListener('blur',stop);
     window.addEventListener('blur',stop);
     const down=(k:string)=>Number(pressed.has(k));
-    function place(camera:T.PerspectiveCamera,s:FieldState,p:number,dt:number,isolated:number,work?:{focus:T.Vector3;center:T.Vector3}){
+    function place(camera:T.PerspectiveCamera,s:FieldState,p:number,dt:number,isolated:number,work?:{focus:T.Vector3;center:T.Vector3;direct?:{view:FitView}}){
         const {width,depth,height}=layout(s.type);
         const isWalk=walking(s.view);
         const phase=Math.floor(p),u=ease(p-phase);
-        const token=[s.type,s.view,s.reset,isolated>0,!!work,work&&s.macro].join('/');
+        const token=[s.type,s.view,s.reset,isolated>0,!!work,work&&s.macro,work?.direct?.view.key].join('/');
         if(mode!==token){
             mode=token;stop();travel=s.travel;yaw=tilt=0;zoom=1;
             drone.set(width*.43,height+4,depth+11);
@@ -102,7 +108,12 @@ export function navigation(canvas:HTMLCanvasElement,draw:()=>void,select:(x:numb
             const a=yaw+.28;
             camera.lookAt(drone.x-Math.sin(a),drone.y-Math.tan(clamp(tilt+.49,-1.16,1.36)),drone.z-Math.cos(a));
         }else{
-            if(work){
+            if(work?.direct){
+                const v=work.direct.view;
+                target.copy(v.center);pitch=v.pitch;angle=yaw+v.angle;
+                // On short landscape displays prioritise the active connection over the whole bay.
+                r=Math.max(v.height,v.width/camera.aspect)*1.4*clamp(canvas.clientHeight/225,.59,1);
+            }else if(work){
                 const focus=s.macro;
                 target.copy(focus?work.focus:work.center);
                 pitch=focus?.44:work.center.y<1?.46:.25;
@@ -122,7 +133,15 @@ export function navigation(canvas:HTMLCanvasElement,draw:()=>void,select:(x:numb
             else if(phase===5){angle+=u*.63;pitch+=u*.25;}
             pitch=clamp(pitch+tilt,isolated?-1.3:.035,1.44);
             r/=zoom;
-            camera.position.set(Math.sin(angle)*Math.cos(pitch)*r,Math.sin(pitch)*r,Math.cos(angle)*Math.cos(pitch)*r).add(target);
+            const direction=camera.position.set(Math.sin(angle)*Math.cos(pitch),Math.sin(pitch),Math.cos(angle)*Math.cos(pitch));
+            if(work?.direct){
+                // Keep both endpoints inside the viewport even when pinching near the joint.
+                const offset=work.direct.view.offset;
+                const halfDepth=Math.abs(offset.dot(direction))/2;
+                const halfSpan=Math.sqrt(Math.max(0,offset.lengthSq()/4-halfDepth*halfDepth));
+                r=Math.max(r,halfDepth+halfSpan/(Math.tan(camera.fov*Math.PI/360)*Math.min(1,camera.aspect)*.65));
+            }
+            direction.multiplyScalar(r).add(target);
             camera.lookAt(target);
         }
         if(travelChanged){changed();travelChanged=false;}
