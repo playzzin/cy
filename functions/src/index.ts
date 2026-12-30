@@ -170,6 +170,8 @@ export { workerSignatures } from './workerSignatures';
 export { workerBankPhotos } from './workerBankPhotos';
 export { supportTeamDocuments } from './supportTeamDocuments';
 
+export { aiMissingDaily } from './aiWorkspace/missingDaily';
+export { aiAgentPermissions } from './aiWorkspace/positionPolicy';
 export { aiWorkspace } from './aiWorkspace';
 export { dailyReportAnalyticsAi } from './dailyReportAnalyticsAi';
 export { dailyReportEditor } from './dailyReportEditor';
