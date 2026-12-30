@@ -1,50 +1,58 @@
 import { useEffect, useState } from 'react';
-import { dailyAdvanceStatementMemoService } from '../services/dailyAdvanceStatementMemoService';
+import { dailyAdvanceStatementMemoService, type StatementTeamMemo } from '../services/dailyAdvanceStatementMemoService';
 
 const EMPTY_MEMOS: ReadonlyMap<string, string> = new Map();
 
-type LoadedMemos = {
-  month: string;
-  teamKey: string;
-  status: 'ready' | 'error';
-  workers: ReadonlyMap<string, string>;
-  teamMemo: string;
-};
+type Loaded<T> = { month: string; teamKey: string } & (
+  | { status: 'ready'; data: T }
+  | { status: 'error' }
+);
 
-export function useDailyAdvanceStatementMemos(month: string, teamKey: string) {
-  const [loaded, setLoaded] = useState<LoadedMemos | null>(null);
-  const [loadAttempt, setLoadAttempt] = useState(0);
+function useMemoSource<T>(month: string, teamKey: string, load: (month: string, teamKey: string) => Promise<T>) {
+  const [loaded, setLoaded] = useState<Loaded<T> | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     setLoaded(null);
     if (!teamKey) return;
     let active = true;
-    Promise.all([
-      dailyAdvanceStatementMemoService.loadWorkerMemos(month, teamKey),
-      dailyAdvanceStatementMemoService.loadTeamMemo(month, teamKey),
-    ]).then(([workers, teamMemo]) => {
-      if (active) setLoaded({ month, teamKey, status: 'ready', workers, teamMemo });
+    load(month, teamKey).then(data => {
+      if (active) setLoaded({ month, teamKey, status: 'ready', data });
     }).catch(() => {
-      if (active) setLoaded({ month, teamKey, status: 'error', workers: EMPTY_MEMOS, teamMemo: '' });
+      if (active) setLoaded({ month, teamKey, status: 'error' });
     });
     return () => { active = false; };
-  }, [month, teamKey, loadAttempt]);
-
-  const current = loaded?.month === month && loaded.teamKey === teamKey ? loaded : null;
+  }, [month, teamKey, load, attempt]);
 
   return {
-    status: current?.status ?? 'loading',
-    workerMemos: current?.workers ?? EMPTY_MEMOS,
-    teamMemo: current?.teamMemo ?? '',
+    current: loaded?.month === month && loaded.teamKey === teamKey ? loaded : null,
     reload: () => {
       setLoaded(null);
-      setLoadAttempt(attempt => attempt + 1);
+      setAttempt(value => value + 1);
     },
-    updateWorkerMemo: (workerId: string, memo: string) => setLoaded(previous => {
+    update: (change: (data: T) => T) => setLoaded(previous => {
       if (previous?.month !== month || previous.teamKey !== teamKey || previous.status !== 'ready') return previous;
-      const workers = new Map(previous.workers);
-      workers.set(workerId, memo);
-      return { ...previous, workers };
+      return { ...previous, data: change(previous.data) };
     }),
+  };
+}
+
+export type StatementTeamMemoState = StatementTeamMemo | { status: 'loading' } | { status: 'error' };
+
+export function useDailyAdvanceStatementMemos(month: string, teamKey: string) {
+  // Team memos are managed separately. Only worker memos are included in exports.
+  const workers = useMemoSource(month, teamKey, dailyAdvanceStatementMemoService.loadWorkerMemos);
+  const team = useMemoSource(month, teamKey, dailyAdvanceStatementMemoService.loadTeamMemo);
+  const teamMemo: StatementTeamMemoState = team.current?.status === 'ready'
+    ? team.current.data
+    : { status: team.current?.status ?? 'loading' };
+
+  return {
+    teamMemo,
+    reloadTeamMemo: team.reload,
+    workerStatus: workers.current?.status ?? 'loading',
+    workerMemos: workers.current?.status === 'ready' ? workers.current.data : EMPTY_MEMOS,
+    reloadWorkerMemos: workers.reload,
+    updateWorkerMemo: (workerId: string, memo: string) => workers.update(data => new Map(data).set(workerId, memo)),
   };
 }

@@ -2,6 +2,7 @@ import { applyServiceRecruiterFees, buildDailyAdvanceServiceRows, SERVICE_RECRUI
 
 import ResponsiveDetailDialog from '../../components/common/ResponsiveDetailDialog';
 import DailyAdvanceStatementMemo from '../../components/payroll/DailyAdvanceStatementMemo';
+import DailyAdvanceStatementTeamMemo from '../../components/payroll/DailyAdvanceStatementTeamMemo';
 import { StatementRecruiterFeeDates } from '../../components/payroll/StatementRecruiterFeeDates';
 import { useColumnSettings } from '../../hooks/useColumnSettings';
 import { useDailyAdvanceStatementMemos } from '../../hooks/useDailyAdvanceStatementMemos';
@@ -1452,6 +1453,7 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
   useEffect(() => { setFeeDateEditorKey(null); }, [month, selectedTeamKey, activeTab]);
   const [statementRecruiterFeeDrafts, setStatementRecruiterFeeDrafts] = useState<Record<string, string>>({});
   const [entries, setEntries] = useState<WorkbookEntry[]>([]);
+  const [entriesMonth, setEntriesMonth] = useState('');
   const [workers, setWorkers] = useState<Worker[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
   const [profiles, setProfiles] = useState<Record<string, DailyAdvanceWorkbookProfile>>({});
@@ -1765,6 +1767,7 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
         .filter((entry): entry is WorkbookEntry => entry !== null);
 
       setEntries(applyServiceRecruiterFees(nextEntries, serviceHistory));
+      setEntriesMonth(month);
       setWorkers(workerRows);
       setTeams(teamRows);
       setProfiles(nextProfiles);
@@ -1873,11 +1876,11 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
     ? selectedTeamKey
     : '';
   const showWorkerMemos = !statementPreview;
-  const statementMemos = useDailyAdvanceStatementMemos(
-    month,
-    showWorkerMemos && activeTab === 'statement' && !loading ? statementTeamKey : '',
-  );
-  const statementMemoPending = showWorkerMemos && Boolean(statementTeamKey) && statementMemos.status !== 'ready';
+  // A new month renders once with the previous month's rows before loadData starts.
+  const memoTeamKey = showWorkerMemos && activeTab === 'statement' && !loading && entriesMonth === month
+    ? statementTeamKey : '';
+  const statementMemos = useDailyAdvanceStatementMemos(month, memoTeamKey);
+  const statementMemoPending = showWorkerMemos && Boolean(statementTeamKey) && statementMemos.workerStatus !== 'ready';
 
   useEffect(() => {
     // 청구서는 공통 선택기가 회사 공통 순서의 첫 팀을 선택한다.
@@ -2617,7 +2620,8 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
               key={tab.key}
               type="button"
               onClick={() => setActiveTab(tab.key)}
-              disabled={copyingTab !== null}
+              disabled={copyingTab !== null || (savingProfiles && tab.key === 'statement')}
+              title={savingProfiles && tab.key === 'statement' ? '인원DB 저장이 끝나면 청구서를 열 수 있습니다.' : undefined}
               className={`rounded-md border px-3 py-2 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-60 ${
                 active
                   ? 'border-[#4F6228] bg-[#4F6228] text-white'
@@ -2904,10 +2908,10 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
         </div>
         {statementMemoPending && (
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-700" data-html2canvas-ignore="true">
-            {statementMemos.status === 'error' ? (
+            {statementMemos.workerStatus === 'error' ? (
               <>
                 <p role="alert" className="text-red-700">작업자 청구메모를 불러오지 못했습니다.</p>
-                <button type="button" className="min-h-[44px] font-bold underline" onClick={statementMemos.reload}>다시 불러오기</button>
+                <button type="button" className="min-h-[44px] font-bold underline" onClick={statementMemos.reloadWorkerMemos}>다시 불러오기</button>
               </>
             ) : <p role="status">작업자 청구메모를 불러오는 중입니다.</p>}
           </div>
@@ -3786,11 +3790,16 @@ const DailyAdvanceWorkbookPage: React.FC<{ statementContext?: DailyAdvanceStatem
               {renderActiveTab()}
             </div>
           )}
-          {!loading && activeTab === 'statement' && statementMemos.teamMemo && (
-            <details className="rounded-lg border border-[#d7cfb5] bg-white px-4 py-3 text-sm text-slate-700">
-              <summary className="cursor-pointer font-bold">기존 팀 청구메모</summary>
-              <p className="mt-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{statementMemos.teamMemo}</p>
-            </details>
+          {memoTeamKey && statementTeamOption && (
+            <DailyAdvanceStatementTeamMemo
+              key={`${month}:${memoTeamKey}`}
+              month={month}
+              teamKey={memoTeamKey}
+              teamName={statementTeamOption.name}
+              linked={Boolean(statementTeamOption.team)}
+              result={statementMemos.teamMemo}
+              onReload={statementMemos.reloadTeamMemo}
+            />
           )}
           <DailyAdvanceStatementMemo
             editor={memoEditor && activeTab === 'statement' && memoEditor.month === month && memoEditor.teamKey === statementTeamKey
