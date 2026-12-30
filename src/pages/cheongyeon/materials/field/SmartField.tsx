@@ -8,12 +8,13 @@ import { sceneAt, resume } from './installation';
 import type { FitHint } from './fitting';
 import type { fieldRenderer } from './renderer';
 import { MaterialPanel } from './MaterialPanel';
-import { Operations, ProjectPanel } from './ProjectPanel';
+import { ProjectPanel } from './ProjectPanel';
 import './SmartField.css';
 
 type Engine=ReturnType<typeof fieldRenderer>;
-const panels=['시점','자재','프로젝트','ERP','설정'] as const;
-type Panel=typeof panels[number];
+const toolbarPanels=['시점','자재','설정'] as const;
+// The public project link opens its detail panel directly, outside the toolbar.
+type Panel=typeof toolbarPanels[number]|'프로젝트';
 const modes:Record<View,string>={전체:'전체',드론:'드론',현장소장:'현장소장',발판:'발판 시점',계단:'계단 시점',단면:'내부 단면',자재:'자재'};
 const two=(v:number)=>String(v).padStart(2,'0');
 const actions=['공정 재생','공정 정지'];
@@ -154,7 +155,7 @@ export default function SmartField({page,projectId,classic}:{page:5|9;projectId:
     const open=(p:Panel)=>{
         if(p===panel){show(null);return;}
         if(p==='자재'){pick(state.system,work?.part??state.part);return;}
-        if(state.playing && p!=='ERP')set({playing:false,progress:api.current?.current()??current});
+        if(state.playing)set({playing:false,progress:api.current?.current()??current});
         show(p);
     };
     const download=async()=>{
@@ -249,7 +250,7 @@ export default function SmartField({page,projectId,classic}:{page:5|9;projectId:
                 </>}
             </div>
             {panel&&<aside aria-label={panel+' 도구'}>
-                <div className="cyf-panel-head"><h3>{panel==='ERP'?'현장 운영 · ERP':panel}</h3><button className="cyf-icon" aria-label="도구 패널 닫기" onClick={()=>show(null)}><X/></button></div>
+                <div className="cyf-panel-head"><h3>{panel}</h3><button className="cyf-icon" aria-label="도구 패널 닫기" onClick={()=>show(null)}><X/></button></div>
                 {panel==='시점'&&<><button className="cyf-accent" onClick={()=>enter(state.system)}>설치·해체 체험</button><div className="cyf-options">{modeButtons(views)}</div>
                     <p>직접 조립·해체에서는 부재와 쐐기를 하나씩 끌어 원에 맞춥니다. 빈 곳을 끌면 회전하고 두 손가락으로 확대합니다.</p>
                     <p>설치·해체 체험에서는 민트색 부재를 누르면 한 단계가 진행됩니다. 주황색 핀과 연결부는 확대해 볼 수 있습니다.</p>
@@ -264,7 +265,6 @@ export default function SmartField({page,projectId,classic}:{page:5|9;projectId:
                     const system=ordered.find(p=>p.id===value)?.system;
                     if(system){set({system,direct:manual?0:undefined,part:0,lid:false,xray:false,progress:work?0:4});clock(work?0:4);}
                 }} type={state.type} change={changeType}/>}
-                {panel==='ERP'&&<Operations phase={work?1:phase}/>}
                 {panel==='설정'&&<>
                     <label>그래픽 품질<select value={state.quality} onChange={e=>set({quality:+e.target.value})}>
                         {qualities.map((v,i)=><option key={v} value={i}>{v}</option>)}</select></label>
@@ -306,7 +306,7 @@ export default function SmartField({page,projectId,classic}:{page:5|9;projectId:
                 <div className="cyf-views">{modeButtons(['단면','발판','계단'])}</div>
                 <div className="cyf-tools">
                     {work?<button onClick={()=>view('전체')}>현장</button>:<button onClick={()=>enter(state.system)}>설치 체험</button>}
-                    {panels.map(p=><button key={p} aria-label={p} aria-pressed={p===panel} onClick={()=>open(p)}>
+                    {toolbarPanels.map(p=><button key={p} aria-label={p} aria-pressed={p===panel} onClick={()=>open(p)}>
                     {p==='설정'?<Settings2/>:p}</button>)}</div>
             </div>
             <small>{manual?'빈 곳 드래그로 회전 · ':work?'부재 터치로 진행 · ':''}관람용 예시 · 시공 기준 별도 확인</small>
