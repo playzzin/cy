@@ -108,7 +108,7 @@ export function ProjectSteps({project:p}:{project:HistoryProject}) {
         <div><b>착공</b> {start}</div>
         {p.milestones?.map((step,i)=><div key={i}>{step}</div>)}
         <div><b>{p.status ? p.status+' · 종료 예정' : '공사기간 종료'}</b> {end}</div>
-        <a className="cy-action" href={'/company/materials?page='+(p.system||9)+'&tour='+p.id}>가상 현장에서 보기 ↗</a>
+        <a className="cy-action" href={'/company/materials?page='+(p.system||9)+'&tour=install'}>설치·해체 체험 ↗</a>
         <small>{p.system ? '적용 자재' : '공법 참고용 · 현장 적용 여부 미확인'}</small>
         <div className="cy-row">{[5,9].filter(page=>!p.system || page===p.system).map(page=>
             <a key={page} href={'/company/materials?page='+page}>{page===5?'시스템동바리':'시스템비계'} 3D</a>)}</div>

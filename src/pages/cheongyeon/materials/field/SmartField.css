@@ -47,21 +47,10 @@
 .cyf aside :is(h3,h4){color:var(--mint);font-size:17px;font-weight:800}
 .cyf aside p,.cyf aside label{font-size:14px;color:#d3e3ec}
 .cyf aside label select{width:100%;margin-top:5px}
-.cyf aside .cyf-live-strip,.cyf aside .cy-live-strip{font-size:17px;color:var(--mint)}
-.cyf aside .cy-day-bars>div{font-size:12px;grid-template-columns:4.5em 1fr auto}
-.cyf aside .cy-day-bars i{background:#3c5264}
-.cyf aside .cy-day-bars b{background:linear-gradient(90deg,#239de1,#62f1cc)}
-.cyf-records{container-type:inline-size;color:#112b40}
-.cyf-records .cy-records{padding:0}
-.cyf-records .cy-records>div{padding:5px;border-width:1px}
-.cyf-records small{color:#074542}
 .cyf-part{display:flex;gap:12px;align-items:center}
 .cyf-part img{width:35%;height:94px;object-fit:contain;background:white;border-radius:14px}
 .cyf-metrics,.cyf-compare article{display:grid;align-content:start;gap:6px;background:#234259;padding:12px;border-radius:12px;font-size:14px}
 .cyf-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-.cyf-picture{position:relative;height:180px;border-radius:12px;overflow:hidden;margin:0}
-.cyf-picture img{width:100%;height:100%;object-fit:cover}
-.cyf-picture button{position:absolute;right:8px;bottom:8px}
 @media(max-width:1120px){
     .cyf-controls :is(button,select){padding:6px 9px;font-size:13px}
     .cyf-play button span{display:none}
@@ -164,3 +153,94 @@
     .cyf .cyf-play button{width:34px}
 }
 @media(max-width:350px){.cyf footer small{display:none}}
+
+/* Installation tools remain independent of the site viewer. */
+.cyf-systems{display:flex;padding:4px;background:#071b2e;border:1px solid #315264;border-radius:14px;gap:3px;margin-right:14px}
+.cyf .cyf-systems button{font-size:14px;min-height:36px;border-color:transparent}
+.cyf .cyf-systems button:not([aria-pressed=true]):not(:hover){background:none}
+.cyf .cyf-picker{display:none}
+.cyf[data-workshop=true] .cyf-chapters{max-height:calc(100% - 128px);overflow:auto;scrollbar-width:thin}
+.cyf[data-workshop=true] .cyf-chapters button{min-height:clamp(31px,calc(10vh - 36px),42px)}
+.cyf[data-workshop=true] .cyf-view{background:radial-gradient(ellipse at 50% 48%,#214961,#092036)}
+.cyf .cyf-jack{
+    position:absolute;right:76px;bottom:16px;display:flex;align-items:center;gap:9px;
+    padding:10px 14px;border:1px solid #86d6dd63;border-radius:16px;background:#071e31f5;
+    font-variant-numeric:tabular-nums;box-shadow:0 8px 30px #0014273d;
+}
+.cyf-jack .cyf-gauge{min-width:126px;line-height:1.5;margin-right:6px}
+.cyf-gauge strong,.cyf-gauge span{display:block;font-size:13px}
+.cyf-gauge span{color:#ffce7a}
+.cyf-gauge>div{height:4px;margin-top:6px;background:#395369;border-radius:4px;overflow:hidden}
+.cyf-gauge i{display:block;height:100%;transform-origin:left;background:var(--mint)}
+.cyf-jack[data-aligned=true] span{color:var(--mint)}
+.cyf .cyf-jack button{padding:0;width:43px;height:43px}
+.cyf .cyf-jack button:disabled{opacity:.36}
+.cyf-dial{position:relative;touch-action:none;cursor:grab;width:62px;height:62px;border-radius:50%;
+    background:repeating-conic-gradient(#dbf4fd 0deg 2deg, transparent 2deg 15deg);flex:none;user-select:none}
+.cyf-dial:active{cursor:grabbing}
+.cyf-dial:focus-visible{outline:3px solid var(--mint);outline-offset:3px}
+.cyf-dial i{position:absolute;inset:5px;display:grid;place-items:center;border-radius:50%;background:radial-gradient(#748b97,#2a4155 65%,#152836)}
+.cyf-dial i:before{content:"";height:6px;width:100%;border-radius:6px;background:linear-gradient(90deg,#ed912d 20%,#fff1ad 44% 56%,#ed912d 80%)}
+.cyf-dial i:after{content:"";width:13px;height:13px;border-radius:50%;position:absolute;border:3px solid #ffc766;background:#1c3646;box-shadow:0 -20px 0 -3px #fff}
+@media (max-width:1060px){
+    .cyf .cyf-picker{display:block}
+    .cyf-systems{display:none}
+}
+@media (max-width:780px) and (orientation:portrait) {
+    .cyf[data-workshop=true]:not([data-clean=true]) header{
+        display:flex;min-height:56px;padding:6px 61px 6px 9px;gap:6px
+    }
+    .cyf[data-workshop=true]:not([data-clean=true]) .cyf-brand{display:none}
+    .cyf[data-workshop=true] header .cyf-options{flex:1;min-width:0}
+    .cyf[data-workshop=true] header .cyf-picker{flex:1}
+    .cyf[data-workshop=true][data-panel=true] .cyf-brand{display:block;flex:1}
+    .cyf[data-workshop=true][data-panel=false][data-clean=false] .cyf-view{display:grid;grid-template-rows:minmax(0,1fr) auto auto}
+    .cyf[data-workshop=true] .cyf-install{position:static;grid-row:3;display:flex;justify-content:center;padding:5px}
+    .cyf[data-workshop=true] .cyf-install button{min-height:39px;flex:1;padding:4px;font-size:13px}
+    .cyf .cyf-jack{
+        position:static;grid-row:2;justify-content:center;padding:6px 4px;gap:6px;
+        border-radius:0;border-width:1px 0 0;box-shadow:none
+    }
+    .cyf-gauge strong,.cyf-gauge span{font-size:12px}
+    .cyf-jack .cyf-gauge{min-width:108px;margin-right:3px}
+    .cyf-dial{width:52px;height:52px}
+    .cyf-dial i:after{box-shadow:0 -16px 0 -3px #fff}
+    .cyf[data-workshop=true][data-adjust=true] .cyf-camera{top:calc(50% - 57px)}
+    .cyf[data-workshop=true] .cyf-camera{top:calc(50% - 24px)}
+    .cyf[data-workshop=true] .cyf-caption span{white-space:normal;line-height:1.42}
+    .cyf[data-workshop=true] footer{padding:6px 10px}
+    .cyf[data-workshop=true] .cyf-play select{flex:1}
+    .cyf[data-workshop=true] .cyf-controls button{min-height:40px}
+    .cyf[data-workshop=true] .cyf-pin{max-width:calc(100% - 64px);font-size:12px;padding:5px 9px}
+}
+@media (max-height:680px) and (orientation:portrait) {
+    .cyf[data-workshop=true] .cyf-camera{gap:4px;right:5px}
+    .cyf[data-workshop=true] .cyf-camera button{min-height:35px;width:35px}
+    .cyf[data-workshop=true] .cyf-caption strong,.cyf[data-workshop=true] footer small{display:none}
+    .cyf[data-workshop=true] .cyf-caption span{display:block}
+    .cyf[data-workshop=true] .cyf-caption{min-height:19px}
+}
+@media (max-height:560px) and (orientation:landscape) {
+    .cyf .cyf-systems{display:none}
+    .cyf .cyf-picker{display:block}
+    .cyf .cyf-jack{left:7px;right:auto;top:42px;bottom:auto;display:grid;grid-template-columns:auto auto auto;gap:4px;padding:5px}
+    .cyf-jack .cyf-gauge{grid-column:1/-1;margin:0;text-align:center}
+    .cyf .cyf-jack button{width:38px;height:38px}
+    .cyf-jack .cyf-gauge span{display:none}
+    .cyf-dial{width:48px;height:48px}
+    .cyf-dial i:after{box-shadow:0 -14px 0 -3px #fff}
+    .cyf[data-workshop=true] .cyf-install{bottom:4px;left:7px;width:145px}
+    .cyf[data-workshop=true] .cyf-install button{min-height:34px;padding:4px}
+    .cyf[data-workshop=true] .cyf-pin{padding:4px 6px}
+    .cyf[data-workshop=true] .cyf-tools button{font-size:12px}
+}
+@media(max-height:360px) and (orientation:landscape){
+    .cyf[data-workshop=true] .cyf-caption{display:none}
+    .cyf .cyf-jack{top:7px}
+    .cyf[data-adjust=true] .cyf-pin{display:none}
+}
+@media(max-width:560px) and (orientation:landscape){
+    .cyf[data-workshop=true] header .cyf-brand{display:none}
+    .cyf[data-workshop=true] header .cyf-options{margin-right:auto}
+    .cyf[data-workshop=true] .cyf-tools button{padding:2px 4px}
+}

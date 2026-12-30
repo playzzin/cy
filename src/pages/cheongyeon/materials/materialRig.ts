@@ -1,5 +1,5 @@
 import {
-    Box3, BoxGeometry, Color, CylinderGeometry, InstancedMesh, Matrix4, MeshStandardMaterial, Object3D, Quaternion, Vector3,
+    Box3, BoxGeometry, BufferGeometry, Color, CylinderGeometry, InstancedMesh, Matrix4, MeshStandardMaterial, Object3D, Quaternion, Vector3,
 } from 'three';
 import { connectionPlate, sleeveGeometry } from './jointGeometry';
 import type { Access } from './catalog';
@@ -34,14 +34,30 @@ export function poseLid(mesh:Object3D,progress:number,translation:Vector3) {
     mesh.position.copy(translation).add(hingeOrigin).sub(swingOffset);
 }
 
+// Continuous thread for the close-up. The catalogue uses its lighter ring model.
+function jackThread(){
+    const surface=new CylinderGeometry(1,1,1,24,120,true);
+    const positions=surface.getAttribute('position');
+    for(let i=0;i<positions.count;i++){
+        const x=positions.getX(i),y=positions.getY(i),z=positions.getZ(i);
+        const crest=.5+.5*Math.cos(y*40*Math.PI+Math.atan2(x,z));
+        const radius=.024+.0035*crest;
+        positions.setXYZ(i,x*radius,y*.28,z*radius);
+    }
+    surface.computeVertexNormals();
+    return surface;
+}
+
 // Illustration coordinates only. Parts follow the six labels on each catalog assembly.
-export function makeMaterialRig(page: SystemPage) {
+export function makeMaterialRig(page: SystemPage, workshop = false) {
+    const handwheels = new Set<Matrix4>();
     const scaffold = page === 9;
     const forms = {
         tube: new CylinderGeometry(1,1,1,20),
         box: new BoxGeometry(1,1,1),
         plate: connectionPlate(scaffold),
         sleeve: sleeveGeometry(),
+        thread: workshop ? jackThread() : new BufferGeometry(),
     };
     const finishesByPart = new Map<string,MeshStandardMaterial>();
     const members: Member[] = [];
@@ -71,6 +87,7 @@ export function makeMaterialRig(page: SystemPage) {
         if (!assemblyOnly) owner.bounds.union(extent.copy(forms[kind].boundingBox!).applyMatrix4(matrix));
         batch.matrices.push(matrix);
         batch.owners.push(owner);
+        return matrix;
     }
     function rod(part:number, a:Point,b:Point,r:number,offset:Point,tint:Finish='steel') {
         const direction = new Vector3(...b).sub(new Vector3(...a));
@@ -83,9 +100,18 @@ export function makeMaterialRig(page: SystemPage) {
     }
     function screw(part:number,x:number,y:number,z:number,offset:Point) {
         disc(part,x,y,z,.024,.32,offset);
-        for (let n=-9;n<=9;n++) disc(part,x,y+n*.014,z,.027,.005,offset,'bright');
-        disc(part,x,y,z,.055,.035,offset,'gold');
-        rod(part,[x-.109,y,z],[x+.109,y,z],.012,offset,'cast');
+        if(workshop)add(part,'thread','bright',offset,[x,y,z],[1,1,1]);
+        else for (let n=-9;n<=9;n++) disc(part,x,y+n*.014,z,.027,.005,offset,'bright');
+        // Keep the exploded catalogue illustration unchanged. In the workshop
+        // the lower wheel touches the post, the upper wheel rests on the sleeve.
+        const postBase=members[members.length-1].variant==='stairs' ? .23 : .235;
+        const h=workshop ? (part===5 ? postBase-.0175 : 2.494+.0175) : y;
+        handwheels.add(add(part,'tube','gold',offset,[x,h,z],[.055,.035,.055]));
+        const axle=new Quaternion().setFromAxisAngle(new Vector3(0,0,1),-Math.PI/2);
+        handwheels.add(add(part,'tube','cast',offset,[x,h,z],[.012,.218,.012],axle));
+        if(workshop)for(const side of [-1,1]){
+            handwheels.add(add(part,'tube','gold',offset,[x+side*.105,h,z],[.017,.044,.017]));
+        }
     }
 
     const dx=.91, dz=scaffold ? .56 : .75;
@@ -306,7 +332,7 @@ export function makeMaterialRig(page: SystemPage) {
     const white=new Color(1,1,1), accent=new Color(.05,1.45,1.25);
     let lastActive=-1,lastMember:Member|undefined,lastXray=false;
     const rig={
-        pieces, members, primary,
+        pieces, members, primary, handwheels,
         representative(part:number,access:Access) {
             if (access==='stairs' && (part===4 || part===1)) return members.find(m=>m.variant==='stairs' && m.part===part &&
                 m.start.z>0 && m.end.x-m.start.x>1 && m.start.y>2);

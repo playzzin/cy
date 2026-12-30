@@ -3,6 +3,7 @@ import { useMotionPlan } from '../showcase/content';
 import { StageDialog, useStage } from '../showcase/Stage';
 import type { SitePose, SiteView, siteScene } from './siteScene';
 import type { SystemPage } from './materialRig';
+import type { Access } from './catalog';
 import './SiteTour.css';
 const SmartField=React.lazy(()=>import('./field/SmartField'));
 
@@ -61,14 +62,13 @@ function Tour({page}:{page:SystemPage}) {
     </div>;
 }
 
-export function SiteTour({page}:{page:SystemPage}){
-    const [projectId]=useState(()=>Number(new URLSearchParams(window.location.search).get('tour'))||0);
-    const [open,set]=useState(Boolean(projectId));
+export function SiteTour({page,access='deck'}:{page:SystemPage;access?:Access}){
+    const [open,set]=useState(()=>new URLSearchParams(window.location.search).has('tour'));
     const [classic,mode]=useState(false);
     return <><button type="button" className="cy-action cy-tour-open" onClick={()=>set(true)}>가상 시공 체험관</button>
         {open && <StageDialog title="가상 시공 체험관" close={()=>{set(false);mode(false);}}>
             {classic?<Tour page={page}/>:<React.Suspense fallback={<span className="cy-wait"/>}>
-                <SmartField page={page} projectId={projectId} classic={()=>mode(true)}/>
+                <SmartField page={page} access={access} classic={()=>mode(true)}/>
             </React.Suspense>}
         </StageDialog>}</>;
 }
