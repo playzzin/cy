@@ -44,7 +44,12 @@ export function navigation(canvas:HTMLCanvasElement,draw:()=>void,select:(x:numb
             select((e.clientX-rect.left)/rect.width*2-1,1-2*(e.clientY-rect.top)/rect.height);
         }
     };
-    const wheel=(e:WheelEvent)=>{e.preventDefault();if(fitDrag?.dragging())return;magnify(Math.exp(-clamp(e.deltaY,-160,160)*.0018));};
+    const wheel=(e:WheelEvent)=>{
+        // Ordinary scrolling must carry the reader past the inline viewer.
+        if(canvas.dataset.embedded&&!e.ctrlKey&&!e.metaKey)return;
+        e.preventDefault();
+        if(!fitDrag?.dragging())magnify(Math.exp(-clamp(e.deltaY,-160,160)*.0018));
+    };
     const key=(e:KeyboardEvent)=>{
         if(e.ctrlKey||e.altKey||e.metaKey || !['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ArrowUp','ArrowRight','ArrowLeft','ArrowDown','Equal','Minus'].includes(e.code))return;
         e.preventDefault();
