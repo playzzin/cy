@@ -8,6 +8,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faSpinner, faSearch, faCalculator, faDownload } from '@fortawesome/free-solid-svg-icons';
 import { useSearchParams } from 'react-router-dom';
 import Swal from 'sweetalert2';
+import './TeamLaborCostInvoice.css';
 
 const LEGACY_DEDUCTION_FIELD_IDS = [
     'prevMonthCarryover',
@@ -30,6 +31,33 @@ const isLegacyDeductionFieldId = (id: string): id is LegacyDeductionFieldId =>
 interface Props {
     hideHeader?: boolean;
 }
+
+// Keep a single set of figures for desktop, mobile and print.
+const PayrollRow = ({ index, name, role, children }: {
+    index?: number;
+    name: string;
+    role?: React.ReactNode;
+    children: React.ReactNode;
+}) => {
+    const [expanded, setExpanded] = useState(false);
+    const total = index === undefined;
+    return (
+        <tr data-expanded={expanded} className={total
+            ? 'payroll-total bg-slate-800 text-white font-bold border-t-2 border-slate-600 text-[11px]'
+            : 'hover:bg-blue-50/30 transition-colors'}>
+            {!total && <td className="payroll-number p-2 text-center border-r border-slate-200 bg-slate-50 font-medium text-slate-500">{index + 1}</td>}
+            <td colSpan={total ? 2 : 1} className={`payroll-name p-2 text-center ${total ? '' : 'border-r border-slate-200 font-bold text-slate-700'}`}>
+                <div>{name}{role && <div className="text-[9px] font-normal text-slate-400">{role}</div>}</div>
+                <button type="button" className="hidden" aria-expanded={expanded}
+                    aria-label={`${name} 공수·공제 상세 ${expanded ? '접기' : '보기'}`}
+                    onClick={() => setExpanded(value => !value)}>
+                    {expanded ? '접기' : '상세 보기'}
+                </button>
+            </td>
+            {children}
+        </tr>
+    );
+};
 
 const TeamLaborCostInvoice: React.FC<Props> = ({ hideHeader }) => {
     const [loading, setLoading] = useState(false);
@@ -644,18 +672,18 @@ const TeamLaborCostInvoice: React.FC<Props> = ({ hideHeader }) => {
     }, [activeDeductionItems.length, isInsuranceMode, isSplitMode]);
 
     return (
-        <div className="p-4 md:p-8 max-w-[1800px] mx-auto bg-white rounded-xl shadow-lg mt-10 min-h-screen">
+        <div className="team-invoice p-4 md:p-8 max-w-[1800px] mx-auto bg-white rounded-xl shadow-lg mt-10 min-h-screen">
             {!hideHeader && <h1 className="text-2xl font-bold text-slate-800 mb-6 border-b pb-4">팀별 급여 정산 대장</h1>}
 
             <div className="space-y-6">
                 {/* Control Panel */}
-                <div className="flex flex-col gap-3 bg-slate-50 p-4 rounded-lg border border-slate-200">
+                <div className="team-invoice-controls flex flex-col gap-3 bg-slate-50 p-4 rounded-lg border border-slate-200">
                     <div className="flex flex-col xl:flex-row xl:items-center gap-3">
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="team-invoice-scope flex flex-wrap items-center gap-2">
                             <div className="flex items-center gap-2">
                                 <div className="text-xs font-bold text-slate-600">회사</div>
                                 <select
-                                    value={selectedCompany}
+                                    aria-label="회사" value={selectedCompany}
                                     onChange={(e) => handleChangeCompany(e.target.value)}
                                     className="h-10 border border-slate-300 rounded-lg px-3 text-sm bg-white shadow-sm"
                                 >
@@ -670,7 +698,7 @@ const TeamLaborCostInvoice: React.FC<Props> = ({ hideHeader }) => {
                             <div className="flex items-center gap-2">
                                 <div className="text-xs font-bold text-slate-600">팀</div>
                                 <select
-                                    value={selectedTeamId}
+                                    aria-label="팀" value={selectedTeamId}
                                     onChange={(e) => handleChangeTeam(e.target.value)}
                                     className="h-10 border border-slate-300 rounded-lg px-3 text-sm bg-white shadow-sm"
                                 >
@@ -685,17 +713,17 @@ const TeamLaborCostInvoice: React.FC<Props> = ({ hideHeader }) => {
                             <div className="flex items-center gap-2">
                                 <div className="text-xs font-bold text-slate-600">월</div>
                                 <input
-                                    type="month"
+                                    type="month" aria-label="급여 월"
                                     value={selectedMonth}
                                     onChange={(e) => handleChangeMonth(e.target.value)}
                                     className="h-10 border border-slate-300 rounded-lg px-3 text-sm bg-white shadow-sm"
                                 />
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-2">
+                            <div className="team-invoice-options flex flex-wrap items-center gap-2">
                                 <button
                                     type="button"
-                                    onClick={() => setIsInsuranceMode((prev) => !prev)}
+                                    aria-pressed={isInsuranceMode} onClick={() => setIsInsuranceMode((prev) => !prev)}
                                     className={`h-10 px-3 text-sm font-bold rounded-lg border transition ${isInsuranceMode
                                         ? 'bg-blue-600 border-blue-600 text-white'
                                         : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-100'
@@ -706,7 +734,7 @@ const TeamLaborCostInvoice: React.FC<Props> = ({ hideHeader }) => {
 
                                 <button
                                     type="button"
-                                    onClick={() => setIsSplitMode((prev) => !prev)}
+                                    aria-pressed={isSplitMode} onClick={() => setIsSplitMode((prev) => !prev)}
                                     className={`h-10 px-3 text-sm font-bold rounded-lg border transition ${isSplitMode
                                         ? 'bg-amber-500 border-amber-500 text-white'
                                         : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-100'
@@ -735,7 +763,7 @@ const TeamLaborCostInvoice: React.FC<Props> = ({ hideHeader }) => {
                             </div>
                         </div>
 
-                        <div className="flex flex-wrap gap-2 xl:ml-auto">
+                        <div className="team-invoice-actions flex flex-wrap gap-2 xl:ml-auto">
                             <button
                                 type="button"
                                 onClick={() => setIsTaxSettingsOpen((prev) => !prev)}
@@ -960,7 +988,7 @@ const TeamLaborCostInvoice: React.FC<Props> = ({ hideHeader }) => {
                 {isSearched && (
                     <div className="bg-white rounded-xl shadow-sm border border-slate-300 overflow-hidden">
                         <div className="overflow-x-auto">
-                            <table className="w-full text-xs border-collapse">
+                            <table aria-label="팀별 급여 내역" className="team-invoice-ledger w-full text-xs border-collapse">
                                 <thead>
                                     <tr className="bg-slate-100 text-slate-700 uppercase font-bold text-center border-b border-slate-300">
                                         <th className="p-2 border-r border-slate-300 w-10" rowSpan={2}>No</th>
@@ -1010,56 +1038,47 @@ const TeamLaborCostInvoice: React.FC<Props> = ({ hideHeader }) => {
                                     ) : (
                                         processedData.map((row, index) => {
                                             const adv = row.advance;
-                                            const key = row.workerId ? `${row.workerId}-${index}` : String(index);
                                             return (
-                                                <tr key={key} className="hover:bg-blue-50/30 transition-colors">
-                                                    <td className="p-2 text-center border-r border-slate-200 bg-slate-50 font-medium text-slate-500">
-                                                        {index + 1}
-                                                    </td>
-                                                    <td className="p-2 text-center border-r border-slate-200 font-bold text-slate-700">
-                                                        {row.name}
-                                                        <div className="text-[9px] font-normal text-slate-400">{row.role}</div>
-                                                    </td>
-
-                                                    <td className="p-1 text-center border-r border-slate-200 text-blue-600 font-bold bg-blue-50/20">
+                                                <PayrollRow key={row.workerId || row.id} index={index} name={row.name} role={row.role}>
+                                                    <td data-label="신고 공수" className="p-1 text-center border-r border-slate-200 text-blue-600 font-bold bg-blue-50/20">
                                                         {row.gongsu.reported.toFixed(1)}
                                                     </td>
                                                     {isSplitMode && (
-                                                        <td className="p-1 text-center border-r border-slate-200 text-amber-600 font-bold bg-amber-50/30">
+                                                        <td data-label="미신고 공수" className="p-1 text-center border-r border-slate-200 text-amber-600 font-bold bg-amber-50/30">
                                                             {row.gongsu.remaining.toFixed(1)}
                                                         </td>
                                                     )}
-                                                    <td className="p-1 text-center border-r border-slate-200 text-slate-600 font-medium">
+                                                    <td data-summary="days" data-label="실제 공수" className="p-1 text-center border-r border-slate-200 text-slate-600 font-medium">
                                                         {row.gongsu.total.toFixed(1)}
                                                     </td>
 
-                                                    <td className="p-2 text-right border-r border-slate-200 text-slate-600">
+                                                    <td data-label="단가" className="p-2 text-right border-r border-slate-200 text-slate-600">
                                                         {row.unitPrice.toLocaleString()}
                                                     </td>
-                                                    <td className="p-2 text-right border-r border-slate-200 font-bold text-slate-800 bg-slate-50/50">
+                                                    <td data-summary="gross" data-label="총액" className="p-2 text-right border-r border-slate-200 font-bold text-slate-800 bg-slate-50/50">
                                                         {row.grossPay.toLocaleString()}
                                                     </td>
 
                                                     {isInsuranceMode ? (
                                                         <>
-                                                            <td className="p-1 text-right border-r border-slate-200 text-slate-500 text-[10px]">
+                                                            <td data-label="국민연금" className="p-1 text-right border-r border-slate-200 text-slate-500 text-[10px]">
                                                                 {row.insurance?.pension.toLocaleString() || 0}
                                                             </td>
-                                                            <td className="p-1 text-right border-r border-slate-200 text-slate-500 text-[10px]">
+                                                            <td data-label="건강보험" className="p-1 text-right border-r border-slate-200 text-slate-500 text-[10px]">
                                                                 {row.insurance?.health.toLocaleString() || 0}
                                                             </td>
-                                                            <td className="p-1 text-right border-r border-slate-200 text-slate-500 text-[10px]">
+                                                            <td data-label="장기요양" className="p-1 text-right border-r border-slate-200 text-slate-500 text-[10px]">
                                                                 {row.insurance?.care.toLocaleString() || 0}
                                                             </td>
-                                                            <td className="p-1 text-right border-r border-slate-200 text-slate-500 text-[10px]">
+                                                            <td data-label="고용보험" className="p-1 text-right border-r border-slate-200 text-slate-500 text-[10px]">
                                                                 {row.insurance?.employment.toLocaleString() || 0}
                                                             </td>
-                                                            <td className="p-1 text-right border-r border-slate-200 text-slate-500 text-[10px]">
+                                                            <td data-label="세금" className="p-1 text-right border-r border-slate-200 text-slate-500 text-[10px]">
                                                                 {(row.tax.income + row.tax.resident).toLocaleString()}
                                                             </td>
                                                         </>
                                                     ) : (
-                                                        <td className="p-2 text-right border-r border-slate-200 text-slate-500 text-xs">
+                                                        <td data-label={`세금(${taxRateLabel})`} className="p-2 text-right border-r border-slate-200 text-slate-500 text-xs">
                                                             {(row.tax.income + row.tax.resident).toLocaleString()}
                                                         </td>
                                                     )}
@@ -1067,13 +1086,13 @@ const TeamLaborCostInvoice: React.FC<Props> = ({ hideHeader }) => {
                                                     {activeDeductionItems.map((item) => {
                                                         const value = getDeductionValue(adv, item.id);
                                                         return (
-                                                            <td key={item.id} className={getDeductionCellClassName(item.id)}>
+                                                            <td data-label={item.label} key={item.id} className={getDeductionCellClassName(item.id)}>
                                                                 {value ? value.toLocaleString() : '-'}
                                                             </td>
                                                         );
                                                     })}
 
-                                                    <td className="p-1 text-right border-r border-slate-200 font-bold text-red-500 bg-slate-50">
+                                                    <td data-summary="deduction" data-label="공제계" className="p-1 text-right border-r border-slate-200 font-bold text-red-500 bg-slate-50">
                                                         {(() => {
                                                             const taxTotal = row.tax.income + row.tax.resident;
                                                             const insuranceTotal = (row.insurance?.pension || 0) + (row.insurance?.health || 0) + (row.insurance?.care || 0) + (row.insurance?.employment || 0);
@@ -1083,66 +1102,65 @@ const TeamLaborCostInvoice: React.FC<Props> = ({ hideHeader }) => {
                                                         })()}
                                                     </td>
 
-                                                    <td className="p-2 text-right font-bold text-indigo-700 bg-indigo-50">
+                                                    <td data-summary="net" data-label="실지급액" className="p-2 text-right font-bold text-indigo-700 bg-indigo-50">
                                                         {row.netPay.toLocaleString()}
                                                     </td>
-                                                </tr>
+                                                </PayrollRow>
                                             );
                                         })
                                     )}
 
                                     {processedData.length > 0 && (
-                                        <tr className="bg-slate-800 text-white font-bold border-t-2 border-slate-600 text-[11px]">
-                                            <td colSpan={2} className="p-2 text-center">합계</td>
-                                            <td className="p-2 text-center text-blue-300">
+                                        <PayrollRow name="합계">
+                                            <td data-label="신고 공수" className="p-2 text-center text-blue-300">
                                                 {processedData.reduce((sum, r) => sum + r.gongsu.reported, 0).toFixed(1)}
                                             </td>
                                             {isSplitMode && (
-                                                <td className="p-2 text-center text-amber-300">
+                                                <td data-label="미신고 공수" className="p-2 text-center text-amber-300">
                                                     {processedData.reduce((sum, r) => sum + (r.gongsu.remaining || 0), 0).toFixed(1)}
                                                 </td>
                                             )}
-                                            <td className="p-2 text-center text-slate-300">
+                                            <td data-summary="days" data-label="실제 공수" className="p-2 text-center text-slate-300">
                                                 {processedData.reduce((sum, r) => sum + r.gongsu.total, 0).toFixed(1)}
                                             </td>
-                                            <td className="p-2 text-right text-slate-400">-</td>
-                                            <td className="p-2 text-right text-amber-300">
+                                            <td data-empty-rate="true" className="p-2 text-right text-slate-400">-</td>
+                                            <td data-summary="gross" data-label="총액" className="p-2 text-right text-amber-300">
                                                 {processedData.reduce((sum, r) => sum + r.grossPay, 0).toLocaleString()}
                                             </td>
 
                                             {isInsuranceMode ? (
                                                 <>
-                                                    <td className="p-2 text-right text-slate-300">
+                                                    <td data-label="국민연금" className="p-2 text-right text-slate-300">
                                                         {processedData.reduce((sum, r) => sum + (r.insurance?.pension || 0), 0).toLocaleString()}
                                                     </td>
-                                                    <td className="p-2 text-right text-slate-300">
+                                                    <td data-label="건강보험" className="p-2 text-right text-slate-300">
                                                         {processedData.reduce((sum, r) => sum + (r.insurance?.health || 0), 0).toLocaleString()}
                                                     </td>
-                                                    <td className="p-2 text-right text-slate-300">
+                                                    <td data-label="장기요양" className="p-2 text-right text-slate-300">
                                                         {processedData.reduce((sum, r) => sum + (r.insurance?.care || 0), 0).toLocaleString()}
                                                     </td>
-                                                    <td className="p-2 text-right text-slate-300">
+                                                    <td data-label="고용보험" className="p-2 text-right text-slate-300">
                                                         {processedData.reduce((sum, r) => sum + (r.insurance?.employment || 0), 0).toLocaleString()}
                                                     </td>
-                                                    <td className="p-2 text-right text-slate-300">
+                                                    <td data-label="세금" className="p-2 text-right text-slate-300">
                                                         {processedData.reduce((sum, r) => sum + (r.tax.income + r.tax.resident), 0).toLocaleString()}
                                                     </td>
                                                 </>
                                             ) : (
-                                                <td className="p-2 text-right text-slate-300">
+                                                <td data-label={`세금(${taxRateLabel})`} className="p-2 text-right text-slate-300">
                                                     {processedData.reduce((sum, r) => sum + r.tax.income + r.tax.resident, 0).toLocaleString()}
                                                 </td>
                                             )}
 
                                             {activeDeductionItems.map((item) => (
-                                                <td key={item.id} className="p-2 text-right text-slate-300">
+                                                <td data-label={item.label} key={item.id} className="p-2 text-right text-slate-300">
                                                     {processedData
                                                         .reduce((sum, r) => sum + getDeductionValue(r.advance, item.id), 0)
                                                         .toLocaleString()}
                                                 </td>
                                             ))}
 
-                                            <td className="p-2 text-right text-red-300 font-bold">
+                                            <td data-summary="deduction" data-label="공제계" className="p-2 text-right text-red-300 font-bold">
                                                 {processedData
                                                     .reduce((sum, r) => {
                                                         const taxTotal = r.tax.income + r.tax.resident;
@@ -1153,10 +1171,10 @@ const TeamLaborCostInvoice: React.FC<Props> = ({ hideHeader }) => {
                                                     .toLocaleString()}
                                             </td>
 
-                                            <td className="p-2 text-right text-emerald-300 text-lg">
+                                            <td data-summary="net" data-label="실지급액" className="p-2 text-right text-emerald-300 text-lg">
                                                 {processedData.reduce((sum, r) => sum + r.netPay, 0).toLocaleString()}
                                             </td>
-                                        </tr>
+                                        </PayrollRow>
                                     )}
                                 </tbody>
                             </table>

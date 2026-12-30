@@ -1,0 +1,88 @@
+/* Separate the reading target from the four actions, including on narrow desktop panes. */
+.memo-list { container: memo-list / inline-size; }
+.memo-open .truncate {
+    white-space: normal;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+}
+.memo-row:focus-within > button { opacity: 1; }
+@container memo-list (min-width: 661px) {
+    .memo-row .memo-summary { min-height: 44px; }
+    .memo-summary > span:first-of-type { max-width: min(45%, 240px); }
+    .memo-row > button:not(.memo-open) { width: 44px; height: 44px; }
+}
+@container memo-list (max-width: 660px) {
+    .memo-list .memo-row {
+        display: grid;
+        grid-template-columns: minmax(36px, 1fr) repeat(4, 44px);
+        align-items: center;
+        gap: 4px;
+        padding: 8px 10px;
+    }
+    .memo-row > input[type="checkbox"] { width: 21px; height: 21px; margin: 0 8px; }
+    .memo-row > button:not(.memo-open) { width: 44px; height: 44px; }
+    .memo-row .memo-open { grid-row: 1; grid-column: 1 / -1; padding-bottom: 4px; }
+    .memo-row .memo-summary {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        gap: 6px;
+        align-items: start;
+        padding: 10px;
+    }
+    .memo-summary > svg { margin-top: 4px; }
+    .memo-summary .lucide-pin { grid-area: 1 / 3; }
+    .memo-summary h3 {
+        grid-area: 1 / 2;
+        font-size: 16px;
+        line-height: 1.55;
+    }
+    .memo-summary > span:first-of-type { grid-column: 1 / 3; justify-self: start; max-width: 100%; }
+    .memo-summary > span { font-size: 12px; }
+}
+
+@media screen and (max-width: 1023px) {
+    .tm-memo-page .memo-panes { grid-template-columns: minmax(0, 1fr); }
+    .tm-memo-page .memo-mobile-tabs {
+        position: sticky;
+        top: var(--header-height, 60px);
+        z-index: 10;
+        scroll-margin-top: var(--header-height, 60px);
+    }
+    .memo-open { scroll-margin-block: calc(var(--header-height, 60px) + 70px) 70px; }
+    .memo-list .memo-results {
+        background: #f1f5f9;
+        overflow: visible;
+        padding-bottom: calc(20px + env(safe-area-inset-bottom));
+    }
+    .memo-results article { border-color: #dce4ee; }
+    .memo-results article:has(input:checked) { border-color: #2563eb; }
+    .memo-filter :is(button, select) { min-height: 44px; }
+    .memo-filter .group { height: auto; min-height: 46px; }
+    .memo-filter .group button { min-width: 40px; }
+    .memo-filter .truncate, .memo-editor .truncate, .memo-sticky-header .truncate {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        overflow: visible;
+        line-height: 1.5;
+    }
+    .memo-editor { scroll-margin-top: calc(var(--header-height, 60px) + 62px); }
+    .memo-editor > div > div:first-child { padding: 12px; }
+    .memo-editor, .memo-editor > div, .memo-list { min-width: 0; }
+    .memo-editor :is(input, select, textarea) { min-width: 0; max-width: 100%; }
+    .memo-editor [role="group"] { max-width: 100%; height: auto; }
+    .memo-editor [role="group"] button { min-height: 40px; padding-inline: 8px; }
+    .memo-editor textarea { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+    .tm-memo-page .memo-category-tabs { flex-wrap: wrap; overflow: visible; }
+    .memo-sticky-card .memo-sticky-header { padding: 10px; gap: 6px; }
+    .memo-sticky-header > button:first-child { max-height: 160px; overflow-y: auto; }
+    .memo-sticky-card .memo-sticky-content { padding: 12px 12px 20px; overflow-wrap: anywhere; }
+    .memo-sticky-content > * { flex: none; }
+    .memo-sticky-content :is(p, li) { line-height: 1.65; }
+}
+
+@media screen and (max-width: 374px) {
+    .tm-memo-page [aria-label="기본 보기 선택"] button { padding-inline: 4px; }
+    .tm-memo-page [aria-label="기본 보기 선택"] svg { display: none; }
+    .tm-memo-page [aria-label="새 메모 메뉴 열기"] { padding-inline: 8px; gap: 4px; }
+}
