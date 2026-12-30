@@ -118,9 +118,9 @@ export const EstimateTable = React.memo(({ draft, itemsWithCalc, subtotal, isEdi
                                     return (
                                         <React.Fragment key={`group-idx-${cIdx}`}>
                                             {displayItems.map((item: any, rIdx: number) => (
-                                                <tr key={item.id} style={{ height: 'calc(28px + var(--estimate-table-row-offset, 0px))' }} className="group/row hover:bg-slate-50">
+                                                <tr data-filler={item.isFiller || undefined} key={item.id} style={{ height: 'calc(28px + var(--estimate-table-row-offset, 0px))' }} className="group/row hover:bg-slate-50">
                                                     {rIdx === 0 && (
-                                                        <td rowSpan={displayItems.length + 1} style={{ ...cellStyle(), fontWeight: 900, backgroundColor: '#fcfcfc', color: '#64748b', fontSize: 'calc(9.5pt + var(--estimate-font-size-offset, 0pt))', verticalAlign: 'middle' }}>
+                                                        <td data-label="품명" rowSpan={displayItems.length + 1} style={{ ...cellStyle(), fontWeight: 900, backgroundColor: '#fcfcfc', color: '#64748b', fontSize: 'calc(9.5pt + var(--estimate-font-size-offset, 0pt))', verticalAlign: 'middle' }}>
                                                             {isEdit && !item.isFiller ? (
                                                                 <>
                                                                     <DocumentInput
@@ -144,7 +144,7 @@ export const EstimateTable = React.memo(({ draft, itemsWithCalc, subtotal, isEdi
                                                             ) : cat}
                                                         </td>
                                                     )}
-                                                    <td style={{ ...cellStyle(), textAlign: 'left', paddingLeft: '6px' }}>
+                                                    <td data-label="설치 구간" style={{ ...cellStyle(), textAlign: 'left', paddingLeft: '6px' }}>
                                                         {item.isFiller ? '' : (isEdit ? (
                                                             <>
                                                                 <DocumentInput value={item.section} list="sections-list" onChange={e => updateItem(item.id, 'section', e.target.value)} style={{ ...inputStyle, textAlign: 'left' }} />
@@ -152,7 +152,7 @@ export const EstimateTable = React.memo(({ draft, itemsWithCalc, subtotal, isEdi
                                                             </>
                                                         ) : item.section)}
                                                     </td>
-                                                    <td style={cellStyle()}>
+                                                    <td data-label="단위" style={cellStyle()}>
                                                         {item.isFiller ? '' : (isEdit ? (
                                                             <>
                                                                 <DocumentInput value={item.unit} list="units-list" onChange={e => updateItem(item.id, 'unit', e.target.value)} style={inputStyle} />
@@ -160,7 +160,7 @@ export const EstimateTable = React.memo(({ draft, itemsWithCalc, subtotal, isEdi
                                                             </>
                                                         ) : item.unit)}
                                                     </td>
-                                                    <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px' }}>
+                                                    <td data-label="물량" style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px' }}>
                                                         {item.isFiller ? '' : (isEdit ? (
                                                             <DocumentInput
                                                                 type="text"
@@ -173,7 +173,7 @@ export const EstimateTable = React.memo(({ draft, itemsWithCalc, subtotal, isEdi
                                                     </td>
 
                                                     {/* 인건비 */}
-                                                    <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px' }}>
+                                                    <td data-label="인건비 단가" style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px' }}>
                                                         {item.isFiller ? '' : (isEdit ? (
                                                             <DocumentInput
                                                                 type="text"
@@ -184,14 +184,14 @@ export const EstimateTable = React.memo(({ draft, itemsWithCalc, subtotal, isEdi
                                                             />
                                                         ) : (isRental ? (item.laborUnitPrice ? formatCurrency(item.laborUnitPrice) : '-') : (item.finalUnitPrice ? formatCurrency(item.finalUnitPrice) : '-')))}
                                                     </td>
-                                                    <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: isRental ? 400 : 700 }}>
+                                                    <td data-label="인건비 금액" style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: isRental ? 400 : 700 }}>
                                                         {item.isFiller ? '' : (isRental ? (item.laborAmount ? formatCurrency(item.laborAmount) : '-') : (item.amount ? formatCurrency(item.amount) : '-'))}
                                                     </td>
 
                                                     {isRental ? (
                                                         <>
                                                             {/* 임대료 방식 전용 컬럼 */}
-                                                            <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px' }}>
+                                                            <td data-label="임대료 단가" style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px' }}>
                                                                 {item.isFiller ? '' : (isEdit ? (
                                                                     <DocumentInput
                                                                         type="text"
@@ -202,29 +202,29 @@ export const EstimateTable = React.memo(({ draft, itemsWithCalc, subtotal, isEdi
                                                                     />
                                                                 ) : (item.rentalUnitPrice ? formatCurrency(item.rentalUnitPrice) : '-'))}
                                                             </td>
-                                                            <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 700 }}>
+                                                            <td data-label="임대료 금액" style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 700 }}>
                                                                 {item.isFiller ? '' : (item.rentalAmount ? formatCurrency(item.rentalAmount) : '-')}
                                                             </td>
                                                         </>
                                                     ) : (
                                                         <>
                                                             {/* 표준 방식 전용 컬럼 */}
-                                                            <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px' }}>
+                                                            <td data-label={`설치 ${installRatio}%`} style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px' }}>
                                                                 {item.isFiller ? '' : (item.install50 ? formatCurrency(item.install50) : '-')}
                                                             </td>
-                                                            <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px' }}>
+                                                            <td data-label={`해체 ${removeRatio}%`} style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px' }}>
                                                                 {item.isFiller ? '' : (item.remove50 ? formatCurrency(item.remove50) : '-')}
                                                             </td>
                                                         </>
                                                     )}
 
-                                                    <td style={cellStyle()}>
+                                                    <td data-label="비고" style={cellStyle()}>
                                                         {item.isFiller ? '' : (isEdit ? <DocumentInput value={item.note || ''} onChange={e => updateItem(item.id, 'note', e.target.value)} style={inputStyle} /> : (item.note || ''))}
                                                     </td>
                                                     {isEdit && (
-                                                        <td style={{ ...cellStyle(), padding: '0', backgroundColor: '#fff' }}>
+                                                        <td data-label="삭제" style={{ ...cellStyle(), padding: '0', backgroundColor: '#fff' }}>
                                                             {!item.isFiller && (
-                                                                <button onClick={() => setDraft((d: any) => ({ ...d, items: d.items.filter((it: any) => it.id !== item.id) }))} style={{ width: '100%', height: '100%', background: 'transparent', color: '#ef4444', border: 'none', cursor: 'pointer' }}>×</button>
+                                                                <button aria-label="항목 삭제" onClick={() => setDraft((d: any) => ({ ...d, items: d.items.filter((it: any) => it.id !== item.id) }))} style={{ width: '100%', height: '100%', background: 'transparent', color: '#ef4444', border: 'none', cursor: 'pointer' }}>×</button>
                                                             )}
                                                         </td>
                                                     )}
@@ -233,25 +233,25 @@ export const EstimateTable = React.memo(({ draft, itemsWithCalc, subtotal, isEdi
                                             <tr style={{ height: 'calc(30px + var(--estimate-table-row-offset, 0px))', backgroundColor: '#eef2ff' }}>
                                                 <td style={{ ...labelCellStyle(), textAlign: 'center', color: '#4338ca', letterSpacing: '1em', backgroundColor: '#eef2ff' }}>합 계</td>
                                                 <td style={cellStyle()}></td>
-                                                <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 800 }}>{gQty ? formatDecimal(gQty) : '0'}</td>
+                                                <td data-label="물량" style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 800 }}>{gQty ? formatDecimal(gQty) : '0'}</td>
                                                 <td style={cellStyle()}></td>
-                                                <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 800 }}>{isRental ? (gLabor ? formatCurrency(gLabor) : '0') : (gAmount ? formatCurrency(gAmount) : '0')}</td>
+                                                <td data-label="인건비 금액" style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 800 }}>{isRental ? (gLabor ? formatCurrency(gLabor) : '0') : (gAmount ? formatCurrency(gAmount) : '0')}</td>
                                                 
                                                 {isRental ? (
                                                     <>
                                                         <td style={cellStyle()}></td>
-                                                        <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 800 }}>{gRental ? formatCurrency(gRental) : '0'}</td>
+                                                        <td data-label="임대료 금액" style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 800 }}>{gRental ? formatCurrency(gRental) : '0'}</td>
                                                     </>
                                                 ) : (
                                                     <>
-                                                        <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 800 }}>{gInstall ? formatCurrency(gInstall) : '0'}</td>
-                                                        <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 800 }}>{gRemove ? formatCurrency(gRemove) : '0'}</td>
+                                                        <td data-label={`설치 ${installRatio}%`} style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 800 }}>{gInstall ? formatCurrency(gInstall) : '0'}</td>
+                                                        <td data-label={`해체 ${removeRatio}%`} style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 800 }}>{gRemove ? formatCurrency(gRemove) : '0'}</td>
                                                     </>
                                                 )}
                                                 
                                                 <td style={cellStyle()}></td>
                                                 {isEdit && (
-                                                    <td style={{ ...cellStyle(), padding: '0', backgroundColor: '#f5f3ff' }}>
+                                                    <td data-label="항목 추가" style={{ ...cellStyle(), padding: '0', backgroundColor: '#f5f3ff' }}>
                                                         <button
                                                             onClick={() => setDraft((d: any) => ({ ...d, items: [...d.items, createItem({ category: cat })] }))}
                                                             style={{ width: '100%', height: '100%', background: 'transparent', color: '#6366f1', border: 'none', cursor: 'pointer', fontWeight: 900, fontSize: 'calc(14pt + var(--estimate-font-size-offset, 0pt))' }}
@@ -267,21 +267,21 @@ export const EstimateTable = React.memo(({ draft, itemsWithCalc, subtotal, isEdi
                                 })}
                                 <tr style={{ height: 'calc(32px + var(--estimate-table-row-offset, 0px))', backgroundColor: '#f8fafc' }}>
                                     <td colSpan={3} style={{ ...labelCellStyle(), fontSize: 'calc(10pt + var(--estimate-font-size-offset, 0pt))', fontWeight: 950, letterSpacing: '1.5em', textAlign: 'center', backgroundColor: '#f8fafc', color: '#000' }}>총&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;계</td>
-                                    <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 950, fontSize: 'calc(9.5pt + var(--estimate-font-size-offset, 0pt))' }}>{totalQty ? formatDecimal(totalQty) : '0'}</td>
+                                    <td data-label="물량" style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 950, fontSize: 'calc(9.5pt + var(--estimate-font-size-offset, 0pt))' }}>{totalQty ? formatDecimal(totalQty) : '0'}</td>
                                     <td style={cellStyle()}></td>
-                                    <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 950, color: '#000', fontSize: 'calc(10pt + var(--estimate-font-size-offset, 0pt))', backgroundColor: '#ffff00' }}>
+                                    <td data-label="인건비 금액" style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 950, color: '#000', fontSize: 'calc(10pt + var(--estimate-font-size-offset, 0pt))', backgroundColor: '#ffff00' }}>
                                         {formatCurrency(isRental ? totalLabor : subtotal)}
                                     </td>
                                     
                                     {isRental ? (
                                         <>
                                             <td style={cellStyle()}></td>
-                                            <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 950, fontSize: 'calc(9.5pt + var(--estimate-font-size-offset, 0pt))', backgroundColor: '#ffff00' }}>{totalRental ? formatCurrency(totalRental) : '0'}</td>
+                                            <td data-label="임대료 금액" style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 950, fontSize: 'calc(9.5pt + var(--estimate-font-size-offset, 0pt))', backgroundColor: '#ffff00' }}>{totalRental ? formatCurrency(totalRental) : '0'}</td>
                                         </>
                                     ) : (
                                         <>
-                                            <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 950, fontSize: 'calc(9.5pt + var(--estimate-font-size-offset, 0pt))' }}>{totalInstall ? formatCurrency(totalInstall) : '0'}</td>
-                                            <td style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 950, fontSize: 'calc(9.5pt + var(--estimate-font-size-offset, 0pt))' }}>{totalRemove ? formatCurrency(totalRemove) : '0'}</td>
+                                            <td data-label={`설치 ${installRatio}%`} style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 950, fontSize: 'calc(9.5pt + var(--estimate-font-size-offset, 0pt))' }}>{totalInstall ? formatCurrency(totalInstall) : '0'}</td>
+                                            <td data-label={`해체 ${removeRatio}%`} style={{ ...cellStyle(), textAlign: 'right', paddingRight: '4px', fontWeight: 950, fontSize: 'calc(9.5pt + var(--estimate-font-size-offset, 0pt))' }}>{totalRemove ? formatCurrency(totalRemove) : '0'}</td>
                                         </>
                                     )}
                                     

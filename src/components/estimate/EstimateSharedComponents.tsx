@@ -2,26 +2,48 @@ import React from 'react';
 import { DocumentInput } from './DocumentInput';
 import { useDocumentStamp } from '../../hooks/useDocumentStamp';
 import './EstimateDocument.css';
+import './EstimateMobile.css';
 import { 
     EXCEL_FONT,
     cellStyle, labelCellStyle,
     numberToKorean, formatCurrency, splitEstimateBankAccount, EstimateDraft
 } from '../../utils/estimateUtils';
 
-export const EstimateViewButtons = ({ showDocument, onChange, documentLabel = '견적서' }: {
+export const EstimateViewButtons = ({ showDocument, onChange, documentLabel = '견적서', onSave, saving }: {
     showDocument: boolean;
     onChange: (showDocument: boolean) => void;
     documentLabel?: string;
-}) => (
-    <div role="group" aria-label={`${documentLabel} 화면 선택`} className="grid shrink-0 grid-cols-2 gap-1 border-b bg-white p-2 xl:hidden print:hidden">
-        <button type="button" aria-pressed={!showDocument} onClick={() => onChange(false)} className="min-h-10 rounded-lg text-sm font-bold text-slate-600 aria-pressed:bg-indigo-50 aria-pressed:text-indigo-700">
-            {documentLabel} 목록
-        </button>
-        <button type="button" aria-pressed={showDocument} onClick={() => onChange(true)} className="min-h-10 rounded-lg text-sm font-bold text-slate-600 aria-pressed:bg-indigo-50 aria-pressed:text-indigo-700">
-            문서 보기
-        </button>
-    </div>
-);
+    onSave?: () => void;
+    saving?: boolean;
+}) => {
+    const tabs = React.useRef<HTMLDivElement>(null);
+    const previousView = React.useRef(showDocument);
+    React.useLayoutEffect(() => {
+        // A document selected far down the list must open at the supplier, not halfway down the sheet.
+        if (onSave && previousView.current !== showDocument && tabs.current?.offsetHeight) {
+            tabs.current.parentElement?.scrollIntoView?.({ block: 'start' });
+        }
+        previousView.current = showDocument;
+    }, [showDocument, onSave]);
+
+    return (
+        <div ref={tabs} role="group" aria-label={`${documentLabel} 화면 선택`}
+            className={`estimate-view-tabs grid shrink-0 ${showDocument && onSave ? 'grid-cols-3' : 'grid-cols-2'} gap-1 border-b bg-white p-2 xl:hidden print:hidden`}>
+            <button type="button" aria-pressed={!showDocument} onClick={() => onChange(false)} className="min-h-10 rounded-lg text-sm font-bold text-slate-600 aria-pressed:bg-indigo-50 aria-pressed:text-indigo-700">
+                {documentLabel} 목록
+            </button>
+            <button type="button" aria-pressed={showDocument} onClick={() => onChange(true)} className="min-h-10 rounded-lg text-sm font-bold text-slate-600 aria-pressed:bg-indigo-50 aria-pressed:text-indigo-700">
+                문서 보기
+            </button>
+            {showDocument && onSave && (
+                <button type="button" onClick={onSave} disabled={saving}
+                    className="min-h-11 rounded-lg bg-indigo-700 text-sm font-bold text-white disabled:opacity-50">
+                    {saving ? '저장 중…' : '저장'}
+                </button>
+            )}
+        </div>
+    );
+};
 
 export const TitleComponent = React.memo(({ text, logoUrl }: { text: string; logoUrl?: string }) => (
     <div className="estimate-document-heading" style={{ fontFamily: EXCEL_FONT }}>

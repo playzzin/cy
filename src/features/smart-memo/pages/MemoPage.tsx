@@ -1,3 +1,4 @@
+import './MemoPage.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
@@ -620,6 +621,9 @@ export function MemoPage() {
     const [stickyColumnCount, setStickyColumnCount] = useState<StickyColumnCount>(readStickyColumnCount);
     const [sortMode, setSortMode] = useState<MemoSortMode>(readMemoSortMode);
     const [mobilePane, setMobilePane] = useState<MobilePane>('list');
+    const [categoriesExpanded, setCategoriesExpanded] = useState(false);
+    const mobileTabs = useRef<HTMLDivElement>(null);
+    const openedFrom = useRef<HTMLButtonElement | null>(null);
     const [moveTargetCategoryId, setMoveTargetCategoryId] = useState('uncategorized');
     const [draftText, setDraftText] = useState('');
     const [draftMemoType, setDraftMemoType] = useState<MemoType>('text');
@@ -1672,18 +1676,19 @@ export function MemoPage() {
         return saved;
     };
 
-    const focusMemoEditor = async (memoId: string) => {
-        if (memoId === selectedMemoId) {
-            setMobilePane('editor');
-            return;
-        }
-        if (!(await saveDraftBeforeMemoChange())) return;
+    const focusMemoEditor = async (memoId: string, trigger: HTMLButtonElement) => {
+        if (memoId !== selectedMemoId && !(await saveDraftBeforeMemoChange())) return;
+        openedFrom.current = trigger;
 
         setViewMode('split');
         setSelectedMemoId(memoId);
         setMobilePane('editor');
         window.requestAnimationFrame(() => {
-            editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            if (mobileTabs.current?.offsetHeight) {
+                editorRef.current?.scrollIntoView?.({ block: 'start' });
+            } else {
+                editorRef.current?.scrollIntoView?.({ block: 'nearest' });
+            }
         });
     };
 
@@ -2073,8 +2078,13 @@ export function MemoPage() {
         </div>
     );
 
+    const chooseListCategory = (id: string) => {
+        setSelectedCategoryId(id);
+        setCategoriesExpanded(false);
+    };
+
     const categoryList = (
-        <section className="rounded-xl border border-blue-200 bg-blue-50 p-2">
+        <section id="memo-list-categories" className={`memo-categories rounded-xl border border-blue-200 bg-blue-50 p-2 ${categoriesExpanded ? '' : 'hidden lg:block'}`}>
             <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-blue-100 px-2 py-1.5">
                 <span className="text-xs font-bold text-blue-900">카테고리</span>
                 <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-blue-700">
@@ -2084,7 +2094,7 @@ export function MemoPage() {
             <div className="max-h-56 space-y-1 overflow-y-auto pr-1">
             <button
                 type="button"
-                onClick={() => setSelectedCategoryId('all')}
+                onClick={() => chooseListCategory('all')}
                 className={`flex h-10 w-full items-center justify-between gap-3 rounded-lg border px-3 text-sm font-semibold transition ${
                     selectedCategoryId === 'all'
                         ? 'border-blue-700 bg-blue-700 text-white shadow-sm'
@@ -2162,7 +2172,7 @@ export function MemoPage() {
                     >
                         <button
                             type="button"
-                            onClick={() => setSelectedCategoryId(category.id)}
+                            onClick={() => chooseListCategory(category.id)}
                             className="flex h-full min-w-0 flex-1 items-center justify-between gap-3 pl-3 pr-2 text-sm font-semibold"
                         >
                             <span className="flex min-w-0 items-center gap-2">
@@ -2212,7 +2222,7 @@ export function MemoPage() {
     );
 
     const stickyCategoryTabs = (
-        <div className="flex min-w-0 gap-1 overflow-x-auto rounded-lg border border-slate-200 bg-white p-1">
+        <div className="memo-category-tabs flex min-w-0 gap-1 overflow-x-auto rounded-lg border border-slate-200 bg-white p-1">
             <button
                 type="button"
                 onClick={() => setSelectedCategoryId('all')}
@@ -2328,7 +2338,7 @@ export function MemoPage() {
                             return (
                                 <article
                                     key={memo.id}
-                                    className={`flex h-full min-w-0 flex-col rounded-lg border bg-white shadow-sm transition-all duration-200 ${
+                                    className={`memo-sticky-card flex h-full min-w-0 flex-col rounded-lg border bg-white shadow-sm transition-all duration-200 ${
                                         expansionLevel >= 1 ? 'row-span-2' : ''
                                     } ${
                                         expansionLevel === 2 ? 'sm:col-span-2' : ''
@@ -2522,7 +2532,7 @@ export function MemoPage() {
                                     ) : (
                                         <>
                                             <div
-                                                className="flex shrink-0 items-start gap-2 border-b px-3 py-3"
+                                                className="memo-sticky-header flex shrink-0 items-start gap-2 border-b px-3 py-3"
                                                 style={{ borderColor: cardTheme.border, backgroundColor: cardTheme.header }}
                                             >
                                                 <button
@@ -2580,7 +2590,7 @@ export function MemoPage() {
                                             <button
                                                 type="button"
                                                 onClick={() => void selectStickyMemo(memo)}
-                                                className="flex min-h-0 flex-1 appearance-none flex-col items-stretch justify-start overflow-y-auto p-2 text-left"
+                                                className="memo-sticky-content flex min-h-0 flex-1 appearance-none flex-col items-stretch justify-start overflow-y-auto p-2 text-left"
                                                 aria-label={`${memo.title} 내용 열기`}
                                             >
                                                 {renderStickyMemoBody(memo)}
@@ -2727,12 +2737,19 @@ export function MemoPage() {
                 )}
 
                 {viewMode === 'split' && (
-                    <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm lg:hidden" role="tablist" aria-label="메모 모바일 화면">
+                    <div ref={mobileTabs} className="memo-mobile-tabs grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm lg:hidden" role="tablist" aria-label="메모 모바일 화면">
                         <button
                             type="button"
                             role="tab"
                             aria-selected={mobilePane === 'list'}
-                            onClick={() => setMobilePane('list')}
+                            onClick={() => {
+                                setMobilePane('list');
+                                window.requestAnimationFrame(() => {
+                                    if (openedFrom.current?.isConnected) {
+                                        openedFrom.current.scrollIntoView?.({ block: 'nearest' });
+                                    }
+                                });
+                            }}
                             className={`inline-flex h-11 items-center justify-center gap-2 rounded-lg text-sm font-bold transition ${
                                 mobilePane === 'list' ? 'bg-blue-700 text-white' : 'text-slate-600'
                             }`}
@@ -2756,13 +2773,23 @@ export function MemoPage() {
                 )}
 
                 {viewMode === 'sticky' ? stickyMemoBoard : (
-                <div className="grid min-h-0 flex-1 gap-2 lg:grid-cols-[420px_minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[480px_minmax(0,1fr)]">
-                    <aside className={`${mobilePane === 'list' ? 'flex' : 'hidden'} min-h-[360px] min-w-0 flex-col overflow-hidden rounded-lg border border-blue-200 bg-blue-50 shadow-sm shadow-slate-200/70 lg:flex lg:h-full lg:min-h-0`}>
-                        <div className="space-y-3 border-b border-blue-200 bg-white p-2">
+                <div className="memo-panes grid min-h-0 flex-1 gap-2 lg:grid-cols-[420px_minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[480px_minmax(0,1fr)]">
+                    <aside className={`${mobilePane === 'list' ? 'flex' : 'hidden'} memo-list min-h-[360px] min-w-0 flex-col overflow-hidden rounded-lg border border-blue-200 bg-blue-50 shadow-sm shadow-slate-200/70 lg:flex lg:h-full lg:min-h-0`}>
+                        <div className="memo-filter space-y-3 border-b border-blue-200 bg-white p-2">
                             <div className="flex items-center justify-between gap-3">
                                 <div className="min-w-0">
-                                    <h2 className="text-sm font-bold text-blue-950">메모 목록</h2>
-                                    <p className="mt-1 text-xs text-blue-700">
+                                    <h2 className="sr-only lg:not-sr-only text-sm font-bold text-blue-950">메모 목록</h2>
+                                    <button
+                                        type="button"
+                                        aria-expanded={categoriesExpanded}
+                                        aria-controls="memo-list-categories"
+                                        onClick={() => setCategoriesExpanded(value => !value)}
+                                        className="min-h-11 w-full break-words rounded-lg bg-blue-50 px-3 py-2 text-left text-sm font-bold text-blue-800 lg:hidden"
+                                    >
+                                        {selectedCategoryId === 'all' ? '카테고리 전체' : getCategoryLabel(selectedCategoryId)}
+                                        <span aria-hidden="true">{categoriesExpanded ? ' ▴' : ' ▾'}</span>
+                                    </button>
+                                    <p className={`mt-1 text-xs text-blue-700 ${checkedMemoIds.length ? '' : 'hidden lg:block'}`}>
                                         선택 {checkedMemoIds.length.toLocaleString('ko-KR')}개
                                     </p>
                                 </div>
@@ -2815,7 +2842,7 @@ export function MemoPage() {
                             )}
                         </div>
 
-                        <div className="min-h-0 flex-1 overflow-y-auto bg-amber-50">
+                        <div className="memo-results min-h-0 flex-1 overflow-y-auto bg-amber-50">
                             {isLoading ? (
                                 <div className="p-10 text-center text-sm font-semibold text-slate-500">
                                     불러오는 중
@@ -2829,7 +2856,7 @@ export function MemoPage() {
                             ) : (
                                 <div className="space-y-2 p-2">
                                     <div
-                                        className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 rounded-lg border px-3 py-2 text-xs font-bold text-slate-950 shadow-sm"
+                                        className="hidden lg:grid grid-cols-[minmax(0,1fr)_auto] gap-3 rounded-lg border px-3 py-2 text-xs font-bold text-slate-950 shadow-sm"
                                         style={{
                                             borderColor: listAccentTheme.border,
                                             backgroundColor: listAccentTheme.header
@@ -2854,7 +2881,7 @@ export function MemoPage() {
                                                         : 'border-amber-200 bg-white hover:border-amber-300 hover:shadow-sm'
                                                 }`}
                                             >
-                                                <div className="flex items-start gap-3 p-3">
+                                                <div className="memo-row flex items-start gap-3 p-3">
                                                     <input
                                                         type="checkbox"
                                                         checked={isChecked}
@@ -2866,11 +2893,11 @@ export function MemoPage() {
                                                     />
                                                     <button
                                                         type="button"
-                                                        onClick={() => void focusMemoEditor(memo.id)}
-                                                        className="min-w-0 flex-1 text-left"
+                                                        onClick={event => void focusMemoEditor(memo.id, event.currentTarget)}
+                                                        className="memo-open min-w-0 flex-1 text-left"
                                                     >
                                                         <div
-                                                            className="flex min-w-0 items-center gap-2 rounded-lg border px-2 py-1"
+                                                            className="memo-summary flex min-w-0 items-center gap-2 rounded-lg border px-2 py-1"
                                                             style={{
                                                                 borderColor: hexToRgba(categoryColor, 0.28),
                                                                 backgroundColor: hexToRgba(categoryColor, isSelected ? 0.16 : 0.08)
@@ -2941,7 +2968,7 @@ export function MemoPage() {
 
                     <section
                         ref={editorRef}
-                        className={`${mobilePane === 'editor' ? 'flex' : 'hidden'} min-h-[420px] min-w-0 flex-col overflow-hidden rounded-lg border border-emerald-200 bg-emerald-50 shadow-sm lg:flex lg:h-full lg:min-h-0`}
+                        className={`${mobilePane === 'editor' ? 'flex' : 'hidden'} memo-editor min-h-[420px] min-w-0 flex-col overflow-hidden rounded-lg border border-emerald-200 bg-emerald-50 shadow-sm lg:flex lg:h-full lg:min-h-0`}
                         style={{
                             borderColor: draftAccentTheme.border,
                             backgroundColor: draftAccentTheme.surface

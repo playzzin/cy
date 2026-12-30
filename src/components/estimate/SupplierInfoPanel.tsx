@@ -51,7 +51,7 @@ export const SupplierInfoPanel: React.FC<SupplierInfoPanelProps> = ({ draft, upd
                 <span className="ml-auto hidden shrink-0 text-[12px] text-slate-400 sm:block">{expanded ? '변경 후 상단 저장 버튼을 눌러 주세요' : '눌러서 바로 수정'}</span>
             </div>
             <div id={`${id}-fields`} hidden={!expanded}>
-                <div className="max-h-[40vh] overflow-y-auto border-t border-slate-100 bg-slate-50/70 px-6 py-4">
+                <div className="estimate-supplier-fields max-h-[40vh] overflow-y-auto border-t border-slate-100 bg-slate-50/70 px-6 py-4">
                     <p className="mb-3 text-[13px] text-slate-500">
                         현재 {isTransaction ? '거래명세표' : '견적서'}에 사용할 공급자 정보입니다. 수정한 내용은 문서에 바로 반영되며, 상단 저장 버튼을 누르면 함께 저장됩니다.
                     </p>

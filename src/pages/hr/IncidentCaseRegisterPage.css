@@ -1,0 +1,73 @@
+/* Keep the same editable controls when a row becomes a mobile card. */
+@media screen and (max-width: 1023px) {
+  .incident-register {
+    padding: 0;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom));
+    overflow-wrap: anywhere;
+  }
+  .incident-register > section + section { margin-top: 12px; }
+  .incident-register .incident-heading { padding: 16px; gap: 14px; }
+  .incident-heading > div:first-child > div { margin-bottom: 4px; font-size: 12px; }
+  .incident-register .incident-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .incident-actions > button:last-child { grid-area: 1 / 2; }
+  .incident-actions button, .incident-filters button {
+    min-height: 44px;
+    justify-content: center;
+    padding: 6px;
+    font-size: 13px;
+  }
+  .incident-filters button { padding-inline: 10px; }
+  .incident-register :is(input, select) { min-width: 0; font-size: 16px; }
+  .incident-register [role="dialog"] :is(button, input, select) { min-height: 44px; }
+  .incident-register [role="dialog"] button { min-width: 44px; }
+
+  .incident-cards, .incident-cards tbody { display: block; }
+  .incident-cards thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .incident-cards tbody { padding: 10px; background: #f1f5f9; border-radius: 0 0 16px 16px; }
+  .incident-cards tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 8px;
+    padding: 12px;
+    border: 1px solid #dbe3ed;
+    border-radius: 14px;
+    scroll-margin-block: calc(var(--header-height, 60px) + 12px) 16px;
+  }
+  .incident-cards tr + tr { margin-top: 10px; }
+  .incident-cards:not(.incident-preview) tr:not(.incident-create) { background: #fff; }
+  .incident-cards td { min-width: 0; max-width: none; padding: 0; }
+  .incident-cards td[data-label] {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    align-items: center;
+    gap: 4px;
+    font-size: 15px;
+    line-height: 1.55;
+    border-bottom: 1px solid #eff3f8;
+  }
+  .incident-cards td[data-label]::before {
+    content: attr(data-label);
+    color: #52647a;
+    font: 600 13px/1.5 var(--cy-font-family);
+  }
+  .incident-cards button, .incident-cards input { min-height: 44px; min-width: 44px; }
+  .incident-cards td[data-label] button { padding-inline: 5px; overflow-wrap: anywhere; }
+  .incident-cards td:first-child > div { min-width: 0; padding-block: 0; }
+  .incident-cards select { height: 42px; }
+  .incident-cards:not(.incident-preview) td:last-child { grid-area: 1 / 2; }
+  .incident-cards .incident-create td:first-child,
+  .incident-cards .incident-create td:last-child { grid-area: auto / 1 / auto / -1; }
+  .incident-cards .incident-create td:last-child { padding-top: 8px; }
+  .incident-cards .incident-create td[data-label] { padding-block: 4px; }
+  .incident-preview td[data-label] { padding-block: 6px; font-size: 14px; }
+}

@@ -103,7 +103,7 @@ const TaxAdvanceTeamPayslipPage: React.FC = () => {
     }
 
     return (
-        <div className="flex flex-col h-full bg-[#f1f5f9]">
+        <div className="team-invoice-page flex flex-col h-full bg-[#f1f5f9]">
             <div className="bg-white border-b border-slate-200 px-6 py-4">
                 <div className="flex items-center justify-between mb-4">
                     <div className="flex items-center gap-3">
