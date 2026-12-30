@@ -74,6 +74,8 @@ const aliases: Record<string, string> = {
     '/support/expense-claims': '경비 입력 사무실 전표',
     '/admin/menu-manager': '통합 메뉴 관리 메뉴 설정 직책별 메뉴',
     '/admin/user-management': '사용자 관리',
+    '/admin/agent-playground': 'AI 에이전트 대화 에이전트 실험실',
+    '/admin/agent-dashboard': 'AI 에이전트 대시보드 에이전트 관리',
 };
 
 const normalize = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[\s·/›-]/g, '');
@@ -169,4 +171,18 @@ export function matchesDevMenu(entry: DevMenuEntry, site: string, query: string)
     return [entry.path, entry.group, devMenuTitle(entry, site), entry.customTitle || '', taskNames[entry.path] || '',
         aliases[entry.path.split(/[?#]/)[0]] || '',
         ...sources.map(s => s.role + ' ' + s.trail)].some(text => normalize(text).includes(term));
+}
+
+// Keep the configured order within each tier. Enter should open a direct title
+// or path match before a longer menu name that only contains the same words.
+export function searchDevMenu(entries: DevMenuEntry[], site: string, query: string) {
+    const term = normalize(query);
+    const direct: DevMenuEntry[] = [];
+    const related: DevMenuEntry[] = [];
+    for (const entry of entries) {
+        if (!matchesDevMenu(entry, site, query)) continue;
+        const exact = normalize(devMenuTitle(entry, site)) === term || entry.path === query;
+        (exact ? direct : related).push(entry);
+    }
+    return direct.concat(related);
 }
