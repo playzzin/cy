@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMotionPlan } from '../cheongyeon/showcase/content';
-import { SiteTour } from '../cheongyeon/materials/SiteTour';
+import { InlineSiteTour } from '../cheongyeon/materials/SiteTour';
 import BusinessMotionIntro from './BusinessMotionIntro';
 import BusinessMotionStory from './BusinessMotionStory';
 import { MODULES } from './businessContent';
@@ -59,11 +59,20 @@ const DesignManagementCodeitPage: React.FC<{ publicView?: boolean }> = ({ public
                         {...playback} onSelect={selectModule} publicView={publicView} />
                 </section>}
             </BusinessMotionIntro>
-            {activeModule.id==='system-dongbari-scaffolding' && <aside className="cy-stage">
-                <span className="cy-stage-kicker">CONSTRUCTION · 3D</span><h2>공정과 부재를 직접 살펴보세요</h2>
-                <SiteTour page={9}/>
-                <div className="cy-row" style={{marginTop:12}}>{[5,9].map(page=><a key={page} href={(publicView?'/company':'/cheongyeon')+'/materials?page='+page}>{page===5?'동바리':'비계'} 조립과 규격</a>)}</div>
-            </aside>}
+            <section className="business-tour" aria-labelledby="business-tour-title" id="business-tour">
+                <div className="business-tour-heading">
+                    <div>
+                        <h2 id="business-tour-title">가상 시공 체험관</h2>
+                        <p>시스템동바리와 시스템비계를 직접 조립하고 완성된 현장을 둘러보세요.</p>
+                    </div>
+                    <div className="business-tour-links">
+                        {[5, 9].map(page => <a key={page} href={(publicView ? '/company' : '/cheongyeon') + '/materials?page=' + page}>
+                            {page === 5 ? '동바리' : '비계'} 조립과 규격 <span aria-hidden="true">→</span>
+                        </a>)}
+                    </div>
+                </div>
+                <InlineSiteTour page={9} />
+            </section>
         </div>
     </div>;
 };
