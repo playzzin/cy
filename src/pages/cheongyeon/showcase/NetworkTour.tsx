@@ -3,10 +3,11 @@ import { Truck, Bus, UsersRound } from 'lucide-react';
 import { collectFlows, FlowRow, coordinates, HUB } from '../flow/flowModel';
 import type { OrganizationCompany, PublicOutput } from '../organizationModel';
 import { useCompanyActivity, ActivityFeed } from '../companyActivity';
-import { Country } from './Atlas';
 import { useMotionPlan } from './content';
 import { useStage, StageDialog } from './Stage';
+// ProjectPanel loads Day before NetworkTour, so stories.css must precede atlas.css here too.
 import './stories.css';
+import { Country } from './Atlas';
 
 type Periods = PublicOutput[string];
 export function dailySites(periods:Periods) {
