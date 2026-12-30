@@ -5,7 +5,6 @@ import { assets, defaults, parseContent, publicProjects, readContent, serialize 
 import { historyProjects } from '../historyProjectData';
 import { floors, profile } from './Atlas';
 import { monthly } from './NetworkTour';
-import { reel } from './Presentation';
 import Editor, { draftFromSite } from './Editor';
 import { WorkDay } from './Day';
 import { Preview } from './content';
@@ -46,8 +45,7 @@ it('uses explicit above-ground levels only and keeps unknown areas out of geogra
     expect(profile(historyProjects[0]).region).toBe('경기');
     expect(profile({...historyProjects[0],location:''}).region).toBe('지역 미분류');
 });
-it('has exactly seven meeting chapters and sums only received days',()=>{
-    expect(reel.map(([,t])=>t)).toEqual([15,20,15,25,20,25,20]);
+it('sums only received days for each month',()=>{
     const base={workers:1,teams:1,sites:1,reports:1,manDays:1.2};
     expect(monthly({state:'current',report:{updatedAt:1,through:'2026-03-04',days:[
         {...base,date:'2026-01-01'},{...base,date:'2026-01-03'},{...base,date:'2026-03-01'}

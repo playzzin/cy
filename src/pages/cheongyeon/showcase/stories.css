@@ -1,7 +1,6 @@
-.cy-present-open{display:flex;gap:14px;justify-content:center;align-items:center;flex-wrap:wrap;padding:22px 12px 0;font-size:14px;color:#416179}
 .cy-stage.cy-day{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:24px;align-items:center;width:calc(100% - 32px);margin-block:clamp(32px,6vw,84px)}
 .cy-day h2,.cy-room h2{font-size:clamp(25px,3vw,42px);font-weight:800;letter-spacing:-.05em}
-.cy-day article,.cy-room-data,.cy-day-art,.cy-reel-scene{animation:cy-stage-in .48s ease-out}
+.cy-day article,.cy-room-data,.cy-day-art{animation:cy-stage-in .48s ease-out}
 .cy-day article strong{display:block;font-size:clamp(42px,5vw,74px);color:#007c73;letter-spacing:-.045em;margin-top:14px;font-variant-numeric:tabular-nums}
 .cy-day h3,.cy-room h3{font-size:clamp(19px,2vw,28px);font-weight:760;margin-bottom:8px}
 .cy-day-art{aspect-ratio:1.72;background:#12273e;border-radius:18px;overflow:hidden;display:grid;place-items:center;grid-template-rows:minmax(0,1fr);container-type:inline-size}
