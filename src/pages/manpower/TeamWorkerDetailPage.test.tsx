@@ -158,6 +158,54 @@ test('급여명세서는 이름 검색 후 명시적으로 선택하며 동명�
     expect(screen.getByText('조건에 맞는 작업자가 없습니다.')).toBeInTheDocument();
 });
 
+async function openLeaderShare(view: 'profile' | 'payslip') {
+    jest.mocked(useRestrictedTeamWorkflow).mockReturnValue(true);
+    (manpowerService.getWorkers as jest.Mock).mockResolvedValue([{
+        ...workers[0], idNumber: '991332-*******', contact: '***-****-4321', address: '가상상세주소',
+        accountNumber: '000-1000-0000-01', email: 'sample@example.invalid',
+    }]);
+    jest.mocked(getTeamScopedRows).mockResolvedValue([{ id: 'one', idNumber: '991332-1234567', contact: '010-0000-4321' }]);
+    render(<TeamWorkerDetailPage view={view} />);
+    fireEvent.click(await screen.findByRole('button', { name: /가상하나.*검증팀/ }));
+    fireEvent.click(await screen.findByRole('button', { name: '개인정보 전체보기' }));
+    return screen.findByRole('checkbox', { name: '공유 자료에 원문 포함' });
+}
+
+test('작업자정보 복사와 공유는 원문 선택 뒤에만 노출하고 지정된 정보만 담는다', async () => {
+    const share = jest.fn().mockResolvedValue(undefined);
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'share', { configurable: true, value: share });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const include = await openLeaderShare('profile');
+    expect(include).not.toBeChecked();
+    expect(screen.queryByRole('button', { name: /작업자정보 (복사|공유)/ })).toBeNull();
+    fireEvent.click(include);
+    const text = '이름 가상하나\n주민번호 991332-1234567\n연락처 010-0000-4321\n주소 가상상세주소';
+    fireEvent.click(screen.getByRole('button', { name: '작업자정보 복사' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '작업자정보 공유' })).toBeEnabled());
+    expect(writeText).toHaveBeenCalledWith(text);
+    fireEvent.click(screen.getByRole('button', { name: '작업자정보 공유' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '작업자정보 공유' })).toBeEnabled());
+    expect(share).toHaveBeenCalledWith({ text });
+    fireEvent.click(screen.getByRole('button', { name: '개인정보 숨기기' }));
+    expect(screen.queryByRole('button', { name: /작업자정보 (복사|공유)/ })).toBeNull();
+    expect(document.body.innerHTML).not.toMatch(/1234567|가상상세주소|000-1000-0000-01/);
+});
+
+test('팀장 명세서는 원문 선택 시 주민번호와 계좌번호를 함께 표시하고 월 변경 시 초기화한다', async () => {
+    const include = await openLeaderShare('payslip');
+    const sheet = await screen.findByLabelText('월별 노임명세서');
+    expect(await within(sheet).findByText('991332-*******')).toBeInTheDocument();
+    expect(sheet).not.toHaveTextContent('000-1000-0000-01');
+    fireEvent.click(include);
+    expect(sheet).toHaveTextContent('991332-1234567');
+    expect(sheet).toHaveTextContent('000-1000-0000-01');
+    fireEvent.click(screen.getByRole('button', { name: '이전 달' }));
+    expect(screen.queryByRole('checkbox', { name: '공유 자료에 원문 포함' })).toBeNull();
+    expect(await within(sheet).findByText('991332-*******')).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toMatch(/1234567|000-1000-0000-01/);
+});
+
 test('작업자 출력일보에서 달력 상세와 조회월 변경을 바로 수행한다', async () => {
     render(<TeamWorkerDetailPage view="dailyReport" />);
     fireEvent.change(screen.getByLabelText('작업자 빠른 검색', { selector: 'input' }), { target: { value: '가상하나' } });

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Copy, Download, Share2, X } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import type { PaymentData } from '../payroll/components/PayslipTemplate';
@@ -10,9 +10,10 @@ interface Props {
     targetRef: React.RefObject<HTMLDivElement>;
     data: PaymentData;
     month: string;
+    includeOriginal?: boolean;
 }
 
-const PayslipImageActions: React.FC<Props> = ({ targetRef, data, month }) => {
+const PayslipImageActions: React.FC<Props> = ({ targetRef, data, month, includeOriginal = false }) => {
     const [prepared, setPrepared] = useState<{ file: File; url: string } | null>(null);
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState('');
@@ -22,14 +23,14 @@ const PayslipImageActions: React.FC<Props> = ({ targetRef, data, month }) => {
     const currentData = useRef(data);
     currentData.current = data;
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         setPrepared(null);
         setMessage('');
         setError('');
         setBusy(false);
         busyRef.current = false;
         return () => { generation.current += 1; };
-    }, [data, month]);
+    }, [data, month, includeOriginal]);
 
     useEffect(() => () => {
         if (prepared) URL.revokeObjectURL(prepared.url);
@@ -111,12 +112,14 @@ const PayslipImageActions: React.FC<Props> = ({ targetRef, data, month }) => {
             <button type="button" disabled={busy} onClick={() => void prepare('save')}><Download size={17} />사진 저장</button>
             <button type="button" className="payslip-image-actions__share" disabled={busy} onClick={() => void prepare('share')}><Share2 size={17} />카톡·공유</button>
         </div>
-        <p className="payslip-image-actions__hint">선택한 작업자와 조회월의 명세서를 사진으로 전달합니다.</p>
+        <p className="payslip-image-actions__hint">{includeOriginal
+            ? '사진 저장·공유 시 주민번호와 계좌번호 원문이 포함됩니다. 받는 사람을 확인해 주세요.'
+            : '선택한 작업자와 조회월의 명세서를 사진으로 전달합니다.'}</p>
         <p role="status" aria-live="polite">{message}</p>
         {error && <p role="alert" className="payslip-image-actions__error">{error}</p>}
         {prepared && <section className="payslip-image-actions__preview" aria-label="전달할 급여명세서 이미지">
             <div className="payslip-image-actions__preview-heading">
-                <strong>{data.workerName} · {month} 급여명세서</strong>
+                <strong>{data.workerName} · {month} 급여명세서{includeOriginal && ' · 개인정보 포함'}</strong>
                 <button type="button" aria-label="공유 미리보기 닫기" disabled={busy} onClick={() => setPrepared(null)}><X size={18} /></button>
             </div>
             <img src={prepared.url} alt={`${data.workerName} ${month} 급여명세서 미리보기`} />

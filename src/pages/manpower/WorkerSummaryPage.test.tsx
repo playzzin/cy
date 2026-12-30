@@ -78,6 +78,9 @@ test.each([
     expect(table).toHaveTextContent(officeView ? worker.contact : '***-****-4567');
     expect(/1234567|01000004567/.test(document.body.innerHTML)).toBe(officeView);
     expect(Boolean(screen.queryByRole('button', { name: '개인정보 전체보기' }))).toBe(restricted || teamMenu);
+    if (teamMenu) fireEvent.click(screen.getByRole('button', { name: '개인정보 전체보기' }));
+    expect(table).toHaveTextContent(officeView || teamMenu ? worker.idNumber : '001332-*******');
+    expect(screen.queryByRole('checkbox', { name: '공유 자료에 원문 포함' })).toBeNull();
     act(() => { window.dispatchEvent(new Event('beforeprint')); });
     expect(screen.getByRole('table')).toHaveTextContent(officeView ? worker.idNumber : '001332-*******');
     expect(/1234567|01000004567/.test(document.body.innerHTML)).toBe(officeView);
@@ -117,6 +120,94 @@ test('팀장 요약은 선택 인원만 다시 조회하고, 취소한 응답이
     show();
     expect(await screen.findByRole('alert')).toHaveTextContent('개인정보를 불러오지 못했습니다');
     expect(document.body.innerHTML).not.toMatch(/1234567|010-0000|가상주소/);
+});
+
+const setupLeaderShare = async () => {
+    const original = { id: 'one', idNumber: '991332-1234567', contact: '010-0000-4321' };
+    jest.mocked(useRestrictedTeamWorkflow).mockReturnValue(true);
+    jest.mocked(getTeamScopedRows).mockResolvedValueOnce([{
+        teams: [{ id: 'a', name: '가상팀' }], documentWorkerIds: ['one'],
+        workers: [
+            { id: 'one', teamId: 'a', name: '가상하나', idNumber: '991332-*******', contact: '***-****-4321', address: '가상주소', bloodType: 'AB' },
+            { id: 'two', teamId: 'a', name: '가상둘' },
+        ],
+    }]).mockResolvedValue([original]);
+    const write = jest.fn().mockResolvedValue(undefined);
+    const share = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write } });
+    Object.defineProperty(window, 'ClipboardItem', { configurable: true, value: jest.fn() });
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true });
+    Object.defineProperty(navigator, 'share', { configurable: true, value: share });
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+    HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: jest.fn(() => 'blob:sample') });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: jest.fn() });
+
+    const captures: string[] = [];
+    (html2canvas as jest.Mock).mockImplementation(async (table, options) => {
+        const clone = table.cloneNode(true) as HTMLTableElement;
+        // eslint-disable-next-line testing-library/no-node-access -- match the exporter's clone
+        clone.querySelectorAll('[data-html2canvas-ignore]').forEach(node => node.remove());
+        options.onclone(document, clone);
+        captures.push(clone.textContent || '');
+        return { toBlob: (callback: BlobCallback) => callback(new Blob(['synthetic'], { type: 'image/png' })) };
+    });
+    render(<WorkerSummaryPage />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: '가상하나 선택' }));
+    fireEvent.click(screen.getByRole('button', { name: '개인정보 전체보기' }));
+    const include = await screen.findByRole('checkbox', { name: '공유 자료에 원문 포함' });
+    return { include, captures, write, share };
+};
+
+test('팀장 명단은 전체보기와 공유 동의를 구분하고 PC 복사와 모바일 미리보기에 같은 선택 행만 담는다', async () => {
+    const { include, captures, write, share } = await setupLeaderShare();
+    expect(include).not.toBeChecked();
+    const copy = screen.getByRole('button', { name: 'PC 공유' });
+    fireEvent.click(copy);
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    expect(captures[0]).toContain('991332-*******');
+    expect(captures[0]).not.toMatch(/1234567|010-0000|가상주소|AB형/);
+    fireEvent.click(include);
+    fireEvent.click(copy);
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+    for (const value of ['991332-1234567', '010-0000-4321', '가상주소', 'AB형']) expect(captures[1]).toContain(value);
+    expect(captures[1]).not.toMatch(/가상둘|신분증|통장사본/);
+    fireEvent.click(screen.getByRole('button', { name: '모바일 공유' }));
+    const dialog = await screen.findByRole('dialog', { name: '작업자 요약 공유 미리보기' });
+    expect(captures[2]).toBe(captures[1]);
+    expect(share).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: '공유창 열기' }));
+    await waitFor(() => expect(share).toHaveBeenCalledWith({ files: [expect.any(File)] }));
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:sample'));
+    fireEvent.click(screen.getByRole('checkbox', { name: '가상둘 선택' }));
+    expect(screen.queryByRole('checkbox', { name: '공유 자료에 원문 포함' })).toBeNull();
+    expect(document.body.innerHTML).not.toContain('991332-1234567');
+});
+
+test('명단의 원문이 일부만 도착하면 확인되지 않은 인원과 함께 원문 공유를 열지 않는다', async () => {
+    const { include, write, share } = await setupLeaderShare();
+    fireEvent.click(include);
+    fireEvent.click(screen.getByRole('checkbox', { name: '가상둘 선택' }));
+    fireEvent.click(screen.getByRole('button', { name: '개인정보 전체보기' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('개인정보를 불러오지 못했습니다');
+    expect(screen.queryByRole('checkbox', { name: '공유 자료에 원문 포함' })).toBeNull();
+    expect(document.body.innerHTML).not.toContain('991332-1234567');
+    expect(write).not.toHaveBeenCalled();
+    expect(share).not.toHaveBeenCalled();
+});
+
+test('명단 캡처 도중 숨기면 원문을 클립보드로 전달하지 않고 다음 조회도 가림으로 시작한다', async () => {
+    const { include, write } = await setupLeaderShare();
+    let finish!: BlobCallback;
+    (html2canvas as jest.Mock).mockResolvedValueOnce({ toBlob: (callback: BlobCallback) => { finish = callback; } });
+    fireEvent.click(include);
+    fireEvent.click(screen.getByRole('button', { name: 'PC 공유' }));
+    await waitFor(() => expect(finish).toBeDefined());
+    fireEvent.click(screen.getByRole('button', { name: '개인정보 숨기기' }));
+    await act(async () => finish(new Blob(['synthetic'], { type: 'image/png' })));
+    expect(write).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '개인정보 전체보기' }));
+    expect(await screen.findByRole('checkbox', { name: '공유 자료에 원문 포함' })).not.toBeChecked();
 });
 
 test('팀장 미리보기의 내 팀 서류도 동일한 조회 API를 사용하고 등록은 비활성화한다', async () => {
