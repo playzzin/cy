@@ -1,3 +1,5 @@
+import {PayrollClose} from './PayrollClose';
+import {allowPayroll,payrollIntent} from './payrollCloseModel';
 import {BalanceWatch} from './BalanceWatch';
 import {allowed as allowBalance,balanceIntent} from './balanceModel';
 import {Preclose} from './Preclose';
@@ -59,6 +61,13 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
   };
   const [preclose,setPreclose]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='preclose'?'':undefined);
   const [balance,setBalance]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='balance'?'':undefined);
+  const [payroll,setPayroll]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='payroll'?'':undefined);
+  const openPayroll=(command='')=>{
+    const url=new URL(window.location.href);
+    url.searchParams.set('routine','payroll');
+    window.history.replaceState(window.history.state,'',url);
+    setPayroll(command);
+  };
   const openBalance=(command='')=>{
     const url=new URL(window.location.href);
     url.searchParams.set('routine','balance');
@@ -80,7 +89,7 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
     setPreclose(command);
   };
   const closeRoutine=()=>{
-    setRoutine(undefined);setPreclose(undefined);setBalance(undefined);
+    setRoutine(undefined);setPreclose(undefined);setBalance(undefined);setPayroll(undefined);
     const url=new URL(window.location.href);
     url.searchParams.delete('routine');
     url.searchParams.delete('checkMonth');url.searchParams.delete('checkTeam');
@@ -134,6 +143,11 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
   };
   const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis) => {
     if (!value.trim() || inFlight.current) return;
+    if(features&&!plan&&!saved&&payrollIntent(value)){
+      if(allowPayroll(features)){setQuestion('');openPayroll(value);}
+      else setError('급여 마감 점검은 가상자료 환경과 급여·신고 점검 권한이 필요합니다.');
+      return;
+    }
     if(features&&!plan&&!saved&&balanceIntent(value)&&allowBalance(features)){
       setQuestion('');openBalance(value);return;
     }
@@ -255,6 +269,8 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       window.history.replaceState(window.history.state, '', url);
     }
   };
+  if(features&&payroll!==undefined)return allowPayroll(features)?<PayrollClose command={payroll} close={closeRoutine}/>:
+    <p role="alert">급여 마감 실습 환경과 급여·신고 권한을 확인해 주세요. <button onClick={closeRoutine}>돌아가기</button></p>;
   if(features&&balance!==undefined)return allowBalance(features)?<BalanceWatch command={balance} close={closeRoutine}/>:
     <p role="alert">미수금 변동 추적 실습 환경과 직책 권한을 확인해 주세요. <button onClick={closeRoutine}>돌아가기</button></p>;
   if(features&&preclose!==undefined)return allowPreclose(features)?<Preclose initial={preclose} close={closeRoutine}/>:
@@ -277,6 +293,9 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       <a className="cy-ops-launch" href="/reports/ai-workspace?hub=all">
         <strong>통합 업무 찾기</strong><span>Gemini 추천 · 즐겨찾기 · 내 작업함</span><b>열기 →</b>
       </a>}
+    {features&&!onReturn&&allowPayroll(features)&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>openPayroll()}>
+      <strong>급여 마감 점검</strong><span>공수부터 신고까지 6개 항목 대조 · 작업자별 원본 확인</span><b>점검하기 →</b>
+    </button>}
     {features&&!onReturn&&allowBalance(features)&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>openBalance()}>
       <strong>미수금 변동 추적</strong><span>완납 재등장 · 입금 연결 · 계산서 변경 이력</span><b>잔액 비교 →</b>
     </button>}

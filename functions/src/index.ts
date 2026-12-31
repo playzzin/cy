@@ -173,6 +173,7 @@ export { supportTeamDocuments } from './supportTeamDocuments';
 export { aiMissingDaily } from './aiWorkspace/missingDaily';
 export { aiAgentPreclose } from './aiWorkspace/preclose';
 export { aiAgentBalanceWatch } from './aiWorkspace/balance';
+export { aiAgentPayrollClose } from './aiWorkspace/payrollClose';
 export { aiAgentMaterialSlips } from './aiWorkspace/materialSlips';
 export { aiAgentRoutines } from './aiWorkspace/routines';
 export { aiAgentWorkerRequest } from './aiWorkspace/workerRequest';

@@ -44,6 +44,7 @@ export const tasks = {
   A36: ['materialSlip','자재 입고 전표 대조','일보·현장','신청·등록','납품 전표와 자재 규격, 주문 잔량을 확인하고 선택한 품목만 입고합니다.','자재 입고 전표 사진 판독 주문서 발주서 기입고 단위 납품서 규격 비교'],
   A37: ['preclose','정산 마감 전 점검','급여·정산','예약','마감 전날 공수·단가·청구 차이와 지급·서류 누락 후보를 점검합니다.','팀 정산 마감전 차이 월말 지원단가 지급 증빙 서류 누락 반복 예약'],
   A38: ['balanceWatch','미수금 잔액 변동 추적','매출·청구','예약','완납 후 다시 나타난 미수금과 입금·감액·계산서 변경 근거를 비교합니다.','미수금 완납 재등장 잔액 변동 감시 입금 취소 연결 변경 추적 계산서 수정 이력'],
+  A39: ['payrollClose','급여 마감 점검','급여·정산','비교','월별 급여에서 공수·단가·가불·공제·위임·신고 확인 건만 모아 원본 행을 보여줍니다.','통합급여 마감 일급 공수 가불 공제 위임장 누락 세전 신고 급여 마감 도와줘'],
 } satisfies Record<string, Entry>;
 
 export type TaskId = keyof typeof tasks;
@@ -58,6 +59,7 @@ export function featureAllowed(id:TaskId, features:Feature[]) {
     (id!=='A06'||features.includes('export')) && (id!=='A32'||features.includes('save')) &&
     (id!=='A37'||(features.includes('save')&&features.includes('schedule'))) &&
     (id!=='A38'||(features.includes('receivable')&&features.includes('save')&&features.includes('schedule'))) &&
+    (id!=='A39'||(features.includes('wageSource')&&features.includes('declaration'))) &&
     (id!=='A36'||features.includes('material')) &&
     (id!=='A35'||(features.includes('save')&&features.includes('schedule')&&features.includes('notice')));
 }
