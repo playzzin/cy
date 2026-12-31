@@ -8,8 +8,8 @@ if(!admin.apps.length)admin.initializeApp({projectId:'demo-cy-agent-hub-unit'});
 const {chooseTask,routeOperation}:typeof import('./operations/routing')=require('./operations/routing');
 const {describes,featureAllowed,isTask,taskIds}:typeof import('./workCatalog')=require('./workCatalog');
 const {parseConditions}:typeof import('./workConditions')=require('./workConditions');
-test('워크플로 43종의 ID와 권한 조합, 보관 가능 업무 10종',()=>{
-  assert.deepEqual(taskIds,Array.from({length:43},(_,i)=>'A'+String(i+1).padStart(2,'0')));
+test('워크플로 44종의 ID와 권한 조합, 보관 가능 업무 10종',()=>{
+  assert.deepEqual(taskIds,Array.from({length:44},(_,i)=>'A'+String(i+1).padStart(2,'0')));
   assert.deepEqual(taskIds.filter(k=>describes(k).canResume),taskIds.slice(16,26));
   for (const id of taskIds) {
     assert(isTask(id));
@@ -19,6 +19,7 @@ test('워크플로 43종의 ID와 권한 조합, 보관 가능 업무 10종',()=
     }
   }
   assert(!featureAllowed('A06',['workHub','read','support']));
+  assert(!featureAllowed('A44',['workHub','read','monthlySupport']));
   assert(!featureAllowed('A32',['workHub','read','schedule']));
   assert(!featureAllowed('A36',['workHub','read','materialSlip']));
   assert(!featureAllowed('A37',['workHub','read','preclose','save']));
@@ -28,7 +29,7 @@ test('워크플로 43종의 ID와 권한 조합, 보관 가능 업무 10종',()=
   for(const f of ['lodging','cardCheck','save'])assert(!featureAllowed('A41',FEATURES.filter(v=>v!==f)));
   for(const f of ['memo','save'])assert(!featureAllowed('A42',FEATURES.filter(v=>v!==f)));
   for(const f of ['lodging','cardCheck','save','billingTransfer'])assert(!featureAllowed('A43',FEATURES.filter(v=>v!==f)));
-  assert(!isTask('__proto__')&&!isTask('A44'));
+  assert(!isTask('__proto__')&&!isTask('A45'));
 });
 
 const settings=Promise.resolve({model:'gemini-2.5-flash',apiKey:'example-only'});

@@ -49,6 +49,7 @@ export const tasks = {
   A41: ['billingTransfer','숙소·차량·카드 청구팀 변경','매출·청구','신청·등록','적용일 전후 세 달을 비교하고 청구팀 이력과 초안을 가상 원장에 반영합니다.','청구팀 변경 월중 이관 숙소 차량 카드 변경일 적용일 배정 분할'],
   A42: ['statementMemo','대납출력부 청구메모 추가','급여·정산','신청·등록','월·팀별 기존 메모와 새 문구를 대조하고 승인 후 가상 청구서에 한 번만 추가합니다.','대납 출력부 청구 메모 추가 충돌 이어쓰기'],
   A43: ['billingConsult','청구팀 담당자 확인','매출·청구','인계','청구팀 두 후보를 담당자에게 묻고, 회신과 최신 원장을 대조해 새 변경안을 검토합니다.','청구팀 보완 요청 회신 담당자 확인 질문 숙소 차량 카드 후보'],
+  A44: ['monthlySupport','월별 지원 노무내역서','급여·정산','조회','말하거나 입력한 조건으로 월·팀·현장별 지원 방향을 검토하고 엑셀을 대조합니다.','월별 지원 보고 외부지원간곳 외부지원온곳 내부지원 지원 나간 곳 음성 엑셀 후속 지시'],
 } satisfies Record<string, Entry>;
 
 export type TaskId = keyof typeof tasks;
@@ -68,6 +69,7 @@ export function featureAllowed(id:TaskId, features:Feature[]) {
     (id!=='A41'||(features.includes('save')&&features.includes('lodging')&&features.includes('cardCheck'))) &&
     (id!=='A42'||(features.includes('save')&&features.includes('memo'))) &&
     (id!=='A43'||['billingTransfer','save','lodging','cardCheck'].every(f=>features.some(v=>v===f))) &&
+    (id!=='A44'||features.includes('support')) &&
     (id!=='A36'||features.includes('material')) &&
     (id!=='A35'||(features.includes('save')&&features.includes('schedule')&&features.includes('notice')));
 }

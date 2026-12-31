@@ -134,7 +134,8 @@ export interface LaborStatementDocument {
 
 export type LaborSheetCheck = { days: number; amount: number; total: number };
 export async function downloadLaborStatementWorkbook(documents: LaborStatementDocument[], filename: string,
-  beforeSave?: (checks: LaborSheetCheck[]) => Promise<void>) {
+  beforeSave?: (checks: LaborSheetCheck[]) => Promise<void>,
+  verifyFile?: (data: ArrayBuffer) => Promise<void>) {
   const checks: LaborSheetCheck[] = [];
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'Codex';
@@ -704,6 +705,7 @@ export async function downloadLaborStatementWorkbook(documents: LaborStatementDo
     }
   });
   const buffer = await workbook.xlsx.writeBuffer();
+  if (verifyFile) await verifyFile(buffer);
   if (beforeSave) {
     if (checks.length !== workbook.worksheets.length) throw new Error('시트 수가 일치하지 않습니다.');
     await beforeSave(checks);

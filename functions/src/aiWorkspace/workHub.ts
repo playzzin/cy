@@ -19,6 +19,7 @@ import {eligible as payrollEligible} from './payrollClose/store';
 import {eligible as correctionEligible} from './dailyCorrection/store';
 import {eligible as transferEligible} from './billingTransfer/store';
 import {eligible as memoEligible} from './statementMemo/store';
+import {eligible as monthlyEligible} from './monthlySupport/access';
 import {materialLabEnabled} from './materialSlips/lab';
 import {workerLabEnabled} from './workerLab';
 import {eligible as workerTeams} from './workerChecks';
@@ -75,6 +76,7 @@ async function available(src:Source,session:Session){
     if(key==='dailyCorrection')return correctionEligible(uid,profile,active.dev);
     if(key==='billingTransfer'||key==='billingConsult')return transferEligible(uid,profile,active.dev);
     if(key==='statementMemo')return memoEligible(uid,profile,active.dev);
+    if(key==='monthlySupport')return monthlyEligible(uid,profile,active.dev);
     if(key==='dailyRoutine')return routineEligible(profile,fresh.menu);
     if(key==='receipt'||key==='worker')return reviewer;
     if(key==='advance'||key==='memo')return directAccess(profile,'finance');
@@ -83,7 +85,7 @@ async function available(src:Source,session:Session){
     return true;
   });
   // This lab-only card has no saved conditions. Preserve existing pins when the lab becomes available.
-  const scopeIds=ids.filter(id=>id!=='A34'&&id!=='A35'&&id!=='A36'&&id!=='A37'&&id!=='A38'&&id!=='A39'&&id!=='A40'&&id!=='A41'&&id!=='A42'&&id!=='A43');
+  const scopeIds=ids.filter(id=>id!=='A34'&&id!=='A35'&&id!=='A36'&&id!=='A37'&&id!=='A38'&&id!=='A39'&&id!=='A40'&&id!=='A41'&&id!=='A42'&&id!=='A43'&&id!=='A44');
   const scope=digest(JSON.stringify([uid,active.position.id,active.accessRevision,runtime.revision,
     profile.companyId,profile.linkedCompanyIds,profile.teamId,profile.linkedWorkerIds,profile.role,
     profile.roles,profile.systemRole,profile.additionalPositions,scopeIds]));
@@ -155,6 +157,9 @@ export async function handleWorkHub(input:any,context:functions.https.CallableCo
   const labels=Object.fromEntries(items.map(t=>[t.id,t.title+' · '+t.detail])) as Record<TaskId,string>;
   // A typed memo belongs in the local editor, never in a model routing request.
   const note=typeof input.question==='string' ? input.question.replace(/\s/g,'') : '';
+  if(items.some(task=>task.id==='A44')&&/월별지원|지원(?:나간|받은|간곳|온곳)|내부지원|지원.*음성|외부지원.*노무/.test(note)){
+    return {id:'A44'};
+  }
   if(/청구팀/.test(note)&&/담당자|보완요청|회신|물어|두후보/.test(note)){
     need(items.some(task=>task.id==='A43'),'청구팀 확인 요청 권한과 가상 환경을 확인하세요.');
     return {id:'A43'};

@@ -24,8 +24,7 @@ import {
 import * as XLSX from 'xlsx-js-style';
 import { saveAs } from 'file-saver';
 import SupportLaborStatementWorkspace, { type SupportStatementSheet } from './SupportLaborStatementWorkspace';
-import { createEmptyRow, sumDaysForMonth, type LaborStatementRow } from './utils/laborStatementWorkbook';
-import { roundManDay } from '../../utils/manDayMath';
+import { buildSupportRows } from './utils/supportStatementRows';
 import { Team, teamService } from '../../services/teamService';
 import { Company, companyService } from '../../services/companyService';
 import { Site, siteService } from '../../services/siteService';
@@ -2277,36 +2276,17 @@ const SupportTeamPaymentPage: React.FC<SupportTeamPaymentPageProps> = ({ scope =
 
     const statementSheets = useMemo<SupportStatementSheet[]>(() => displayAggregates.flatMap(aggregate =>
         aggregate.sites.map(site => {
-            const rows: LaborStatementRow[] = [];
-            const byWorkerAndRate = new Map<string, LaborStatementRow>();
-            for (const entry of site.workers) {
-                const day = Number(entry.date.slice(8, 10));
-                if (day < 1 || day > 31 || !Number.isInteger(day)) continue;
-                const key = JSON.stringify([entry.workerId || entry.workerName, entry.billingUnitPrice]);
-                let row = byWorkerAndRate.get(key);
-                if (row) {
-                    // The ledger rounds each entry. Keep separate lines when combining them would change the billed won.
-                    const previousDays = sumDaysForMonth(row.days, 31);
-                    const rate = entry.billingUnitPrice;
-                    if (Math.round(roundManDay(previousDays + entry.manDay) * rate) !== Math.round(previousDays * rate) + entry.billingAmount) row = undefined;
-                }
-                if (!row) {
-                    const worker = workerById.get(entry.workerId);
-                    row = {
-                        ...createEmptyRow(rows.length + 1), workerId: entry.workerId, workerName: entry.workerName,
-                        isRetired: worker?.isActive === false || worker?.status === '퇴사',
-                        workerSsn: worker?.idNumber ?? '', workerPhone: worker?.contact ?? '',
-                        workerAddress: worker?.address || siteById.get(site.siteId)?.address || '',
-                        unitPrice: String(entry.billingUnitPrice), teamName: entry.workerTeamName || entry.teamName || '',
-                        bankName: worker?.bankName ?? '', bankAccount: worker?.accountNumber ?? '', bankOwner: worker?.accountHolder ?? '',
-                        directBankName: worker?.directPayBankName ?? '', directBankAccount: worker?.directPayAccountNumber ?? '',
-                        directBankOwner: worker?.directPayAccountHolder ?? '',
-                    };
-                    rows.push(row);
-                    byWorkerAndRate.set(key, row);
-                }
-                row.days[day - 1] = String(roundManDay(Number(row.days[day - 1]) + entry.manDay));
-            }
+            const rows = buildSupportRows(site.workers, entry => {
+                const worker = workerById.get(entry.workerId);
+                return {
+                    isRetired: worker?.isActive === false || worker?.status === '퇴사',
+                    workerSsn: worker?.idNumber ?? '', workerPhone: worker?.contact ?? '',
+                    workerAddress: worker?.address || siteById.get(site.siteId)?.address || '',
+                    bankName: worker?.bankName ?? '', bankAccount: worker?.accountNumber ?? '', bankOwner: worker?.accountHolder ?? '',
+                    directBankName: worker?.directPayBankName ?? '', directBankAccount: worker?.directPayAccountNumber ?? '',
+                    directBankOwner: worker?.directPayAccountHolder ?? '',
+                };
+            });
             return {
                 id: getAggregateSiteRowKey(aggregate, site), aggregateId: aggregate.aggregateId,
                 siteId: site.siteId, siteName: site.siteName, direction: aggregate.direction,

@@ -2,6 +2,8 @@ import {StatementMemo} from './StatementMemo';
 import {allowStatementMemo,memoIntent} from './statementMemoModel';
 import {BillingTasks} from './BillingConsult';
 import {allowConsult,consultIntent} from './billingConsultModel';
+import {allowedMonthly,monthlyIntent} from './monthlySupportModel';
+import {MonthlySupport} from './MonthlySupport';
 import {allowTransfer,transferIntent} from './billingTransferModel';
 import {DailyCorrection} from './DailyCorrection';
 import {allowCorrection,correctionIntent} from './dailyCorrectionModel';
@@ -70,6 +72,14 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
   const [balance,setBalance]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='balance'?'':undefined);
   const [payroll,setPayroll]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='payroll'?'':undefined);
   const [consult,setConsult]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='consult'?'':undefined);
+  const [monthly,setMonthly]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='monthly-support'?'':undefined);
+  const openMonthly=(command='')=>{
+    const url=new URL(window.location.href);
+    url.searchParams.set('routine','monthly-support');
+    url.searchParams.delete('case');
+    window.history.replaceState(window.history.state,'',url);
+    setMonthly(command);
+  };
   const openConsult=(command='')=>{
     const url=new URL(window.location.href);
     url.searchParams.set('routine','consult');
@@ -125,7 +135,7 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
     setPreclose(command);
   };
   const closeRoutine=()=>{
-    setRoutine(undefined);setPreclose(undefined);setBalance(undefined);setPayroll(undefined);setCorrection(undefined);setTransfer(undefined);setStatement(undefined);setConsult(undefined);
+    setRoutine(undefined);setPreclose(undefined);setBalance(undefined);setPayroll(undefined);setCorrection(undefined);setTransfer(undefined);setStatement(undefined);setConsult(undefined);setMonthly(undefined);
     const url=new URL(window.location.href);
     url.searchParams.delete('routine');url.searchParams.delete('case');
     url.searchParams.delete('checkMonth');url.searchParams.delete('checkTeam');
@@ -183,6 +193,9 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       if(allowStatementMemo(features)){setQuestion('');openStatement(value);}
       else setError('청구메모 추가는 가상자료 환경과 청구메모·저장 권한이 필요합니다.');
       return;
+    }
+    if(features&&!onReturn&&!plan&&!saved&&allowedMonthly(features)&&monthlyIntent(value)){
+      setQuestion('');openMonthly(value);return;
     }
     if(features&&!plan&&!saved&&consultIntent(value)){
       if(allowConsult(features)){setQuestion('');openConsult(value);}
@@ -327,6 +340,8 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
   };
   if(features&&statement!==undefined)return allowStatementMemo(features)?<StatementMemo command={statement} close={closeRoutine}/>:
     <p role="alert">가상 청구메모 환경과 직책 권한을 확인해 주세요. <button onClick={closeRoutine}>돌아가기</button></p>;
+  if(features&&monthly!==undefined)return allowedMonthly(features)?<MonthlySupport command={monthly} close={closeRoutine}/>:
+    <p role="alert">가상 지원 보고 환경과 직책 권한을 확인해 주세요. <button onClick={closeRoutine}>돌아가기</button></p>;
   if(features&&consult!==undefined)return allowConsult(features)?<BillingTasks command={consult} close={closeRoutine}/>:
     <p role="alert">담당자 확인 실습 환경과 직책 권한을 확인해 주세요. <button onClick={closeRoutine}>돌아가기</button></p>;
   if(features&&transfer!==undefined)return allowTransfer(features)?<BillingTasks direct canAsk={allowConsult(features)} command={transfer} close={closeRoutine}/>:
@@ -357,6 +372,9 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       <a className="cy-ops-launch" href="/reports/ai-workspace?hub=all">
         <strong>통합 업무 찾기</strong><span>Gemini 추천 · 즐겨찾기 · 내 작업함</span><b>열기 →</b>
       </a>}
+    {features&&!onReturn&&allowedMonthly(features)&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>openMonthly()}>
+      <strong>월별 지원 노무내역서</strong><span>월·팀·현장별 지원 내역과 엑셀 대조</span><b>조회하기 →</b>
+    </button>}
     {features&&!onReturn&&allowConsult(features)&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>openConsult()}>
       <strong>청구팀 담당자 확인</strong><span>두 후보 확인 요청 · 회신함과 원장 재검토</span><b>요청하기 →</b>
     </button>}

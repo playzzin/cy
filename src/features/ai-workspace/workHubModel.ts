@@ -15,7 +15,7 @@ export const areas:Record<string,string[]>={
   '/admin/role-menu':['A02','A01'],
   '/reports/statistics':['A03','A04','A32'],
   '/reports/daily':['A04','A22','A40','A15','A35'],
-  '/payroll/support-team':['A05','A06','A07'],
+  '/payroll/support-team':['A44','A05','A06','A07'],
   '/payroll/team-settlement':['A37','A07','A26','A19'],
   '/support/team-expense-requests':['A33','A10','A19'],
   '/manpower/team-worker-requests':['A34','A11','A12','A28'],

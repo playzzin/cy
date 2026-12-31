@@ -32,6 +32,8 @@ export const featureLabels = {
   billingTransfer: '숙소·차량·카드 청구팀 변경 (가상 자료)',
   statementMemo: '대납출력부 청구메모 추가 (가상 자료)',
   billingConsult: '청구팀 담당자 확인·회신 (가상 자료)',
+  monthlySupport: '월별 지원 노무내역서 (가상 자료)',
+  supportVoice: '월별 지원 보고 음성 입력 (Gemini)',
   materialSlip: '자재 입고 전표 대조 (가상 자료)',
 };
 export type Feature = keyof typeof featureLabels;
@@ -42,7 +44,7 @@ export async function callAgent<T>(data: object, name = 'aiAgentPermissions'): P
   const [{ functions, auth }, { httpsCallable }] = await Promise.all([import('../../config/firebase'), import('firebase/functions')]);
   const uid = auth.currentUser?.uid;
   if (!uid || isDevPreviewFrame) throw new Error('로그인 계정을 확인해 주세요.');
-  const response = await httpsCallable<object, T>(functions, name, { timeout: name === 'aiAgentIntake' || name === 'aiAgentReceiptBatch' || name === 'aiAgentWorkerRequest' ? 180000 : name === 'aiAgentOperations' || name === 'aiAgentReviews' || name === 'aiAgentWorkHub' || name === 'aiAgentRoutines' || name === 'aiAgentPreclose' || name === 'aiAgentBalanceWatch' || name === 'aiAgentPayrollClose' || name === 'aiAgentDailyCorrection' || name === 'aiAgentBillingTransfer' || name === 'aiAgentStatementMemo' || name === 'aiAgentMaterialSlips' ? 90000 : 20000 })(data);
+  const response = await httpsCallable<object, T>(functions, name, { timeout: name === 'aiAgentIntake' || name === 'aiAgentReceiptBatch' || name === 'aiAgentWorkerRequest' ? 180000 : name === 'aiAgentOperations' || name === 'aiAgentReviews' || name === 'aiAgentWorkHub' || name === 'aiAgentRoutines' || name === 'aiAgentPreclose' || name === 'aiAgentBalanceWatch' || name === 'aiAgentPayrollClose' || name === 'aiAgentDailyCorrection' || name === 'aiAgentBillingTransfer' || name === 'aiAgentMonthlySupport' || name === 'aiAgentStatementMemo' || name === 'aiAgentMaterialSlips' ? 90000 : 20000 })(data);
   if (uid !== auth.currentUser?.uid) throw new Error('로그인 계정이 바뀌었습니다.');
   return response.data;
 }
