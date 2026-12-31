@@ -80,7 +80,7 @@ function messageBody(log: ReportLog) {
     ].join('\n');
 }
 
-export async function planDailyMessages(db: FirebaseFirestore.Firestore, tx: FirebaseFirestore.Transaction, logs: ReportLog[]) {
+export async function planDailyMessages(db: Pick<FirebaseFirestore.Firestore, 'doc' | 'collection'>, tx: FirebaseFirestore.Transaction, logs: ReportLog[]) {
     const settings = (await tx.get(db.doc('erp_message_settings/daily_report'))).data() || {};
     if (!settings.enabled) return [];
     const enabled = logs.map(log => {

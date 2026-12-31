@@ -1,0 +1,79 @@
+.pay-lab {max-width:1160px;container-type:inline-size}
+.pay-lab .pay-form {display:grid;grid-template-columns:minmax(160px,1fr) 1.35fr auto;gap:14px;align-items:end;margin-bottom:16px}
+.pay-lab label {display:grid;gap:5px;font-size:13px;font-weight:650}
+.pay-lab :is(input,select) {width:100%;min-height:44px;font-weight:500}
+.pay-lab .pay-primary {background:#106c63;color:white;border-color:#106c63;min-height:44px;padding-inline:22px}
+.pay-lab .pay-primary:hover:not(:disabled) {background:#085952;color:white}
+.pay-lab .pay-message {margin:10px 0;padding:11px 16px;background:#e2f2f6;color:#174964;border-radius:10px}
+.pay-lab [role=alert] {color:#8e3517;background:#fff1e3}
+.pay-lab .pay-summary {background:linear-gradient(115deg,#112e43,#115350);color:#fff;padding:20px 24px;border-radius:18px;
+  display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px}
+.pay-lab .pay-summary h2 {margin:4px 0;font-size:18px;flex-wrap:wrap}
+.pay-lab .pay-summary h2 strong {color:#8bf0d4;font-size:28px;line-height:1.16}
+.pay-lab .pay-summary :is(small,p) {color:#d6edef}
+.pay-lab .pay-teams {display:flex;gap:8px;flex-wrap:wrap}
+.pay-lab .pay-teams button {display:grid;grid-template-columns:1fr auto;gap:3px 12px;text-align:left;
+  background:#ffffff0f;border-color:#ffffff42;padding:11px 14px;color:#fff}
+.pay-lab .pay-teams small {grid-column:1/-1;font-size:12px}
+.pay-lab .pay-teams button:hover:not(:disabled) {background:#ffffff26;color:white;border-color:#96ded7}
+.pay-lab .pay-teams b {color:#a4f4df}
+.pay-actions,.pay-history,.pay-filter,.pay-empty {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pay-actions {margin:13px 0;justify-content:flex-end}
+.pay-actions button:first-child svg,.pay-lab .pay-guide h2 {color:#28635e}
+.pay-lab :is(.pay-history,.pay-guide,.pay-empty) {margin:12px 0;padding:16px;border-radius:14px;border:1px solid var(--pc-border);background:white}
+.pay-lab .pay-history :is(h2,p) {width:100%}
+.pay-lab .pay-guide {background:#f1faf8;border-color:#bcded8}
+.pay-lab .pay-guide ol {padding-left:22px;margin:10px 0 0;font-size:14px}
+.pay-lab .pay-guide li {margin:4px 0}
+.pay-lab .pay-guide b {color:#07635a;margin-right:6px}
+.pay-lab .pay-filter {gap:6px;margin:15px 0 10px}
+.pay-lab .pay-filter button {font-size:13px;min-height:38px;border-radius:24px;padding:7px 14px}
+.pay-lab .pay-filter [aria-pressed=true] {color:#fff;background:var(--pc-ink);border-color:var(--pc-ink)}
+.pay-lab .pay-filter input {flex:1;min-width:135px;max-width:240px;margin-left:auto;min-height:38px}
+.pay-lab .pay-results ul {list-style:none;padding:0;margin:0;overflow:hidden;background:#fff;border:1px solid var(--pc-border);border-radius:16px}
+.pay-finding+.pay-finding {border-top:1px solid var(--pc-border)}
+.pay-lab .pay-show {display:grid;width:100%;grid-template-columns:56px minmax(125px,1fr) minmax(190px,2.6fr) auto;
+  gap:8px 18px;text-align:left;border:0;border-radius:0;padding:14px 18px;align-items:center}
+.pay-lab .pay-show:focus-visible {outline-offset:-3px}
+.pay-lab .pay-person,.pay-lab .pay-comparison {display:grid;gap:4px}
+.pay-lab .pay-show small {font-weight:500}
+.pay-lab .pay-comparison span {font-weight:500;font-size:14px;color:#415568}
+.pay-lab .pay-show[aria-expanded=true] {background:#e9f6f4}
+.pay-lab .pay-show[aria-expanded=true] svg {transform:rotate(180deg)}
+.pay-lab .pay-detail,.pay-lab .pay-lines>strong {display:flex;align-items:center;gap:4px;color:var(--pc-key);font-size:13px}
+.pay-lab .pay-type {display:inline-grid;text-align:center;place-content:center;padding:6px 10px;border-radius:8px;font-size:13px;
+  background:#eef0fa;color:#444e87}
+.pay-lab :is(.pay-days,.pay-price) {background:#e4f3fa;color:#135a77}
+.pay-lab :is(.pay-advance,.pay-deduction) {background:#fff1df;color:#8e470f}
+.pay-lab .pay-lines {padding:14px 20px;background:#f6fafb;font-size:14px}
+.pay-lab .pay-lines div {display:grid;grid-template-columns:1fr 1.3fr 3fr;gap:4px 12px;padding:10px 0;border-bottom:1px solid #e1ebef}
+.pay-lab .pay-lines p,.pay-lab .pay-basis {margin-top:12px}
+@container (max-width:790px) {
+  .pay-lab .pay-filter {display:grid;grid-template-columns:repeat(4,1fr)}
+  .pay-lab .pay-filter input {max-width:none;grid-column:1/-1;min-width:0}
+  .pay-lab .pay-filter button {padding:6px;min-height:41px}
+  .pay-lab .pay-summary {padding:16px}
+  .pay-lab .pay-teams {width:100%}
+  .pay-lab .pay-teams button {flex:1;gap:3px 5px;padding:8px}
+}
+@container (max-width:570px) {
+  .pay-lab .pc-head {margin-bottom:14px;gap:8px}
+  .pay-lab .pay-form {grid-template-columns:minmax(0,1.14fr) minmax(0,1fr);gap:9px}
+  .pay-lab .pay-form button {grid-column:1/-1}
+  .pay-lab .pay-form :is(input,select) {padding-inline:7px}
+  .pay-lab .pay-teams button {display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;font-size:13px}
+  .pay-lab .pay-show {grid-template-columns:auto 1fr auto;gap:10px;padding:14px}
+  .pay-lab .pay-comparison {grid-row:2;grid-column:1/-1}
+  .pay-lab .pay-person {gap:2px}
+  .pay-lab .pay-detail {font-size:12px}
+  .pay-lab .pay-lines {padding:14px}
+  .pay-lab .pay-lines div {grid-template-columns:1fr 1.3fr}
+  .pay-lab .pay-lines div span {grid-column:1/-1}
+  .pay-lab .pay-actions button {font-size:13px;padding-inline:9px;flex:auto}
+}
+@container (max-width:300px) {
+  .pay-lab .pay-filter {grid-template-columns:repeat(3,1fr)}
+  .pay-lab .pay-teams {display:grid;grid-template-columns:1fr}
+  .pay-lab .pay-teams button {flex-direction:row;justify-content:space-between;align-items:center}
+  .pay-lab .pay-form {grid-template-columns:1fr}
+}

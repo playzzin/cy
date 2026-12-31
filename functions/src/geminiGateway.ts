@@ -1,3 +1,4 @@
+import { currentAgent } from './aiWorkspace/positionPolicy';
 import * as admin from 'firebase-admin';
 import * as functions from 'firebase-functions/v1';
 import { randomUUID } from 'crypto';
@@ -96,9 +97,15 @@ const defaults = { authorize, claim: claimGatewayQuota, settings: getServerGemin
 export async function handleGeminiGateway(value: unknown, context: functions.https.CallableContext, overrides: Partial<typeof defaults> = {}) {
     requireCallableAuth(context);
     const input = validateGatewayInput(value), deps = { ...defaults, ...overrides }, uid = await deps.authorize(context);
+    const checkAgent = async () => {
+        if (input.feature === 'agent-orchestrator' && !(await currentAgent(context)).actor.dev) fail('permission-denied', 'DEV 직책만 사용할 수 있습니다.');
+        if (input.feature === 'analytics-agent') await currentAgent(context);
+    };
+    await checkAgent();
     const release = await deps.claim(uid, input.feature === 'image-generation');
     try {
         const result = await deps.generate(input, await deps.settings());
+        await checkAgent();
         if (await deps.authorize(context) !== uid) return fail('permission-denied', '계정 권한이 변경되었습니다.');
         return result;
     } finally { await release().catch(() => functions.logger.warn('gemini-gateway-lease-release-failed')); }

@@ -110,7 +110,7 @@ function session(date: string, entries: Entry[], generation: string) {
     return { date, version: revision(date, entries, generation), reports: entries.map(serialize) };
 }
 
-type Database = FirebaseFirestore.Firestore;
+type Database = Pick<FirebaseFirestore.Firestore, 'doc' | 'collection'>;
 type Transaction = FirebaseFirestore.Transaction;
 
 async function checkPartners(db: Database, tx: Transaction, creates: Entry[]) {
@@ -157,7 +157,9 @@ async function commitReports(db: Database, tx: Transaction, changes: ReportChang
     return generation;
 }
 
-async function editById(db: Database, tx: Transaction, input: Row, actor: Row, now: Timestamp) {
+// Internal transaction entry point. The caller must authorize the actor and bind the database scope.
+export async function editById(db: Database, tx: Transaction, input: Row, actor: Row, now: Timestamp,
+    options: { units?: 'hundredths'; onCommittedLog?: (logId: string) => void } = {}) {
     const inspect = input.action === 'inspect';
     const ids = inspect ? input.ids : Array.isArray(input.edits) && input.edits.map((edit: Row) => edit?.id);
     validTargetIds(ids);
@@ -178,7 +180,7 @@ async function editById(db: Database, tx: Transaction, input: Row, actor: Row, n
     docs.forEach((doc, index) => {
         const edit = input.edits[index];
         check(doc.id === edit.id && isText(edit.version));
-        const change = targetedChange(doc, edit, now);
+        const change = targetedChange(doc, edit, now, options.units);
         if (change) changes.push(change);
         if (change && !change.after) deletedIds.push(doc.id);
         else reports.push(serialize(change?.after ?? { id: doc.id, data: doc.data()! }));
@@ -187,7 +189,8 @@ async function editById(db: Database, tx: Transaction, input: Row, actor: Row, n
         await checkPartners(db, tx, changes.filter(c => c.after &&
             (c.origins || c.before.data.teamId !== c.after.data.teamId)).map(c => c.after));
         const stats = await planReportTotals(db, tx, changes);
-        await commitReports(db, tx, changes, stats, actor, now, origin);
+        const logId = await commitReports(db, tx, changes, stats, actor, now, origin);
+        options.onCommittedLog?.(logId);
     }
     return { reports, deletedIds, changedIds: changes.map(c => c.before.id) };
 }
