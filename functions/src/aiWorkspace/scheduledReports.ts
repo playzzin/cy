@@ -1,3 +1,4 @@
+import { requireAgentRevision, requireFeature } from './positionPolicy';
 import * as admin from 'firebase-admin';
 import * as functions from 'firebase-functions/v1';
 import { randomUUID } from 'crypto';
@@ -14,6 +15,7 @@ const root = () => admin.firestore().doc('server_settings/ai_workspace');
 const schedules = () => root().collection('ai_report_schedules');
 const runs = () => root().collection('ai_report_runs');
 const results = () => root().collection('ai_report_results');
+const reviews = () => root().collection('ai_report_reviews');
 const ownerRef = (uid: string) => root().collection('report_owners').doc(uid);
 const savedRef = (uid: string) => root().collection('saved_analyses').doc(uid);
 type Lease = { token: string; runId: string; dueAt: string; until: string; resumeAt?: string };
@@ -31,7 +33,10 @@ const publicRun = (value: Run): AiReportRun => ({ id: value.id, scheduleId: valu
   name: value.name, dueAt: value.dueAt, createdAt: value.createdAt, completedAt: value.completedAt, expiresAt: value.expiresAt,
   status: value.status, attempts: value.attempts, message: value.message, retryable: value.retryable });
 async function accessFor(context: functions.https.CallableContext): Promise<WorkspaceAccess> {
-  return authorizeWorkspace(context);
+  const access = await authorizeWorkspace(context);
+  requireFeature(access, 'schedule');
+  requireFeature(access, 'save');
+  return access;
 }
 // Only server-owned schedule UIDs reach this adapter. All authorization uses current profiles.
 const backgroundContext = (uid: string) => ({ auth: { uid, token: {} } } as functions.https.CallableContext);
@@ -56,6 +61,7 @@ export async function handleWorkspaceReports(input: any, context: functions.http
     const response = await overview(uid); await verifyAccess(context, access.hash); return response;
   }
   if (action === 'export') {
+    requireFeature(access, 'export');
     const id = savedId(input.runId), format = input.format;
     if (!['pdf', 'xlsx'].includes(format)) throw new WorkspaceError('invalid-argument', '출력 형식을 확인해 주세요.');
     const getResult = async (): Promise<AiResult> => {
@@ -81,6 +87,34 @@ export async function handleWorkspaceReports(input: any, context: functions.http
     await processReportSchedule(run.scheduleId, new Date(), { uid, runId: run.id });
     const response = await overview(uid); await verifyAccess(context, access.hash); return response;
   }
+  if (action === 'prepare' || action === 'save') {
+    const valid = ['action','savedId','savedRevision','id','revision','cadence',...(action==='save'?['reviewId']:[])];
+    if (Object.keys(input).some(key=>!valid.includes(key))) throw new WorkspaceError('invalid-argument','예약은 본인의 저장된 조회 조건만 사용할 수 있습니다.');
+    const checked = validateCadence(input.cadence);
+    if (action === 'prepare') {
+      const now = new Date(), nextRunAt = nextReportAt(checked,now);
+      const reviewId=randomUUID();
+      const preview=await admin.firestore().runTransaction(async tx=>{
+        await requireWorkspaceRuntime(uid,true,tx,access.runtimeRevision);
+        await requireAgentRevision(uid,tx,access.policyRevision,access.positionId);
+        const profile=(await tx.get(admin.firestore().doc('users/'+uid))).data();
+        const items=readSavedAnalyses((await tx.get(savedRef(uid))).data());
+        const item=findSavedAnalysis(items,input.savedId,input.savedRevision);
+        const plan=savedExecutionPlan(item,new Date(nextRunAt));
+        if(input.id!==undefined){
+          const current=(await tx.get(schedules().doc(savedId(input.id)))).data() as Schedule|undefined;
+          assertOwner(current,uid);
+          if(current!.revision!==input.revision)precondition('예약이 변경되었습니다. 다시 확인해 주세요.');
+        }
+        const expiresAt=new Date(Math.min(Date.parse(nextRunAt),now.getTime()+600000)).toISOString();
+        tx.create(reviews().doc(reviewId),{uid,accessHash:access.hash,savedId:item.id,savedRevision:item.revision,
+          target:input.id??null,revision:input.revision??null,cadence:checked,nextRunAt,expiresAt});
+        return {reviewId,nextRunAt,expiresAt,range:plan.range,owner:profile?.displayName||profile?.name||'내 계정'};
+      });
+      await verifyAccess(context,access.hash);
+      return preview;
+    }
+  }
   if (!['save', 'pause', 'delete'].includes(action)) throw new WorkspaceError('invalid-argument', '정기 보고 요청을 확인해 주세요.');
   if (action === 'save') await requireWorkspaceRuntime(uid, true);
   const cadence = action === 'save' ? validateCadence(input.cadence) : null;
@@ -88,6 +122,7 @@ export async function handleWorkspaceReports(input: any, context: functions.http
   const ref = schedules().doc(id), now = new Date();
   await admin.firestore().runTransaction(async transaction => {
     await requireWorkspaceRuntime(uid, action === 'save', transaction, access.runtimeRevision);
+    await requireAgentRevision(access.uid, transaction, access.policyRevision, access.positionId);
     // All schedule mutations serialize on the owner document, including concurrent creates.
     const owner = (await transaction.get(ownerRef(uid))).data() || { ids: [] };
     const previous = (await transaction.get(ref)).data() as Schedule | undefined;
@@ -100,9 +135,19 @@ export async function handleWorkspaceReports(input: any, context: functions.http
     const ids: string[] = Array.isArray(owner.ids) ? owner.ids : [];
     if (action === 'save') {
       const item = findSavedAnalysis(items, input.savedId, input.savedRevision);
+      const confirmation=reviews().doc(savedId(input.reviewId));
+      const review=(await transaction.get(confirmation)).data();
+      assertOwner(review,uid);
+      if (!review||review.accessHash!==access.hash||review.target!==(input.id??null)||review.revision!==(input.revision??null)
+        ||review.savedId!==item.id||review.savedRevision!==item.revision||Date.parse(review.expiresAt)<=Date.now()
+        ||review.nextRunAt!==nextReportAt(cadence!,new Date())||
+        JSON.stringify(validateCadence(review.cadence))!==JSON.stringify(cadence))
+        precondition('확인한 시각·조건·권한이 바뀌었거나 확인 시간이 지났습니다. 다시 검토해 주세요.');
+      savedExecutionPlan(item,new Date(review!.nextRunAt));
+      transaction.delete(confirmation);
       if (!previous && ids.length >= AI_SCHEDULE_LIMIT) throw new WorkspaceError('resource-exhausted', `정기 보고는 계정당 ${AI_SCHEDULE_LIMIT}개까지 등록할 수 있습니다.`);
       const value: Schedule = { id, uid, revision: (previous?.revision || 0) + 1, savedId: item.id, savedRevision: item.revision, name: item.name,
-        cadence: cadence!, enabled: true, accessHash: access.hash, nextRunAt: nextReportAt(cadence!, now), updatedAt: now.toISOString(), lease: null, lastMessage: '' };
+        cadence: cadence!, enabled: true, accessHash: access.hash, nextRunAt: review!.nextRunAt, updatedAt: now.toISOString(), lease: null, lastMessage: '' };
       transaction.set(ref, value);
     } else if (action === 'pause') {
       transaction.update(ref, { enabled: false, revision: previous!.revision + 1, nextRunAt: PAUSED_REPORT_DATE,
@@ -171,6 +216,7 @@ export async function processReportSchedule(id: string, now = new Date(), retry?
     const completedAt = new Date().toISOString();
     const stored = await admin.firestore().runTransaction(async transaction => {
       await requireWorkspaceRuntime(schedule.uid, true, transaction, access.runtimeRevision);
+      await requireAgentRevision(access.uid, transaction, access.policyRevision, access.positionId);
       const current = (await transaction.get(ref)).data() as Schedule | undefined;
       const items = readSavedAnalyses((await transaction.get(savedRef(schedule.uid))).data());
       if (!current?.enabled || current.revision !== schedule.revision || current.lease?.token !== lease.token || Date.parse(lease.until) <= Date.now()) return false;
@@ -202,7 +248,24 @@ export async function processReportSchedule(id: string, now = new Date(), retry?
 }
 
 export async function sweepWorkspaceReports(now = new Date()): Promise<{ processed: number; deleted: number }> {
+  // The local agent lab calls this same sweep every minute. No new production trigger.
+  if (process.env.FUNCTIONS_EMULATOR === 'true' && process.env.FIRESTORE_EMULATOR_HOST) {
+    try {
+      const { sweepDailyRoutines } = await import('./routines/engine');
+      await sweepDailyRoutines(now.getTime());
+    } catch { functions.logger.warn('daily-routine-lab-sweep-failed'); }
+    try {
+      const { sweepPreclose } = await import('./preclose/engine');
+      await sweepPreclose(now.getTime());
+    } catch { functions.logger.warn('preclose-lab-sweep-failed'); }
+  }
   // Limited sequential work; repeated scheduler delivery is safe because claims are transactional.
+  const staleReviews = await reviews().where('expiresAt','<=',now.toISOString()).limit(100).get();
+  if(staleReviews.size){
+    const batch=admin.firestore().batch();
+    staleReviews.docs.forEach(doc=>batch.delete(doc.ref));
+    await batch.commit();
+  }
   const expired = await runs().where('expiresAt', '<=', now.toISOString()).limit(100).get();
   if (expired.size) {
     const batch = admin.firestore().batch();

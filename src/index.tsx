@@ -24,12 +24,20 @@ const root = ReactDOM.createRoot(
   document.getElementById('root') as HTMLElement
 );
 
-root.render(
+const render = () => root.render(
   <React.StrictMode>
     <AppErrorBoundary>
       <App />
     </AppErrorBoundary>
   </React.StrictMode>
 );
+
+// Explicit local emulator lab only. Never sign in to a remote Firebase project.
+if (process.env.NODE_ENV === 'development' && process.env.REACT_APP_AGENT_LAB === 'true' &&
+    process.env.REACT_APP_USE_EMULATORS === 'true' && !isDevPreviewFrame &&
+    ['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+  void import('./features/ai-workspace/localLab').then(lab => lab.startLabSession()).then(render)
+    .catch(() => { root.render(<p>가상 계정 연결에 실패했습니다. 로컬 인증 서버를 확인해 주세요.</p>); });
+} else render();
 
 if (!isDevPreviewFrame) registerServiceWorker();

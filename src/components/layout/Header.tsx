@@ -704,6 +704,7 @@ const Header: React.FC<HeaderProps> = ({
             )}
 
             <div className="header-right-group">
+                {!isSiteLayerMode && <div id="cy-screen-tasks" />}
                 {renderedHeaderActions.length > 0 && (
                     <div className="header-quick-tool-group" role="group" aria-label="상단 아이콘 메뉴">
                         {renderedHeaderActions}
