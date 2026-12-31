@@ -20,7 +20,7 @@ const client = async name => {
   const app = initializeApp({ apiKey: 'demo-key', projectId }, name); apps.push(app);
   const auth = getAuth(app); connectAuthEmulator(auth, 'http://' + process.env.FIREBASE_AUTH_EMULATOR_HOST, { disableWarnings: true });
   const { user } = await createUserWithEmailAndPassword(auth, `${name}@example.test`, 'test-only-password');
-  await db.doc(`users/${user.uid}`).set({ role: 'admin', status: 'active', position: '관리자' });
+  await db.doc(`users/${user.uid}`).set({ role: 'admin', status: 'active', position: 'dev' });
   const firestore = getFirestore(app), [host, port] = process.env.FIRESTORE_EMULATOR_HOST.split(':');
   connectFirestoreEmulator(firestore, host, Number(port));
   return { uid: user.uid, db: firestore, context: { auth: { uid: user.uid, token: {} } } };
@@ -39,7 +39,8 @@ async function create(user, item) { const view = await call(user, 'save', { save
 async function due(schedule, at = new Date(Date.now() - 1000).toISOString()) { await schedules.doc(schedule.id).update({ nextRunAt: at }); return at; }
 async function removeAll(user) { for (const item of (await call(user, 'list')).schedules) await call(user, 'delete', { id: item.id, revision: item.revision }); }
 try {
-  await root.set({ runtime: { version: 1, revision: 1, mode: 'on', pilotUids: [], schedulerEnabled: true } });
+  await db.doc('settings/menus_v12').set({ admin: { positionConfig: [{ id: 'dev', name: 'DEV' }, { id: '팀장', name: '팀장' }] } });
+  await root.set({ agentPolicy: { revision: 1, devPositionId: 'dev', managerUids: [], grants: [{ positionId: '팀장', features: ['read', 'save', 'export', 'schedule'] }] }, runtime: { version: 1, revision: 1, mode: 'on', pilotUids: [], schedulerEnabled: true } });
   const manager = await client('report-manager'), other = await client('report-other');
   for (const [entity, rows] of Object.entries(fixtureCatalog())) for (const row of rows)
     await db.doc(`${({ worker: 'workers', team: 'teams', site: 'sites', company: 'companies' })[entity]}/${row.id}`).set(row);
@@ -98,7 +99,7 @@ try {
     await rejected(call(manager, 'export', { runId: run.id, format: 'xlsx' }));
     await due(schedule); assert.equal(await processSchedule(schedule.id), 'failed');
     assert.equal((await schedules.doc(schedule.id).get()).data().enabled, false);
-    await db.doc(`users/${manager.uid}`).update({ role: 'admin', position: '관리자', linkedWorkerIds: [] });
+    await db.doc(`users/${manager.uid}`).update({ role: 'admin', position: 'dev', linkedWorkerIds: [] });
     await admin.auth().updateUser(manager.uid, { disabled: true });
     await rejected(call(manager, 'export', { runId: run.id, format: 'xlsx' }));
     await admin.auth().updateUser(manager.uid, { disabled: false }); await removeAll(manager);

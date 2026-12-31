@@ -1,3 +1,4 @@
+import { requireAgentRevision, requireFeature } from './positionPolicy';
 import * as admin from 'firebase-admin';
 import * as functions from 'firebase-functions/v1';
 import { randomUUID } from 'crypto';
@@ -31,7 +32,9 @@ const publicRun = (value: Run): AiReportRun => ({ id: value.id, scheduleId: valu
   name: value.name, dueAt: value.dueAt, createdAt: value.createdAt, completedAt: value.completedAt, expiresAt: value.expiresAt,
   status: value.status, attempts: value.attempts, message: value.message, retryable: value.retryable });
 async function accessFor(context: functions.https.CallableContext): Promise<WorkspaceAccess> {
-  return authorizeWorkspace(context);
+  const access = await authorizeWorkspace(context);
+  requireFeature(access, 'schedule');
+  return access;
 }
 // Only server-owned schedule UIDs reach this adapter. All authorization uses current profiles.
 const backgroundContext = (uid: string) => ({ auth: { uid, token: {} } } as functions.https.CallableContext);
@@ -56,6 +59,7 @@ export async function handleWorkspaceReports(input: any, context: functions.http
     const response = await overview(uid); await verifyAccess(context, access.hash); return response;
   }
   if (action === 'export') {
+    requireFeature(access, 'export');
     const id = savedId(input.runId), format = input.format;
     if (!['pdf', 'xlsx'].includes(format)) throw new WorkspaceError('invalid-argument', '출력 형식을 확인해 주세요.');
     const getResult = async (): Promise<AiResult> => {
@@ -88,6 +92,7 @@ export async function handleWorkspaceReports(input: any, context: functions.http
   const ref = schedules().doc(id), now = new Date();
   await admin.firestore().runTransaction(async transaction => {
     await requireWorkspaceRuntime(uid, action === 'save', transaction, access.runtimeRevision);
+    await requireAgentRevision(access.uid, transaction, access.policyRevision, access.positionId);
     // All schedule mutations serialize on the owner document, including concurrent creates.
     const owner = (await transaction.get(ownerRef(uid))).data() || { ids: [] };
     const previous = (await transaction.get(ref)).data() as Schedule | undefined;
@@ -171,6 +176,7 @@ export async function processReportSchedule(id: string, now = new Date(), retry?
     const completedAt = new Date().toISOString();
     const stored = await admin.firestore().runTransaction(async transaction => {
       await requireWorkspaceRuntime(schedule.uid, true, transaction, access.runtimeRevision);
+      await requireAgentRevision(access.uid, transaction, access.policyRevision, access.positionId);
       const current = (await transaction.get(ref)).data() as Schedule | undefined;
       const items = readSavedAnalyses((await transaction.get(savedRef(schedule.uid))).data());
       if (!current?.enabled || current.revision !== schedule.revision || current.lease?.token !== lease.token || Date.parse(lease.until) <= Date.now()) return false;

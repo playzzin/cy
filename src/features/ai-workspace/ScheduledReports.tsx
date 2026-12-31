@@ -7,7 +7,7 @@ const kst = (value: string) => new Date(value).toLocaleString('ko-KR', { timeZon
 const weekdays = ['월', '화', '수', '목', '금', '토', '일'];
 export const cadenceLabel = (value: AiReportCadence) => `${value.frequency === 'daily' ? '매일' : value.frequency === 'weekly' ? `매주 ${weekdays[value.weekday! - 1]}요일` : `매월 ${value.monthDay}일`} ${value.time} (한국 시간)`;
 const initialCadence: AiReportCadence = { frequency: 'monthly', time: '09:00', weekday: null, monthDay: 1 };
-type Props = { client: WorkspaceClient; disabled: boolean; onManaging: (busy: boolean) => void };
+type Props = { canExport?: boolean; client: WorkspaceClient; disabled: boolean; onManaging: (busy: boolean) => void };
 export function ScheduledReports(props: Props) {
   const [open, setOpen] = useState(false);
   return <section className="ai-workspace__saved" aria-label="정기 보고">
@@ -15,7 +15,7 @@ export function ScheduledReports(props: Props) {
     {open && <ReportPanel {...props} />}
   </section>;
 }
-function ReportPanel({ client, disabled, onManaging }: Props) {
+function ReportPanel({ client, disabled, onManaging, canExport = true }: Props) {
   const [data, setData] = useState<AiReportOverview>({ schedules: [], runs: [] });
   const [saved, setSaved] = useState<AiSavedAnalysis[]>([]), [savedId, setSavedId] = useState('');
   const [cadence, setCadence] = useState<AiReportCadence>(initialCadence);
@@ -100,7 +100,7 @@ function ReportPanel({ client, disabled, onManaging }: Props) {
       <h4>{run.name}</h4><p>예정 {kst(run.dueAt)} · {({ running: '생성 중', complete: '완료', partial: '부분 결과', failed: '실패' })[run.status]}</p>
       <p>{run.message}</p><p className="ai-workspace__note">{run.attempts}회 시도 · 만료 {kst(run.expiresAt)}</p>
       <div className="ai-workspace__actions">
-        {['complete', 'partial'].includes(run.status) && (['pdf', 'xlsx'] as const).map(format => <button key={format} disabled={locked} aria-label={`${run.name} ${format.toUpperCase()} 만들기`} onClick={() => void manage(async () => {
+        {canExport && ['complete', 'partial'].includes(run.status) && (['pdf', 'xlsx'] as const).map(format => <button key={format} disabled={locked} aria-label={`${run.name} ${format.toUpperCase()} 만들기`} onClick={() => void manage(async () => {
           const response = await client.reports.exportFile(run.id, format);
           if (!active.current) return;
           url.current = URL.createObjectURL(new Blob([Uint8Array.from(atob(response.base64), char => char.charCodeAt(0))], { type: response.contentType }));
