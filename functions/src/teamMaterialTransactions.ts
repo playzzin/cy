@@ -108,18 +108,25 @@ export async function saveTeamMaterialTransactions(input: any, context: function
         });
         if (newPhoto) tx.create(db.collection('materialPhotoBatches').doc(newPhoto.id), newPhoto);
         for (const { before, after, ref } of writes) {
-            tx.set(ref, after, { merge: true });
-            const log = db.collection('material_logs').doc();
-            const action = before ? 'updated' : 'created';
-            const changes = before ? Object.keys(after).filter(key => !['createdAt', 'updatedAt', 'updatedBy'].includes(key) && JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null)).map(field => ({ field, label: field, before: before[field] ?? null, after: after[field] ?? null })) : [];
-            const summary = (direction === 'inbound' ? '입고' : '출고') + ' ' + (before ? '수정' : '등록') + ': ' + after.itemName;
-            tx.create(log, { id: log.id, action, actionLabel: before ? '수정' : '등록', entityType: direction, entityLabel: direction === 'inbound' ? '입고' : '출고', entityId: ref.id,
-                materialId: after.materialId, materialName: after.itemName, siteId: after.siteId, siteName: after.siteName, transactionDate: after.transactionDate, quantity: after.quantity,
-                actor: { uid: actor.uid, name: actor.name, email: null }, source: 'teamMaterialTransactions', before: before || null, after, fieldChanges: changes,
-                summaryLines: [summary], summaryText: summary, changeCount: before ? changes.length : 1, createdAt: now, createdAtIso: now.toDate().toISOString() });
+            writeMaterialWithLog(tx, db, direction, actor, ref, before, after, now, 'teamMaterialTransactions');
         }
         return { saved: writes.length };
     });
+}
+
+export function writeMaterialWithLog(tx: FirebaseFirestore.Transaction, db: FirebaseFirestore.Firestore, direction: string,
+    actor: {uid:string;name:string}, ref: FirebaseFirestore.DocumentReference, before: FirebaseFirestore.DocumentData | undefined,
+    after: FirebaseFirestore.DocumentData, now: Timestamp, source: 'teamMaterialTransactions' | 'aiAgentOperations' | 'aiAgentMaterialSlips') {
+    if (source === 'teamMaterialTransactions' || before) tx.set(ref, after, { merge: true });
+    else tx.create(ref, after);
+    const log = db.collection('material_logs').doc();
+    const action = before ? 'updated' : 'created';
+    const changes = before ? Object.keys(after).filter(key => !['createdAt', 'updatedAt', 'updatedBy'].includes(key) && JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null)).map(field => ({ field, label: field, before: before[field] ?? null, after: after[field] ?? null })) : [];
+    const summary = (direction === 'inbound' ? '입고' : '출고') + ' ' + (before ? '수정' : '등록') + ': ' + after.itemName;
+    tx.create(log, { id: log.id, action, actionLabel: before ? '수정' : '등록', entityType: direction, entityLabel: direction === 'inbound' ? '입고' : '출고', entityId: ref.id,
+        materialId: after.materialId, materialName: after.itemName, siteId: after.siteId, siteName: after.siteName, transactionDate: after.transactionDate, quantity: after.quantity,
+        actor: { uid: actor.uid, name: actor.name, email: null }, source, before: before || null, after, fieldChanges: changes,
+        summaryLines: [summary], summaryText: summary, changeCount: before ? changes.length : 1, createdAt: now, createdAtIso: now.toDate().toISOString() });
 }
 
 export const teamMaterialTransactions = protectedRegion.https.onCall(saveTeamMaterialTransactions);
