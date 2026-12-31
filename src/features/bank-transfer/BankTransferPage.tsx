@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useStat
 import { Link } from 'react-router-dom';
 import { ArrowDown, ArrowUp, ArrowRight, Check, Copy, FolderOpen, GripVertical, Landmark, Plus, RefreshCw, Save, Search, X } from 'lucide-react';
 import * as XLSX from 'xlsx-js-style';
+import AgentReviewNotice from '../ai-workspace/AgentReviewNotice';
 import PagePrimaryAccountCard from '../../components/accounts/PagePrimaryAccountCard';
 import { useAuth } from '../../contexts/AuthContext';
 import { usePagePrimaryAccount } from '../../hooks/usePagePrimaryAccount';
@@ -479,6 +480,7 @@ export default function BankTransferPage() {
             </div>
         </section>);
     return <div className={`bank-transfer-page ${preview ? 'is-preview' : ''}`}>
+        <AgentReviewNotice kind="bankCheck" />
         <header className="bt-page-header">
             <div className="bt-title"><span className="bt-logo"><Landmark size={22} /></span><div><h1>국민은행 송금</h1><p>급여·월세·외부지원비를 한 목록에서 준비합니다.</p></div></div>
             <div className="bt-header-actions"><Link to="/database/account-management">등록 계좌 관리 <ArrowRight size={14} /></Link><TransferGuide initialChapter={preview ? 5 : reviewMode ? 2 : 0} /></div>
