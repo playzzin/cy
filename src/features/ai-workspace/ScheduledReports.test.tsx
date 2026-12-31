@@ -12,7 +12,7 @@ const schedule: AiReportSchedule = { id: 'schedule', revision: 3, savedId: item.
   enabled: true, nextRunAt: '2026-10-01T00:00:00.000Z', updatedAt: '2026-09-28T00:00:00.000Z', lastMessage: '' };
 const view = (): AiReportOverview => ({ schedules: [schedule], runs: [] });
 const client = () => ({ listSaved: jest.fn().mockResolvedValue({ items: [item] }),
-  reports: { list: jest.fn().mockResolvedValue(view()), save: jest.fn().mockResolvedValue(view()), pause: jest.fn().mockResolvedValue(view()), delete: jest.fn().mockResolvedValue({ schedules: [], runs: [] }),
+  reports: { prepare:jest.fn().mockResolvedValue({reviewId:'review',owner:'가상 소유자',range:{startDate:'2026-09-01',endDate:'2026-09-30'},nextRunAt:'2026-10-02T08:30:00.000Z',expiresAt:'2026-09-30T00:10:00Z'}), list: jest.fn().mockResolvedValue(view()), save: jest.fn().mockResolvedValue(view()), pause: jest.fn().mockResolvedValue(view()), delete: jest.fn().mockResolvedValue({ schedules: [], runs: [] }),
     retry: jest.fn().mockResolvedValue(view()), exportFile: jest.fn().mockResolvedValue({ fileName: 'report.xlsx', contentType: 'application/xlsx', base64: 'dGVzdA==' }) },
 } as unknown as WorkspaceClient);
 const open = async () => { fireEvent.click(screen.getByRole('button', { name: '정기 보고 열기' })); await screen.findByRole('button', { name: '월간 보고 예약 수정' }); };
@@ -24,23 +24,25 @@ test('loads on opening, explains Korean time and requires a concrete review befo
   fireEvent.change(screen.getByLabelText('실행 주기'), { target: { value: 'weekly' } });
   fireEvent.change(screen.getByLabelText('실행 요일'), { target: { value: '5' } });
   fireEvent.change(screen.getByLabelText('실행 시간 (한국 시간)'), { target: { value: '17:30' } });
-  fireEvent.click(screen.getByRole('button', { name: '예약 내용 확인' }));
-  expect(api.reports.save).not.toHaveBeenCalled(); expect(screen.getByLabelText('예약 내용 확인')).toHaveTextContent('매주 금요일 17:30 (한국 시간)');
+  fireEvent.click(screen.getByRole('button', { name: '예약 내용 확인' })); await screen.findByLabelText('예약 내용 확인');
+  expect(api.reports.save).not.toHaveBeenCalled();
+  expect(await screen.findByLabelText('예약 내용 확인')).toHaveTextContent('가상 소유자');
+  expect(screen.getByLabelText('예약 내용 확인')).toHaveTextContent('매주 금요일 17:30 (한국 시간)');
   expect(screen.getByText(/실행 시 지난달/)).toBeInTheDocument(); expect(screen.getByText(/금액 제외/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '이 내용으로 예약 저장' }));
-  await waitFor(() => expect(api.reports.save).toHaveBeenCalledWith({ savedId: 'saved', savedRevision: 2, cadence: { frequency: 'weekly', time: '17:30', weekday: 5, monthDay: null } }));
+  await waitFor(() => expect(api.reports.save).toHaveBeenCalledWith({ reviewId:'review', savedId: 'saved', savedRevision: 2, cadence: { frequency: 'weekly', time: '17:30', weekday: 5, monthDay: null } }));
 });
 test('edits and pauses use the current schedule revision and refreshing dismisses stale review', async () => {
   const api = client(); render(<ScheduledReports client={api} disabled={false} onManaging={() => {}} />); await open();
   fireEvent.click(screen.getByRole('button', { name: '월간 보고 예약 수정' }));
-  fireEvent.click(screen.getByRole('button', { name: '예약 내용 확인' }));
+  fireEvent.click(screen.getByRole('button', { name: '예약 내용 확인' })); await screen.findByLabelText('예약 내용 확인');
   fireEvent.click(screen.getByRole('button', { name: '이 내용으로 예약 저장' }));
   await waitFor(() => expect(api.reports.save).toHaveBeenCalledWith(expect.objectContaining({ id: 'schedule', revision: 3, savedRevision: 2 })));
   await screen.findByText('정기 보고를 예약했습니다.');
   fireEvent.click(screen.getByRole('button', { name: '월간 보고 예약 중지' }));
   await waitFor(() => expect(api.reports.pause).toHaveBeenCalledWith('schedule', 3));
   await screen.findByText('예약을 중지했습니다.');
-  fireEvent.click(screen.getByRole('button', { name: '예약 내용 확인' }));
+  fireEvent.click(screen.getByRole('button', { name: '예약 내용 확인' })); await screen.findByLabelText('예약 내용 확인');
   fireEvent.click(screen.getByRole('button', { name: '정기 보고 새로고침' }));
   await screen.findByText('목록을 새로고침했습니다.'); expect(screen.queryByRole('button', { name: '이 내용으로 예약 저장' })).not.toBeInTheDocument();
 });
@@ -74,7 +76,7 @@ test('schedule save errors are visible and do not claim success', async () => {
   const api = client(); (api.reports.save as jest.Mock).mockRejectedValue(new Error('예약이 변경되었습니다.'));
   const { unmount } = render(<ScheduledReports client={api} disabled={false} onManaging={() => {}} />); await open();
   fireEvent.change(screen.getByLabelText('보고할 저장 분석'), { target: { value: 'saved' } });
-  fireEvent.click(screen.getByRole('button', { name: '예약 내용 확인' })); fireEvent.click(screen.getByRole('button', { name: '이 내용으로 예약 저장' }));
+  fireEvent.click(screen.getByRole('button', { name: '예약 내용 확인' })); await screen.findByLabelText('예약 내용 확인'); fireEvent.click(screen.getByRole('button', { name: '이 내용으로 예약 저장' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('예약이 변경되었습니다.');
   expect(screen.queryByText('정기 보고를 예약했습니다.')).not.toBeInTheDocument(); unmount();
 });

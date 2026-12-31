@@ -196,6 +196,7 @@ export interface LaborStatementSource {
   workers: Worker[];
   primaryAccountScope: PrimaryAccountPage;
   onDelegateAccountChange?: () => void;
+  agentExport?: (doc: LaborStatementDocument) => Promise<void>;
   onClose: () => void;
   onMonthChange: (month: string) => void;
   renderTools: (output: LaborEditorOutput) => React.ReactNode;
@@ -1050,6 +1051,7 @@ const LaborCostStatementGeneratorPage: React.FC<{ source?: LaborStatementSource 
   })) : [activeDocument];
   const handleExcelDownload = async () => {
     if (rows.some(row => row.payType === 'delegate') && !ensurePagePrimaryAccountReady(pagePrimaryAccount)) return;
+    if (source?.agentExport) { await source.agentExport(activeDocument); return; }
     await downloadLaborStatementWorkbook([activeDocument], `노무내역서_${activeDocument.siteNameInput || '전체'}_${month}.xlsx`);
   };
   const statementSummary = useMemo(() => {

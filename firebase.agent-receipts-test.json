@@ -1,0 +1,12 @@
+{
+  "firestore": { "rules": "firestore.rules" },
+  "storage": { "rules": "storage.rules" },
+  "emulators": {
+    "auth": { "host": "127.0.0.1", "port": 9399 },
+    "firestore": { "host": "127.0.0.1", "port": 8380, "websocketPort": 9390 },
+    "storage": { "host": "127.0.0.1", "port": 9387 },
+    "ui": { "enabled": false },
+    "hub": { "host": "127.0.0.1", "port": 4460 },
+    "logging": { "host": "127.0.0.1", "port": 4580 }
+  }
+}

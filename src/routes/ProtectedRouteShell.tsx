@@ -106,10 +106,8 @@ export const AccountOnboardingGate: React.FC<{ children: React.ReactNode }> = ({
 
     setLoading(true);
     setAccessError(false);
-    const unsubscribe = onSnapshot(doc(db, 'users', currentUser.uid), { includeMetadataChanges: true }, async (snapshot) => {
-      if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+    const verifyProfile = async (loaded: UserData | null) => {
       const request = ++revision;
-      const loaded = snapshot.exists() ? ({ uid: snapshot.id, ...snapshot.data() } as UserData) : null;
       const firstProfile = lastAccessKey === undefined && refreshKey === 0;
       const key = JSON.stringify(Object.entries(loaded ?? {})
         .filter(([field]) => !['lastLogin', 'updatedAt', 'displayName', 'photoURL'].includes(field))
@@ -167,6 +165,10 @@ export const AccountOnboardingGate: React.FC<{ children: React.ReactNode }> = ({
           setAccessError(true); setLoading(false);
         }
       }
+    };
+    const unsubscribe = onSnapshot(doc(db, 'users', currentUser.uid), { includeMetadataChanges: true }, async (snapshot) => {
+      if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+      await verifyProfile(snapshot.exists() ? ({ uid: snapshot.id, ...snapshot.data() } as UserData) : null);
     }, () => {
       revision += 1;
       verified = false;
@@ -175,8 +177,24 @@ export const AccountOnboardingGate: React.FC<{ children: React.ReactNode }> = ({
       if (alive) { setAccessError(true); setLoading(false); }
     });
 
+    // A busy local emulator can queue streaming listeners across many lab tabs.
+    // A verified one-shot read can start the same checks. Live events and errors always win.
+    let labTimer: number | undefined;
+    if (process.env.NODE_ENV === 'development' && process.env.REACT_APP_AGENT_LAB === 'true' &&
+        process.env.REACT_APP_USE_EMULATORS === 'true' && currentUser.uid === 'cy-agent-demo-dev' &&
+        window.location.pathname === '/reports/ai-workspace' && ['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+      const waiting = () => alive && revision === 0 && auth.currentUser === currentUser;
+      labTimer = window.setTimeout(() => {
+        if (!waiting()) return;
+        void import('../features/ai-workspace/labMenu').then(lab => lab.readLabProfile(currentUser.uid)).then(row => {
+          if (row && waiting()) void verifyProfile(row as UserData);
+        }).catch(() => undefined);
+      }, 1500);
+    }
+
     return () => {
       alive = false;
+      window.clearTimeout(labTimer);
       unsubscribe();
     };
   }, [currentUser?.uid, refreshKey]);

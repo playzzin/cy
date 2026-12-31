@@ -1,0 +1,153 @@
+// Never run against a shared lab. Only the launcher starts an isolated, empty demo project.
+const assert=require('node:assert/strict');
+const admin=require('../functions/node_modules/firebase-admin');
+const projectId='demo-cy-agent-workers';
+async function run(){
+  assert.equal(process.env.GCLOUD_PROJECT,projectId);
+  for(const key of ['FIRESTORE_EMULATOR_HOST','FIREBASE_AUTH_EMULATOR_HOST','FIREBASE_STORAGE_EMULATOR_HOST'])
+    assert.match(process.env[key]||'',/^127\.0\.0\.1:\d+$/);
+  admin.initializeApp({projectId,storageBucket:projectId+'.appspot.com'});
+  const db=admin.firestore(),root=db.doc('server_settings/ai_workspace');
+  assert(!(await root.get()).exists);
+  const dev='applicant',other='reviewer',staff='another',teamId='t1',companyId='home';
+  const ctx=uid=>({auth:{uid,token:{}}});
+  const deny={code:'permission-denied'},blocked={code:'failed-precondition'},invalid={code:'invalid-argument'};
+  for(const uid of [dev,other,staff]){
+    await admin.auth().createUser({uid});
+    await db.doc('users/'+uid).create({position:uid===dev?'dev':uid===other?'office':'lead',role:uid===staff?'팀장':'admin',
+      status:'active',companyId,linkedWorkerIds:uid===other?[]:['lead']});
+  }
+  await db.doc('settings/menus_v12').create({admin:{positionConfig:[{id:'dev',name:'DEV'},{id:'office',name:'사무실'},{id:'lead',name:'팀장'}]}});
+  await db.doc('companies/home').create({name:'청연이엔지',isActive:true});
+  await db.doc('workers/lead').create({teamId,role:'팀장',isActive:true});
+  await db.doc('teams/t1').create({name:'가상 시공팀',companyId,isActive:true});
+  await db.doc('teams/t2').create({name:'가상 타팀',companyId,isActive:true});
+  await root.create({runtime:{version:1,revision:1,mode:'on',pilotUids:[],schedulerEnabled:false},
+    agentPolicy:{devPositionId:'dev',managerUids:[dev],grants:[],revision:1}});
+  const {handleWorkerRequest}=require('../functions/lib/aiWorkspace/workerRequest');
+  const {handleTeamWorkerRequest}=require('../functions/lib/teamWorkerRequests');
+  const {handleWorkHub}=require('../functions/lib/aiWorkspace/workHub');
+  const {practiceFields}=require('../functions/lib/aiWorkspace/workerLab');
+  const calls=[];
+  const reader=async (doc,sample)=>{
+    calls.push(doc.kind);
+    const {name,address,contact,bankName,accountNumber,accountHolder}=practiceFields(sample);
+    return doc.kind==='identity'?{name,address,contact:sample.scenario==='missing'?'':contact}:{bankName,accountNumber,accountHolder};
+  };
+  const call=(action,data={},uid=dev)=>handleWorkerRequest({action,...data},ctx(uid),reader);
+  const read=(scenario,bank=true,uid=dev)=>call('analyze',{scenario,teamId,bank},uid);
+  const confirm=({draftId,confirmation},extra={})=>({draftId,confirmation,confirmed:true,contactConfirmed:false,...extra});
+  const decision=(id,uid=other,decision='approved')=>handleTeamWorkerRequest({
+    id,action:'review',decision,reason:'가상 자료 확인',payroll:{payType:'일급제',unitPrice:100000}},ctx(uid));
+  const count=async name=>(await db.collection(name).get()).size;
+  const clearRate=()=>root.collection('intake_limits').get().then(s=>Promise.all(s.docs.map(d=>d.ref.update({minute:0}))));
+  await assert.rejects(call('options',{},staff),deny);
+  await assert.rejects(call('options',{},other),deny);
+  await assert.rejects(handleWorkerRequest({action:'options'},{auth:{uid:dev,token:{devPreview:true}}}),deny);
+  await assert.rejects(call('analyze',{teamId,scenario:'normal',bank:true,file:{base64:'forbidden'}}),invalid);
+  await assert.rejects(call('analyze',{teamId:'t2',scenario:'normal',bank:true}),deny);
+  const host=process.env.FIREBASE_STORAGE_EMULATOR_HOST;
+  delete process.env.FIREBASE_STORAGE_EMULATOR_HOST;
+  await assert.rejects(call('options'),deny);
+  process.env.FIREBASE_STORAGE_EMULATOR_HOST=host;
+  assert.equal(calls.length,0);
+  await root.update({'agentPolicy.grants':[{positionId:'lead',features:['read','workHub','workerRequest'],version:2}]});
+  const catalog=(await handleWorkHub({action:'list'},ctx(staff))).items.map(t=>t.id);
+  assert(catalog.includes('A34')&&!catalog.includes('A12'));
+  assert.equal((await call('options',{},staff)).teams.length,1);
+  console.log('PASS synthetic only, DEV and explicit grants, no office rights, cross-team and preview denied');
+  const mismatch=await read('mismatch'),partial=await read('partial');
+  assert(mismatch.gaps.some(t=>t.includes('예금주'))&&!mismatch.confirmation);
+  assert(partial.gaps.some(t=>t.includes('가려져'))&&!partial.draftId&&!partial.fields.accountNumber);
+  assert.equal(await count('team_worker_requests'),0);
+  const missing=await read('missing',false);
+  assert(missing.supplement&&!missing.fields.contact&&missing.docs.length===1);
+  await assert.rejects(call('submit',confirm(missing)),blocked);
+  await assert.rejects(call('submit',confirm(missing,{contactConfirmed:true,confirmed:false})),invalid);
+  await assert.rejects(call('submit',confirm(missing,{fields:{}})),invalid);
+  await assert.rejects(call('submit',confirm(missing,{contactConfirmed:true}),staff),deny);
+  const first=await call('submit',confirm(missing,{contactConfirmed:true}));
+  assert.equal(first.status,'pending');
+  assert.equal(await count('workers'),1);
+  await assert.rejects(decision(first.id,dev),deny);
+  assert((await read('repeat',false)).gaps.some(t=>t.includes('기존 작업자')));
+  await decision(first.id,other,'rejected');
+  assert.equal((await call('history'))[0].status,'rejected');
+  console.log('PASS missing contact requires supplemental check, optional bank, mismatch and cut digits held, pending duplicate, rejection');
+  const ok=await read('normal');
+  assert.deepEqual(ok.docs.map(d=>d.kind),['identity','bank']);
+  const before=await count('workers');
+  await assert.rejects(handleTeamWorkerRequest({action:'upload',requestId:'cyworker_v1_'+ok.draftId,teamId},ctx(dev)),deny);
+  const both=await Promise.all([call('submit',confirm(ok)),call('submit',confirm(ok))]);
+  assert.equal(both[0].id,both[1].id);
+  assert.equal(await count('team_worker_requests'),2);
+  assert.equal(await count('workers'),before);
+  const id=both[0].id;
+  for(const doc of ok.docs){
+    const saved=await handleTeamWorkerRequest({action:'document',id,fileId:doc.kind},ctx(other));
+    assert(saved.base64===doc.base64);
+    await assert.rejects(handleTeamWorkerRequest({action:'document',id,fileId:doc.kind},ctx(staff)),deny);
+  }
+  await db.doc('teams/t1').update({companyId:'foreign'});
+  await assert.rejects(decision(id),blocked);
+  await db.doc('teams/t1').update({companyId});
+  const {workerId}=await decision(id);
+  assert.equal((await decision(id)).workerId,workerId);
+  assert.equal(await count('workers'),before+1);
+  assert.equal((await call('submit',confirm(ok))).status,'approved');
+  const history=await call('history');
+  assert.equal(history[0].workerId,workerId);
+  assert(history[0].ready&&history[0].docsOk&&history[0].teamOk);
+  assert.equal((await call('history',{},staff)).length,0);
+  assert(!('hashes' in history[0]));
+  const identity=db.doc('team_worker_requests/'+id+'/documents/identity');
+  const originalDigest=(await identity.get()).get('digest');
+  await identity.update({digest:'invalid-test-digest'});
+  const incomplete=(await call('history'))[0];
+  assert(!incomplete.docsOk&&!incomplete.ready);
+  await identity.update({digest:originalDigest});
+  assert(!/base64|address|accountNumber|contact|filePath|accountHolder|fullPath/.test(JSON.stringify(history)));
+  const worker=db.doc('workers/'+workerId);
+  assert.equal((await worker.get()).get('registrationRequestId'),id);
+  await worker.update({teamId:'t2'});
+  assert(!(await call('history'))[0].ready);
+  await worker.update({teamId,registrationRequestId:'unrelated'});
+  const bad=(await call('history'))[0];
+  assert(bad.status==='unverified'&&!bad.ready&&!bad.workerId);
+  await worker.update({registrationRequestId:id});
+  assert((await read('repeat',false)).gaps.length>0);
+  console.log('PASS two simultaneous submissions, both documents, separate office approval, one worker, source ID and assignment checklist');
+  await clearRate();
+  const original=await read('normal');
+  await db.doc('workers/concurrent').create({name:original.fields.name,contact:original.fields.contact});
+  await assert.rejects(call('submit',confirm(original)),{code:'already-exists'});
+  const cancel=await read('normal');
+  await call('cancel',{draftId:cancel.draftId});
+  await assert.rejects(call('submit',confirm(cancel)),blocked);
+  const expired=await read('normal');
+  const reviews=root.collection('worker_request_reviews');
+  await reviews.doc(expired.draftId).update({expires:0});
+  await assert.rejects(call('submit',confirm(expired)),blocked);
+  const last=await read('normal',true,staff);
+  await db.doc('companies/twin').create({name:'(주)청연ENG',isActive:true});
+  await assert.rejects(call('submit',confirm(last),staff),blocked);
+  await db.doc('companies/twin').update({isActive:false});
+  await db.doc('users/'+staff).update({companyId:'foreign'});
+  await assert.rejects(call('submit',confirm(last),staff),deny);
+  await db.doc('users/'+staff).update({companyId,linkedWorkerIds:[]});
+  await assert.rejects(call('submit',confirm(last),staff),deny);
+  await db.doc('users/'+staff).update({linkedWorkerIds:['lead']});
+  await root.update({'agentPolicy.grants':[]});
+  await assert.rejects(call('submit',confirm(last),staff),deny);
+  const data=(await reviews.get()).docs.map(d=>d.data());
+  assert(!/base64|address|accountNumber|contact|accountHolder|fullPath/.test(JSON.stringify(data)));
+  assert.equal(await count('team_worker_requests'),2);
+  assert.equal(await count('workers'),before+2);
+  assert.equal(await count('daily_reports'),0);
+  assert.equal(await count('users'),3);
+  console.log('PASS ledger change, company mismatch and ambiguity, expiry, cancellation, unlink and grant removal, no login or dispatch');
+}
+if(process.argv[2]==='--inside'){
+  run().catch(e=>{console.error(e.code||e.name,e.message?.slice(0,120),e.stack?.split('\n').find(s=>s.includes('test-agent-worker-request.cjs')));process.exitCode=1;})
+    .finally(async()=>{if(admin.apps.length)await admin.app().delete();});
+}else require('./run-agent-document-test.cjs')(projectId);
