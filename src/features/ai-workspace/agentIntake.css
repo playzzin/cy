@@ -1,0 +1,46 @@
+.ai-workspace .intake-launchers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(288px,100%),1fr));gap:12px;margin:0 0 14px}
+.ai-workspace .intake-launchers button{display:flex;align-items:center;text-align:left;gap:16px;padding:18px 20px;background:linear-gradient(115deg,#132e40,#142439);border:1px solid #31586a;border-radius:15px}
+.ai-workspace .intake-launchers button:hover{border-color:#65c5bf;background:#143245}
+.intake-launchers svg{color:#80e5d2;flex:none}
+.intake-launchers strong,.intake-launchers small{display:block}
+.intake-launchers strong{font-size:17px}
+.intake-launchers small{font-size:13px;color:#b9cbdd}
+.intake-launchers button:last-child svg{color:#a9c9ff}
+.intake-shell{max-width:1120px;margin:0 auto;overflow-wrap:anywhere}
+.intake-top,.intake-buttons,.cy-intake button,.intake-progress,.intake-progress li{display:flex;gap:9px;align-items:center}
+.intake-top,.intake-buttons{flex-wrap:wrap}
+.intake-top{justify-content:space-between;margin-bottom:18px;color:#a8cce4}
+.intake-top span{font-size:13px}
+.cy-intake h1:focus{outline:none}
+.cy-intake .intake-progress{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);padding:0;margin:16px 0 22px;gap:5px}
+.intake-progress li{justify-content:center;color:#b3c4d6;border-bottom:3px solid #3c5064;padding:8px 0}
+.intake-progress li[aria-current]{color:#8aefdc;border-color:#56d1bb;font-weight:700}
+.intake-grid[hidden]{display:none}
+.intake-grid{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.25fr);align-items:start;gap:18px}
+.intake-box{background:var(--aw-panel);padding:22px;border:1px solid #344d65;border-radius:16px;min-width:0}
+.intake-box fieldset{min-width:0;border:0;margin:0;padding:0}
+.cy-intake .intake-box p{color:#c5d2df;font-size:14px;line-height:1.65}
+.cy-intake .intake-note{padding:12px 14px;border-radius:10px;background:#383129;color:#ffdfa2;font-size:14px;list-style:inside}
+.cy-intake .intake-demo{padding:16px;border-radius:12px;background:#103a40;margin:0 0 24px;border:1px solid #296861}
+.cy-intake .intake-demo p{color:#bfdfdf;margin:6px 0 14px}
+.cy-intake .intake-primary{background:#84ead3;color:#082d2c;border-color:transparent;font-weight:750;justify-content:center}
+.cy-intake button.intake-primary:hover:not(:disabled){background:#adf4e5}
+.cy-intake .intake-original{display:block;width:100%;padding:8px;margin-bottom:12px;font-size:13px;color:#a8cce4}
+.intake-original img{display:block;width:100%;max-height:270px;object-fit:contain;margin-bottom:6px}
+.intake-original[aria-expanded=true] img{max-height:none}
+.intake-original[aria-expanded=true]{grid-column:1/-1}
+.intake-grid:has([aria-expanded=true]){grid-template-columns:minmax(0,1fr)}
+.intake-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.intake-fields p,.intake-fields label:has(input[maxlength="300"]){grid-column:1/-1}
+.cy-intake label{display:block;font-size:14px;color:#c6d9ea;min-width:0}
+.intake-box input:not([type=checkbox]),.intake-box select{color-scheme:dark;display:block;width:100%;font:inherit;font-size:16px;padding:10px;border:1px solid #465c71;border-radius:8px;background:#0f1c2b;color:#fff;margin:4px 0 8px;min-width:0;min-height:44px}
+.intake-box :is(input,select):focus-visible{outline:2px solid #63e5ce;outline-offset:2px}
+.cy-intake .intake-check{display:flex;align-items:flex-start;gap:10px;margin:18px 0;cursor:pointer;font-size:15px;color:#e4f3ff}
+.cy-intake input[type=checkbox]{width:20px;height:20px;flex:none;accent-color:#71dec6;margin-top:2px}
+.intake-box dl>div{display:grid;grid-template-columns:6em 1fr;gap:8px;border-bottom:1px solid var(--aw-line);padding:9px 0}
+.intake-box dt{color:#b8c9d8}
+.intake-box dd{margin:0;text-align:right;font-weight:700;white-space:pre-wrap}
+.intake-buttons{margin:18px 0 0}
+.cy-intake .ai-workspace__error{color:#ffd1d6;margin-top:14px}
+@media(max-width:900px){.intake-grid{grid-template-columns:minmax(0,1fr)}.intake-box{padding:16px}.intake-top{margin-bottom:10px}.cy-intake .intake-progress{margin:8px 0 14px}.cy-intake h1{font-size:22px}}
+@media(max-width:540px){.intake-fields{grid-template-columns:minmax(0,1fr);gap:6px}.intake-progress li{font-size:12px;gap:3px}.cy-intake .intake-primary{width:100%}.intake-box{padding:13px}.cy-intake .intake-demo{padding:12px}.intake-top span{font-size:12px}.intake-grid{gap:10px}.intake-box dl>div{grid-template-columns:5em 1fr}}

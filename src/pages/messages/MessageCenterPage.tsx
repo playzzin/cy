@@ -23,6 +23,7 @@ import { resolveIcon } from '../../constants/iconMap';
 import { manpowerService, type Worker } from '../../services/manpowerService';
 import { getMessageRecipientUsers } from '../../services/messageRecipientDirectoryService';
 import { messageService } from '../../services/messageService';
+import AgentReviewNotice from '../../features/ai-workspace/AgentReviewNotice';
 import { useMessageAccess } from '../../hooks/useMessageAccess';
 import { useMessageInbox } from '../../hooks/useMessageInbox';
 import { useMessageReadActions } from '../../hooks/useMessageReadActions';
@@ -486,6 +487,7 @@ const MessageCenterPage: React.FC<MessageCenterPageProps> = ({ mode = 'view' }) 
       : visibleNames;
   }, [resolvedComposeRecipients]);
 
+  const reviewLab = process.env.NODE_ENV==='development' && process.env.REACT_APP_AGENT_LAB==='true' && process.env.REACT_APP_USE_EMULATORS==='true';
   const canSend = useMemo(() => {
     if (!canWriteMessages || sending || !currentUser?.uid || !compose.body.trim()) return false;
     if (resolvedComposeRecipients.recipientScope === 'users' && resolvedComposeRecipients.recipientIds.length === 0) return false;
@@ -562,6 +564,7 @@ const MessageCenterPage: React.FC<MessageCenterPageProps> = ({ mode = 'view' }) 
   };
 
   const sendMessage = async () => {
+    if (reviewLab) return;
     if (!currentUser?.uid || !canWriteMessages) return;
 
     setSending(true);
@@ -651,6 +654,14 @@ const MessageCenterPage: React.FC<MessageCenterPageProps> = ({ mode = 'view' }) 
 
   return (
     <div className="erp-message-shell">
+      {isComposeMode && <AgentReviewNotice kind="messageDraft" apply={({recipient,title,body})=>{
+        if (!canWriteMessages || !currentUser?.uid || recipient===currentUser.uid || sending ||
+            compose.title || compose.body || compose.recipientIds.length || compose.teamIds.length ||
+            compose.actionUrl || compose.actionLabel || compose.recipientMode!=='users' ||
+            !users.some(u=>u.uid===recipient && u.status==='active')) return false;
+        setCompose({...initialCompose,title,body,recipientIds:[recipient]});
+        return true;
+      }}/>}
       <header className="erp-message-page-header">
         <div>
           <h1 className="erp-message-page-title">{isComposeMode ? '메시지 보내기' : '메시지 보기'}</h1>
@@ -1188,7 +1199,7 @@ const MessageCenterPage: React.FC<MessageCenterPageProps> = ({ mode = 'view' }) 
                 type="button"
                 className="erp-message-primary-button"
                 onClick={() => void sendMessage()}
-                disabled={!canSend}
+                disabled={!canSend || reviewLab}
               >
                 <FontAwesomeIcon icon={faPaperPlane} />
                 {sending ? '발송 중' : '발송'}
