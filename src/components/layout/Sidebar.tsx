@@ -1,3 +1,5 @@
+import { ScreenTasks } from '../../features/ai-workspace/ScreenTasks';
+import { useAgentAccess } from '../../features/ai-workspace/AgentAccess';
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { activitySourceForPath } from '../../features/activity-center/activitySources';
@@ -256,6 +258,7 @@ const Sidebar: React.FC<SidebarProps> = ({
     const location = useLocation();
     const navigate = useNavigate();
     const { currentUser } = useAuth();
+    const { access: agent } = useAgentAccess();
     const devAdminMode = isDevAdminSessionEnabled();
     const [userProfile, setUserProfile] = useState<any>(null);
     const [additionalMenuPositions, setAdditionalMenuPositions] = useState<string[]>([]);
@@ -434,6 +437,9 @@ const Sidebar: React.FC<SidebarProps> = ({
 
     // Filter menu items based on permissions
     const filterMenuEntry = (entry: string | MenuItem): string | MenuItem | null => {
+        const path = (typeof entry === 'string' ? menuPaths[entry] : entry.path || menuPaths[entry.text])?.split(/[?#]/)[0];
+        if (path === '/reports/ai-workspace' && !agent?.enabled) return null;
+        if ((path === '/admin/agent-playground' || path === '/admin/agent-dashboard') && !agent?.dev) return null;
         if (typeof entry === 'object' && entry.hide) return null;
         if (isMenuDivider(entry)) return typeof entry === 'object' && entry.hide ? null : entry;
         if (typeof entry === 'string') {
@@ -462,6 +468,33 @@ const Sidebar: React.FC<SidebarProps> = ({
         .map((item: MenuItem) => filterMenuEntry(item))
         .filter((item: string | MenuItem | null): item is MenuItem => Boolean(item) && typeof item !== 'string');
 
+    // A newly authorised position can find the workspace without the administrator rebuilding its menu.
+    // Keep existing entries, explicit hides and the ERP permission filter in effect.
+    const containsWorkspace = (entry: MenuItem | string): boolean => {
+        const path = typeof entry === 'string' ? menuPaths[entry] : entry.path || menuPaths[entry.text];
+        return path?.split(/[?#]/)[0] === '/reports/ai-workspace' ||
+            (typeof entry !== 'string' && !!entry.sub?.some(containsWorkspace));
+    };
+    if (agent?.enabled && !safeCurrentSiteData.menu.some(containsWorkspace)
+        && (devWorkspace || currentSite === 'admin' || currentSite.startsWith('pos_'))
+        && hasPermission('AI 업무 도우미', undefined, '/reports/ai-workspace')) {
+        filteredMenu.push({ id: 'cy-agent-workspace', text: 'AI 업무 도우미', icon: 'fa-wand-magic-sparkles', path: '/reports/ai-workspace' });
+    }
+    useEffect(() => {
+        if (!agent?.enabled) return;
+        const collect = (event: Event) => {
+            const list = (event as CustomEvent<{ text: string; path: string }[]>).detail;
+            const add = (item: MenuItem | string) => {
+                const text = typeof item === 'string' ? item : item.text;
+                const path = (typeof item === 'string' ? undefined : item.path) || menuPaths[text];
+                if (path && /^\/[a-zA-Z0-9]/.test(path)) list.push({ text: getMenuDisplayText(text), path });
+                if (typeof item !== 'string') item.sub?.forEach(add);
+            };
+            filteredMenu.forEach(add);
+        };
+        window.addEventListener('cy-agent-visible-menu', collect);
+        return () => window.removeEventListener('cy-agent-visible-menu', collect);
+    }, [agent?.enabled, filteredMenu, getMenuDisplayText, menuPaths]);
     const finalMenu: MenuItem[] = filteredMenu;
     useSidebarFonts(filteredMenu, colorSource);
 
@@ -570,6 +603,8 @@ const Sidebar: React.FC<SidebarProps> = ({
 
     return (
         <>
+            {agent?.enabled && agent.features?.includes('workHub') && filteredMenu.some(containsWorkspace) &&
+                <ScreenTasks key={[location.pathname, agent.positionId, agent.revision, agent.runtimeRevision].join(':')} pathname={location.pathname} />}
             <nav id="sidebar" tabIndex={theme !== 'default' ? -1 : undefined} aria-label="사이드 메뉴"
                 data-mobile-rail={mobileRail || undefined} data-mini={mini || undefined} {...railEvents}
                 onMouseLeave={railEvents?.onMouseLeave ?? handleMouseLeaveNav}
