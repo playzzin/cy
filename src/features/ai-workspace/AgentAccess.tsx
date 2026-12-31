@@ -26,6 +26,7 @@ export const featureLabels = {
   workerRequest: '팀 작업자 등록 신청 (가상 서류 연습)',
   dailyRoutine: '미제출 일보 반복 점검 (가상 자료)',
   preclose: '정산 마감 전 점검 (가상 자료)',
+  balanceWatch: '미수금 잔액 변동 추적 (가상 자료)',
   materialSlip: '자재 입고 전표 대조 (가상 자료)',
 };
 export type Feature = keyof typeof featureLabels;
@@ -36,7 +37,7 @@ export async function callAgent<T>(data: object, name = 'aiAgentPermissions'): P
   const [{ functions, auth }, { httpsCallable }] = await Promise.all([import('../../config/firebase'), import('firebase/functions')]);
   const uid = auth.currentUser?.uid;
   if (!uid || isDevPreviewFrame) throw new Error('로그인 계정을 확인해 주세요.');
-  const response = await httpsCallable<object, T>(functions, name, { timeout: name === 'aiAgentIntake' || name === 'aiAgentReceiptBatch' || name === 'aiAgentWorkerRequest' ? 180000 : name === 'aiAgentOperations' || name === 'aiAgentReviews' || name === 'aiAgentWorkHub' || name === 'aiAgentRoutines' || name === 'aiAgentPreclose' || name === 'aiAgentMaterialSlips' ? 90000 : 20000 })(data);
+  const response = await httpsCallable<object, T>(functions, name, { timeout: name === 'aiAgentIntake' || name === 'aiAgentReceiptBatch' || name === 'aiAgentWorkerRequest' ? 180000 : name === 'aiAgentOperations' || name === 'aiAgentReviews' || name === 'aiAgentWorkHub' || name === 'aiAgentRoutines' || name === 'aiAgentPreclose' || name === 'aiAgentBalanceWatch' || name === 'aiAgentMaterialSlips' ? 90000 : 20000 })(data);
   if (uid !== auth.currentUser?.uid) throw new Error('로그인 계정이 바뀌었습니다.');
   return response.data;
 }

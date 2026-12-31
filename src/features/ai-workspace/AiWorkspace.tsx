@@ -1,3 +1,5 @@
+import {BalanceWatch} from './BalanceWatch';
+import {allowed as allowBalance,balanceIntent} from './balanceModel';
 import {Preclose} from './Preclose';
 import {isAllowed as allowPreclose,precloseIntent} from './precloseModel';
 import {MaterialSlip} from './MaterialSlip';
@@ -56,6 +58,13 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
     setPage(next);
   };
   const [preclose,setPreclose]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='preclose'?'':undefined);
+  const [balance,setBalance]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='balance'?'':undefined);
+  const openBalance=(command='')=>{
+    const url=new URL(window.location.href);
+    url.searchParams.set('routine','balance');
+    window.history.replaceState(window.history.state,'',url);
+    setBalance(command);
+  };
   const [slips,setSlips]=useState(()=>new URLSearchParams(window.location.search).get('slip')==='material');
   const closeSlips=()=>{
     setSlips(false);
@@ -71,7 +80,7 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
     setPreclose(command);
   };
   const closeRoutine=()=>{
-    setRoutine(undefined);setPreclose(undefined);
+    setRoutine(undefined);setPreclose(undefined);setBalance(undefined);
     const url=new URL(window.location.href);
     url.searchParams.delete('routine');
     url.searchParams.delete('checkMonth');url.searchParams.delete('checkTeam');
@@ -125,6 +134,9 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
   };
   const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis) => {
     if (!value.trim() || inFlight.current) return;
+    if(features&&!plan&&!saved&&balanceIntent(value)&&allowBalance(features)){
+      setQuestion('');openBalance(value);return;
+    }
     if(features&&!plan&&!saved&&precloseIntent(value)){
       if(allowPreclose(features)){setQuestion('');openPreclose(value);}
       else setError('정산 마감 점검은 가상자료 환경과 정산 점검 권한이 필요합니다.');
@@ -243,6 +255,8 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       window.history.replaceState(window.history.state, '', url);
     }
   };
+  if(features&&balance!==undefined)return allowBalance(features)?<BalanceWatch command={balance} close={closeRoutine}/>:
+    <p role="alert">미수금 변동 추적 실습 환경과 직책 권한을 확인해 주세요. <button onClick={closeRoutine}>돌아가기</button></p>;
   if(features&&preclose!==undefined)return allowPreclose(features)?<Preclose initial={preclose} close={closeRoutine}/>:
     <p role="alert">정산 마감 점검 연습 환경과 직책 권한을 확인해 주세요. <button onClick={closeRoutine}>돌아가기</button></p>;
   if(features&&slips)return allowSlips(features)?<MaterialSlip close={closeSlips}/>:
@@ -263,6 +277,9 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       <a className="cy-ops-launch" href="/reports/ai-workspace?hub=all">
         <strong>통합 업무 찾기</strong><span>Gemini 추천 · 즐겨찾기 · 내 작업함</span><b>열기 →</b>
       </a>}
+    {features&&!onReturn&&allowBalance(features)&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>openBalance()}>
+      <strong>미수금 변동 추적</strong><span>완납 재등장 · 입금 연결 · 계산서 변경 이력</span><b>잔액 비교 →</b>
+    </button>}
     {features&&!onReturn&&allowPreclose(features)&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>openPreclose()}>
       <strong>정산 마감 전 점검</strong><span>공수·지원단가·청구 비교 · 지급 및 서류 누락 확인</span><b>점검하기 →</b>
     </button>}

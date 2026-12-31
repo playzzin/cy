@@ -58,12 +58,14 @@ function PermissionsDialog({ onClose }: { onClose: () => void }) {
       if (field === 'save') next.delete('schedule');
       if (['save','schedule','notice'].includes(field)) next.delete('dailyRoutine');
       if (field === 'save'||field === 'schedule') next.delete('preclose');
+      if (['save','schedule','receivable'].includes(field)) next.delete('balanceWatch');
       if (field === 'material') next.delete('materialSlip');
       if (field === 'read') next.clear();
     } else {
       next.add('read'); next.add(field);
       if (field === 'schedule') next.add('save');
       if (field === 'preclose') { next.add('schedule'); next.add('save'); }
+      if (field === 'balanceWatch') { next.add('receivable'); next.add('schedule'); next.add('save'); }
       if (field === 'materialSlip') next.add('material');
       if (field === 'dailyRoutine') { next.add('notice'); next.add('schedule'); next.add('save'); }
     }

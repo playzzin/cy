@@ -24,7 +24,7 @@ export const areas:Record<string,string[]>={
   '/payroll/daily-advance-workbook':['A14','A13'],
   '/messages/compose':['A30','A15'],
   '/tools/excel-converter':['A16','A06'],
-  '/payroll/workbook-ledger':['A17','A29','A30'],
+  '/payroll/workbook-ledger':['A38','A17','A29','A30'],
   '/support/accommodation':['A18','A07'],
   '/support/card-audit':['A19','A07'],
   '/materials/inbound':['A36','A20','A16'],
