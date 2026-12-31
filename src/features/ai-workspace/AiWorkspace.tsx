@@ -1,3 +1,5 @@
+import {WorkerApplication} from './WorkerApplication';
+import {workerIntent} from './workerRequestModel';
 import {ReceiptBatch} from './ReceiptBatch';
 import {batchIntent} from './receiptModel';
 import React, { useEffect, useRef, useState } from 'react';
@@ -15,7 +17,7 @@ import { AgentOfficeTools, OfficeKind, officeIntent, officeKinds } from './Agent
 import AgentReviews from './AgentReviews';
 import {readReviewPage,reviewIntent,reviewKinds,ReviewPage,reviewNames} from './reviews';
 import { AgentOperations } from './AgentOperations';
-import { OperationPage, operationPage, operationIntent, operationKinds } from './operations';
+import { isLab, OperationPage, operationPage, operationIntent, operationKinds } from './operations';
 import { ReceiptText, ContactRound } from 'lucide-react';
 import { AgentIntakePanel } from './AgentIntakePanel';
 import { IntakeKind, intakeIntent, intakeLabel } from './intake';
@@ -46,6 +48,13 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
     else url.searchParams.delete('operation');
     window.history.replaceState(window.history.state, '', url);
     setPage(next);
+  };
+  const [workerRequest,setWorkerRequest]=useState(()=>new URLSearchParams(window.location.search).get('workerRequest')==='team');
+  const closeWorker=()=>{
+    setWorkerRequest(false);
+    const url=new URL(window.location.href);
+    url.searchParams.delete('workerRequest');
+    window.history.replaceState(window.history.state,'',url);
   };
   const [batch,setBatch]=useState(()=>new URLSearchParams(window.location.search).get('batch')==='receipts');
   const closeBatch=()=>{
@@ -88,6 +97,11 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
   };
   const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis) => {
     if (!value.trim() || inFlight.current) return;
+    if(features&&!plan&&!saved&&workerIntent(value)){
+      if(isLab&&can('workerRequest')){setQuestion('');setWorkerRequest(true);}
+      else setError('팀 작업자 신청은 권한이 있는 가상 서류 연습 환경에서 열 수 있습니다.');
+      return;
+    }
     if(features&&!plan&&!saved&&batchIntent(value)){
       if(can('receiptBatch')){setQuestion('');setBatch(true);}
       else setError('영수증 묶음 신청 권한이 필요합니다.');
@@ -186,6 +200,8 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       window.history.replaceState(window.history.state, '', url);
     }
   };
+  if(features&&workerRequest)return isLab&&can('workerRequest')?<WorkerApplication close={closeWorker}/>:
+    <p role="alert">팀 작업자 신청의 연습 환경과 권한을 확인해 주세요. <button onClick={closeWorker}>돌아가기</button></p>;
   if (features && batch) return can('receiptBatch')?<ReceiptBatch close={closeBatch}/>:<p role="alert">영수증 묶음 신청 권한을 확인해 주세요. <button onClick={closeBatch}>돌아가기</button></p>;
   if (features && reviewPage && reviewKinds.some(can)) return <AgentReviews page={reviewPage} client={client} features={features} open={openReview}/>;
   if (features && page && operationKinds.some(can)) return <AgentOperations page={page} features={features} onOpen={openOperation} />;
@@ -198,6 +214,9 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       <a className="cy-ops-launch" href="/reports/ai-workspace?hub=all">
         <strong>통합 업무 찾기</strong><span>Gemini 추천 · 즐겨찾기 · 내 작업함</span><b>열기 →</b>
       </a>}
+    {isLab&&features&&!onReturn&&can('workerRequest')&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>setWorkerRequest(true)}>
+      <strong>팀 작업자 등록 신청</strong><span>가상 신분증·통장 대조와 사무실 승인 확인</span><b>연습하기 →</b>
+    </button>}
     {features&&!onReturn&&can('receiptBatch')&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>setBatch(true)}>
       <strong>영수증 묶음 신청</strong><span>최대 10장 · 중복 대조와 선택 접수</span><b>검토하기 →</b>
     </button>}

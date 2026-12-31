@@ -8,8 +8,8 @@ if(!admin.apps.length)admin.initializeApp({projectId:'demo-cy-agent-hub-unit'});
 const {chooseTask,routeOperation}:typeof import('./operations/routing')=require('./operations/routing');
 const {describes,featureAllowed,isTask,taskIds}:typeof import('./workCatalog')=require('./workCatalog');
 const {parseConditions}:typeof import('./workConditions')=require('./workConditions');
-test('워크플로 33종의 ID와 권한 조합, 보관 가능 업무 10종',()=>{
-  assert.deepEqual(taskIds,Array.from({length:33},(_,i)=>'A'+String(i+1).padStart(2,'0')));
+test('워크플로 34종의 ID와 권한 조합, 보관 가능 업무 10종',()=>{
+  assert.deepEqual(taskIds,Array.from({length:34},(_,i)=>'A'+String(i+1).padStart(2,'0')));
   assert.deepEqual(taskIds.filter(k=>describes(k).canResume),taskIds.slice(16,26));
   for (const id of taskIds) {
     assert(isTask(id));
@@ -20,7 +20,7 @@ test('워크플로 33종의 ID와 권한 조합, 보관 가능 업무 10종',()=
   }
   assert(!featureAllowed('A06',['workHub','read','support']));
   assert(!featureAllowed('A32',['workHub','read','schedule']));
-  assert(!isTask('__proto__')&&!isTask('A34'));
+  assert(!isTask('__proto__')&&!isTask('A35'));
 });
 
 const settings=Promise.resolve({model:'gemini-2.5-flash',apiKey:'example-only'});

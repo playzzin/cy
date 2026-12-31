@@ -12,6 +12,8 @@ import {originalAccess} from './operations';
 import {chooseTask,isOperation} from './operations/routing';
 import {need,Source} from './operations/common';
 import {batchTeams} from './receiptChecks';
+import {workerLabEnabled} from './workerLab';
+import {eligible as workerTeams} from './workerChecks';
 import {reviewAccess} from './reviews';
 import {describes,featureAllowed,isTask,taskIds,tasks,TaskId} from './workCatalog';
 import {validateConditions} from './workConditions';
@@ -30,6 +32,14 @@ async function permits(check:()=>Promise<unknown>) {
   try{await check();return true;}
   catch(e){if(e instanceof functions.https.HttpsError&&e.code==='permission-denied')return false;throw e;}
 }
+async function availableWorker(src:Source,uid:string,profile:FirebaseFirestore.DocumentData){
+  if(!workerLabEnabled())return false;
+  try{return await permits(()=>workerTeams(src,uid,profile));}
+  catch(e){
+    if(e instanceof functions.https.HttpsError&&e.code==='failed-precondition')return false;
+    throw e;
+  }
+}
 async function available(src:Source,session:Session){
   const {uid,actor,runtime}=session;
   const fresh=await readAgentPosition(uid,src.tx);
@@ -38,25 +48,29 @@ async function available(src:Source,session:Session){
      fresh.runtime.revision!==runtime.revision||!workspaceRuntimeAllows(fresh.runtime,uid))return deny();
   requireFeature(active,'read');requireFeature(active,'workHub');
   const permitted=taskIds.filter(id=>featureAllowed(id,active.features));
-  const [reviewer,leader,submitter]=await Promise.all([
+  const [reviewer,leader,submitter,applicant]=await Promise.all([
     permitted.some(id=>['A09','A10','A11','A12'].includes(id))&&directAccess(profile,'office')&&
       permits(()=>requireCurrentReviewer(src.tx,uid)),
     permitted.includes('A28')&&permits(()=>accountScope(src.tx,uid)),
     permitted.includes('A33')&&permits(()=>batchTeams(src,uid,profile)),
+    permitted.includes('A34')&&availableWorker(src,uid,profile),
   ]);
   const ids=permitted.filter(id=>{
     const key=tasks[id][0];
     if(isOperation(key))return originalAccess(key,profile);
     if(key==='receiptBatch')return submitter;
+    if(key==='workerRequest')return applicant;
     if(key==='receipt'||key==='worker')return reviewer;
     if(key==='advance'||key==='memo')return directAccess(profile,'finance');
     if(key==='accountReview')return leader;
     if(key==='bankCheck'||key==='invoiceCheck'||key==='messageDraft')return reviewAccess(key,profile);
     return true;
   });
+  // This lab-only card has no saved conditions. Preserve existing pins when the lab becomes available.
+  const scopeIds=ids.filter(id=>id!=='A34');
   const scope=digest(JSON.stringify([uid,active.position.id,active.accessRevision,runtime.revision,
     profile.companyId,profile.linkedCompanyIds,profile.teamId,profile.linkedWorkerIds,profile.role,
-    profile.roles,profile.systemRole,profile.additionalPositions,ids]));
+    profile.roles,profile.systemRole,profile.additionalPositions,scopeIds]));
   return {scope,ids,canKeep:active.features.includes('save')};
 }
 

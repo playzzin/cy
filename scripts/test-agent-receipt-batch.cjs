@@ -147,24 +147,6 @@ async function run(){
   assert.equal((await claims.get()).size,2);
   console.log('PASS expiry, company switch, team unlink, grant revocation, runtime switch, metadata minimization');
 }
-// Storage emulators on different ports still share the OS temp folder by default.
-// Give this suite private blob storage before starting Firebase, including on Windows.
-function launch(){
-  const {mkdtempSync}=require('node:fs');
-  const {join,resolve}=require('node:path');
-  const {spawnSync}=require('node:child_process');
-  const temp=mkdtempSync(join(require('node:os').tmpdir(),'cy-receipt-lab-'));
-  const env={...process.env,TMP:temp,TEMP:temp,TMPDIR:temp};
-  const options={cwd:resolve(__dirname,'..'),env,stdio:'inherit',windowsHide:true};
-  const args=['emulators:exec','--only','auth,firestore,storage','--project',projectId,'--config','firebase.agent-receipts-test.json'];
-  const command='node scripts/test-agent-receipt-batch.cjs --inside';
-  const cli=process.env.FIREBASE_CLI_JS;
-  const win=process.platform==='win32';
-  const result=cli?spawnSync(process.execPath,[cli,...args,command],options)
-    :spawnSync('firebase',[...args,win?'"'+command+'"':command],{...options,shell:win});
-  if(result.error)throw result.error;
-  process.exitCode=result.status??1;
-}
 if(process.argv[2]==='--inside'){
   run().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{if(admin.apps.length)await admin.app().delete();});
-}else launch();
+}else require('./run-agent-document-test.cjs')(projectId);

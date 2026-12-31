@@ -31,6 +31,7 @@ async function run(){
   const denied={code:'permission-denied'};
   const start=await call('list');
   assert.equal(start.items.length,33);
+  assert(!start.items.some(t=>t.id==='A34')); // no synthetic document store in this project
   assert(!(await call('list',{},peer)).items.some(t=>t.id==='A33'));
   assert.equal(start.drafts.length,0);
   assert(!(await hub.get()).exists);

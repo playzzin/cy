@@ -7,6 +7,7 @@ import { requireCallableAuth } from './auth';
 import { actorFor, requireCurrentReviewer, validateExpenseReceipt } from './teamExpenseRequests';
 import { accountDigits, analyzeWorkerDocument, cleanWorkerText, phoneDigits, WorkerDocumentKind } from './workerDocumentAnalysis';
 import { readRequestPage } from './teamRequestPagination';
+import {workerLabEnabled} from './aiWorkspace/workerLab';
 import { maintainRequestDrafts } from './teamRequestDrafts';
 
 const COLLECTION = 'team_worker_requests';
@@ -75,6 +76,14 @@ export async function readTeamWorkerRequestList(db: FirebaseFirestore.Firestore,
 }
 
 export async function handleTeamWorkerRequest(input: any, context: functions.https.CallableContext) {
+    return runTeamWorkerRequest(input, context);
+}
+
+type WorkerSubmissionGuard = (tx: FirebaseFirestore.Transaction, submission?: {
+    companyId: string; teamName: string; documents: FirebaseFirestore.DocumentSnapshot[];
+}) => Promise<void>;
+
+export async function runTeamWorkerRequest(input: any, context: functions.https.CallableContext, guard?: WorkerSubmissionGuard) {
     const auth = requireCallableAuth(context);
     const actor = await actorFor(auth.uid);
     const db = admin.firestore();
@@ -110,6 +119,14 @@ export async function handleTeamWorkerRequest(input: any, context: functions.htt
             if (row.status !== 'pending') fail('failed-precondition', '이미 처리된 신청입니다.');
             const now = new Date().toISOString(), workerId = `team-registration-${ref.id}`;
             if (decision === 'approved') {
+                if (row.agentWorker === true) {
+                    const current = await registrationCompany(db, transaction);
+                    const team = await transaction.get(db.collection('teams').doc(safeId(row.teamId)));
+                    if (!workerLabEnabled() || current.id !== row.companyId || team.get('companyId') !== current.id ||
+                        team.get('deletedAt') || ['inactive','archived','해체','종료','폐쇄'].includes(team.get('status'))) {
+                        fail('failed-precondition', '연습 신청의 소속회사와 팀 상태를 확인해 주세요.');
+                    }
+                }
                 const fields = workerFields(row);
                 const payroll = workerPayroll(input.payroll);
                 const workerRef = db.collection('workers').doc(workerId);
@@ -142,6 +159,9 @@ export async function handleTeamWorkerRequest(input: any, context: functions.htt
         });
         return analyzeWorkerDocument({ contentType, base64 }, kind, settings);
     }
+    if (/^cyworker_v1_[a-f0-9]{32}$/.test(safeId(input.requestId)) !== Boolean(guard) || (guard && !workerLabEnabled())) {
+        fail('permission-denied', '팀 작업자 신청의 검토 화면에서 진행해 주세요.');
+    }
     const id = hash(`${actor.uid}:${safeId(input.requestId)}`), ref = db.collection(COLLECTION).doc(id);
     if (action === 'upload') {
         const batch = input.documents !== undefined;
@@ -165,6 +185,7 @@ export async function handleTeamWorkerRequest(input: any, context: functions.htt
                 return !saved;
             });
         const missing = await db.runTransaction(async transaction => {
+            if (guard) await guard(transaction);
             const [requestDoc, ...stored] = await transaction.getAll(ref, ...documents.map(item => item.ref));
             const row = requestDoc.data();
             if (row && (row.ownerUid !== actor.uid || row.teamId !== team!.id)) fail('permission-denied', '신청 소속팀을 확인해 주세요.');
@@ -217,7 +238,8 @@ export async function handleTeamWorkerRequest(input: any, context: functions.htt
         const docs = await transaction.getAll(...[identityId, bankId].filter(Boolean).map(fileId => ref.collection('documents').doc(fileId)));
         if (docs.some(doc => !doc.exists) || docs[0].data()?.kind !== 'identity' || (bankId && docs[1].data()?.kind !== 'bank')) fail('failed-precondition', '신분증과 통장 서류를 확인해 주세요.');
         const now = new Date().toISOString();
-        transaction.update(ref, { ...fields, ownerUid: actor.uid, submitterName: actor.name, teamId: team!.id, teamName: team!.name, teamColor: team!.color, teamIcon: team!.icon, companyId: company.id, companyName: company.name, attachments: docs.map(doc => { const saved = doc.data()!; return { id: doc.id, kind: saved.kind, name: saved.name, contentType: saved.contentType }; }), fingerprint, status: 'pending', yearMonth: new Date(now).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7), submittedAt: now });
+        if (guard) await guard(transaction, { companyId: company.id, teamName: team!.name, documents: docs });
+        transaction.update(ref, { ...fields, ...(guard ? {agentWorker:true} : {}), ownerUid: actor.uid, submitterName: actor.name, teamId: team!.id, teamName: team!.name, teamColor: team!.color, teamIcon: team!.icon, companyId: company.id, companyName: company.name, attachments: docs.map(doc => { const saved = doc.data()!; return { id: doc.id, kind: saved.kind, name: saved.name, contentType: saved.contentType }; }), fingerprint, status: 'pending', yearMonth: new Date(now).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7), submittedAt: now });
         return { id, status: 'pending' };
     });
 }
