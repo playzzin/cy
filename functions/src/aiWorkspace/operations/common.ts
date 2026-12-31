@@ -45,8 +45,8 @@ export function key(v: unknown): string {
   return s;
 }
 export const docRow = (doc: FirebaseFirestore.DocumentSnapshot): Row => ({ ...doc.data(), id:doc.id });
-export class Source {
-  constructor(readonly db: FirebaseFirestore.Firestore, readonly tx:Tx) {}
+export class Source<DB extends Pick<FirebaseFirestore.Firestore,'collection'>=FirebaseFirestore.Firestore> {
+  constructor(readonly db: DB, readonly tx:Tx) {}
   async find(name:string, id:unknown) {
     const doc = await this.tx.get(this.db.collection(name).doc(key(id)));
     return doc.exists ? docRow(doc) : undefined;

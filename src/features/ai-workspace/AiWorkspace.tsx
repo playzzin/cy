@@ -1,3 +1,5 @@
+import {DailyCorrection} from './DailyCorrection';
+import {allowCorrection,correctionIntent} from './dailyCorrectionModel';
 import {PayrollClose} from './PayrollClose';
 import {allowPayroll,payrollIntent} from './payrollCloseModel';
 import {BalanceWatch} from './BalanceWatch';
@@ -62,6 +64,13 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
   const [preclose,setPreclose]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='preclose'?'':undefined);
   const [balance,setBalance]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='balance'?'':undefined);
   const [payroll,setPayroll]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='payroll'?'':undefined);
+  const [correction,setCorrection]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='correction'?'':undefined);
+  const openCorrection=(command='')=>{
+    const url=new URL(window.location.href);
+    url.searchParams.set('routine','correction');
+    window.history.replaceState(window.history.state,'',url);
+    setCorrection(command);
+  };
   const openPayroll=(command='')=>{
     const url=new URL(window.location.href);
     url.searchParams.set('routine','payroll');
@@ -89,7 +98,7 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
     setPreclose(command);
   };
   const closeRoutine=()=>{
-    setRoutine(undefined);setPreclose(undefined);setBalance(undefined);setPayroll(undefined);
+    setRoutine(undefined);setPreclose(undefined);setBalance(undefined);setPayroll(undefined);setCorrection(undefined);
     const url=new URL(window.location.href);
     url.searchParams.delete('routine');
     url.searchParams.delete('checkMonth');url.searchParams.delete('checkTeam');
@@ -143,6 +152,11 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
   };
   const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis) => {
     if (!value.trim() || inFlight.current) return;
+    if(features&&!plan&&!saved&&correctionIntent(value)){
+      if(allowCorrection(features)){setQuestion('');openCorrection(value);}
+      else setError('일보 공수 정정은 가상자료 환경과 일보 편집·저장 권한이 필요합니다.');
+      return;
+    }
     if(features&&!plan&&!saved&&payrollIntent(value)){
       if(allowPayroll(features)){setQuestion('');openPayroll(value);}
       else setError('급여 마감 점검은 가상자료 환경과 급여·신고 점검 권한이 필요합니다.');
@@ -269,6 +283,8 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       window.history.replaceState(window.history.state, '', url);
     }
   };
+  if(features&&correction!==undefined)return allowCorrection(features)?<DailyCorrection command={correction} close={closeRoutine}/>:
+    <p role="alert">일보 정정 실습 환경과 직책 권한을 확인해 주세요. <button onClick={closeRoutine}>돌아가기</button></p>;
   if(features&&payroll!==undefined)return allowPayroll(features)?<PayrollClose command={payroll} close={closeRoutine}/>:
     <p role="alert">급여 마감 실습 환경과 급여·신고 권한을 확인해 주세요. <button onClick={closeRoutine}>돌아가기</button></p>;
   if(features&&balance!==undefined)return allowBalance(features)?<BalanceWatch command={balance} close={closeRoutine}/>:
@@ -293,6 +309,9 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       <a className="cy-ops-launch" href="/reports/ai-workspace?hub=all">
         <strong>통합 업무 찾기</strong><span>Gemini 추천 · 즐겨찾기 · 내 작업함</span><b>열기 →</b>
       </a>}
+    {features&&!onReturn&&allowCorrection(features)&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>openCorrection()}>
+      <strong>출력일보 공수 정정</strong><span>선택 행의 공수·금액 대조 · 가상 원장 저장과 되돌리기</span><b>정정하기 →</b>
+    </button>}
     {features&&!onReturn&&allowPayroll(features)&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>openPayroll()}>
       <strong>급여 마감 점검</strong><span>공수부터 신고까지 6개 항목 대조 · 작업자별 원본 확인</span><b>점검하기 →</b>
     </button>}

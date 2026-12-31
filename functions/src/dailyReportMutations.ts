@@ -55,7 +55,8 @@ const amount = (value: unknown) => {
 
 // An indexed item carries only the fields the caller changed. Start from the
 // server row so hidden/legacy fields on the worker or report survive an edit.
-export function targetedChange(doc: FirebaseFirestore.DocumentSnapshot, edit: Row, now: Timestamp): ReportChange | null {
+export function targetedChange(doc: FirebaseFirestore.DocumentSnapshot, edit: Row, now: Timestamp,
+    units: 'default' | 'hundredths' = 'default'): ReportChange | null {
     const before: ReportEntry = { id: doc.id, data: doc.data()! };
     if (!doc.exists || targetVersion(doc) !== edit.version) {
         throw new https.HttpsError('aborted', '다른 화면에서 일보가 변경됐습니다. 다시 조회해 주세요.');
@@ -73,6 +74,21 @@ export function targetedChange(doc: FirebaseFirestore.DocumentSnapshot, edit: Ro
         requireValid(Array.isArray(workers));
         const taken = new Set<number>();
         origins = [];
+        // The correction workflow accepts only hundredth-day quantities and whole won.
+        // Multiplying a float directly (e.g. 1.15 * 200000) would fail the saved row check.
+        const scale = units === 'hundredths' ? 100 : 1;
+        const quantity = (w: Row) => {
+            const value = amount(w.manDay);
+            if (scale === 1) return value;
+            const count = Math.round(value * scale);
+            requireValid(Number.isSafeInteger(count) && count / scale === value);
+            return count;
+        };
+        const lineAmount = (w: Row) => {
+            const product = quantity(w) * amount(w.unitPrice);
+            if (scale !== 1) requireValid(Number.isSafeInteger(product) && product % scale === 0);
+            return product / scale;
+        };
         data.workers = edit.rows.map((row: Row) => {
             requireValid(row && typeof row === 'object' && !Array.isArray(row));
             const i = row.index;
@@ -89,12 +105,12 @@ export function targetedChange(doc: FirebaseFirestore.DocumentSnapshot, edit: Ro
             }
             if (i == null) requireValid(Number.isFinite(worker.manDay) && worker.manDay >= 0);
             if ('amount' in prior && (worker.manDay !== prior.manDay || worker.unitPrice !== prior.unitPrice)) {
-                worker.amount = amount(worker.manDay) * amount(worker.unitPrice);
+                worker.amount = lineAmount(worker);
             }
             return worker;
         });
-        data.totalManDay = data.workers.reduce((sum: number, w: Row) => sum + amount(w.manDay), 0);
-        data.totalAmount = data.workers.reduce((sum: number, w: Row) => sum + amount(w.manDay) * amount(w.unitPrice), 0);
+        data.totalManDay = data.workers.reduce((sum: number, w: Row) => sum + quantity(w), 0) / scale;
+        data.totalAmount = data.workers.reduce((sum: number, w: Row) => sum + lineAmount(w), 0);
         requireValid(Number.isFinite(data.totalManDay) && Number.isFinite(data.totalAmount));
     }
     if (isDeepStrictEqual(before.data, data)) return null;

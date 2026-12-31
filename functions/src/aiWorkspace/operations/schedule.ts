@@ -50,7 +50,7 @@ export async function dispatch(src:Source,data:Data) {
   return previewDispatch(boards,data,team);
 }
 
-export async function editableReport(src:Source,reportId:unknown) {
+export async function editableReport(src:Source<Pick<FirebaseFirestore.Firestore,'collection'>>,reportId:unknown) {
   const doc=await src.tx.get(src.db.collection('daily_reports').doc(key(reportId)));
   const report=doc.data();
   need(report && !report.deletedAt, '일보 원본이 없습니다.');

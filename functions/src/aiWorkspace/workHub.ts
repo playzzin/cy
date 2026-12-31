@@ -16,6 +16,7 @@ import {eligible as routineEligible} from './routines/storage';
 import {eligible as precloseEligible} from './preclose/store';
 import {eligible as balanceEligible} from './balance/store';
 import {eligible as payrollEligible} from './payrollClose/store';
+import {eligible as correctionEligible} from './dailyCorrection/store';
 import {materialLabEnabled} from './materialSlips/lab';
 import {workerLabEnabled} from './workerLab';
 import {eligible as workerTeams} from './workerChecks';
@@ -69,6 +70,7 @@ async function available(src:Source,session:Session){
     if(key==='preclose')return precloseEligible(uid,profile,fresh.menu,active.dev);
     if(key==='balanceWatch')return balanceEligible(uid,profile,active.dev);
     if(key==='payrollClose')return payrollEligible(uid,profile,fresh.menu,active.dev);
+    if(key==='dailyCorrection')return correctionEligible(uid,profile,active.dev);
     if(key==='dailyRoutine')return routineEligible(profile,fresh.menu);
     if(key==='receipt'||key==='worker')return reviewer;
     if(key==='advance'||key==='memo')return directAccess(profile,'finance');
@@ -77,7 +79,7 @@ async function available(src:Source,session:Session){
     return true;
   });
   // This lab-only card has no saved conditions. Preserve existing pins when the lab becomes available.
-  const scopeIds=ids.filter(id=>id!=='A34'&&id!=='A35'&&id!=='A36'&&id!=='A37'&&id!=='A38'&&id!=='A39');
+  const scopeIds=ids.filter(id=>id!=='A34'&&id!=='A35'&&id!=='A36'&&id!=='A37'&&id!=='A38'&&id!=='A39'&&id!=='A40');
   const scope=digest(JSON.stringify([uid,active.position.id,active.accessRevision,runtime.revision,
     profile.companyId,profile.linkedCompanyIds,profile.teamId,profile.linkedWorkerIds,profile.role,
     profile.roles,profile.systemRole,profile.additionalPositions,scopeIds]));
