@@ -10,6 +10,8 @@ import { MissingBillingMetrics, MissingBillingResults } from './MissingBillingRe
 import { EvidenceMetrics, EvidenceResults } from './EvidenceResults';
 import { Feature, featureLabels } from './AgentAccess';
 import { AgentOfficeTools, OfficeKind, officeIntent, officeKinds } from './AgentOfficeTools';
+import AgentReviews from './AgentReviews';
+import {readReviewPage,reviewIntent,reviewKinds,ReviewPage,reviewNames} from './reviews';
 import { AgentOperations } from './AgentOperations';
 import { OperationPage, operationPage, operationIntent, operationKinds } from './operations';
 import { ReceiptText, ContactRound } from 'lucide-react';
@@ -27,6 +29,14 @@ const EXAMPLES = ['내가 저장한 분석 목록 보여줘', '지난달 확정 
 
 export function AiWorkspace({ client, features, manage }: { client: WorkspaceClient; features?: Feature[]; manage?: boolean }) {
   const can = (feature: Feature) => !features || features.includes(feature);
+  const [reviewPage, setReviewPage] = useState<ReviewPage|undefined>(readReviewPage);
+  const openReview = (next?:ReviewPage) => {
+    const url=new URL(window.location.href);
+    if (next) url.searchParams.set('review',next);
+    else url.searchParams.delete('review');
+    window.history.replaceState(window.history.state,'',url);
+    setReviewPage(next);
+  };
   const [page, setPage] = useState<OperationPage | undefined>(operationPage);
   const openOperation = (next?: OperationPage) => {
     const url = new URL(window.location.href);
@@ -69,6 +79,13 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
   };
   const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis) => {
     if (!value.trim() || inFlight.current) return;
+    const review = features && !plan && !saved && reviewIntent(value);
+    if (review && review!=='catalog') {
+      setQuestion('');
+      if(can(review)) openReview(review);
+      else setError(reviewNames[review]+' 권한이 필요합니다.');
+      return;
+    }
     const operation = features && !plan && !saved && operationIntent(value);
     if (operation) {
       setQuestion('');
@@ -152,6 +169,7 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
       window.history.replaceState(window.history.state, '', url);
     }
   };
+  if (features && reviewPage && reviewKinds.some(can)) return <AgentReviews page={reviewPage} client={client} features={features} open={openReview}/>;
   if (features && page && operationKinds.some(can)) return <AgentOperations page={page} features={features} onOpen={openOperation} />;
   if (features && office && can(office)) return <AgentOfficeTools kind={office} close={() => setOffice(undefined)} />;
   if (features && intake && can(intake)) return <AgentIntakePanel key={intake} kind={intake} onClose={closeIntake} />;
@@ -166,6 +184,9 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
     </nav>}
     {features && operationKinds.some(can) && <button type="button" className="cy-ops-launch" disabled={isBusy} onClick={() => openOperation('catalog')}>
       <strong>원장·현장 업무 {operationKinds.filter(can).length}개</strong><span>매출·청구, 자재, 일보, 견적과 급여 대조</span><b>업무 찾기 →</b>
+    </button>}
+    {features && reviewKinds.some(can) && <button type="button" className="cy-ops-launch cy-review-launch" disabled={isBusy} onClick={()=>openReview('catalog')}>
+      <strong>승인 전 점검과 보고 예약</strong><span>이체·계정·계산서 점검, 안내문 작성과 정기 보고</span><b>업무 {reviewKinds.filter(can).length}개 →</b>
     </button>}
     {features && <nav className="cy-agent-tools" aria-label="빠른 업무">
       <button disabled={isBusy} onClick={() => void submit('지난달 현장별 공수와 일보 금액을 보여줘')}>현장별 공수</button>

@@ -5,9 +5,11 @@ import { AiPlan, AiResponse, AiSavedAnalysis, AiSaveAnalysisInput, AiReportOverv
 
 export type WorkspaceQuery = { question: string; previousId?: string; plan?: AiPlan; contextPlan?: AiPlan; savedContextId?: string };
 export type WorkspaceFile = { fileName: string; contentType: string; base64: string };
+export type ScheduleReview = {reviewId:string;owner:string;range:{startDate:string;endDate:string};nextRunAt:string;expiresAt:string};
 export interface WorkspaceReportClient {
+  prepare(input: AiReportScheduleInput): Promise<ScheduleReview>;
   list(): Promise<AiReportOverview>;
-  save(input: AiReportScheduleInput): Promise<AiReportOverview>;
+  save(input: AiReportScheduleInput & {reviewId:string}): Promise<AiReportOverview>;
   pause(id: string, revision: number): Promise<AiReportOverview>;
   delete(id: string, revision: number): Promise<AiReportOverview>;
   retry(runId: string): Promise<AiReportOverview>;
@@ -46,6 +48,7 @@ const call = async <T>(input: object, endpoint = 'aiWorkspace'): Promise<T> => {
 };
 export const workspaceClient: WorkspaceClient = {
   reports: {
+    prepare: input => call({ action:'prepare', ...input }, 'aiWorkspaceReports'),
     list: () => call({ action: 'list' }, 'aiWorkspaceReports'),
     save: input => call({ action: 'save', ...input }, 'aiWorkspaceReports'),
     pause: (id, revision) => call({ action: 'pause', id, revision }, 'aiWorkspaceReports'),

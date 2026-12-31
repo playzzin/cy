@@ -4,7 +4,7 @@ import { isPreviewIdentity } from '../devPreviewPolicy';
 import { parseWorkspaceRuntime, workspaceRuntimeAllows, WorkspaceUnavailableError } from './runtime';
 
 export const FEATURES = ['read', 'export', 'save', 'schedule', 'support', 'usage', 'receipt', 'worker', 'advance', 'memo', 'notice', 'preflight',
-  'receivable', 'lodging', 'cardCheck', 'material', 'dispatch', 'dailyEdit', 'estimateDiff', 'planReview', 'declaration', 'wageSource'] as const;
+  'receivable', 'lodging', 'cardCheck', 'material', 'dispatch', 'dailyEdit', 'estimateDiff', 'planReview', 'declaration', 'wageSource', 'bankCheck', 'accountReview', 'invoiceCheck', 'messageDraft'] as const;
 export type Feature = typeof FEATURES[number];
 type Position = { id: string; name: string };
 type Grant = { positionId: string; features: Feature[]; version?: number };

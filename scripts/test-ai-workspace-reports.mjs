@@ -25,7 +25,11 @@ const client = async name => {
   connectFirestoreEmulator(firestore, host, Number(port));
   return { uid: user.uid, db: firestore, context: { auth: { uid: user.uid, token: {} } } };
 };
-const call = (user, action, data = {}) => handle({ action, ...data }, user.context);
+const call = async (user, action, data = {}) => {
+  if (action !== 'save') return handle({ action, ...data }, user.context);
+  const { reviewId } = await handle({action:'prepare',...data}, user.context);
+  return handle({action,...data,reviewId},user.context);
+};
 const cadence = { frequency: 'daily', time: '09:00', weekday: null, monthDay: null };
 const schedules = root.collection('ai_report_schedules'), runs = root.collection('ai_report_runs'), results = root.collection('ai_report_results');
 const rejected = (value, code = 'permission-denied') => assert.rejects(value, error => error.code === code);
@@ -46,6 +50,22 @@ try {
     await db.doc(`${({ worker: 'workers', team: 'teams', site: 'sites', company: 'companies' })[entity]}/${row.id}`).set(row);
   for (const row of fixtureReports()) await db.doc(`daily_reports/${row.id}`).set(row);
   let item = await seed(manager), schedule, run;
+  await check('preview tokens are owner-bound, private, expire and do not create jobs', async () => {
+    const input = { savedId: item.id, savedRevision: item.revision, cadence };
+    const preview = await call(manager, 'prepare', input);
+    const ref = root.collection('ai_report_reviews').doc(preview.reviewId);
+    assert.equal((await call(manager, 'list')).schedules.length, 0);
+    await rejected(getDocFromServer(doc(manager.db, ref.path)));
+    await rejected(setDoc(doc(manager.db, ref.path), { forged: true }));
+    const second = await seed(other);
+    await rejected(handle({ action:'save', savedId:second.id, savedRevision:second.revision,
+      cadence, reviewId:preview.reviewId }, other.context));
+    await ref.update({ expiresAt: new Date(0).toISOString() });
+    await rejected(handle({ action:'save', ...input, reviewId:preview.reviewId }, manager.context), 'failed-precondition');
+    await sweep();
+    assert.equal((await ref.get()).exists, false);
+    assert.equal((await call(manager, 'list')).schedules.length, 0);
+  });
   await check('concurrent schedule creates enforce the per-account five-item limit', async () => {
     const responses = await Promise.allSettled(Array.from({ length: 6 }, () => create(manager, item)));
     assert.equal(responses.filter(value => value.status === 'fulfilled').length, 5);
