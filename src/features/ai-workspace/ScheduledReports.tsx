@@ -1,25 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AI_REPORT_RETENTION_DAYS, AI_SCHEDULE_LIMIT, AiReportCadence, AiReportOverview, AiReportSchedule, AiSavedAnalysis } from './contract';
 import { SavedAnalysisSummary } from './SavedAnalyses';
-import type { WorkspaceClient } from './service';
+import type { ScheduleReview, WorkspaceClient } from './service';
 
 const kst = (value: string) => new Date(value).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' });
 const weekdays = ['월', '화', '수', '목', '금', '토', '일'];
 export const cadenceLabel = (value: AiReportCadence) => `${value.frequency === 'daily' ? '매일' : value.frequency === 'weekly' ? `매주 ${weekdays[value.weekday! - 1]}요일` : `매월 ${value.monthDay}일`} ${value.time} (한국 시간)`;
 const initialCadence: AiReportCadence = { frequency: 'monthly', time: '09:00', weekday: null, monthDay: 1 };
-type Props = { client: WorkspaceClient; disabled: boolean; onManaging: (busy: boolean) => void };
+type Props = { expanded?: boolean; canExport?: boolean; client: WorkspaceClient; disabled: boolean; onManaging: (busy: boolean) => void };
 export function ScheduledReports(props: Props) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!props.expanded);
   return <section className="ai-workspace__saved" aria-label="정기 보고">
-    <button type="button" aria-expanded={open} onClick={() => setOpen(value => !value)} disabled={props.disabled}>정기 보고 {open ? '접기' : '열기'}</button>
+    {!props.expanded && <button type="button" aria-expanded={open} onClick={() => setOpen(value => !value)} disabled={props.disabled}>정기 보고 {open ? '접기' : '열기'}</button>}
     {open && <ReportPanel {...props} />}
   </section>;
 }
-function ReportPanel({ client, disabled, onManaging }: Props) {
+function ReportPanel({ client, disabled, onManaging, canExport = true }: Props) {
   const [data, setData] = useState<AiReportOverview>({ schedules: [], runs: [] });
   const [saved, setSaved] = useState<AiSavedAnalysis[]>([]), [savedId, setSavedId] = useState('');
   const [cadence, setCadence] = useState<AiReportCadence>(initialCadence);
-  const [editing, setEditing] = useState<AiReportSchedule | null>(null), [review, setReview] = useState(false);
+  const [editing, setEditing] = useState<AiReportSchedule | null>(null), [review, setReview] = useState<ScheduleReview | false>(false);
   const [deleteId, setDeleteId] = useState(''), [working, setWorking] = useState(true), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [file, setFile] = useState<{ url: string; name: string } | null>(null);
   const active = useRef(true), pending = useRef(false), url = useRef('');
@@ -48,6 +48,13 @@ function ReportPanel({ client, disabled, onManaging }: Props) {
     if (active.current) { setData(reports); setSaved(analyses.items); setReview(false); setEditing(null); setNotice('목록을 새로고침했습니다.'); }
   });
   const selected = saved.find(item => item.id === savedId), locked = disabled || working;
+  const prepare = () => manage(async () => {
+    setReview(false);
+    if (!selected) return;
+    const info = await client.reports.prepare({ savedId:selected.id, savedRevision:selected.revision, cadence,
+      ...(editing ? { id: editing.id, revision:editing.revision } : {}) });
+    if (active.current) setReview(info);
+  });
   const automaticPaused = data.schedulerEnabled === false;
   const edit = (item: AiReportSchedule) => { setEditing(item); setSavedId(item.savedId); setCadence(item.cadence); setReview(false); setNotice('현재 저장 조건과 시간을 확인한 뒤 예약을 저장해 주세요.'); };
   return <div className="ai-workspace__schedule-panel">
@@ -73,7 +80,7 @@ function ReportPanel({ client, disabled, onManaging }: Props) {
         <button disabled={locked} onClick={() => setDeleteId('')}>삭제 취소</button></div>}
     </li>)}</ul>
     {!data.schedules.length && !working && <p>등록한 정기 보고가 없습니다.</p>}
-    <form className="ai-workspace__save-form" onSubmit={event => { event.preventDefault(); setReview(true); }}>
+    <form className="ai-workspace__save-form" onSubmit={event => { event.preventDefault(); void prepare(); }}>
       <h3>{editing ? '예약 수정·재개' : '새 예약'}</h3>
       <label htmlFor="ai-report-saved">보고할 저장 분석</label><select id="ai-report-saved" value={savedId} disabled={locked} required onChange={event => { setSavedId(event.target.value); setReview(false); }}>
         <option value="">저장 분석 선택</option>{saved.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -89,8 +96,11 @@ function ReportPanel({ client, disabled, onManaging }: Props) {
       <button type="submit" disabled={locked || automaticPaused || !selected || (!editing && data.schedules.length >= AI_SCHEDULE_LIMIT)}>예약 내용 확인</button>
       {editing && <button type="button" disabled={locked} onClick={() => { setEditing(null); setReview(false); }}>수정 취소</button>}
       {review && selected && <div className="ai-workspace__conditions" aria-label="예약 내용 확인">
-        <p>“{selected.name}” · {cadenceLabel(cadence)}</p><p>위 저장 조건과 현재 조회 권한으로 반복 실행합니다. 결과는 {AI_REPORT_RETENTION_DAYS}일 후 만료됩니다.</p>
-        <button type="button" disabled={locked || automaticPaused} onClick={() => void manage(() => update(() => client.reports.save({ savedId: selected.id, savedRevision: selected.revision, cadence,
+        <p>“{selected.name}” · {cadenceLabel(cadence)}</p>
+        <p>소유자 {review.owner} · 첫 실행 {kst(review.nextRunAt)} (한국 시간)</p>
+        <p>첫 조회 기간 {review.range.startDate} ~ {review.range.endDate} · 확인 기한 {kst(review.expiresAt)}</p>
+        <p>조회 결과만 보관합니다. 원장 수정·결재·제출·발송은 예약할 수 없습니다.</p><p>위 저장 조건과 현재 조회 권한으로 반복 실행합니다. 결과는 {AI_REPORT_RETENTION_DAYS}일 후 만료됩니다.</p>
+        <button type="button" disabled={locked || automaticPaused} onClick={() => void manage(() => update(() => client.reports.save({ reviewId:review.reviewId, savedId: selected.id, savedRevision: selected.revision, cadence,
           ...(editing ? { id: editing.id, revision: editing.revision } : {}) }), '정기 보고를 예약했습니다.'))}>이 내용으로 예약 저장</button>
       </div>}
     </form>
@@ -100,7 +110,7 @@ function ReportPanel({ client, disabled, onManaging }: Props) {
       <h4>{run.name}</h4><p>예정 {kst(run.dueAt)} · {({ running: '생성 중', complete: '완료', partial: '부분 결과', failed: '실패' })[run.status]}</p>
       <p>{run.message}</p><p className="ai-workspace__note">{run.attempts}회 시도 · 만료 {kst(run.expiresAt)}</p>
       <div className="ai-workspace__actions">
-        {['complete', 'partial'].includes(run.status) && (['pdf', 'xlsx'] as const).map(format => <button key={format} disabled={locked} aria-label={`${run.name} ${format.toUpperCase()} 만들기`} onClick={() => void manage(async () => {
+        {canExport && ['complete', 'partial'].includes(run.status) && (['pdf', 'xlsx'] as const).map(format => <button key={format} disabled={locked} aria-label={`${run.name} ${format.toUpperCase()} 만들기`} onClick={() => void manage(async () => {
           const response = await client.reports.exportFile(run.id, format);
           if (!active.current) return;
           url.current = URL.createObjectURL(new Blob([Uint8Array.from(atob(response.base64), char => char.charCodeAt(0))], { type: response.contentType }));

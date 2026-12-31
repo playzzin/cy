@@ -1,5 +1,6 @@
 import { TeamPageActions, TeamMobileDisclosure } from '../../components/team-mobile/TeamMobileUI';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import AgentReviewNotice from '../../features/ai-workspace/AgentReviewNotice';
 import ResponsiveDetailDialog from '../../components/common/ResponsiveDetailDialog';
 import { teamAccountApprovalEnabled } from '../../utils/teamAccountApprovalFeature';
 import { teamAccountApprovalService, TeamAccountRow, TeamApprovalResult } from '../../services/teamAccountApprovalService';
@@ -7,6 +8,7 @@ import './TeamAccountApprovalPage.css';
 
 export default function TeamAccountApprovalPage() {
     const enabled = teamAccountApprovalEnabled();
+    const reviewLab = process.env.NODE_ENV === 'development' && process.env.REACT_APP_AGENT_LAB === 'true' && process.env.REACT_APP_USE_EMULATORS === 'true';
     const [rows, setRows] = useState<TeamAccountRow[]>([]);
     const [cursor, setCursor] = useState<string | null>(null);
     const [query, setQuery] = useState('');
@@ -67,6 +69,7 @@ export default function TeamAccountApprovalPage() {
     const visible = rows.filter(row => (status === 'all' || row.status === status) && `${row.name} ${row.teamName}`.includes(query.trim()));
     const chosen = rows.filter(row => selected.includes(row.linkId));
     const approve = async () => {
+        if (reviewLab) return;
         if (running.current || loading.current !== null || !chosen.length) return;
         running.current = true; setBusy(true); setError('');
         const current = ++generation.current;
@@ -84,12 +87,14 @@ export default function TeamAccountApprovalPage() {
     };
     if (!enabled) return <section className="team-account-page"><h1>팀원 계정 승인</h1><p>승인 기능을 준비 중입니다. 기존 사무실 계정 승인 창구를 이용해 주세요.</p></section>;
     return <section className="tm-page team-account-page">
+        <AgentReviewNotice kind="accountReview" />
+        {reviewLab && <p>가상 자료 전용입니다. 계정 승인과 권한 갱신은 실행하지 않습니다.</p>}
         <header className="tm-page-heading"><div><h1>팀원 계정 승인</h1><TeamMobileDisclosure title="승인 안내"><p>내 팀에 등록된 일반 작업자의 로그인 계정 연결을 승인합니다.</p></TeamMobileDisclosure></div><TeamPageActions><button disabled={busy} onClick={() => { setResults([]); void load(); }}>새로고침</button></TeamPageActions></header>
         <div className="team-account-filters">
             <label>불러온 목록 검색<input value={query} placeholder="이름 또는 팀 이름" onChange={event => { setQuery(event.target.value); setSelected([]); }} /></label>
             <label>상태<select value={status} onChange={event => { setStatus(event.target.value); setSelected([]); }}><option value="pending">승인 대기</option><option value="active">승인 완료·권한 갱신</option><option value="all">전체</option></select></label>
         </div>
-        <div className="team-account-selection"><button disabled={busy || !visible.length} onClick={() => setSelected(visible.slice(0, 20).map(row => row.linkId))}>표시된 목록 선택 (최대 20건)</button><button disabled={busy || !selected.length} onClick={() => setSelected([])}>선택 해제</button><button className="primary" disabled={busy || !selected.length} onClick={() => setConfirming(true)}>선택 {selected.length}건 승인·갱신</button></div>
+        <div className="team-account-selection"><button disabled={busy || !visible.length} onClick={() => setSelected(visible.slice(0, 20).map(row => row.linkId))}>표시된 목록 선택 (최대 20건)</button><button disabled={busy || !selected.length} onClick={() => setSelected([])}>선택 해제</button><button className="primary" disabled={reviewLab || busy || !selected.length} onClick={() => setConfirming(true)}>선택 {selected.length}건 승인·갱신</button></div>
         {error && <p role="alert">{error}</p>}
         {busy && <p role="status">처리 중입니다…</p>}
         {!busy && !error && !visible.length && <p>현재 불러온 범위에 해당 계정이 없습니다.</p>}
