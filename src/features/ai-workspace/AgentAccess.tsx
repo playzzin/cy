@@ -21,6 +21,7 @@ export const featureLabels = {
   accountReview: '작업자 계정 연결 검토',
   invoiceCheck: '계산서 발행 전 확인',
   messageDraft: '거래처 안내문 준비',
+  workHub: '통합 업무 찾기·내 작업함',
 };
 export type Feature = keyof typeof featureLabels;
 type Access = { enabled: boolean; dev: boolean; manage: boolean; positionId: string; features: Feature[]; revision: number; runtimeRevision: number };
@@ -30,7 +31,7 @@ export async function callAgent<T>(data: object, name = 'aiAgentPermissions'): P
   const [{ functions, auth }, { httpsCallable }] = await Promise.all([import('../../config/firebase'), import('firebase/functions')]);
   const uid = auth.currentUser?.uid;
   if (!uid || isDevPreviewFrame) throw new Error('로그인 계정을 확인해 주세요.');
-  const response = await httpsCallable<object, T>(functions, name, { timeout: name === 'aiAgentIntake' ? 180000 : name === 'aiAgentOperations' || name === 'aiAgentReviews' ? 90000 : 20000 })(data);
+  const response = await httpsCallable<object, T>(functions, name, { timeout: name === 'aiAgentIntake' ? 180000 : name === 'aiAgentOperations' || name === 'aiAgentReviews' || name === 'aiAgentWorkHub' ? 90000 : 20000 })(data);
   if (uid !== auth.currentUser?.uid) throw new Error('로그인 계정이 바뀌었습니다.');
   return response.data;
 }

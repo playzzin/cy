@@ -17,7 +17,7 @@ const id = (value: unknown) => {
     return result;
 };
 
-async function scopeFor(tx: FirebaseFirestore.Transaction, uid: string) {
+export async function scopeFor(tx: FirebaseFirestore.Transaction, uid: string) {
     const db = admin.firestore();
     const [profileDoc, menuDoc] = await tx.getAll(db.doc(`users/${uid}`), db.doc('settings/menus_v12'));
     const profile = profileDoc.data();

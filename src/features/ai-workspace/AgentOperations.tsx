@@ -11,9 +11,16 @@ const title=(k:Operation)=>featureLabels[k];
 const actionName=(k:Operation)=>k==='material'?'재고 확인 후 승인':forms[k].preview?'변경안 미리보기':'조회·대조';
 const api=<T,>(kind:Operation,action:string,data:Values,extra:object={})=>callAgent<T>({kind,action,data,...extra},'aiAgentOperations');
 const problem=(err:unknown)=>err instanceof Error?err.message:'요청을 처리하지 못했습니다. 다시 확인해 주세요.';
-type Props={page:OperationPage;features:Feature[];onOpen:(page?:OperationPage)=>void};
+export type WorkContinuation={
+  initial?:Values;
+  stamp?:string;
+  hasCondition:boolean;
+  keep?:(values:Values,stamp:string)=>Promise<void>;
+};
+type Props={page:OperationPage;features:Feature[];onOpen:(page?:OperationPage)=>void;continuation?:WorkContinuation};
 
-export function AgentOperations({page,features,onOpen}:Props){
+export function AgentOperations({page,features,onOpen,continuation}:Props){
+  const [saving,setSaving]=useState(false);
   const allowed=operationKinds.filter(k=>features.includes(k));
   const [question,setQuestion]=useState('');
   const [busy,setBusy]=useState(false);
@@ -32,7 +39,7 @@ export function AgentOperations({page,features,onOpen}:Props){
   };
   return <section className="cy-ops" aria-label="원장·현장 업무">
     <div className="cy-ops-top">
-      <button type="button" disabled={busy} onClick={()=>onOpen(catalog?undefined:'catalog')}><ArrowLeft size={16} />{catalog?'AI 업무 도우미':'업무 목록'}</button>
+      <button type="button" disabled={busy||saving} onClick={()=>onOpen(catalog?undefined:'catalog')}><ArrowLeft size={16} />{continuation?'통합 업무로 돌아가기':catalog?'AI 업무 도우미':'업무 목록'}</button>
       {isLab&&<span>가상 자료 전용</span>}
     </div>
     {catalog?<>
@@ -53,13 +60,15 @@ export function AgentOperations({page,features,onOpen}:Props){
             </button>;
           })}
         </div></section>)}
-    </>:allowed.includes(page)?<OperationPanel key={page} kind={page} />:<p role="alert">이 업무에 대한 직책 권한이 필요합니다.</p>}
+    </>:allowed.includes(page)?<OperationPanel key={page} kind={page} continuation={continuation} lockNavigation={setSaving} />:<p role="alert">이 업무에 대한 직책 권한이 필요합니다.</p>}
   </section>;
 }
 
-function OperationPanel({kind}:{kind:Operation}){
+function OperationPanel({kind,continuation,lockNavigation}:{kind:Operation;continuation?:WorkContinuation;lockNavigation:(v:boolean)=>void}){
+  const [held,setHeld]=useState(false);
+  const expected=useRef(continuation?.stamp);
   const form=forms[kind],material=kind==='material',estimate=kind==='estimateDiff',daily=kind==='dailyEdit',plan=kind==='planReview';
-  const [values,setValues]=useState(()=>defaults(kind));
+  const [values,setValues]=useState(()=>continuation?.initial||defaults(kind));
   const [options,setOptions]=useState<Choices>({});
   const [details,setDetails]=useState<Choices>({});
   const [version,setVersion]=useState('');
@@ -85,6 +94,11 @@ function OperationPanel({kind}:{kind:Operation}){
         const response=await api<{version?:string}&Choices>(kind,'details',params);
         if(!live)return;
         const {version:stamp,...items}=response;
+        if(daily&&expected.current&&expected.current!==stamp){
+          setValues(v=>({...v,index:''}));
+          setError('보관 후 일보 구성이 바뀌었습니다. 작업자를 다시 선택해 주세요.');
+        }
+        expected.current=undefined;
         setDetails(items);setVersion(stamp||'');
       }
     }
@@ -94,9 +108,13 @@ function OperationPanel({kind}:{kind:Operation}){
   },[kind,nonce,parent,date,tenant,site,daily]);
 
   const reset=()=>{
+    expected.current=undefined;
+    setHeld(false);
     setError('');setReport(undefined);setConfirmed(false);setBase(undefined);setValues(defaults(kind));reload(n=>n+1);
   };
   const edit=(name:string,value:string)=>{
+    if(name==='report'||name==='date')expected.current=undefined;
+    setHeld(false);
     const next={...values,[name]:value};
     setError('');setReport(undefined);setConfirmed(false);
     const clear:Record<string,string[]>={company:['card'],site:['plan','package','assignment'],plan:['package'],date:['report','index'],
@@ -116,9 +134,16 @@ function OperationPanel({kind}:{kind:Operation}){
     return type==='optional'||(daily&&name==='price')||!!values[name]?.trim();
   };
   const ready=fields.every(([name,,type])=>valid(name,type))&&(!daily||!!version);
+  const keep=async()=>{
+    if(!continuation?.keep||!ready||pending.current||loading||report?.saved)return;
+    pending.current=true;setBusy(true);lockNavigation(true);setError('');setConfirmed(false);
+    try{await continuation.keep(values,version);setHeld(true);}
+    catch(e){setError(problem(e));}
+    finally{pending.current=false;lockNavigation(false);setBusy(false);}
+  };
   const run=async(mode:'check'|'approve'|'capture')=>{
     if(pending.current||loading||(!ready&&mode!=='capture')||(mode==='approve'&&(!confirmed||!report?.receipt)))return;
-    pending.current=true;setBusy(true);setError('');setConfirmed(false);
+    pending.current=true;lockNavigation(true);setBusy(true);setError('');setConfirmed(false);
     if(mode!=='approve')setReport(undefined);
     try{
       if(estimate){
@@ -135,7 +160,7 @@ function OperationPanel({kind}:{kind:Operation}){
         setReport(response);
       }
     }catch(e){setError(problem(e));}
-    finally{pending.current=false;setBusy(false);}
+    finally{pending.current=false;lockNavigation(false);setBusy(false);}
   };
   const href=material&&values.direction==='outbound'?'/materials/outbound':form.path;
   const Icon=icons[kind];
@@ -145,6 +170,7 @@ function OperationPanel({kind}:{kind:Operation}){
       <h1>{title(kind)}</h1><p>{form.description}</p></div><a target="_blank" href={href} rel="noreferrer">원본 열기 <ArrowUpRight size={14}/></a>
     </header>
     <div className="cy-ops-box">
+      {continuation?.initial&&!held&&!report&&<p>보관한 조건을 불러왔습니다. 현재 선택 항목을 확인하고 다시 조회하세요.</p>}
       <form onSubmit={e=>{e.preventDefault();void run('check');}}>
         <fieldset disabled={busy||!!report?.saved}>
           {fields.map(([name,caption,type])=>{
@@ -163,8 +189,12 @@ function OperationPanel({kind}:{kind:Operation}){
           <p>{base?'기준본 보관 중 · '+base.label:'기준본은 이 화면을 열어 둔 동안만 보관합니다.'}
           {details.base?.length===1&&' 이전 버전이 없습니다. 현재 기준본을 불러온 뒤 다른 탭에서 저장한 변경본과 비교할 수 있습니다.'}</p></div>}
         {kind==='cardCheck'&&<p>사업자 연결이 확인되는 카드만 조회합니다.</p>}
+        {continuation?.keep&&!report?.saved&&<p role="status">{held?'내 작업함에서 7일간 이어갈 수 있습니다.':'업무별로 마지막 조건 한 건을 7일간 보관합니다. 조회 결과와 승인은 저장하지 않습니다.'}</p>}
         {material&&<p>같은 거래를 재시도할 때는 거래 ID를 유지하세요. 기존 거래는 덮어쓰지 않습니다.</p>}
         <div className="cy-ops-actions">
+          {continuation?.keep&&!report?.saved&&<button type="button" disabled={held||busy||loading||!ready} onClick={()=>void keep()}>
+            {held?'작업함에 보관됨':continuation.hasCondition?'보관 조건 바꾸기':'작업함에 조건 보관'}
+          </button>}
           {isLab&&!report?.saved&&<button type="button" disabled={busy} onClick={reset}><RefreshCw size={15}/>가상 예시 다시 채우기</button>}
           {report?.saved?<button type="button" onClick={reset}>새 거래 시작</button>:
           <button className="cy-ops-primary" disabled={busy||loading||!ready} type="submit">{busy?'확인 중…':loading?'자료 확인 중…':label}</button>}

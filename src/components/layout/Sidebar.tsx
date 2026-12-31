@@ -1,3 +1,4 @@
+import { ScreenTasks } from '../../features/ai-workspace/ScreenTasks';
 import { useAgentAccess } from '../../features/ai-workspace/AgentAccess';
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -602,6 +603,8 @@ const Sidebar: React.FC<SidebarProps> = ({
 
     return (
         <>
+            {agent?.enabled && agent.features?.includes('workHub') && filteredMenu.some(containsWorkspace) &&
+                <ScreenTasks key={[location.pathname, agent.positionId, agent.revision, agent.runtimeRevision].join(':')} pathname={location.pathname} />}
             <nav id="sidebar" tabIndex={theme !== 'default' ? -1 : undefined} aria-label="사이드 메뉴"
                 data-mobile-rail={mobileRail || undefined} data-mini={mini || undefined} {...railEvents}
                 onMouseLeave={railEvents?.onMouseLeave ?? handleMouseLeaveNav}

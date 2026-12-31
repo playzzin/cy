@@ -27,7 +27,7 @@ const percentage = (value: number | null) => value === null ? '기준값 0' : `$
 const fileUrl = (file: WorkspaceFile) => URL.createObjectURL(new Blob([Uint8Array.from(atob(file.base64), char => char.charCodeAt(0))], { type: file.contentType }));
 const EXAMPLES = ['내가 저장한 분석 목록 보여줘', '지난달 확정 정산에 저장된 일보·지원비 근거를 점검해줘', '지난달 현장별 공수와 일보 금액을 보여줘', '이번 달 일별 공수 추이', '계좌가 등록되지 않은 작업자를 찾아줘', '지난달 팀별 확정 정산과 차감 비용을 보여줘', '지난달 확정 정산에 연결된 카드·숙소·차량 청구서를 대사해줘', '지난달 정산에 연결되지 않은 카드·숙소·차량 청구서를 찾아줘'];
 
-export function AiWorkspace({ client, features, manage }: { client: WorkspaceClient; features?: Feature[]; manage?: boolean }) {
+export function AiWorkspace({ client, features, manage, starter, onReturn }: { client: WorkspaceClient; features?: Feature[]; manage?: boolean; starter?: string; onReturn?:()=>void }) {
   const can = (feature: Feature) => !features || features.includes(feature);
   const [reviewPage, setReviewPage] = useState<ReviewPage|undefined>(readReviewPage);
   const openReview = (next?:ReviewPage) => {
@@ -51,7 +51,7 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
     return value === 'receipt' || value === 'worker' ? value : undefined;
   });
   const [action, setAction] = useState<ActionResult | null>(null);
-  const [question, setQuestion] = useState('');
+  const [question, setQuestion] = useState(starter || '');
   const [messages, setMessages] = useState<Message[]>([]);
   const [result, setResult] = useState<AiResult | null>(null);
   const [pending, setPending] = useState<AiResponse | null>(null);
@@ -161,6 +161,9 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
   const stop = () => { sequence.current++; inFlight.current = false; setBusy(''); setError('응답 표시를 중지했습니다. 서버에서 진행 중인 분석은 잠시 후 종료됩니다.'); };
   const showAmount = result?.plan.report.includeAmount !== false;
   const rows = result?.rows || [], largest = Math.max(...rows.map(row => row.manDay), 1);
+  useEffect(()=>{
+    if(starter)document.getElementById('ai-workspace-question')?.focus();
+  },[starter]);
   const closeIntake = () => {
     setIntake(undefined);
     const url = new URL(window.location.href);
@@ -176,19 +179,23 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
   return <section className="ai-workspace" aria-label="AI 업무 도우미">
     <header className="ai-workspace__header"><div><h1>AI 업무 도우미</h1>
       {features && <span className="cy-agent-label">Gemini {process.env.REACT_APP_AGENT_LAB === 'true' && '· 가상 자료 전용'}</span>}<p>일보·인력·확정 정산을 질문하고 같은 결과를 보고서로 만드세요.</p></div><button type="button" onClick={reset} disabled={managing}>새 대화</button></header>
-    {features && (can('receipt') || can('worker')) && <nav className="intake-launchers" aria-label="문서로 등록">
+    {onReturn?<button type="button" disabled={isBusy} onClick={onReturn}>← 통합 업무로 돌아가기</button>:features&&can('workHub')&&
+      <a className="cy-ops-launch" href="/reports/ai-workspace?hub=all">
+        <strong>통합 업무 찾기</strong><span>Gemini 추천 · 즐겨찾기 · 내 작업함</span><b>열기 →</b>
+      </a>}
+    {features && !onReturn && (can('receipt') || can('worker')) && <nav className="intake-launchers" aria-label="문서로 등록">
       {can('receipt') && <button disabled={isBusy} onClick={() => setIntake('receipt')}><ReceiptText size={26} />
         <span><strong>{intakeLabel.receipt}</strong><small>영수증을 읽고 사용팀·청구팀 확인</small></span></button>}
       {can('worker') && <button disabled={isBusy} onClick={() => setIntake('worker')}><ContactRound size={26} />
         <span><strong>{intakeLabel.worker}</strong><small>신분증과 통장을 읽고 등록 전 검토</small></span></button>}
     </nav>}
-    {features && operationKinds.some(can) && <button type="button" className="cy-ops-launch" disabled={isBusy} onClick={() => openOperation('catalog')}>
+    {features && !onReturn && operationKinds.some(can) && <button type="button" className="cy-ops-launch" disabled={isBusy} onClick={() => openOperation('catalog')}>
       <strong>원장·현장 업무 {operationKinds.filter(can).length}개</strong><span>매출·청구, 자재, 일보, 견적과 급여 대조</span><b>업무 찾기 →</b>
     </button>}
-    {features && reviewKinds.some(can) && <button type="button" className="cy-ops-launch cy-review-launch" disabled={isBusy} onClick={()=>openReview('catalog')}>
+    {features && !onReturn && reviewKinds.some(can) && <button type="button" className="cy-ops-launch cy-review-launch" disabled={isBusy} onClick={()=>openReview('catalog')}>
       <strong>승인 전 점검과 보고 예약</strong><span>이체·계정·계산서 점검, 안내문 작성과 정기 보고</span><b>업무 {reviewKinds.filter(can).length}개 →</b>
     </button>}
-    {features && <nav className="cy-agent-tools" aria-label="빠른 업무">
+    {features && !onReturn && <nav className="cy-agent-tools" aria-label="빠른 업무">
       <button disabled={isBusy} onClick={() => void submit('지난달 현장별 공수와 일보 금액을 보여줘')}>현장별 공수</button>
       <button disabled={isBusy} onClick={() => void submit('어제 미제출 일보 확인')}>미제출 점검</button>
       {officeKinds.filter(can).map(tool => <button key={tool} disabled={isBusy} onClick={() => setOffice(tool)}>{featureLabels[tool]}</button>)}
