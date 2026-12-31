@@ -42,6 +42,7 @@ export const tasks = {
   A34: ['workerRequest','팀 작업자 등록 신청','인력','신청·등록','가상 신분증과 통장을 대조하고 사무실 승인과 첫 배정 준비 상태를 확인합니다.','팀원 신규 근로자 신청 신분증 통장 예금주 중복 확인 접수 첫 배정 준비'],
   A35: ['dailyRoutine','미제출 일보 반복 점검','일보·현장','예약','전날 확정 배정과 일보를 대조하고 팀별 문구를 내 작업함에 준비합니다.','전일 누락 일보 반복 업무 평일 매일 월말 변경 시 안내문 평가'],
   A36: ['materialSlip','자재 입고 전표 대조','일보·현장','신청·등록','납품 전표와 자재 규격, 주문 잔량을 확인하고 선택한 품목만 입고합니다.','자재 입고 전표 사진 판독 주문서 발주서 기입고 단위 납품서 규격 비교'],
+  A37: ['preclose','정산 마감 전 점검','급여·정산','예약','마감 전날 공수·단가·청구 차이와 지급·서류 누락 후보를 점검합니다.','팀 정산 마감전 차이 월말 지원단가 지급 증빙 서류 누락 반복 예약'],
 } satisfies Record<string, Entry>;
 
 export type TaskId = keyof typeof tasks;
@@ -54,6 +55,7 @@ export const describes = (id:TaskId) => {
 export function featureAllowed(id:TaskId, features:Feature[]) {
   return features.includes('read') && features.includes('workHub') && features.includes(tasks[id][0]) &&
     (id!=='A06'||features.includes('export')) && (id!=='A32'||features.includes('save')) &&
+    (id!=='A37'||(features.includes('save')&&features.includes('schedule'))) &&
     (id!=='A36'||features.includes('material')) &&
     (id!=='A35'||(features.includes('save')&&features.includes('schedule')&&features.includes('notice')));
 }

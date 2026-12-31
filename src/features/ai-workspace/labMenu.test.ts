@@ -1,6 +1,6 @@
 import {rawAuth} from '../../config/firebaseAuth';
 import {connectFirestoreEmulator,getDoc} from 'firebase/firestore/lite';
-import {readLabMenu} from './labMenu';
+import {readLabMenu,readLabProfile} from './labMenu';
 
 jest.mock('../../config/firebaseAuth',()=>({rawAuth:{
   currentUser:{uid:'cy-agent-demo-dev',email:'agent-dev@example.test'},
@@ -36,5 +36,22 @@ test('메뉴 응답 중 계정 전환 시 이전 권한 폐기',async()=>{
     return {data:()=>({admin:{positionConfig:[{id:'dev'}]}})} as any;
   });
   expect(await readLabMenu(uid)).toBeUndefined();
+  auth.currentUser.uid=uid;
+});
+test('실습용 DEV 본인의 계정 원본만 반환하고 다른 계정·문서와 지연된 결과는 거부',async()=>{
+  const profile={uid,email:'agent-dev@example.test',status:'inactive'};
+  read.mockClear();
+  await expect(readLabProfile('other')).resolves.toBeUndefined();
+  expect(read).not.toHaveBeenCalled();
+  read.mockResolvedValueOnce({data:()=>profile} as any);
+  await expect(readLabProfile(uid)).resolves.toEqual(profile);
+  expect(read).toHaveBeenCalledWith('users/'+uid);
+  read.mockResolvedValueOnce({data:()=>({...profile,uid:'other'})} as any);
+  await expect(readLabProfile(uid)).resolves.toBeUndefined();
+  read.mockImplementationOnce(async()=>{
+    auth.currentUser.uid='changed';
+    return {data:()=>profile} as any;
+  });
+  await expect(readLabProfile(uid)).resolves.toBeUndefined();
   auth.currentUser.uid=uid;
 });

@@ -1,7 +1,7 @@
 // Storage emulators on different ports still share the OS temp folder by default.
 // Give this suite private blob storage before starting Firebase, including on Windows.
 module.exports=function launch(projectId){
-  const file={'demo-cy-agent-materials':'test-agent-material-slips.cjs','demo-cy-agent-routines':'test-agent-routines.cjs','demo-cy-agent-workers':'test-agent-worker-request.cjs','demo-cy-agent-receipts':'test-agent-receipt-batch.cjs'}[projectId];
+  const file={'demo-cy-agent-preclose':'test-agent-preclose.cjs','demo-cy-agent-materials':'test-agent-material-slips.cjs','demo-cy-agent-routines':'test-agent-routines.cjs','demo-cy-agent-workers':'test-agent-worker-request.cjs','demo-cy-agent-receipts':'test-agent-receipt-batch.cjs'}[projectId];
   if(!file)throw Error('Invalid demo project');
   const {mkdtempSync}=require('node:fs');
   const {join,resolve}=require('node:path');

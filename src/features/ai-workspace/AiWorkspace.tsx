@@ -1,3 +1,5 @@
+import {Preclose} from './Preclose';
+import {isAllowed as allowPreclose,precloseIntent} from './precloseModel';
 import {MaterialSlip} from './MaterialSlip';
 import {allowSlips,slipIntent} from './materialSlipModel';
 import {DailyRoutine} from './DailyRoutine';
@@ -53,6 +55,7 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
     window.history.replaceState(window.history.state, '', url);
     setPage(next);
   };
+  const [preclose,setPreclose]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='preclose'?'':undefined);
   const [slips,setSlips]=useState(()=>new URLSearchParams(window.location.search).get('slip')==='material');
   const closeSlips=()=>{
     setSlips(false);
@@ -61,10 +64,17 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
     window.history.replaceState(window.history.state,'',url);
   };
   const [routine,setRoutine]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='daily'?'':undefined);
+  const openPreclose=(command='')=>{
+    const url=new URL(window.location.href);
+    url.searchParams.set('routine','preclose');
+    window.history.replaceState(window.history.state,'',url);
+    setPreclose(command);
+  };
   const closeRoutine=()=>{
-    setRoutine(undefined);
+    setRoutine(undefined);setPreclose(undefined);
     const url=new URL(window.location.href);
     url.searchParams.delete('routine');
+    url.searchParams.delete('checkMonth');url.searchParams.delete('checkTeam');
     window.history.replaceState(window.history.state,'',url);
   };
   const [workerRequest,setWorkerRequest]=useState(()=>new URLSearchParams(window.location.search).get('workerRequest')==='team');
@@ -115,6 +125,11 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
   };
   const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis) => {
     if (!value.trim() || inFlight.current) return;
+    if(features&&!plan&&!saved&&precloseIntent(value)){
+      if(allowPreclose(features)){setQuestion('');openPreclose(value);}
+      else setError('정산 마감 점검은 가상자료 환경과 정산 점검 권한이 필요합니다.');
+      return;
+    }
     if(features&&!plan&&!saved&&slipIntent(value)){
       if(allowSlips(features)){setQuestion('');setSlips(true);}
       else setError('자재 입고 전표는 가상 연습 환경과 입고 권한이 필요합니다.');
@@ -228,6 +243,8 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       window.history.replaceState(window.history.state, '', url);
     }
   };
+  if(features&&preclose!==undefined)return allowPreclose(features)?<Preclose initial={preclose} close={closeRoutine}/>:
+    <p role="alert">정산 마감 점검 연습 환경과 직책 권한을 확인해 주세요. <button onClick={closeRoutine}>돌아가기</button></p>;
   if(features&&slips)return allowSlips(features)?<MaterialSlip close={closeSlips}/>:
     <p role="alert">자재 전표 연습 환경과 직책 권한을 확인해 주세요. <button onClick={closeSlips}>돌아가기</button></p>;
   if(features&&routine!==undefined)return allowedRoutine(features)?<DailyRoutine initial={routine} close={closeRoutine}/>:
@@ -246,6 +263,9 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       <a className="cy-ops-launch" href="/reports/ai-workspace?hub=all">
         <strong>통합 업무 찾기</strong><span>Gemini 추천 · 즐겨찾기 · 내 작업함</span><b>열기 →</b>
       </a>}
+    {features&&!onReturn&&allowPreclose(features)&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>openPreclose()}>
+      <strong>정산 마감 전 점검</strong><span>공수·지원단가·청구 비교 · 지급 및 서류 누락 확인</span><b>점검하기 →</b>
+    </button>}
     {features&&!onReturn&&allowSlips(features)&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>setSlips(true)}>
       <strong>자재 입고 전표 대조</strong><span>Gemini 판독 · 주문 잔량 확인 · 선택 입고</span><b>연습하기 →</b>
     </button>}

@@ -254,6 +254,10 @@ export async function sweepWorkspaceReports(now = new Date()): Promise<{ process
       const { sweepDailyRoutines } = await import('./routines/engine');
       await sweepDailyRoutines(now.getTime());
     } catch { functions.logger.warn('daily-routine-lab-sweep-failed'); }
+    try {
+      const { sweepPreclose } = await import('./preclose/engine');
+      await sweepPreclose(now.getTime());
+    } catch { functions.logger.warn('preclose-lab-sweep-failed'); }
   }
   // Limited sequential work; repeated scheduler delivery is safe because claims are transactional.
   const staleReviews = await reviews().where('expiresAt','<=',now.toISOString()).limit(100).get();
