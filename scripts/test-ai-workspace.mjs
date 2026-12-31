@@ -21,7 +21,7 @@ const client = async (name, role) => {
   const app = initializeApp({ apiKey: 'demo-key', projectId }, name); apps.push(app);
   const auth = getAuth(app); connectAuthEmulator(auth, 'http://' + process.env.FIREBASE_AUTH_EMULATOR_HOST, { disableWarnings: true });
   const { user } = await createUserWithEmailAndPassword(auth, name + '@example.test', 'test-only-password');
-  await db.doc('users/' + user.uid).set({ role, status: 'active', position: role === 'admin' ? '관리자' : '팀장', linkedWorkerIds: role === 'admin' ? [] : ['w1'] });
+  await db.doc('users/' + user.uid).set({ role, status: 'active', position: role === 'admin' ? 'dev' : '팀장', linkedWorkerIds: role === 'admin' ? [] : ['w1'] });
   const firestore = getFirestore(app), [host, port] = process.env.FIRESTORE_EMULATOR_HOST.split(':');
   connectFirestoreEmulator(firestore, host, Number(port));
   return { uid: user.uid, db: firestore, context: { auth: { uid: user.uid, token: { role: 'admin' } } } }; // intentionally stale claim
@@ -33,18 +33,19 @@ const snapshot = uid => db.doc('server_settings/ai_workspace/sessions/' + uid);
 const analyze = (user, plan = fixturePlan(), extra = {}) => handleAiWorkspace({ action: 'analyze', question: '합성 자료 분석', plan, ...extra }, user.context);
 const exportFile = (user, resultId, format = 'xlsx') => handleAiWorkspace({ action: 'export', resultId, format }, user.context);
 try {
-  await db.doc('server_settings/ai_workspace').set({ runtime: { version: 1, revision: 1, mode: 'on', pilotUids: [], schedulerEnabled: true } });
+  await db.doc('settings/menus_v12').set({ admin: { positionConfig: [{ id: 'dev', name: 'DEV' }, { id: '팀장', name: '팀장' }] } });
+  await db.doc('server_settings/ai_workspace').set({ agentPolicy: { revision: 1, devPositionId: 'dev', managerUids: [], grants: [{ positionId: '팀장', features: ['read', 'save', 'export', 'schedule'] }] }, runtime: { version: 1, revision: 1, mode: 'on', pilotUids: [], schedulerEnabled: true } });
   const manager = await client('ai-manager', 'admin'), leader = await client('ai-leader', 'user'), stranger = await client('ai-stranger', 'user');
   const catalog = fixtureCatalog();
   await check('missing or stopped runtime and non-pilot accounts cannot call the server directly', async () => {
     const root = db.doc('server_settings/ai_workspace');
-    await root.set({}); await rejected(analyze(manager), 'failed-precondition');
-    await root.set({ runtime: { version: 1, revision: 1, mode: 'pilot', pilotUids: [manager.uid], schedulerEnabled: false } });
+    await root.update({runtime:null}); await rejected(analyze(manager), 'failed-precondition');
+    await root.update({ runtime: { version: 1, revision: 1, mode: 'pilot', pilotUids: [manager.uid], schedulerEnabled: false } });
     await rejected(analyze(leader), 'failed-precondition');
     // Even an approved pilot still needs current business authorization.
     await db.doc('users/' + manager.uid).update({ status: 'suspended' }); await rejected(analyze(manager));
     await db.doc('users/' + manager.uid).update({ status: 'active' });
-    await root.set({ runtime: { version: 1, revision: 1, mode: 'on', pilotUids: [], schedulerEnabled: true } });
+    await root.update({ runtime: { version: 1, revision: 1, mode: 'on', pilotUids: [], schedulerEnabled: true } });
   });
   for (const [entity, rows] of Object.entries(catalog)) for (const row of rows) {
     const collection = { worker: 'workers', team: 'teams', site: 'sites', company: 'companies' }[entity];
@@ -308,7 +309,7 @@ try {
     assert.equal(narrowed.totals.amount, 200000); assert.deepEqual(narrowed.details.map(row => row.workerId), ['w1']);
     await db.doc('users/' + manager.uid).update({ status: 'suspended' });
     for (const action of ['saved-list', 'saved-run', 'saved-delete', 'saved-save']) await rejected(savedCall(manager, action, { id: savedAnalysis.id, revision: 1, resultId: narrowed.id, name: '차단', period: 'fixed' }));
-    await db.doc('users/' + manager.uid).update({ role: 'admin', position: '관리자', linkedWorkerIds: [], status: 'active' });
+    await db.doc('users/' + manager.uid).update({ role: 'admin', position: 'dev', linkedWorkerIds: [], status: 'active' });
     await db.doc('workers/w1').update({ uid: leader.uid });
     adminResult = (await analyze(manager)).result;
   });
@@ -391,7 +392,7 @@ try {
     await rejected(analyze(manager, savedCommandPlan('savedRun', '', true), { savedContextId: found.savedMatches.contextId }), 'failed-precondition');
     const narrowed = (await analyze(manager, savedCommandPlan('savedRun', commandItem.name))).result;
     assert.equal(narrowed.totals.amount, 200000); assert.deepEqual(narrowed.details.map(row => row.workerId), ['w1']);
-    await db.doc('users/' + manager.uid).update({ role: 'admin', position: '관리자', linkedWorkerIds: [] });
+    await db.doc('users/' + manager.uid).update({ role: 'admin', position: 'dev', linkedWorkerIds: [] });
     await db.doc('workers/w1').update({ uid: leader.uid });
     adminResult = (await analyze(manager)).result;
     await snapshot(leader.uid).set({ requestCount: 0, windowStart: 0 }, { merge: true });

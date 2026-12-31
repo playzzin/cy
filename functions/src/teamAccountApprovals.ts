@@ -100,34 +100,37 @@ async function approveOne(uid: string, linkId: string) {
     return { linkId, status: 'active', reused: approved.reused, claimsPending };
 }
 
+export async function listTeamAccountRequests(tx: FirebaseFirestore.Transaction, uid: string, cursor?:unknown) {
+    const db = admin.firestore();
+    const scope = await scopeFor(tx, uid);
+    // Cursor is a worker ID, not an offset. Every own-team worker is visited once across pages.
+    let query = db.collection('workers').where('teamId', 'in', scope.allowed).orderBy(admin.firestore.FieldPath.documentId()).limit(51);
+    if (cursor) query = query.startAfter(id(cursor));
+    const page = await tx.get(query);
+    const workers = page.docs.slice(0, 50);
+    const rows: any[] = [];
+    for (let offset = 0; offset < workers.length; offset += 25) {
+        const group = workers.slice(offset, offset + 25);
+        const links = await tx.get(db.collection('account_links').where('entityId', 'in', group.map(doc => doc.id)));
+        const candidates = links.docs.filter(doc => doc.data().entityType === 'worker' && ['pending', 'active'].includes(doc.data().status));
+        for (const linkDoc of candidates) {
+            const link = { ...linkDoc.data(), id: linkDoc.id } as any;
+            const worker = group.find(doc => doc.id === link.entityId)?.data();
+            if (!text(link.uid) || text(link.uid).includes('/')) continue;
+            const user = (await tx.get(db.collection('users').doc(link.uid))).data();
+            if (!eligibleTeamAccount(uid, scope.allowed, link, worker, user)) continue;
+            rows.push({ linkId: link.id, workerId: link.entityId, name: text(worker?.name), teamId: text(worker?.teamId),
+                teamName: text(worker?.teamName), status: link.status });
+        }
+    }
+    return { rows, teams: scope.teams, nextCursor: page.size > 50 ? workers[49].id : null };
+}
+
 export async function handleTeamAccountApprovals(input: any, context: functions.https.CallableContext) {
     const auth = requireCallableAuth(context);
     const db = admin.firestore();
     if (input?.action === 'list') {
-        return db.runTransaction(async tx => {
-            const scope = await scopeFor(tx, auth.uid);
-            // Cursor is a worker ID, not an offset. Every own-team worker is visited once across pages.
-            let query = db.collection('workers').where('teamId', 'in', scope.allowed).orderBy(admin.firestore.FieldPath.documentId()).limit(51);
-            if (input.cursor) query = query.startAfter(id(input.cursor));
-            const page = await tx.get(query);
-            const workers = page.docs.slice(0, 50);
-            const rows: any[] = [];
-            for (let offset = 0; offset < workers.length; offset += 25) {
-                const group = workers.slice(offset, offset + 25);
-                const links = await tx.get(db.collection('account_links').where('entityId', 'in', group.map(doc => doc.id)));
-                const candidates = links.docs.filter(doc => doc.data().entityType === 'worker' && ['pending', 'active'].includes(doc.data().status));
-                for (const linkDoc of candidates) {
-                    const link = { ...linkDoc.data(), id: linkDoc.id } as any;
-                    const worker = group.find(doc => doc.id === link.entityId)?.data();
-                    if (!text(link.uid) || text(link.uid).includes('/')) continue;
-                    const user = (await tx.get(db.collection('users').doc(link.uid))).data();
-                    if (!eligibleTeamAccount(auth.uid, scope.allowed, link, worker, user)) continue;
-                    rows.push({ linkId: link.id, workerId: link.entityId, name: text(worker?.name), teamId: text(worker?.teamId),
-                        teamName: text(worker?.teamName), status: link.status });
-                }
-            }
-            return { rows, teams: scope.teams, nextCursor: page.size > 50 ? workers[49].id : null };
-        });
+        return db.runTransaction(tx => listTeamAccountRequests(tx,auth.uid,input.cursor));
     }
     if (input?.action === 'approve') {
         const ids = [...new Set<string>((Array.isArray(input.linkIds) ? input.linkIds : []).map(id))];

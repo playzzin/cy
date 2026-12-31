@@ -44,10 +44,12 @@ test('scheduled reports use an authenticated endpoint with revisions and server 
   const invoke = jest.fn().mockResolvedValue({ data: { schedules: [], runs: [] } }); (httpsCallable as jest.Mock).mockReturnValue(invoke);
   const cadence = { frequency: 'monthly' as const, time: '09:00', weekday: null, monthDay: 1 };
   await workspaceClient.reports.list();
-  await workspaceClient.reports.save({ savedId: 'saved', savedRevision: 3, cadence });
+  await workspaceClient.reports.prepare({ savedId: 'saved', savedRevision: 3, cadence });
+  await workspaceClient.reports.save({ savedId: 'saved', savedRevision: 3, cadence, reviewId: 'checked' });
   await workspaceClient.reports.pause('schedule', 2); await workspaceClient.reports.delete('schedule', 3);
   await workspaceClient.reports.retry('run'); await workspaceClient.reports.exportFile('run', 'xlsx');
   expect(httpsCallable).toHaveBeenLastCalledWith(expect.anything(), 'aiWorkspaceReports', { timeout: 125000 });
-  expect(invoke.mock.calls).toEqual([[{ action: 'list' }], [{ action: 'save', savedId: 'saved', savedRevision: 3, cadence }],
+  expect(invoke.mock.calls).toEqual([[{ action: 'list' }], [{ action: 'prepare', savedId: 'saved', savedRevision: 3, cadence }],
+    [{ action: 'save', savedId: 'saved', savedRevision: 3, cadence, reviewId: 'checked' }],
     [{ action: 'pause', id: 'schedule', revision: 2 }], [{ action: 'delete', id: 'schedule', revision: 3 }], [{ action: 'retry', runId: 'run' }], [{ action: 'export', runId: 'run', format: 'xlsx' }]]);
 });
