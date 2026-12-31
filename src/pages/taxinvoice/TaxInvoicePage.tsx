@@ -7,6 +7,7 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
+import AgentReviewNotice from '../../features/ai-workspace/AgentReviewNotice';
 import { useLocation } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -286,7 +287,9 @@ const TaxInvoicePage: React.FC = () => {
     };
 
     // 세금계산서 발행
+    const reviewLab = process.env.NODE_ENV==='development' && process.env.REACT_APP_AGENT_LAB==='true' && process.env.REACT_APP_USE_EMULATORS==='true';
     const handleSubmit = async () => {
+        if (reviewLab) return;
         const normalizeDigits = (value: string): string => value.replace(/\D/g, '');
         const invoicerCorpNum = normalizeDigits(invoicer.corpNum);
         const invoiceeCorpNum = normalizeDigits(invoicee.corpNum);
@@ -416,6 +419,7 @@ const TaxInvoicePage: React.FC = () => {
     return (
         <div className="min-h-screen bg-gray-50 p-6">
             <div className="max-w-6xl mx-auto">
+                <AgentReviewNotice kind="invoiceCheck" />
                 {/* 헤더 */}
                 <div className="bg-gradient-to-r from-blue-600 to-indigo-600 rounded-xl p-6 mb-6 text-white">
                     <div className="flex items-center gap-3">
@@ -787,7 +791,7 @@ const TaxInvoicePage: React.FC = () => {
                         <div className="flex justify-center">
                             <button
                                 onClick={handleSubmit}
-                                disabled={isLoading}
+                                disabled={isLoading || reviewLab}
                                 className="px-8 py-4 bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-lg font-semibold rounded-xl hover:from-blue-700 hover:to-indigo-700 transition-all shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                                 {isLoading ? (

@@ -1,5 +1,6 @@
 import { PagePrimaryAccountSettings } from '../../components/accounts/PagePrimaryAccountManager';
 import { PrimaryAccountPage } from '../../services/primaryAccountService';
+import { AgentGate } from '../../features/ai-workspace/AgentAccess';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -1539,7 +1540,8 @@ interface SupportTeamPaymentPageProps {
 
 const SupportTeamPaymentPage: React.FC<SupportTeamPaymentPageProps> = ({ scope = 'external' }) => {
     const today = new Date();
-    const defaultMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+    const agentMonth = scope === 'external' ? new URLSearchParams(window.location.search).get('agentMonth') : '';
+    const defaultMonth = agentMonth && /^20\d\d-(0[1-9]|1[0-2])$/.test(agentMonth) ? agentMonth : `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
     const statementLogoUrl = useErpStatementLogoUrl();
     const scopeConfig = SUPPORT_SCOPE_CONFIG[scope];
     const scopedDirections = scopeConfig.directions;
@@ -2573,6 +2575,17 @@ const SupportTeamPaymentPage: React.FC<SupportTeamPaymentPageProps> = ({ scope =
         }
     }, [selectedSourceTeamId, sidebarTeams]);
 
+    // Only open the existing preview once. Download stays behind the established manual action.
+    const previewRequested = useRef(Boolean(agentMonth && agentMonth === defaultMonth &&
+        new URLSearchParams(window.location.search).get('agentPreview') === '1'));
+    useEffect(() => {
+        if (!previewRequested.current) return;
+        if (selectedMonth !== agentMonth) { previewRequested.current = false; return; }
+        if (loading || monthReport?.month !== agentMonth) return;
+        previewRequested.current = false;
+        if (statementSheets.length) setLaborPanel({ kind: 'all', download: false });
+    }, [agentMonth, selectedMonth, loading, monthReport?.month, statementSheets.length]);
+
     const selectedStatementSheets = useMemo(() => !laborStatementSelection ? statementSheets :
         statementSheets.filter(sheet => sheet.aggregateId === laborStatementSelection.aggregateId &&
             (!laborStatementSelection.siteKey || sheet.id === laborStatementSelection.siteKey)),
@@ -2637,6 +2650,7 @@ const SupportTeamPaymentPage: React.FC<SupportTeamPaymentPageProps> = ({ scope =
                 <section id="support-labor-statement" aria-label="노임명세서 편집" className="support-statement-inline">
                     <SupportLaborStatementWorkspace key={`${scope}|${selectedMonth}|${laborStatementSelection?.aggregateId}|${laborStatementSelection?.siteKey}`}
                         month={selectedMonth} sheets={selectedStatementSheets} workers={workers} accountScope={accountScope}
+                        agentPreview={selectedMonth === agentMonth && new URLSearchParams(window.location.search).get('agentPreview') === '1'}
                         title={laborStatementSelection ? selectedStatementSheets[0]?.companyName || pageTitle : pageTitle}
                         onMonthChange={setSelectedMonth} onClose={() => setLaborPanel(current => current === laborPanel ? null : current)}
                         autoDownload={laborPanel.kind === 'all' && laborPanel.download}
@@ -3741,4 +3755,9 @@ const Modal: React.FC<ModalProps> = ({ title, onClose, widthClass = 'max-w-2xl',
     </div>
 );
 
-export default SupportTeamPaymentPage;
+export default function SupportTeamPaymentRoute(props: SupportTeamPaymentPageProps) {
+    const query = new URLSearchParams(window.location.search);
+    const preview = (!props.scope || props.scope === 'external') && query.get('agentPreview') === '1';
+    return preview ? <AgentGate feature="support"><SupportTeamPaymentPage {...props} /></AgentGate>
+        : <SupportTeamPaymentPage {...props} />;
+}

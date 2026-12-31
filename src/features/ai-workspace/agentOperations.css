@@ -1,0 +1,90 @@
+.cy-ops-launch,.cy-ops {
+  --ink:#163349;
+  --muted:#50667a;
+  --rule:#dbe4eb;
+  --accent:#006b63;
+  color:var(--ink);
+  font-family:Pretendard,system-ui,sans-serif;
+}
+.ai-workspace .cy-ops-launch {
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;width:100%;padding:14px 18px;
+  color:#143e4d;background:#e8f6f3;border:1px solid #b9dfd9;border-radius:14px;text-align:left;
+}
+.cy-ops-launch strong {font-size:16px}
+.cy-ops-launch span {color:#425d6b;font-weight:500}
+.cy-ops-launch b {margin-left:auto;color:#00645a}
+.cy-ops {width:100%;min-width:0;max-width:1240px;margin:0 auto;padding:20px clamp(12px,2.8vw,36px) 48px;
+  background:#f6f9fb;min-height:72vh;font-size:15px;line-height:1.5;overflow-wrap:anywhere;box-sizing:border-box;border-radius:18px}
+.cy-ops * {box-sizing:border-box;min-width:0}
+.cy-ops h1,.cy-ops h2,.cy-ops p,.cy-ops dd {margin:0}
+.cy-ops h1 {font-size:clamp(22px,2.4vw,29px);line-height:1.35;letter-spacing:-.04em;color:var(--ink)}
+.cy-ops h2 {font-size:18px;letter-spacing:-.02em;line-height:1.35;margin-bottom:12px}
+.cy-ops p {color:var(--muted);font-size:14px;line-height:1.55;margin-top:5px;word-break:keep-all}
+.cy-ops small {color:var(--accent);font-size:13px;font-weight:650}
+.cy-ops button,.cy-ops a,.cy-ops input,.cy-ops select {font:inherit;border-radius:10px;border:1px solid #c8d5de;background:white;
+  color:var(--ink);min-height:42px;padding:9px 13px}
+.cy-ops button,.cy-ops a {display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;font-size:14px;font-weight:650;text-decoration:none}
+.cy-ops button:disabled {opacity:.55;cursor:default}
+.cy-ops button:not(:disabled):hover,.cy-ops a:hover {border-color:#238a80;box-shadow:0 3px 9px #1339530b}
+.cy-ops :focus-visible,.cy-ops-launch:focus-visible {outline:3px solid #237fc3;outline-offset:3px}
+.cy-ops button.cy-ops-primary {background:var(--accent);color:white;border-color:var(--accent);padding-inline:20px;min-width:92px}
+.cy-ops button.cy-ops-primary:enabled:hover {background:#00564f}
+.cy-ops-top,.cy-ops-head,.cy-ops-title,.cy-ops-actions,.cy-ops-capture,.cy-ops-confirm {display:flex;align-items:center;flex-wrap:wrap;gap:12px;justify-content:space-between}
+.cy-ops-top {margin-bottom:18px}
+.cy-ops-top button {padding-left:0;background:none;border-color:transparent;min-height:36px}
+.cy-ops-top span {font-size:13px;color:#075f58;background:#dbf2ed;padding:4px 10px;border-radius:16px;font-weight:700}
+.cy-ops-head,.cy-ops-title,.cy-ops-box {padding:clamp(16px,2vw,24px);background:white;border:1px solid var(--rule);border-radius:16px}
+.cy-ops-head {background:linear-gradient(110deg,#123247,#124955);border:none;color:#fff}
+.cy-ops-head h1 {color:white}
+.cy-ops-head p,.cy-ops-head small {color:#d1e8ef}
+.cy-ops-head form {flex:0 1 440px;font-weight:600}
+.cy-ops-head form>div {margin:6px 0;display:flex;gap:6px}
+.cy-ops-head input {flex:1;font-weight:400}
+.cy-ops-head button.cy-ops-primary {background:#d7faf1;color:#064b44;border:none}
+.cy-ops-head button.cy-ops-primary:enabled:hover {background:white}
+.cy-ops-section {margin:24px 0}
+.cy-ops-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(284px,100%),1fr));gap:12px}
+.cy-ops-cards button {display:grid;grid-template-columns:40px 1fr 16px;gap:12px;padding:17px;align-items:start;text-align:left;
+  border:1px solid var(--rule);border-radius:14px;box-shadow:0 2px 6px #10394805}
+.cy-ops-cards button>span {background:#e5f4f2;color:var(--accent);width:40px;height:40px;display:grid;place-items:center;border-radius:12px}
+.cy-ops-cards button>svg {align-self:center;color:#657f91}
+.cy-ops-cards strong {display:block;font-size:17px;letter-spacing:-.025em}
+.cy-ops-cards p {font-weight:400}
+.cy-ops-title {justify-content:flex-start}
+.cy-ops-title>svg {color:var(--accent);flex:none}
+.cy-ops-title>div {flex:1 1 240px}
+.cy-ops-title a {margin-left:auto}
+.cy-ops-box {margin-top:14px}
+.cy-ops fieldset {border:0;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr));gap:15px}
+.cy-ops fieldset label span {display:block;font-weight:650;margin-bottom:5px;font-size:14px}
+.cy-ops fieldset select,.cy-ops fieldset input {width:100%;height:44px;max-width:100%;font-size:16px}
+.cy-ops-actions,.cy-ops-capture,.cy-ops-confirm {margin-top:18px;border-top:1px solid var(--rule);padding-top:16px}
+.cy-ops-actions {justify-content:flex-end}
+.cy-ops-capture {justify-content:flex-start}
+.cy-ops-capture p {flex:1 1 230px}
+.cy-ops-confirm label {display:flex;align-items:center;gap:10px;font-weight:600}
+.cy-ops-confirm input {min-height:20px;width:20px;height:20px;flex:none;accent-color:var(--accent)}
+.cy-ops [role=alert] {background:#fff3ed;color:#8f3613;padding:12px;border-radius:10px;margin-top:14px}
+.cy-ops-result dl {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr));gap:10px}
+.cy-ops-result dl>div {background:#eef7f6;padding:13px 15px;border-radius:12px}
+.cy-ops-result dt {color:#395568;font-size:13px}
+.cy-ops-result dd {font-weight:750;font-size:18px;color:#065a55;font-variant-numeric:tabular-nums}
+.cy-ops-table {overflow:auto;margin-top:18px;max-height:60vh}
+.cy-ops table {border-collapse:separate;border-spacing:0;text-align:left;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+.cy-ops td,.cy-ops th {padding:11px 12px;border:0;border-bottom:1px solid var(--rule);white-space:normal;word-break:keep-all;min-width:94px}
+.cy-ops th {background:#f0f4f7;position:sticky;top:0}
+.cy-ops td span {display:none}
+@media(max-width:760px){
+  .cy-ops {padding:12px 8px 28px}
+  .cy-ops-title>svg {display:none}
+  .cy-ops-title a {margin:0}
+  .cy-ops fieldset {grid-template-columns:minmax(0,1fr)}
+  .cy-ops-actions button,.cy-ops-confirm button {width:100%}
+  .cy-ops-table {max-height:none;overflow:visible}
+  .cy-ops table,.cy-ops tbody,.cy-ops tr {display:block}
+  .cy-ops thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .cy-ops tr {border:1px solid var(--rule);border-radius:12px;margin-top:12px;padding:8px 12px}
+  .cy-ops td {display:grid;grid-template-columns:36% 1fr;gap:8px;padding:7px 0;text-align:right}
+  .cy-ops td:last-child {border:0}
+  .cy-ops td span {display:block;text-align:left;color:var(--muted);font-weight:600}
+}
