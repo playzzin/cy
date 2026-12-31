@@ -49,6 +49,14 @@ async function requireSummaryWriteAccess(transaction: FirebaseFirestore.Transact
 }
 
 export async function handleTeamAdvanceRequest(input: any, context: functions.https.CallableContext) {
+    return runTeamAdvanceRequest(input, context);
+}
+
+// The agent may only submit a new application. Its own policy and the selected team
+// must still be valid inside the original application transaction, including retries.
+export async function runTeamAdvanceRequest(input: any, context: functions.https.CallableContext,
+    guard?: (transaction: FirebaseFirestore.Transaction, worker: FirebaseFirestore.DocumentData) => Promise<void>) {
+    if (guard && input?.action !== 'create') fail('permission-denied', '가불 신규 신청만 가능합니다.');
     const { uid } = requireCallableAuth(context);
     const db = admin.firestore();
     if (!['create', 'cancel', 'delete', 'setCategory', 'setPrepayment'].includes(input?.action)) fail('invalid-argument', '지원하지 않는 요청입니다.');
@@ -124,6 +132,7 @@ export async function handleTeamAdvanceRequest(input: any, context: functions.ht
         if (!worker || worker.isActive === false || ['퇴사', 'inactive', 'retired', 'archived'].includes(text(worker.status))) fail('permission-denied', '활성 작업자 연결을 확인해 주세요.');
         const workerIds = [...new Set([workerId, text(worker!.legacyId)].filter(Boolean))];
         await requireWorkerRequestAccess(transaction, profile, menu.data(), workerId, worker, privileged);
+        if (guard) await guard(transaction, worker!);
         const yearMonth = text(input.yearMonth);
         if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(yearMonth)) fail('invalid-argument', '신청 월을 확인해 주세요.');
         const requestedAmount = Number(input.requestedAmount);

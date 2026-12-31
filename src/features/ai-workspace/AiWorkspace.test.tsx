@@ -12,7 +12,7 @@ const result = (): AiResult => ({ id: 'synthetic-result', version: AI_WORKSPACE_
   plan: plan(), totals: { manDay: 1.5, workers: 2, reports: 1, amount: 320000 }, previousTotals: null, rows: [{ id: 's1', name: 'A현장', manDay: 1.5, workers: 2, reports: 1, amount: 320000, previous: null, manDayChangePercent: null, amountChangePercent: null }],
   records: [], details: [], warnings: [], completeness: 'complete', summary: '1.5공수 집계 완료' });
 const createClient = (): jest.Mocked<WorkspaceClient> => ({ analyze: jest.fn().mockResolvedValue({ status: 'complete', plan: plan(), result: result() }),
-  reports: { list: jest.fn(), save: jest.fn(), pause: jest.fn(), delete: jest.fn(), retry: jest.fn(), exportFile: jest.fn() },
+  reports: { prepare: jest.fn(), list: jest.fn(), save: jest.fn(), pause: jest.fn(), delete: jest.fn(), retry: jest.fn(), exportFile: jest.fn() },
   listSaved: jest.fn().mockResolvedValue({ items: [] }), saveAnalysis: jest.fn().mockResolvedValue({ items: [] }),
   deleteSaved: jest.fn().mockResolvedValue({ items: [] }), runSaved: jest.fn().mockResolvedValue({ status: 'complete', plan: plan(), result: result() }),
   exportFile: jest.fn().mockResolvedValue({ fileName: 'test.pdf', contentType: 'application/pdf', base64: 'cGRm' }) });

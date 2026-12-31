@@ -35,7 +35,12 @@ if (shouldUseEmulators) {
   // alone would authenticate against production while reading/writing local
   // services, which makes the real create→save→reload scenario impossible to
   // verify and can mask permission regressions.
-  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  // Keep the lab's interactive workspace and its in-tab ERP links off the pool
+  // used by long-lived streams in other open local demos. Both use the same emulator.
+  const workspaceTab = process.env.REACT_APP_AGENT_LAB === 'true' &&
+    app.options.projectId === 'cy-erp-staging-9c1e4' && app.options.apiKey === 'localAgentTestKey' &&
+    window.location.hostname === 'localhost' && window.location.pathname === '/reports/ai-workspace';
+  connectFirestoreEmulator(db, workspaceTab ? 'localhost' : '127.0.0.1', 8080);
   connectStorageEmulator(storage, '127.0.0.1', 9199);
   connectFunctionsEmulator(functions, '127.0.0.1', 5001);
 }

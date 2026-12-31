@@ -31,11 +31,30 @@ function readTeamMemo(snapshot: DocumentSnapshot): StatementTeamMemo {
   return memo.trim() ? { status: 'present', memo, revision } : { status: 'empty', revision };
 }
 
-async function writeTeamMemo(month: string, teamKey: string, memo: string, expected: StatementTeamMemo) {
+function validateTarget(month: string, teamKey: string, expected: StatementTeamMemo) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !teamKey.trim() || teamKey.startsWith('unresolved:')
     || encodeURIComponent(teamKey).length > 512 || expected.status === 'invalid') {
     throw new Error('팀 청구메모의 조회 기준을 확인해 주세요.');
   }
+}
+
+// Share the workbook validation and four-argument save contract. An agent approval
+// supplies its own atomic writer, so it can never fall through to the live workbook.
+export function createTeamMemoWriter<T>(
+  write: (month: string, teamKey: string, memo: string, expected: StatementTeamMemo) => Promise<T>,
+) {
+  return {
+    async saveTeamMemo(month: string, teamKey: string, memo: string, expected: StatementTeamMemo): Promise<T> {
+      if (!memo.trim() || memo.length > DAILY_ADVANCE_STATEMENT_MEMO_LIMIT) {
+        throw new Error('팀 청구메모 내용을 확인해 주세요.');
+      }
+      validateTarget(month, teamKey, expected);
+      return write(month, teamKey, memo, expected);
+    },
+  };
+}
+
+async function writeTeamMemo(month: string, teamKey: string, memo: string, expected: StatementTeamMemo) {
   const { db } = await import('../config/firebase');
   const ref = teamMemoRef(db, month, teamKey);
   return runTransaction(db, async transaction => {
@@ -55,15 +74,11 @@ export const dailyAdvanceStatementMemoService = {
     return readTeamMemo(await getDocFromServer(teamMemoRef(db, month, teamKey)));
   },
 
-  async saveTeamMemo(month: string, teamKey: string, memo: string, expected: StatementTeamMemo): Promise<boolean> {
-    if (!memo.trim() || memo.length > DAILY_ADVANCE_STATEMENT_MEMO_LIMIT) {
-      throw new Error('팀 청구메모 내용을 확인해 주세요.');
-    }
-    return writeTeamMemo(month, teamKey, memo, expected);
-  },
+  ...createTeamMemoWriter(writeTeamMemo),
 
   async deleteTeamMemo(month: string, teamKey: string, expected: StatementTeamMemo): Promise<boolean> {
     if (expected.status !== 'present') return false;
+    validateTarget(month, teamKey, expected);
     return writeTeamMemo(month, teamKey, '', expected);
   },
 

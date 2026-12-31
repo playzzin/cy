@@ -1,3 +1,4 @@
+import { AgentGate } from './features/ai-workspace/AgentAccess';
 import ToastViewport from './components/common/ToastViewport';
 import { TEAM_REQUEST_ACTIONS } from './constants/teamWorkflowActions';
 import React from 'react';
@@ -766,8 +767,8 @@ const App: React.FC = () => {
               <Route path="integrity" element={<AdminDataIntegrityPage />} />
               <Route path="data-backup" element={<DataBackupPage />} />
               <Route path="accommodation-design" element={<AccommodationDesignViewer />} />
-              <Route path="agent-playground" element={<AgentPlayground />} />
-              <Route path="agent-dashboard" element={<AgentDashboard />} />
+              <Route path="agent-playground" element={<AgentGate devOnly><AgentPlayground /></AgentGate>} />
+              <Route path="agent-dashboard" element={<AgentGate devOnly><AgentDashboard /></AgentGate>} />
               <Route path="menu" element={<AdvancedMenuManager />} />
               <Route path="menu-manager" element={<AdvancedMenuManager />} />
               <Route path="menu-sync-too" element={<Navigate to="/admin/menu-sync-tool" replace />} />

@@ -7,6 +7,7 @@ import { requireCallableAuth } from './auth';
 import { actorFor, requireCurrentReviewer, validateExpenseReceipt } from './teamExpenseRequests';
 import { accountDigits, analyzeWorkerDocument, cleanWorkerText, phoneDigits, WorkerDocumentKind } from './workerDocumentAnalysis';
 import { readRequestPage } from './teamRequestPagination';
+import {workerLabEnabled} from './aiWorkspace/workerLab';
 import { maintainRequestDrafts } from './teamRequestDrafts';
 
 const COLLECTION = 'team_worker_requests';
@@ -20,8 +21,9 @@ const safeId = (value: unknown) => { const result = text(value); if (!/^[a-zA-Z0
 const documentKind = (value: unknown): WorkerDocumentKind => { if (!['identity', 'bank'].includes(String(value))) fail('invalid-argument', '서류 종류를 확인해 주세요.'); return value as WorkerDocumentKind; };
 const isCompanyName = (value: unknown) => ['청연이엔지', '청연eng'].includes(text(value).normalize('NFKC').toLowerCase().replace(/주식회사|\(주\)|[\s㈜]/g, ''));
 
-export async function registrationCompany(db: FirebaseFirestore.Firestore = admin.firestore()) {
-    const snapshot = await db.collection('companies').select('name', 'status', 'isActive').limit(1001).get();
+export async function registrationCompany(db: FirebaseFirestore.Firestore = admin.firestore(), tx?: FirebaseFirestore.Transaction) {
+    const query = db.collection('companies').select('name', 'status', 'isActive').limit(1001);
+    const snapshot = await (tx ? tx.get(query) : query.get());
     if (snapshot.size > 1000) fail('resource-exhausted', '회사 설정을 확인해 주세요.');
     const matches = snapshot.docs.filter(doc => isCompanyName(doc.data().name) && doc.data().isActive !== false && !['inactive', 'archived'].includes(doc.data().status));
     if (matches.length !== 1) fail('failed-precondition', '통합DB에서 청연이엔지 소속회사를 하나로 확인할 수 없습니다. 사무실에서 회사 등록을 확인해 주세요.');
@@ -43,6 +45,23 @@ export function workerPayroll(input: any) {
     return { payType, salaryModel: payType, unitPrice };
 }
 
+export async function checkNewWorker(transaction: FirebaseFirestore.Transaction, db: FirebaseFirestore.Firestore, workerRef: FirebaseFirestore.DocumentReference, row: {teamId:string;companyId:string}, fields: ReturnType<typeof workerFields>, payroll: ReturnType<typeof workerPayroll>) {
+    const duplicateRef = db.doc(`server_settings/worker-registration-${hash(`${fields.name}:${fields.contact}`)}`);
+    const accountRef = fields.accountNumber ? db.doc(`server_settings/worker-registration-account-${hash(`${fields.name}:${fields.accountNumber}`)}`) : null;
+    // Keep the query stream after document locks: concurrent reads on
+    // an aborted transaction can surface INVALID_ARGUMENT instead of a retry.
+    const [team, company, existing, duplicate, duplicateAccount] = await transaction.getAll(
+        db.collection('teams').doc(row.teamId), db.collection('companies').doc(row.companyId),
+        workerRef, duplicateRef, ...(accountRef ? [accountRef] : []),
+    );
+    const sameNames = await transaction.get(db.collection('workers').where('name', '==', fields.name).limit(101));
+    if (!team.exists || team.data()?.isActive === false || !company.exists || company.data()?.isActive === false || !isCompanyName(company.data()?.name) || ['inactive', 'archived'].includes(company.data()?.status)) fail('failed-precondition', '신청한 팀 또는 소속회사를 확인해 주세요.');
+    const teamType = text(team.data()?.type);
+    if (['지원팀', '용역팀'].includes(teamType) && payroll.payType !== teamType) fail('invalid-argument', `이 팀의 급여 구분은 ${teamType}이어야 합니다.`);
+    if (existing.exists || duplicate.exists || duplicateAccount?.exists || sameNames.size > 100 || sameNames.docs.some(doc => phoneDigits(doc.data().contact) === fields.contact || (fields.accountNumber && accountDigits(doc.data().accountNumber) === fields.accountNumber))) fail('already-exists', '동일한 작업자가 이미 통합DB에 있습니다. 기존 정보를 확인해 주세요.');
+    return { team, company, duplicateRef, accountRef };
+}
+
 export async function readTeamWorkerRequestList(db: FirebaseFirestore.Firestore, actor: Omit<Awaited<ReturnType<typeof actorFor>>, 'cardTeamRefs'>, input: any) {
     const yearMonth = text(input.yearMonth);
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(yearMonth)) fail('invalid-argument', '조회 월을 확인해 주세요.');
@@ -57,6 +76,14 @@ export async function readTeamWorkerRequestList(db: FirebaseFirestore.Firestore,
 }
 
 export async function handleTeamWorkerRequest(input: any, context: functions.https.CallableContext) {
+    return runTeamWorkerRequest(input, context);
+}
+
+type WorkerSubmissionGuard = (tx: FirebaseFirestore.Transaction, submission?: {
+    companyId: string; teamName: string; documents: FirebaseFirestore.DocumentSnapshot[];
+}) => Promise<void>;
+
+export async function runTeamWorkerRequest(input: any, context: functions.https.CallableContext, guard?: WorkerSubmissionGuard) {
     const auth = requireCallableAuth(context);
     const actor = await actorFor(auth.uid);
     const db = admin.firestore();
@@ -92,22 +119,18 @@ export async function handleTeamWorkerRequest(input: any, context: functions.htt
             if (row.status !== 'pending') fail('failed-precondition', '이미 처리된 신청입니다.');
             const now = new Date().toISOString(), workerId = `team-registration-${ref.id}`;
             if (decision === 'approved') {
+                if (row.agentWorker === true) {
+                    const current = await registrationCompany(db, transaction);
+                    const team = await transaction.get(db.collection('teams').doc(safeId(row.teamId)));
+                    if (!workerLabEnabled() || current.id !== row.companyId || team.get('companyId') !== current.id ||
+                        team.get('deletedAt') || ['inactive','archived','해체','종료','폐쇄'].includes(team.get('status'))) {
+                        fail('failed-precondition', '연습 신청의 소속회사와 팀 상태를 확인해 주세요.');
+                    }
+                }
                 const fields = workerFields(row);
                 const payroll = workerPayroll(input.payroll);
                 const workerRef = db.collection('workers').doc(workerId);
-                const duplicateRef = db.doc(`server_settings/worker-registration-${hash(`${fields.name}:${fields.contact}`)}`);
-                const accountRef = fields.accountNumber ? db.doc(`server_settings/worker-registration-account-${hash(`${fields.name}:${fields.accountNumber}`)}`) : null;
-                // Keep the query stream after document locks: concurrent reads on
-                // an aborted transaction can surface INVALID_ARGUMENT instead of a retry.
-                const [team, company, existing, duplicate, duplicateAccount] = await transaction.getAll(
-                    db.collection('teams').doc(row.teamId), db.collection('companies').doc(row.companyId),
-                    workerRef, duplicateRef, ...(accountRef ? [accountRef] : []),
-                );
-                const sameNames = await transaction.get(db.collection('workers').where('name', '==', fields.name).limit(101));
-                if (!team.exists || team.data()?.isActive === false || !company.exists || company.data()?.isActive === false || !isCompanyName(company.data()?.name) || ['inactive', 'archived'].includes(company.data()?.status)) fail('failed-precondition', '신청한 팀 또는 소속회사를 확인해 주세요.');
-                const teamType = text(team.data()?.type);
-                if (['지원팀', '용역팀'].includes(teamType) && payroll.payType !== teamType) fail('invalid-argument', `이 팀의 급여 구분은 ${teamType}이어야 합니다.`);
-                if (existing.exists || duplicate.exists || duplicateAccount?.exists || sameNames.size > 100 || sameNames.docs.some(doc => phoneDigits(doc.data().contact) === fields.contact || (fields.accountNumber && accountDigits(doc.data().accountNumber) === fields.accountNumber))) fail('already-exists', '동일한 작업자가 이미 통합DB에 있습니다. 기존 정보를 확인한 후 신청을 반려해 주세요.');
+                const { team, company, duplicateRef, accountRef } = await checkNewWorker(transaction, db, workerRef, { teamId: row.teamId, companyId: row.companyId }, fields, payroll);
                 transaction.create(workerRef, { ...fields, teamId: row.teamId, teamName: text(team.data()?.name), companyId: row.companyId, companyName: text(company.data()?.name), role: '작업자', status: '재직', isActive: true, needsApproval: false, ...payroll, totalManDay: 0, teamType: text(team.data()?.type) || '미배정', registrationRequestId: ref.id, sourceType: 'team_registration_request', createdAt: Timestamp.now(), updatedAt: Timestamp.now() });
                 transaction.create(duplicateRef, { workerId, requestId: ref.id });
                 if (accountRef) transaction.create(accountRef, { workerId, requestId: ref.id });
@@ -136,6 +159,9 @@ export async function handleTeamWorkerRequest(input: any, context: functions.htt
         });
         return analyzeWorkerDocument({ contentType, base64 }, kind, settings);
     }
+    if (/^cyworker_v1_[a-f0-9]{32}$/.test(safeId(input.requestId)) !== Boolean(guard) || (guard && !workerLabEnabled())) {
+        fail('permission-denied', '팀 작업자 신청의 검토 화면에서 진행해 주세요.');
+    }
     const id = hash(`${actor.uid}:${safeId(input.requestId)}`), ref = db.collection(COLLECTION).doc(id);
     if (action === 'upload') {
         const batch = input.documents !== undefined;
@@ -159,6 +185,7 @@ export async function handleTeamWorkerRequest(input: any, context: functions.htt
                 return !saved;
             });
         const missing = await db.runTransaction(async transaction => {
+            if (guard) await guard(transaction);
             const [requestDoc, ...stored] = await transaction.getAll(ref, ...documents.map(item => item.ref));
             const row = requestDoc.data();
             if (row && (row.ownerUid !== actor.uid || row.teamId !== team!.id)) fail('permission-denied', '신청 소속팀을 확인해 주세요.');
@@ -211,7 +238,8 @@ export async function handleTeamWorkerRequest(input: any, context: functions.htt
         const docs = await transaction.getAll(...[identityId, bankId].filter(Boolean).map(fileId => ref.collection('documents').doc(fileId)));
         if (docs.some(doc => !doc.exists) || docs[0].data()?.kind !== 'identity' || (bankId && docs[1].data()?.kind !== 'bank')) fail('failed-precondition', '신분증과 통장 서류를 확인해 주세요.');
         const now = new Date().toISOString();
-        transaction.update(ref, { ...fields, ownerUid: actor.uid, submitterName: actor.name, teamId: team!.id, teamName: team!.name, teamColor: team!.color, teamIcon: team!.icon, companyId: company.id, companyName: company.name, attachments: docs.map(doc => { const saved = doc.data()!; return { id: doc.id, kind: saved.kind, name: saved.name, contentType: saved.contentType }; }), fingerprint, status: 'pending', yearMonth: new Date(now).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7), submittedAt: now });
+        if (guard) await guard(transaction, { companyId: company.id, teamName: team!.name, documents: docs });
+        transaction.update(ref, { ...fields, ...(guard ? {agentWorker:true} : {}), ownerUid: actor.uid, submitterName: actor.name, teamId: team!.id, teamName: team!.name, teamColor: team!.color, teamIcon: team!.icon, companyId: company.id, companyName: company.name, attachments: docs.map(doc => { const saved = doc.data()!; return { id: doc.id, kind: saved.kind, name: saved.name, contentType: saved.contentType }; }), fingerprint, status: 'pending', yearMonth: new Date(now).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7), submittedAt: now });
         return { id, status: 'pending' };
     });
 }
