@@ -171,6 +171,7 @@ export { workerBankPhotos } from './workerBankPhotos';
 export { supportTeamDocuments } from './supportTeamDocuments';
 
 export { aiMissingDaily } from './aiWorkspace/missingDaily';
+export { aiAgentReceiptBatch } from './aiWorkspace/receiptBatch';
 export { aiAgentWorkHub } from './aiWorkspace/workHub';
 export { aiAgentReviews } from './aiWorkspace/reviews';
 export { aiAgentOperations } from './aiWorkspace/operations';

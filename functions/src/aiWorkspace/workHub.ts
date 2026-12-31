@@ -11,6 +11,7 @@ import {directAccess} from './office';
 import {originalAccess} from './operations';
 import {chooseTask,isOperation} from './operations/routing';
 import {need,Source} from './operations/common';
+import {batchTeams} from './receiptChecks';
 import {reviewAccess} from './reviews';
 import {describes,featureAllowed,isTask,taskIds,tasks,TaskId} from './workCatalog';
 import {validateConditions} from './workConditions';
@@ -37,14 +38,16 @@ async function available(src:Source,session:Session){
      fresh.runtime.revision!==runtime.revision||!workspaceRuntimeAllows(fresh.runtime,uid))return deny();
   requireFeature(active,'read');requireFeature(active,'workHub');
   const permitted=taskIds.filter(id=>featureAllowed(id,active.features));
-  const [reviewer,leader]=await Promise.all([
+  const [reviewer,leader,submitter]=await Promise.all([
     permitted.some(id=>['A09','A10','A11','A12'].includes(id))&&directAccess(profile,'office')&&
       permits(()=>requireCurrentReviewer(src.tx,uid)),
     permitted.includes('A28')&&permits(()=>accountScope(src.tx,uid)),
+    permitted.includes('A33')&&permits(()=>batchTeams(src,uid,profile)),
   ]);
   const ids=permitted.filter(id=>{
     const key=tasks[id][0];
     if(isOperation(key))return originalAccess(key,profile);
+    if(key==='receiptBatch')return submitter;
     if(key==='receipt'||key==='worker')return reviewer;
     if(key==='advance'||key==='memo')return directAccess(profile,'finance');
     if(key==='accountReview')return leader;

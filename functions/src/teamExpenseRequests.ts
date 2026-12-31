@@ -50,9 +50,10 @@ export async function requireCurrentReviewer(transaction: FirebaseFirestore.Tran
     }
 }
 
-export async function actorFor(uid: string, db: FirebaseFirestore.Firestore = admin.firestore()) {
+export async function actorFor(uid: string, db: FirebaseFirestore.Firestore = admin.firestore(), tx?: FirebaseFirestore.Transaction) {
+    const reader = tx || db;
     // Read current authorization and display fields without transferring full menus or worker records.
-    const [profileSnapshot, menuSnapshot] = await db.getAll(db.doc(`users/${uid}`), db.doc('settings/menus_v12'), { fieldMask: actorFields });
+    const [profileSnapshot, menuSnapshot] = await reader.getAll(db.doc(`users/${uid}`), db.doc('settings/menus_v12'), { fieldMask: actorFields });
     const profile = profileSnapshot.data();
     if (!profile || profile.status !== 'active') fail('permission-denied', '활성 계정이 필요합니다.');
     const menu = menuSnapshot.data();
@@ -63,20 +64,23 @@ export async function actorFor(uid: string, db: FirebaseFirestore.Firestore = ad
     const canReview = names.some(role => reviewerRoles.has(key(role)));
     const links = Array.isArray(profile!.linkedWorkerIds) ? [...new Set<string>(profile!.linkedWorkerIds.map(text).filter(Boolean))] : [];
     if (links.length > 30) fail('failed-precondition', '작업자 연결 정보를 확인해 주세요.');
-    const workers = links.length ? (await db.getAll(...links.map(id => db.collection('workers').doc(id)), { fieldMask: workerScopeFields })).filter(doc => doc.exists).map(doc => doc.data()!).filter(worker => worker.isActive !== false && !['퇴사', 'inactive', 'retired', 'archived'].includes(text(worker.status))) : [];
+    const workers = links.length ? (await reader.getAll(...links.map(id => db.collection('workers').doc(id)), { fieldMask: tx ? [...workerScopeFields, 'joinDate', 'retirementDate'] : workerScopeFields })).filter(doc => doc.exists).map(doc => doc.data()!).filter(worker => worker.isActive !== false && !['퇴사', 'inactive', 'retired', 'archived'].includes(text(worker.status))) : [];
     const leader = names.some(isTeamLeader) || workers.some(worker => isTeamLeader(worker.role));
     if (!canReview && !leader) fail('permission-denied', '팀장 또는 사무실 직원만 이용할 수 있습니다.');
     const teamIds = [...new Set(workers.map(worker => text(worker.teamId)).filter(Boolean))];
     // Keep document IDs separate from legacy data-field queries: their mixed
     // OR query requires a production-only index that the emulator does not.
+    const fields = tx ? [...teamScopeFields, 'companyId'] : teamScopeFields;
+    const byLegacyId = () => db.collection('teams').where('legacyId', 'in', teamIds).select(...fields).limit(100);
     const teamDocs = teamIds.length ? await Promise.all([
-        db.getAll(...teamIds.map(id => db.collection('teams').doc(id)), { fieldMask: teamScopeFields }),
-        db.collection('teams').where('legacyId', 'in', teamIds).select(...teamScopeFields).limit(100).get().then(snapshot => snapshot.docs),
+        reader.getAll(...teamIds.map(id => db.collection('teams').doc(id)), { fieldMask: fields }),
+        (tx ? tx.get(byLegacyId()) : byLegacyId().get()).then(snapshot => snapshot.docs),
     ]).then(results => results.flat()) : [];
     const teams = [...new Map(teamDocs.filter(doc => doc.exists && doc.data()?.isActive !== false).map(doc => [doc.id, { ...doc.data(), id: doc.id }])).values()];
     return { uid, name: text(profile!.name || profile!.displayName) || '사용자', canReview,
+        ...(tx ? { teamWindows: workers.map(worker => ({ teamId: text(worker.teamId), from: text(worker.joinDate), until: text(worker.retirementDate) })) } : {}),
         cardTeamRefs: teams.map((team: any) => ({ id: team.id as string, legacyId: text(team.legacyId) })),
-        teams: teams.map((team: any) => ({ id: team.id, name: text(team.name), color: teamColor(team.color), icon: teamIcon(team) })) };
+        teams: teams.map((team: any) => ({ id: team.id, ...(tx ? { companyId: text(team.companyId) } : {}), name: text(team.name), color: teamColor(team.color), icon: teamIcon(team) })) };
 }
 
 export async function categoriesFor(db: FirebaseFirestore.Firestore = admin.firestore(), tx?: FirebaseFirestore.Transaction) {
@@ -140,6 +144,12 @@ export const validateExpenseReceipt = (contentType: string, encoded: string): Bu
 };
 
 export async function handleTeamExpenseRequest(input: any, context: functions.https.CallableContext) {
+    return runExpenseRequest(input, context);
+}
+
+// Only server code can supply a guard. Its checks and duplicate locks commit with the pending request.
+export type ExpenseGuard = (tx: FirebaseFirestore.Transaction, evidence?: FirebaseFirestore.DocumentSnapshot[]) => Promise<void>;
+export async function runExpenseRequest(input: any, context: functions.https.CallableContext, guard?: ExpenseGuard) {
     const auth = requireCallableAuth(context);
     const actor = await actorFor(auth.uid);
     const db = admin.firestore();
@@ -206,6 +216,14 @@ export async function handleTeamExpenseRequest(input: any, context: functions.ht
                     createdAt: Timestamp.now(), updatedAt: Timestamp.now(),
                 });
             }
+            if (decision === 'rejected' && row.agentBatch === true && row.receiptIds?.length) {
+                const receipts = await transaction.getAll(...row.receiptIds.map((rid: string) => ref.collection('receipts').doc(safeId(rid))));
+                const locks = await transaction.getAll(...receipts.map(receipt =>
+                    db.doc('server_settings/ai_workspace/intake_registered/receipt-' + safeId(receipt.get('digest')))));
+                for (const lock of locks) {
+                    if (lock.get('id') === ref.id && lock.get('batch') === true) transaction.delete(lock.ref);
+                }
+            }
             transaction.update(ref, { status: decision, reviewedBy: actor.uid, reviewerName: actor.name, reviewedAt: now, reviewReason: reason, claimId: decision === 'approved' ? claimId : null });
             return { id: ref.id, status: decision, claimId: decision === 'approved' ? claimId : null };
         });
@@ -233,6 +251,7 @@ export async function handleTeamExpenseRequest(input: any, context: functions.ht
         return analyzeExpenseReceipt({ contentType, base64 }, await categoriesFor(), settings);
     }
     const requestId = safeId(input.requestId);
+    if (/^cybatch_v1_[a-f0-9]{32}$/.test(requestId) !== Boolean(guard)) fail('permission-denied', '묶음 신청의 검토 화면에서 다시 진행해 주세요.');
     const id = createHash('sha256').update(`${actor.uid}:${requestId}`).digest('hex');
     const ref = db.collection(COLLECTION).doc(id);
     if (action === 'upload') {
@@ -244,6 +263,7 @@ export async function handleTeamExpenseRequest(input: any, context: functions.ht
         // Lock ownership/team before storage writes. Submitted receipts cannot
         // be changed, even by retrying an earlier upload from another tab.
         const existing = await db.runTransaction(async transaction => {
+            if (guard) await guard(transaction);
             const [requestDoc, receiptDoc] = await transaction.getAll(ref, receiptRef);
             const row = requestDoc.data(), saved = receiptDoc.data();
             if (row && (row.ownerUid !== actor.uid || row.teamId !== team!.id)) fail('permission-denied', '신청 정보를 확인해 주세요.');
@@ -265,7 +285,7 @@ export async function handleTeamExpenseRequest(input: any, context: functions.ht
             return { receipt: existing.attachment };
         }
         const fullPath = `${RECEIPTS}/${actor.uid}/${id}/${receiptId}`;
-        const file = admin.storage().bucket().file(fullPath);
+        const file = (guard ? agentReceiptBucket() : admin.storage().bucket()).file(fullPath);
         try {
             await file.save(bytes, { resumable: false, preconditionOpts: { ifGenerationMatch: 0 }, metadata: { contentType, metadata: { digest } } });
         } catch (error) {
@@ -317,7 +337,8 @@ export async function handleTeamExpenseRequest(input: any, context: functions.ht
         }
         const receipts = await transaction.getAll(...receiptIds.map(receiptId => ref.collection('receipts').doc(receiptId)));
         if (receipts.some(doc => !doc.exists)) fail('failed-precondition', '영수증 업로드가 완료되지 않았습니다. 다시 시도해 주세요.');
-        transaction.update(ref, { ...payload, attachments: receipts.map(doc => doc.data()!.attachment), fingerprint, status: 'pending', submittedAt: new Date().toISOString() });
+        if (guard) await guard(transaction, receipts);
+        transaction.update(ref, { ...payload, ...(guard ? { agentBatch: true } : {}), attachments: receipts.map(doc => doc.data()!.attachment), fingerprint, status: 'pending', submittedAt: new Date().toISOString() });
         return { id: ref.id, status: 'pending' };
     });
 }

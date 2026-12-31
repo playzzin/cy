@@ -36,12 +36,13 @@ async function authorize(session: Session, kind: IntakeKind, tx: Tx) {
   await requireCurrentReviewer(tx, uid);
   if (!directAccess(fresh.profile, 'office')) reject('permission-denied', '직접 등록 권한이 필요합니다. 팀장 메뉴의 신청을 이용해 주세요.');
 }
-async function takeQuota(session: Session, kind: IntakeKind, hash: string, count: number) {
+export async function takeQuota(session: Session, kind: IntakeKind, hash: string, count: number,
+  check: (tx: Tx) => Promise<void> = tx => authorize(session, kind, tx)) {
   const ref = privateStore().collection('intake_limits').doc(digest(session.uid));
   await admin.firestore().runTransaction(async tx => {
-    await authorize(session, kind, tx);
+    await check(tx);
     const [quota, registered] = await tx.getAll(ref, key(kind, hash));
-    if (registered.exists) reject('already-exists', '이 파일은 이미 등록했습니다. 기존 기록을 확인해 주세요.');
+    if (registered.exists) reject('already-exists', '이 파일로 이미 신청했거나 등록했습니다. 기존 기록을 확인해 주세요.');
     const minute = Math.floor(Date.now() / 60000), day = Math.floor((minute + 540) / 1440);
     const burst = (quota.get('minute') === minute ? quota.get('burst') : 0) + count;
     const total = (quota.get('day') === day ? quota.get('total') : 0) + count;

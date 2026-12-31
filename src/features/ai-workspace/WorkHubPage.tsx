@@ -2,6 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {ArrowLeft, ArrowUpRight, ArrowRight, Boxes, BriefcaseBusiness, CalendarDays, Check,
   ChevronRight, Clock3, FolderOpen, Landmark, LayoutGrid, RefreshCw, Search, Sparkles, Star, Users, X} from 'lucide-react';
 import type {Feature} from './AgentAccess';
+import {ReceiptBatch} from './ReceiptBatch';
 import {AgentIntakePanel} from './AgentIntakePanel';
 import {AgentOfficeTools, OfficeKind, officeKinds} from './AgentOfficeTools';
 import {AgentOperations} from './AgentOperations';
@@ -108,6 +109,7 @@ export function WorkHub({client,features,manage}:Props){
         features={features} onOpen={back} continuation={{initial,stamp:active.stamp,hasCondition:!!draft,keep:state?.canKeep?keep:undefined}}/>;
       if(reviewKinds.some(k=>k===item.feature))return <AgentReviews page={item.feature as ReviewPage} features={features} client={client} open={back}/>;
       if(officeKinds.some(k=>k===item.feature))return <AgentOfficeTools kind={item.feature as OfficeKind} close={back}/>;
+      if(item.feature==='receiptBatch')return <ReceiptBatch close={back}/>;
       if(item.feature==='receipt'||item.feature==='worker')return <AgentIntakePanel kind={item.feature} onClose={back}/>;
       return <AiWorkspace client={client} features={features} manage={manage} starter={examples[item.id]} onReturn={back}/>;
     };
@@ -149,7 +151,7 @@ export function WorkHub({client,features,manage}:Props){
       </nav>
       {tab==='inbox'&&<div className="wh-info">
         <p>{state.canKeep?'원장·현장 업무에서 보관한 조건을 7일간 이어갈 수 있습니다. 열 때마다 원본을 다시 확인하세요.':'조건 보관은 분석 저장 권한이 필요합니다.'}</p>
-        <div>{short('A08')}{short('A32')}</div></div>}
+        <div>{short('A33')}{short('A08')}{short('A32')}</div></div>}
       <div className="wh-filters">
         <h2>{query||mode||group?'검색 결과':tabs.find(([id])=>id===tab)?.[1]} <span>{results.length}개</span></h2>
         {tab==='recent'&&!!recent.length&&<button onClick={()=>setAsk('clear')}>목록 비우기</button>}

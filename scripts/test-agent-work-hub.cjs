@@ -30,7 +30,8 @@ async function run(){
   const hub=root.collection('agent_work_hubs').doc(uid);
   const denied={code:'permission-denied'};
   const start=await call('list');
-  assert.equal(start.items.length,32);
+  assert.equal(start.items.length,33);
+  assert(!(await call('list',{},peer)).items.some(t=>t.id==='A33'));
   assert.equal(start.drafts.length,0);
   assert(!(await hub.get()).exists);
   await assert.rejects(call('list',{},manager),denied);
@@ -45,7 +46,7 @@ async function run(){
   assert.equal(limited.canKeep,false);
   await assert.rejects(call('pin',{id:'A27',pinned:true},manager),denied);
   await assert.rejects(call('open',{id:'A28'},manager),denied);
-  console.log('PASS 32 actions, DEV default, explicit position, original permissions, preview and writes');
+  console.log('PASS 33 actions, DEV default, explicit position, original permissions, preview and writes');
   await Promise.all(['A17','A18'].map(id=>call('pin',{id,pinned:true})));
   const pins=(await call('list')).pins;
   assert.deepEqual([...pins].sort(),['A17','A18']);

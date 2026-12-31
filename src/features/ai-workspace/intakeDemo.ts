@@ -1,5 +1,5 @@
 // Plain text exercise sheets only, without government marks, ID numbers or portrait.
-export function demoDocument(kind: 'receipt' | 'worker' | 'bank', suffix: string) {
+export function demoDocument(kind: 'receipt' | 'worker' | 'bank', suffix: string, transaction?: {merchant:string; amount:number; note:string; date?:string; cancelled?:boolean}) {
   const canvas = document.createElement('canvas');
   const receipt = kind === 'receipt';
   canvas.width = 980;
@@ -13,12 +13,16 @@ export function demoDocument(kind: 'receipt' | 'worker' | 'bank', suffix: string
   ctx.fillRect(0, 0, canvas.width, 112);
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 43px "Malgun Gothic", sans-serif';
-  ctx.fillText(receipt ? '가상한식당  ·  영수증' : kind === 'worker' ? '신분증  ·  작업자 인적 사항' : '통장 사본  ·  가상은행', 52, 72);
+  ctx.fillText(receipt ? (transaction?.merchant||'가상한식당')+'  ·  영수증' : kind === 'worker' ? '신분증  ·  작업자 인적 사항' : '통장 사본  ·  가상은행', 52, 72);
   ctx.font = 'bold 29px "Malgun Gothic", sans-serif';
   ctx.fillText('연습용 가상 자료', 700, 69);
-  const date = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+  const date = transaction?.date || new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
   const name = '가상연습인';
-  const rows = receipt ? [
+  const amount=(transaction?.amount||12000).toLocaleString('ko-KR')+' 원';
+  const rows = transaction ? [
+    ['거래 일자', date], ['거래 내역', transaction.note], ['합계 금액', amount], ['현금 결제', amount],
+    ['거래 상태',transaction.cancelled?'전액 취소 · 환불 완료':'정상 승인'],
+  ] : receipt ? [
     ['거래 일자', date], ['메뉴', '점심 백반  1인분'], ['합계 금액', '12,000 원'], ['현금 결제', '12,000 원'], ['거래 상태', '정상 승인'],
   ] : kind === 'worker' ? [
     ['성명', name], ['주소', '가상시 가상구 연습로 10'], ['본인 연락처', '010-0000-' + suffix],

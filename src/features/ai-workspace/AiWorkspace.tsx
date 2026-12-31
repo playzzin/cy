@@ -1,3 +1,5 @@
+import {ReceiptBatch} from './ReceiptBatch';
+import {batchIntent} from './receiptModel';
 import React, { useEffect, useRef, useState } from 'react';
 import { AI_GROUP_LABELS, AI_METRICS, AiPlan, AiResponse, AiResult, AiSavedAnalysis } from './contract';
 import type { WorkspaceClient, WorkspaceFile } from './service';
@@ -45,6 +47,13 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
     window.history.replaceState(window.history.state, '', url);
     setPage(next);
   };
+  const [batch,setBatch]=useState(()=>new URLSearchParams(window.location.search).get('batch')==='receipts');
+  const closeBatch=()=>{
+    setBatch(false);
+    const url=new URL(window.location.href);
+    url.searchParams.delete('batch');
+    window.history.replaceState(window.history.state,'',url);
+  };
   const [office, setOffice] = useState<OfficeKind>();
   const [intake, setIntake] = useState<IntakeKind | undefined>(() => {
     const value = new URLSearchParams(window.location.search).get('intake');
@@ -79,6 +88,11 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
   };
   const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis) => {
     if (!value.trim() || inFlight.current) return;
+    if(features&&!plan&&!saved&&batchIntent(value)){
+      if(can('receiptBatch')){setQuestion('');setBatch(true);}
+      else setError('영수증 묶음 신청 권한이 필요합니다.');
+      return;
+    }
     const review = features && !plan && !saved && reviewIntent(value);
     if (review && review!=='catalog') {
       setQuestion('');
@@ -172,6 +186,7 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       window.history.replaceState(window.history.state, '', url);
     }
   };
+  if (features && batch) return can('receiptBatch')?<ReceiptBatch close={closeBatch}/>:<p role="alert">영수증 묶음 신청 권한을 확인해 주세요. <button onClick={closeBatch}>돌아가기</button></p>;
   if (features && reviewPage && reviewKinds.some(can)) return <AgentReviews page={reviewPage} client={client} features={features} open={openReview}/>;
   if (features && page && operationKinds.some(can)) return <AgentOperations page={page} features={features} onOpen={openOperation} />;
   if (features && office && can(office)) return <AgentOfficeTools kind={office} close={() => setOffice(undefined)} />;
@@ -183,6 +198,9 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       <a className="cy-ops-launch" href="/reports/ai-workspace?hub=all">
         <strong>통합 업무 찾기</strong><span>Gemini 추천 · 즐겨찾기 · 내 작업함</span><b>열기 →</b>
       </a>}
+    {features&&!onReturn&&can('receiptBatch')&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>setBatch(true)}>
+      <strong>영수증 묶음 신청</strong><span>최대 10장 · 중복 대조와 선택 접수</span><b>검토하기 →</b>
+    </button>}
     {features && !onReturn && (can('receipt') || can('worker')) && <nav className="intake-launchers" aria-label="문서로 등록">
       {can('receipt') && <button disabled={isBusy} onClick={() => setIntake('receipt')}><ReceiptText size={26} />
         <span><strong>{intakeLabel.receipt}</strong><small>영수증을 읽고 사용팀·청구팀 확인</small></span></button>}
