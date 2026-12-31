@@ -21,7 +21,7 @@ export const areas:Record<string,string[]>={
   '/manpower/team-worker-requests':['A34','A11','A12','A28'],
   '/payroll/advance-request':['A13','A14'],
   '/payroll/advance-payment':['A13','A26','A39'],
-  '/payroll/daily-advance-workbook':['A14','A13'],
+  '/payroll/daily-advance-workbook':['A42','A14','A13'],
   '/messages/compose':['A30','A15'],
   '/tools/excel-converter':['A16','A06'],
   '/payroll/workbook-ledger':['A38','A17','A29','A30'],

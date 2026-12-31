@@ -62,6 +62,7 @@ function PermissionsDialog({ onClose }: { onClose: () => void }) {
       if (['wageSource','declaration'].includes(field)) next.delete('payrollClose');
       if (field === 'dailyEdit'||field === 'save') next.delete('dailyCorrection');
       if (['save','lodging','cardCheck'].includes(field)) next.delete('billingTransfer');
+      if (field === 'memo' || field === 'save') next.delete('statementMemo');
       if (field === 'material') next.delete('materialSlip');
       if (field === 'read') next.clear();
     } else {
@@ -72,6 +73,7 @@ function PermissionsDialog({ onClose }: { onClose: () => void }) {
       if (field === 'payrollClose') { next.add('wageSource'); next.add('declaration'); }
       if (field === 'dailyCorrection') { next.add('dailyEdit'); next.add('save'); }
       if (field === 'billingTransfer') { next.add('lodging'); next.add('cardCheck'); next.add('save'); }
+      if (field === 'statementMemo') { next.add('memo'); next.add('save'); }
       if (field === 'materialSlip') next.add('material');
       if (field === 'dailyRoutine') { next.add('notice'); next.add('schedule'); next.add('save'); }
     }
@@ -108,6 +110,7 @@ function PermissionsDialog({ onClose }: { onClose: () => void }) {
       {id && <>
         <fieldset disabled={busy || review || inactive.some(g => g.positionId === id)}>
           <legend>허용할 업무</legend>
+          {features.includes('statementMemo')&&<p>청구메모 추가 실습에는 기존 ‘월별 청구메모’ 편집 권한과 저장 권한이 함께 선택됩니다.</p>}
           {fields.map(field => <label key={field}><input type="checkbox" checked={features.includes(field)} onChange={() => toggle(field)} />{featureLabels[field]}</label>)}
         </fieldset>
         <p>정기 보고서는 분석 저장이 필요합니다. 일보 반복 점검에는 정기 보고·안내문과 전체 일보 조회 권한이 필요합니다. 파일 생성은 출력 권한도 필요합니다. {!settings.schedulerEnabled && '현재 예약 실행이 중지돼 있습니다.'}</p>

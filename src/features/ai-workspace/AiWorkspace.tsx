@@ -1,3 +1,5 @@
+import {StatementMemo} from './StatementMemo';
+import {allowStatementMemo,memoIntent} from './statementMemoModel';
 import {BillingTransfer} from './BillingTransfer';
 import {allowTransfer,transferIntent} from './billingTransferModel';
 import {DailyCorrection} from './DailyCorrection';
@@ -66,6 +68,13 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
   const [preclose,setPreclose]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='preclose'?'':undefined);
   const [balance,setBalance]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='balance'?'':undefined);
   const [payroll,setPayroll]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='payroll'?'':undefined);
+  const [statement,setStatement]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='statement'?'':undefined);
+  const openStatement=(command='')=>{
+    const url=new URL(window.location.href);
+    url.searchParams.set('routine','statement');
+    window.history.replaceState(window.history.state,'',url);
+    setStatement(command);
+  };
   const [transfer,setTransfer]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='transfer'?'':undefined);
   const openTransfer=(command='')=>{
     const url=new URL(window.location.href);
@@ -107,7 +116,7 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
     setPreclose(command);
   };
   const closeRoutine=()=>{
-    setRoutine(undefined);setPreclose(undefined);setBalance(undefined);setPayroll(undefined);setCorrection(undefined);setTransfer(undefined);
+    setRoutine(undefined);setPreclose(undefined);setBalance(undefined);setPayroll(undefined);setCorrection(undefined);setTransfer(undefined);setStatement(undefined);
     const url=new URL(window.location.href);
     url.searchParams.delete('routine');
     url.searchParams.delete('checkMonth');url.searchParams.delete('checkTeam');
@@ -161,6 +170,11 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
   };
   const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis) => {
     if (!value.trim() || inFlight.current) return;
+    if(features&&!plan&&!saved&&memoIntent(value)){
+      if(allowStatementMemo(features)){setQuestion('');openStatement(value);}
+      else setError('청구메모 추가는 가상자료 환경과 청구메모·저장 권한이 필요합니다.');
+      return;
+    }
     if(features&&!plan&&!saved&&transferIntent(value)){
       if(allowTransfer(features)){setQuestion('');openTransfer(value);}
       else setError('청구팀 변경은 가상자료 환경과 숙소·카드 대조 및 저장 권한이 필요합니다.');
@@ -297,6 +311,8 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       window.history.replaceState(window.history.state, '', url);
     }
   };
+  if(features&&statement!==undefined)return allowStatementMemo(features)?<StatementMemo command={statement} close={closeRoutine}/>:
+    <p role="alert">가상 청구메모 환경과 직책 권한을 확인해 주세요. <button onClick={closeRoutine}>돌아가기</button></p>;
   if(features&&transfer!==undefined)return allowTransfer(features)?<BillingTransfer command={transfer} close={closeRoutine}/>:
     <p role="alert">가상 청구팀 변경 환경과 직책 권한을 확인해 주세요. <button onClick={closeRoutine}>돌아가기</button></p>;
   if(features&&correction!==undefined)return allowCorrection(features)?<DailyCorrection command={correction} close={closeRoutine}/>:
@@ -325,6 +341,9 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       <a className="cy-ops-launch" href="/reports/ai-workspace?hub=all">
         <strong>통합 업무 찾기</strong><span>Gemini 추천 · 즐겨찾기 · 내 작업함</span><b>열기 →</b>
       </a>}
+    {features&&!onReturn&&allowStatementMemo(features)&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>openStatement()}>
+      <strong>대납출력부 청구메모 추가</strong><span>월·팀별 원문 비교 · 승인 후 한 줄 추가와 되돌리기</span><b>메모 쓰기 →</b>
+    </button>}
     {features&&!onReturn&&allowTransfer(features)&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>openTransfer()}>
       <strong>숙소·차량·카드 청구팀 변경</strong><span>세 달 비교 · 적용일별 이력 분할과 청구 초안 변경</span><b>비교하기 →</b>
     </button>}

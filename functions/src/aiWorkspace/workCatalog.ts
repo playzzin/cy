@@ -47,6 +47,7 @@ export const tasks = {
   A39: ['payrollClose','급여 마감 점검','급여·정산','비교','월별 급여에서 공수·단가·가불·공제·위임·신고 확인 건만 모아 원본 행을 보여줍니다.','통합급여 마감 일급 공수 가불 공제 위임장 누락 세전 신고 급여 마감 도와줘'],
   A40: ['dailyCorrection','출력일보 공수 정정','일보·현장','신청·등록','선택한 작업자의 공수와 금액을 먼저 대조하고 확인한 행만 가상 일보에 저장합니다.','출력일보 수정 공수만 정정 변경 잘못 입력 고쳐줘 금액 되돌리기'],
   A41: ['billingTransfer','숙소·차량·카드 청구팀 변경','매출·청구','신청·등록','적용일 전후 세 달을 비교하고 청구팀 이력과 초안을 가상 원장에 반영합니다.','청구팀 변경 월중 이관 숙소 차량 카드 변경일 적용일 배정 분할'],
+  A42: ['statementMemo','대납출력부 청구메모 추가','급여·정산','신청·등록','월·팀별 기존 메모와 새 문구를 대조하고 승인 후 가상 청구서에 한 번만 추가합니다.','대납 출력부 청구 메모 추가 충돌 이어쓰기'],
 } satisfies Record<string, Entry>;
 
 export type TaskId = keyof typeof tasks;
@@ -64,6 +65,7 @@ export function featureAllowed(id:TaskId, features:Feature[]) {
     (id!=='A39'||(features.includes('wageSource')&&features.includes('declaration'))) &&
     (id!=='A40'||(features.includes('dailyEdit')&&features.includes('save'))) &&
     (id!=='A41'||(features.includes('save')&&features.includes('lodging')&&features.includes('cardCheck'))) &&
+    (id!=='A42'||(features.includes('save')&&features.includes('memo'))) &&
     (id!=='A36'||features.includes('material')) &&
     (id!=='A35'||(features.includes('save')&&features.includes('schedule')&&features.includes('notice')));
 }

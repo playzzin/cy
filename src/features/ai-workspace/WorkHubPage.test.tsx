@@ -33,6 +33,7 @@ test('조건과 명칭을 조합해 검색하며 목록에 없는 추천을 제�
   expect(filterTasks([a,b],'A17','','예약')).toEqual([]);
   expect(selectTasks([a,b],['A08','A07','A17'])).toEqual([b,a]);
   expect(Object.keys(areas)).toHaveLength(29);
+  expect(areas['/payroll/daily-advance-workbook']).toEqual(['A42','A14','A13']);
   for(const path of ['/support/accommodation','/support/vehicles','/support/cards','/support/card-audit'])
     expect(areas[path]).toContain('A41');
 });

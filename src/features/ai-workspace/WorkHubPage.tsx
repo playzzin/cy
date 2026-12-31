@@ -2,6 +2,8 @@ import React, {useEffect, useRef, useState} from 'react';
 import {ArrowLeft, ArrowUpRight, ArrowRight, Boxes, BriefcaseBusiness, CalendarDays, Check,
   ChevronRight, Clock3, FolderOpen, Landmark, LayoutGrid, RefreshCw, Search, Sparkles, Star, Users, X} from 'lucide-react';
 import type {Feature} from './AgentAccess';
+import {StatementMemo} from './StatementMemo';
+import {allowStatementMemo,memoIntent} from './statementMemoModel';
 import {BillingTransfer} from './BillingTransfer';
 import {allowTransfer} from './billingTransferModel';
 import {DailyCorrection} from './DailyCorrection';
@@ -57,6 +59,7 @@ export function WorkHub({client,features,manage}:Props){
     (item.id!=='A39'||allowPayroll(features))&&
     (item.id!=='A40'||allowCorrection(features))&&
     (item.id!=='A41'||allowTransfer(features))&&
+    (item.id!=='A42'||allowStatementMemo(features))&&
     (item.id!=='A36'||allowSlips(features))&&(item.id!=='A35'||allowedRoutine(features))&&(item.id!=='A06'||features.includes('export'))&&(item.id!=='A32'||features.includes('save')));
   const pinned=state?.pins||[], drafts=state?.drafts||[], recent=state?.recent||[];
   const recommendation=items.find(t=>t.id===recommend);
@@ -134,6 +137,7 @@ export function WorkHub({client,features,manage}:Props){
       if(item.feature==='payrollClose')return <PayrollClose close={back}/>;
       if(item.feature==='dailyCorrection')return <DailyCorrection close={back}/>;
       if(item.feature==='billingTransfer')return <BillingTransfer close={back}/>;
+      if(item.feature==='statementMemo')return <StatementMemo command={memoIntent(query)?query:''} close={back}/>;
       if(item.feature==='materialSlip')return <MaterialSlip close={back}/>;
       if(item.feature==='dailyRoutine')return <DailyRoutine close={back}/>;
       if(item.feature==='workerRequest')return isLab?<WorkerApplication close={back}/>:<button onClick={back}>연습 환경 전용 · 돌아가기</button>;
@@ -179,7 +183,7 @@ export function WorkHub({client,features,manage}:Props){
       </nav>
       {tab==='inbox'&&<div className="wh-info">
         <p>{state.canKeep?'원장·현장 업무에서 보관한 조건을 7일간 이어갈 수 있습니다. 열 때마다 원본을 다시 확인하세요.':'조건 보관은 분석 저장 권한이 필요합니다.'}</p>
-        <div>{short('A41')}{short('A40')}{short('A39')}{short('A38')}{short('A37')}{short('A36')}{short('A35')}{short('A34')}{short('A33')}{short('A08')}{short('A32')}</div></div>}
+        <div>{short('A42')}{short('A41')}{short('A40')}{short('A39')}{short('A38')}{short('A37')}{short('A36')}{short('A35')}{short('A34')}{short('A33')}{short('A08')}{short('A32')}</div></div>}
       <div className="wh-filters">
         <h2>{query||mode||group?'검색 결과':tabs.find(([id])=>id===tab)?.[1]} <span>{results.length}개</span></h2>
         {tab==='recent'&&!!recent.length&&<button onClick={()=>setAsk('clear')}>목록 비우기</button>}
