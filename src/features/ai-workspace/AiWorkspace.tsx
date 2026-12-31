@@ -1,3 +1,5 @@
+import {BillingTransfer} from './BillingTransfer';
+import {allowTransfer,transferIntent} from './billingTransferModel';
 import {DailyCorrection} from './DailyCorrection';
 import {allowCorrection,correctionIntent} from './dailyCorrectionModel';
 import {PayrollClose} from './PayrollClose';
@@ -64,6 +66,13 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
   const [preclose,setPreclose]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='preclose'?'':undefined);
   const [balance,setBalance]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='balance'?'':undefined);
   const [payroll,setPayroll]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='payroll'?'':undefined);
+  const [transfer,setTransfer]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='transfer'?'':undefined);
+  const openTransfer=(command='')=>{
+    const url=new URL(window.location.href);
+    url.searchParams.set('routine','transfer');
+    window.history.replaceState(window.history.state,'',url);
+    setTransfer(command);
+  };
   const [correction,setCorrection]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='correction'?'':undefined);
   const openCorrection=(command='')=>{
     const url=new URL(window.location.href);
@@ -98,7 +107,7 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
     setPreclose(command);
   };
   const closeRoutine=()=>{
-    setRoutine(undefined);setPreclose(undefined);setBalance(undefined);setPayroll(undefined);setCorrection(undefined);
+    setRoutine(undefined);setPreclose(undefined);setBalance(undefined);setPayroll(undefined);setCorrection(undefined);setTransfer(undefined);
     const url=new URL(window.location.href);
     url.searchParams.delete('routine');
     url.searchParams.delete('checkMonth');url.searchParams.delete('checkTeam');
@@ -152,6 +161,11 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
   };
   const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis) => {
     if (!value.trim() || inFlight.current) return;
+    if(features&&!plan&&!saved&&transferIntent(value)){
+      if(allowTransfer(features)){setQuestion('');openTransfer(value);}
+      else setError('청구팀 변경은 가상자료 환경과 숙소·카드 대조 및 저장 권한이 필요합니다.');
+      return;
+    }
     if(features&&!plan&&!saved&&correctionIntent(value)){
       if(allowCorrection(features)){setQuestion('');openCorrection(value);}
       else setError('일보 공수 정정은 가상자료 환경과 일보 편집·저장 권한이 필요합니다.');
@@ -283,6 +297,8 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       window.history.replaceState(window.history.state, '', url);
     }
   };
+  if(features&&transfer!==undefined)return allowTransfer(features)?<BillingTransfer command={transfer} close={closeRoutine}/>:
+    <p role="alert">가상 청구팀 변경 환경과 직책 권한을 확인해 주세요. <button onClick={closeRoutine}>돌아가기</button></p>;
   if(features&&correction!==undefined)return allowCorrection(features)?<DailyCorrection command={correction} close={closeRoutine}/>:
     <p role="alert">일보 정정 실습 환경과 직책 권한을 확인해 주세요. <button onClick={closeRoutine}>돌아가기</button></p>;
   if(features&&payroll!==undefined)return allowPayroll(features)?<PayrollClose command={payroll} close={closeRoutine}/>:
@@ -309,6 +325,9 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       <a className="cy-ops-launch" href="/reports/ai-workspace?hub=all">
         <strong>통합 업무 찾기</strong><span>Gemini 추천 · 즐겨찾기 · 내 작업함</span><b>열기 →</b>
       </a>}
+    {features&&!onReturn&&allowTransfer(features)&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>openTransfer()}>
+      <strong>숙소·차량·카드 청구팀 변경</strong><span>세 달 비교 · 적용일별 이력 분할과 청구 초안 변경</span><b>비교하기 →</b>
+    </button>}
     {features&&!onReturn&&allowCorrection(features)&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>openCorrection()}>
       <strong>출력일보 공수 정정</strong><span>선택 행의 공수·금액 대조 · 가상 원장 저장과 되돌리기</span><b>정정하기 →</b>
     </button>}

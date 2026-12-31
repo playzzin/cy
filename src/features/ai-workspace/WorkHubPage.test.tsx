@@ -32,7 +32,9 @@ test('조건과 명칭을 조합해 검색하며 목록에 없는 추천을 제�
   expect(filterTasks([a,b],'미 수 금 잔액','매출·청구','비교')).toEqual([a]);
   expect(filterTasks([a,b],'A17','','예약')).toEqual([]);
   expect(selectTasks([a,b],['A08','A07','A17'])).toEqual([b,a]);
-  expect(Object.keys(areas)).toHaveLength(27);
+  expect(Object.keys(areas)).toHaveLength(29);
+  for(const path of ['/support/accommodation','/support/vehicles','/support/cards','/support/card-audit'])
+    expect(areas[path]).toContain('A41');
 });
 test('입력과 Enter는 로컬 필터만 변경하고 Gemini 추천으로 조회를 시작하지 않는다',async()=>{
   api.mockResolvedValueOnce(initial).mockResolvedValueOnce({id:'A17'});

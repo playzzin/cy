@@ -61,6 +61,7 @@ function PermissionsDialog({ onClose }: { onClose: () => void }) {
       if (['save','schedule','receivable'].includes(field)) next.delete('balanceWatch');
       if (['wageSource','declaration'].includes(field)) next.delete('payrollClose');
       if (field === 'dailyEdit'||field === 'save') next.delete('dailyCorrection');
+      if (['save','lodging','cardCheck'].includes(field)) next.delete('billingTransfer');
       if (field === 'material') next.delete('materialSlip');
       if (field === 'read') next.clear();
     } else {
@@ -70,6 +71,7 @@ function PermissionsDialog({ onClose }: { onClose: () => void }) {
       if (field === 'balanceWatch') { next.add('receivable'); next.add('schedule'); next.add('save'); }
       if (field === 'payrollClose') { next.add('wageSource'); next.add('declaration'); }
       if (field === 'dailyCorrection') { next.add('dailyEdit'); next.add('save'); }
+      if (field === 'billingTransfer') { next.add('lodging'); next.add('cardCheck'); next.add('save'); }
       if (field === 'materialSlip') next.add('material');
       if (field === 'dailyRoutine') { next.add('notice'); next.add('schedule'); next.add('save'); }
     }

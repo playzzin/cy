@@ -175,6 +175,7 @@ export { aiAgentPreclose } from './aiWorkspace/preclose';
 export { aiAgentBalanceWatch } from './aiWorkspace/balance';
 export { aiAgentPayrollClose } from './aiWorkspace/payrollClose';
 export { aiAgentDailyCorrection } from './aiWorkspace/dailyCorrection';
+export { aiAgentBillingTransfer } from './aiWorkspace/billingTransfer';
 export { aiAgentMaterialSlips } from './aiWorkspace/materialSlips';
 export { aiAgentRoutines } from './aiWorkspace/routines';
 export { aiAgentWorkerRequest } from './aiWorkspace/workerRequest';

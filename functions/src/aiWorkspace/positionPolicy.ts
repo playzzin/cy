@@ -4,7 +4,7 @@ import { isPreviewIdentity } from '../devPreviewPolicy';
 import { parseWorkspaceRuntime, workspaceRuntimeAllows, WorkspaceUnavailableError } from './runtime';
 
 export const FEATURES = ['read', 'export', 'save', 'schedule', 'support', 'usage', 'receipt', 'worker', 'advance', 'memo', 'notice', 'preflight',
-  'receivable', 'lodging', 'cardCheck', 'material', 'dispatch', 'dailyEdit', 'estimateDiff', 'planReview', 'declaration', 'wageSource', 'bankCheck', 'accountReview', 'invoiceCheck', 'messageDraft', 'workHub', 'receiptBatch', 'workerRequest', 'dailyRoutine', 'materialSlip', 'preclose', 'balanceWatch', 'payrollClose', 'dailyCorrection'] as const;
+  'receivable', 'lodging', 'cardCheck', 'material', 'dispatch', 'dailyEdit', 'estimateDiff', 'planReview', 'declaration', 'wageSource', 'bankCheck', 'accountReview', 'invoiceCheck', 'messageDraft', 'workHub', 'receiptBatch', 'workerRequest', 'dailyRoutine', 'materialSlip', 'preclose', 'balanceWatch', 'payrollClose', 'dailyCorrection', 'billingTransfer'] as const;
 export type Feature = typeof FEATURES[number];
 type Position = { id: string; name: string };
 type Grant = { positionId: string; features: Feature[]; version?: number };
@@ -33,6 +33,7 @@ export function validFeatures(input: unknown): input is Feature[] {
     (!input.includes('balanceWatch') || (input.includes('receivable') && input.includes('schedule'))) &&
     (!input.includes('payrollClose') || (input.includes('wageSource') && input.includes('declaration'))) &&
     (!input.includes('dailyCorrection') || (input.includes('dailyEdit') && input.includes('save'))) &&
+    (!input.includes('billingTransfer') || ['save','lodging','cardCheck'].every(f=>input.includes(f))) &&
     (!input.includes('materialSlip') || input.includes('material')) &&
     (!input.includes('dailyRoutine') || (input.includes('schedule') && input.includes('notice')));
 }
