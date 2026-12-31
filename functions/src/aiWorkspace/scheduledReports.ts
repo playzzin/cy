@@ -248,6 +248,13 @@ export async function processReportSchedule(id: string, now = new Date(), retry?
 }
 
 export async function sweepWorkspaceReports(now = new Date()): Promise<{ processed: number; deleted: number }> {
+  // The local agent lab calls this same sweep every minute. No new production trigger.
+  if (process.env.FUNCTIONS_EMULATOR === 'true' && process.env.FIRESTORE_EMULATOR_HOST) {
+    try {
+      const { sweepDailyRoutines } = await import('./routines/engine');
+      await sweepDailyRoutines(now.getTime());
+    } catch { functions.logger.warn('daily-routine-lab-sweep-failed'); }
+  }
   // Limited sequential work; repeated scheduler delivery is safe because claims are transactional.
   const staleReviews = await reviews().where('expiresAt','<=',now.toISOString()).limit(100).get();
   if(staleReviews.size){

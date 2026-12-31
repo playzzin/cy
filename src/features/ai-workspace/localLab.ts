@@ -13,19 +13,19 @@ export async function startLabSession() {
     if (resume) return;
     throw new Error('가상 계정은 로컬 검증 서버 전용입니다.');
   }
-  if (resume) {
-    // Refresh only an existing lab identity before starting listeners in another tab.
-    await rawAuth.authStateReady();
-    const current = rawAuth.currentUser;
-    const existingRole = /^cy-agent-demo-(dev|manager|leader)$/.exec(current?.uid || '')?.[1];
-    if (existingRole && current?.email === 'agent-' + existingRole + '@example.test') {
-      await reauthenticateWithCredential(current, EmailAuthProvider.credential(current.email, 'local-agent-demo'));
-    }
-    return;
+  // Reuse the verified fixture across tabs. Explicit role changes still require a new sign-in.
+  await rawAuth.authStateReady();
+  const current = rawAuth.currentUser;
+  const existingRole = /^cy-agent-demo-(dev|manager|leader)$/.exec(current?.uid || '')?.[1];
+  const reuse = current && existingRole && current.email === 'agent-' + existingRole + '@example.test' &&
+      (resume || existingRole === role);
+  if (!resume) disableDevAdminSession();
+  if (reuse && current.email) {
+    await reauthenticateWithCredential(current, EmailAuthProvider.credential(current.email, 'local-agent-demo'));
   }
   if (!role) return;
-  disableDevAdminSession();
-  const { user } = await signInWithEmailAndPassword(rawAuth, 'agent-' + role + '@example.test', 'local-agent-demo');
+  const user = reuse ? current :
+    (await signInWithEmailAndPassword(rawAuth, 'agent-' + role + '@example.test', 'local-agent-demo')).user;
   localStorage.setItem(getMenuModeStorageKey('cy_current_position', user.uid), role);
   localStorage.setItem(getMenuModeStorageKey('cy_position_manual', user.uid), 'true');
   url.searchParams.delete('agentDemo');

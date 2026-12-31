@@ -12,6 +12,7 @@ import {originalAccess} from './operations';
 import {chooseTask,isOperation} from './operations/routing';
 import {need,Source} from './operations/common';
 import {batchTeams} from './receiptChecks';
+import {eligible as routineEligible} from './routines/storage';
 import {workerLabEnabled} from './workerLab';
 import {eligible as workerTeams} from './workerChecks';
 import {reviewAccess} from './reviews';
@@ -60,6 +61,7 @@ async function available(src:Source,session:Session){
     if(isOperation(key))return originalAccess(key,profile);
     if(key==='receiptBatch')return submitter;
     if(key==='workerRequest')return applicant;
+    if(key==='dailyRoutine')return routineEligible(profile,fresh.menu);
     if(key==='receipt'||key==='worker')return reviewer;
     if(key==='advance'||key==='memo')return directAccess(profile,'finance');
     if(key==='accountReview')return leader;
@@ -67,7 +69,7 @@ async function available(src:Source,session:Session){
     return true;
   });
   // This lab-only card has no saved conditions. Preserve existing pins when the lab becomes available.
-  const scopeIds=ids.filter(id=>id!=='A34');
+  const scopeIds=ids.filter(id=>id!=='A34'&&id!=='A35');
   const scope=digest(JSON.stringify([uid,active.position.id,active.accessRevision,runtime.revision,
     profile.companyId,profile.linkedCompanyIds,profile.teamId,profile.linkedWorkerIds,profile.role,
     profile.roles,profile.systemRole,profile.additionalPositions,scopeIds]));

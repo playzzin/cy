@@ -1,3 +1,5 @@
+import {DailyRoutine} from './DailyRoutine';
+import {allowedRoutine,routineIntent} from './routineModel';
 import {WorkerApplication} from './WorkerApplication';
 import {workerIntent} from './workerRequestModel';
 import {ReceiptBatch} from './ReceiptBatch';
@@ -49,6 +51,13 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
     window.history.replaceState(window.history.state, '', url);
     setPage(next);
   };
+  const [routine,setRoutine]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='daily'?'':undefined);
+  const closeRoutine=()=>{
+    setRoutine(undefined);
+    const url=new URL(window.location.href);
+    url.searchParams.delete('routine');
+    window.history.replaceState(window.history.state,'',url);
+  };
   const [workerRequest,setWorkerRequest]=useState(()=>new URLSearchParams(window.location.search).get('workerRequest')==='team');
   const closeWorker=()=>{
     setWorkerRequest(false);
@@ -97,6 +106,11 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
   };
   const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis) => {
     if (!value.trim() || inFlight.current) return;
+    if(features&&!plan&&!saved&&routineIntent(value)){
+      if(allowedRoutine(features)){setQuestion('');setRoutine(value);}
+      else setError('반복 일보 점검은 가상 연습 환경에서 해당 권한이 필요합니다.');
+      return;
+    }
     if(features&&!plan&&!saved&&workerIntent(value)){
       if(isLab&&can('workerRequest')){setQuestion('');setWorkerRequest(true);}
       else setError('팀 작업자 신청은 권한이 있는 가상 서류 연습 환경에서 열 수 있습니다.');
@@ -200,6 +214,8 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       window.history.replaceState(window.history.state, '', url);
     }
   };
+  if(features&&routine!==undefined)return allowedRoutine(features)?<DailyRoutine initial={routine} close={closeRoutine}/>:
+    <p role="alert">반복 점검 연습 환경과 직책 권한을 확인해 주세요. <button onClick={closeRoutine}>돌아가기</button></p>;
   if(features&&workerRequest)return isLab&&can('workerRequest')?<WorkerApplication close={closeWorker}/>:
     <p role="alert">팀 작업자 신청의 연습 환경과 권한을 확인해 주세요. <button onClick={closeWorker}>돌아가기</button></p>;
   if (features && batch) return can('receiptBatch')?<ReceiptBatch close={closeBatch}/>:<p role="alert">영수증 묶음 신청 권한을 확인해 주세요. <button onClick={closeBatch}>돌아가기</button></p>;
@@ -214,6 +230,9 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       <a className="cy-ops-launch" href="/reports/ai-workspace?hub=all">
         <strong>통합 업무 찾기</strong><span>Gemini 추천 · 즐겨찾기 · 내 작업함</span><b>열기 →</b>
       </a>}
+    {features&&!onReturn&&allowedRoutine(features)&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>setRoutine('')}>
+      <strong>미제출 일보 반복 점검</strong><span>전날 배정·일보 대조와 팀별 안내문</span><b>점검 설정 →</b>
+    </button>}
     {isLab&&features&&!onReturn&&can('workerRequest')&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>setWorkerRequest(true)}>
       <strong>팀 작업자 등록 신청</strong><span>가상 신분증·통장 대조와 사무실 승인 확인</span><b>연습하기 →</b>
     </button>}

@@ -4,7 +4,7 @@ import { isPreviewIdentity } from '../devPreviewPolicy';
 import { parseWorkspaceRuntime, workspaceRuntimeAllows, WorkspaceUnavailableError } from './runtime';
 
 export const FEATURES = ['read', 'export', 'save', 'schedule', 'support', 'usage', 'receipt', 'worker', 'advance', 'memo', 'notice', 'preflight',
-  'receivable', 'lodging', 'cardCheck', 'material', 'dispatch', 'dailyEdit', 'estimateDiff', 'planReview', 'declaration', 'wageSource', 'bankCheck', 'accountReview', 'invoiceCheck', 'messageDraft', 'workHub', 'receiptBatch', 'workerRequest'] as const;
+  'receivable', 'lodging', 'cardCheck', 'material', 'dispatch', 'dailyEdit', 'estimateDiff', 'planReview', 'declaration', 'wageSource', 'bankCheck', 'accountReview', 'invoiceCheck', 'messageDraft', 'workHub', 'receiptBatch', 'workerRequest', 'dailyRoutine'] as const;
 export type Feature = typeof FEATURES[number];
 type Position = { id: string; name: string };
 type Grant = { positionId: string; features: Feature[]; version?: number };
@@ -28,7 +28,8 @@ export const getPositions = (menu: any): Position[] => {
 
 export function validFeatures(input: unknown): input is Feature[] {
   return Array.isArray(input) && input.includes('read') && new Set(input).size === input.length &&
-    input.every(x => FEATURES.includes(x)) && (!input.includes('schedule') || input.includes('save'));
+    input.every(x => FEATURES.includes(x)) && (!input.includes('schedule') || input.includes('save')) &&
+    (!input.includes('dailyRoutine') || (input.includes('schedule') && input.includes('notice')));
 }
 
 export function resolveAgentPosition(uid: string, profile: any, menu: any, policy: AgentPolicy | undefined) {

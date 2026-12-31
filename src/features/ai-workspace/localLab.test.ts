@@ -15,7 +15,7 @@ jest.mock('../../config/firebaseAuth', () => ({
     currentUser: null,
   },
 }));
-jest.mock('../../utils/devAdminSession', () => ({ disableDevAdminSession: jest.fn() }));
+jest.mock('../../utils/devAdminSession', () => ({ disableDevAdminSession: jest.fn(), isDevAdminSessionEnabled: () => false }));
 const auth = rawAuth as unknown as {
   currentUser: null | { uid: string; email: string };
   emulatorConfig: { host: string };
@@ -28,6 +28,25 @@ beforeEach(() => {
   auth.currentUser = fixture;
   auth.emulatorConfig.host = '127.0.0.1';
   window.history.replaceState(null, '', workerUrl);
+});
+
+it('refreshes a matching lab link without signing in again and preserves the requested routine', async () => {
+  window.history.replaceState(null, '', '/reports/ai-workspace?agentDemo=dev&routine=daily');
+  await startLabSession();
+  expect(reauthenticateWithCredential).toHaveBeenCalledWith(fixture, { email: fixture.email });
+  expect(signInWithEmailAndPassword).not.toHaveBeenCalled();
+  expect(window.location.search).toBe('?routine=daily');
+  expect(localStorage.getItem('cy_user_cy-agent-demo-dev_cy_current_position')).toBe('dev');
+});
+
+it('signs in when the lab link switches roles', async () => {
+  window.history.replaceState(null, '', workerUrl + '&agentDemo=manager');
+  jest.mocked(signInWithEmailAndPassword).mockResolvedValueOnce({ user: { uid: 'cy-agent-demo-manager' } } as any);
+  await startLabSession();
+  expect(reauthenticateWithCredential).not.toHaveBeenCalled();
+  expect(signInWithEmailAndPassword).toHaveBeenCalledTimes(1);
+  expect(localStorage.getItem('cy_user_cy-agent-demo-manager_cy_current_position')).toBe('manager');
+  expect(window.location.search).toBe('?workerRequest=team');
 });
 
 it.each([

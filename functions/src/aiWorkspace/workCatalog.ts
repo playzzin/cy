@@ -40,6 +40,7 @@ export const tasks = {
   A32: ['schedule','읽기 보고서 예약','일반','예약','저장한 분석을 한국 시간에 맞춰 예약하거나 중지합니다.','월간 매주 자동 정기 보고서 예약'],
   A33: ['receiptBatch','영수증 묶음 신청','경비·서류','신청·등록','여러 장을 거래별로 대조한 뒤 선택한 건만 사무실에 신청합니다.','경비 신청 일괄 여러장 중복 증빙 팀장 접수 내역'],
   A34: ['workerRequest','팀 작업자 등록 신청','인력','신청·등록','가상 신분증과 통장을 대조하고 사무실 승인과 첫 배정 준비 상태를 확인합니다.','팀원 신규 근로자 신청 신분증 통장 예금주 중복 확인 접수 첫 배정 준비'],
+  A35: ['dailyRoutine','미제출 일보 반복 점검','일보·현장','예약','전날 확정 배정과 일보를 대조하고 팀별 문구를 내 작업함에 준비합니다.','전일 누락 일보 반복 업무 평일 매일 월말 변경 시 안내문 평가'],
 } satisfies Record<string, Entry>;
 
 export type TaskId = keyof typeof tasks;
@@ -51,5 +52,6 @@ export const describes = (id:TaskId) => {
 };
 export function featureAllowed(id:TaskId, features:Feature[]) {
   return features.includes('read') && features.includes('workHub') && features.includes(tasks[id][0]) &&
-    (id!=='A06'||features.includes('export')) && (id!=='A32'||features.includes('save'));
+    (id!=='A06'||features.includes('export')) && (id!=='A32'||features.includes('save')) &&
+    (id!=='A35'||(features.includes('save')&&features.includes('schedule')&&features.includes('notice')));
 }

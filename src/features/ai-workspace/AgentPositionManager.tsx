@@ -56,10 +56,12 @@ function PermissionsDialog({ onClose }: { onClose: () => void }) {
     if (next.has(field)) {
       next.delete(field);
       if (field === 'save') next.delete('schedule');
+      if (['save','schedule','notice'].includes(field)) next.delete('dailyRoutine');
       if (field === 'read') next.clear();
     } else {
       next.add('read'); next.add(field);
       if (field === 'schedule') next.add('save');
+      if (field === 'dailyRoutine') { next.add('notice'); next.add('schedule'); next.add('save'); }
     }
     setFeatures([...next]); setStatus('');
   };
@@ -96,7 +98,7 @@ function PermissionsDialog({ onClose }: { onClose: () => void }) {
           <legend>허용할 업무</legend>
           {fields.map(field => <label key={field}><input type="checkbox" checked={features.includes(field)} onChange={() => toggle(field)} />{featureLabels[field]}</label>)}
         </fieldset>
-        <p>정기 보고서는 분석 저장이 필요합니다. 파일 생성은 출력 권한도 필요합니다. {!settings.schedulerEnabled && '현재 예약 실행이 중지돼 있습니다.'}</p>
+        <p>정기 보고서는 분석 저장이 필요합니다. 일보 반복 점검에는 정기 보고·안내문과 전체 일보 조회 권한이 필요합니다. 파일 생성은 출력 권한도 필요합니다. {!settings.schedulerEnabled && '현재 예약 실행이 중지돼 있습니다.'}</p>
         <label>변경 사유<input value={reason} disabled={busy || review} onChange={e => setReason(e.target.value)} maxLength={200} placeholder="예) 월말 현장별 일보 검토" /></label>
       </>}
       {review && <p className="cy-agent-review"><strong>{name} 직책 전체에 적용</strong><br />{features.map(f => featureLabels[f]).join(' · ') || 'AI 권한 모두 회수'}</p>}
