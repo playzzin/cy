@@ -10,7 +10,7 @@ const number = (v: unknown) => {
 // The client previously incremented these counters after overwrite. Read the
 // current values in the same transaction to avoid resetting legacy string totals
 // or creating a partial master record for a deleted worker, team or company.
-export async function planReportTotals(db: FirebaseFirestore.Firestore, tx: FirebaseFirestore.Transaction, changes: ReportChange[]) {
+export async function planReportTotals(db: Pick<FirebaseFirestore.Firestore, 'doc'>, tx: FirebaseFirestore.Transaction, changes: ReportChange[]) {
     const deltas = new Map<string, Record<string, number>>();
     function add(collection: string, key: unknown, amount: number, field = 'totalManDay') {
         const id = String(key ?? '').trim();
@@ -43,6 +43,9 @@ export async function planReportTotals(db: FirebaseFirestore.Firestore, tx: Fire
         if (before) apply(before, -1);
         if (after) apply(after, 1);
     }
+    // A scoped editor may live below a document. Resolve snapshot paths back to the
+    // original relative keys so an alias or a nested collection cannot lose its delta.
+    const relativeKey = (ref: FirebaseFirestore.DocumentReference) => ref.parent.id + '/' + ref.id;
     const refs = [...deltas].filter(([, fields]) => Object.values(fields).some(n => Math.abs(n) >= 0.000001))
         .map(([path]) => db.doc(path));
     const aliases = new Map<string, string>();
@@ -58,12 +61,12 @@ export async function planReportTotals(db: FirebaseFirestore.Firestore, tx: Fire
             throw new https.HttpsError('failed-precondition', '공수 누계 대상이 없거나 이전 ID가 중복됩니다. 작업자·팀·현장·업체를 확인해 주세요. 저장하지 않았습니다.');
         }
         const target = matches.docs[0];
-        aliases.set(original.ref.path, target.id);
+        aliases.set(relativeKey(original.ref), target.id);
         return target;
     }));
     resolved.forEach((doc, i) => {
         const row = merged.get(doc.ref.path) || { doc, delta: {} };
-        for (const [key, amount] of Object.entries(deltas.get(docs[i].ref.path)!)) {
+        for (const [key, amount] of Object.entries(deltas.get(relativeKey(docs[i].ref))!)) {
             row.delta[key] = (row.delta[key] || 0) + amount;
         }
         merged.set(doc.ref.path, row);

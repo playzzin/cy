@@ -30,6 +30,20 @@ export default function TeamWorkflowGate({ profile, children }: { profile: UserD
             if (!alive) return;
             setPositions(snapshot.data()?.admin?.positionConfig || []); complete('menu');
         }, () => { if (alive) setFailed(true); complete('menu'); }));
+        if (process.env.NODE_ENV === 'development' && process.env.REACT_APP_AGENT_LAB === 'true' &&
+            process.env.REACT_APP_USE_EMULATORS === 'true' && profile.uid === 'cy-agent-demo-dev' &&
+            window.location.pathname === '/reports/ai-workspace' && ['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+            const uid = profile.uid;
+            const timer = window.setTimeout(() => {
+                if (!alive || !waiting.has('menu')) return;
+                void import('../features/ai-workspace/labMenu').then(lab => lab.readLabMenu(uid)).then(rows => {
+                    if (!alive || !waiting.has('menu') || !rows) return;
+                    setPositions(rows);
+                    complete('menu');
+                }).catch(() => { /* The original subscription still determines access. */ });
+            }, 1500);
+            stops.push(() => window.clearTimeout(timer));
+        }
         ids.forEach(id => {
             if (!id || id.includes('/')) { complete(id); return; }
             stops.push(onSnapshot(doc(db, 'workers', id), snapshot => {

@@ -1,3 +1,4 @@
+import { AgentPositionManager } from '../../../features/ai-workspace/AgentPositionManager';
 import CompanyNavigationEditor from './CompanyNavigationEditor';
 import { useAuth } from '../../../contexts/AuthContext';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
@@ -829,6 +830,7 @@ const AdvancedMenuManagerEditor: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-6">
+                    <AgentPositionManager />
                     <CompanyNavigationEditor />
                     {/* History Controls */}
                     <div className="flex items-center gap-2 border-l border-r border-gray-700 px-4 mx-2">
