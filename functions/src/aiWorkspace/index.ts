@@ -1,3 +1,4 @@
+import { requireAgentRevision, requireFeature } from './positionPolicy';
 import { withGeminiUsageContext } from '../geminiUsageLogging';
 import * as admin from 'firebase-admin';
 import * as functions from 'firebase-functions/v1';
@@ -36,6 +37,8 @@ export async function handleAiWorkspace(input: any, context: functions.https.Cal
   const access = await authorizeWorkspace(context);
   const ref = stateRef(access.uid);
   const action = text(input?.action);
+  if (action.startsWith('saved-')) requireFeature(access, 'save');
+  if (action === 'export') requireFeature(access, 'export');
   const verifyAccess = async () => {
     if ((await authorizeWorkspace(context)).hash !== access.hash)
       throw new functions.https.HttpsError('permission-denied', '조회 중 권한이 변경되었습니다. 다시 로그인해 주세요.');
@@ -50,6 +53,7 @@ export async function handleAiWorkspace(input: any, context: functions.https.Cal
     await verifyAccess();
     const items = await admin.firestore().runTransaction(async transaction => {
       await requireWorkspaceRuntime(access.uid, false, transaction, access.runtimeRevision);
+      await requireAgentRevision(access.uid, transaction, access.policyRevision, access.positionId);
       const existing = readSavedAnalyses((await transaction.get(store)).data());
       let updated: AiSavedAnalysis[];
       if (action === 'saved-save') {
@@ -87,6 +91,7 @@ export async function handleAiWorkspace(input: any, context: functions.https.Cal
   const requestId = randomUUID();
   const previous = await admin.firestore().runTransaction(async transaction => {
     await requireWorkspaceRuntime(access.uid, false, transaction, access.runtimeRevision);
+    await requireAgentRevision(access.uid, transaction, access.policyRevision, access.positionId);
     const saved = (await transaction.get(ref)).data() || {};
     const now = Date.now();
     if (saved.busyUntil > now) throw new functions.https.HttpsError('already-exists', '이 계정의 분석이 진행 중입니다. 완료 후 다시 시도해 주세요.');
@@ -108,6 +113,7 @@ export async function handleAiWorkspace(input: any, context: functions.https.Cal
       : await planQuestion(input.question.trim(), contextPlan || previous?.plan || null, await getServerGeminiSettings());
     let plan = planned.plan;
     if (isSavedCommand(plan)) {
+      requireFeature(access, 'save');
       const items = readSavedAnalyses((await savedRef(access.uid).get()).data());
       const state = (await ref.get()).data();
       const resolved = resolveSavedCommand(items, plan, state?.savedSelection, input.savedContextId, access.hash);
@@ -120,6 +126,7 @@ export async function handleAiWorkspace(input: any, context: functions.https.Cal
           refs: resolved.matches.map(item => ({ id: item.id, revision: item.revision })) };
         await admin.firestore().runTransaction(async transaction => {
           await requireWorkspaceRuntime(access.uid, false, transaction, access.runtimeRevision);
+          await requireAgentRevision(access.uid, transaction, access.policyRevision, access.positionId);
           const latest = (await transaction.get(ref)).data();
           if (latest?.leaseId !== requestId) throw new functions.https.HttpsError('aborted', '분석 요청이 변경되었습니다. 다시 시도해 주세요.');
           const currentItems = readSavedAnalyses((await transaction.get(savedRef(access.uid))).data());
@@ -140,6 +147,7 @@ export async function handleAiWorkspace(input: any, context: functions.https.Cal
     let result: AiResult;
     if (plan.operation === 'export') {
       if (!previous) throw new WorkspaceError('failed-precondition', '먼저 자료를 조회한 뒤 보고서를 요청해 주세요.');
+      requireFeature(access, 'export');
       result = applyExportPlan(previous, plan);
     } else {
       const response = await executeWorkspacePlan(plan, access, context, Boolean(savedItem));
@@ -151,6 +159,7 @@ export async function handleAiWorkspace(input: any, context: functions.https.Cal
     if (Buffer.byteLength(JSON.stringify(result), 'utf8') > 850000) throw new WorkspaceError('resource-exhausted', '분석 결과가 큽니다. 기간이나 대상을 좁혀 주세요.');
     await admin.firestore().runTransaction(async transaction => {
       await requireWorkspaceRuntime(access.uid, false, transaction, access.runtimeRevision);
+      await requireAgentRevision(access.uid, transaction, access.policyRevision, access.positionId);
       const saved = (await transaction.get(ref)).data();
       if (saved?.leaseId !== requestId) throw new functions.https.HttpsError('aborted', '분석 요청이 변경되었습니다. 다시 시도해 주세요.');
       if (savedItem) findSavedAnalysis(readSavedAnalyses((await transaction.get(savedRef(access.uid))).data()), savedItem.id, savedItem.revision);

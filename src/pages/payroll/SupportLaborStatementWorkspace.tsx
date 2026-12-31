@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useRef, useState, useEffect } from 'react';
 import { saveAs } from 'file-saver';
 import LaborCostStatementGeneratorPage, { type LaborEditorOutput, type LaborStatementSheet } from './LaborCostStatementGeneratorPage';
-import { downloadLaborStatementWorkbook } from './utils/laborStatementWorkbook';
+import { downloadLaborStatementWorkbook, type LaborStatementDocument } from './utils/laborStatementWorkbook';
 import { createLaborStatementImages, summarizeSheet, type StatementImageFormat } from './utils/laborStatementOutput';
 import LaborStatementImagePreview, { type LaborPreview } from './LaborStatementImagePreview';
 import './SupportLaborStatementWorkspace.css';
@@ -34,6 +34,7 @@ interface Props {
     onClose: () => void;
     onMonthChange: (month: string) => void;
     autoDownload: boolean;
+    agentPreview?: boolean;
     onDownloadSettled: () => void;
     expenseError: boolean;
     refreshExpenses: () => Promise<void>;
@@ -76,7 +77,7 @@ export default function SupportLaborStatementWorkspace(props: Props) {
         setMessage('');
         try { await action(); }
         catch (error) {
-            if ((error as DOMException)?.name !== 'AbortError') setMessage('작업을 완료하지 못했습니다. 다시 시도해 주세요.');
+            if ((error as DOMException)?.name !== 'AbortError') setMessage(props.agentPreview ? '직책 권한·계좌 변경 여부와 시트별 공수·금액을 확인한 후 다시 시도해 주세요.' : '작업을 완료하지 못했습니다. 다시 시도해 주세요.');
         } finally { setBusy(false); }
     };
     if (!hasSheets) return <section className="space-y-3 p-6">
@@ -85,13 +86,23 @@ export default function SupportLaborStatementWorkspace(props: Props) {
         <button type="button" onClick={onClose} aria-label="노임명세서 닫기">명세서 접기</button>
     </section>;
 
+    const checkedDownload = async (documents: LaborStatementDocument[], filename: string) => {
+        if (!props.agentPreview) return downloadLaborStatementWorkbook(documents, filename);
+        const revision = accountRevision.current;
+        const { verifyAgentWorkbook } = await import('../../features/ai-workspace/agentWorkbook');
+        const check = await verifyAgentWorkbook(documents, month);
+        await downloadLaborStatementWorkbook(documents, filename, async stats => {
+            await check(stats);
+            if (revision !== accountRevision.current) throw new Error('대표계좌가 변경되었습니다.');
+        });
+    };
     const renderTools = (editor: LaborEditorOutput) => {
         const sheet = sheets[editor.activeIndex];
         const doc = editor.documents[editor.activeIndex];
         const downloadAll = async (closeAfter = false) => {
             if (!editor.accountReady()) return;
-            await downloadLaborStatementWorkbook(editor.documents, `노무내역서_${month}_${title}.xlsx`);
-            setMessage('전체 현장 엑셀 파일을 저장했습니다.');
+            await checkedDownload(editor.documents, `노무내역서_${month}_${title}.xlsx`);
+            setMessage(props.agentPreview ? '시트별 공수·금액 대조 완료. 전체 현장 엑셀을 저장했습니다.' : '전체 현장 엑셀 파일을 저장했습니다.');
             if (closeAfter) onClose();
         };
         const summary = summarizeSheet(doc);
@@ -192,6 +203,18 @@ export default function SupportLaborStatementWorkspace(props: Props) {
                 <label><input type="checkbox" checked={doc.showBillingColumns}
                     onChange={e => editor.setBillingVisible(e.target.checked)} /> 청구단가/청구금액 표시</label>
             </div>}
+            {props.agentPreview && <section aria-label="AI 엑셀 검토" className="space-y-2 border-t bg-white p-3 text-sm">
+            <details className="w-full rounded-lg bg-teal-50 p-2 text-teal-950">
+                <summary>전체 {editor.documents.length}개 시트 · 저장 전 검토</summary>
+                {editor.documents.map((item, index) => {
+                    const totals = summarizeSheet(item);
+                    const ids = new Set(totals.workers.map(w => w.row.workerId).filter(Boolean));
+                    const unresolved = totals.workers.filter(w => !w.row.workerId).length;
+                    return <p key={sheets[index].id}>{sheets[index].label} · {ids.size}명{unresolved ? ' (ID 미확인 ' + unresolved + '행)' : ''} · {totals.totalManDay}공수 · {item.showBillingColumns ? '노무비 ' + totals.totalAmount.toLocaleString() + '원 · 후청구 ' + totals.expenseAmount.toLocaleString() + '원' : '금액 숨김'}</p>;
+                })}
+            </details>
+                <button className="w-full rounded-lg bg-teal-700 p-3 font-bold text-white" type="button" disabled={busy} onClick={() => void run(() => downloadAll())}>전체 현장 엑셀 저장</button>
+            </section>}
             <div role="group" aria-label="지원비 출력 도구" className="labor-output-actions flex flex-wrap items-center gap-2 border-t border-slate-200 bg-slate-50 px-6 py-2 text-sm">
             <strong className="mr-2 text-slate-700">{title}</strong>
             <select className={toolButton} aria-label="발행 옵션" value={preset} disabled={busy} onChange={e => void run(() => applyPreset(e.target.value as StatementIssueOptionPreset))}>
@@ -201,7 +224,7 @@ export default function SupportLaborStatementWorkspace(props: Props) {
             <button className={toolButton} type="button" disabled={busy} onClick={() => void run(() => image('copy'))}>이미지 복사</button>
             <button className={toolButton} type="button" disabled={busy} onClick={() => void run(() => image('save'))}>PNG 저장</button>
             {!mobile && <button className="labor-primary" type="button" disabled={busy} onClick={openShare}>이미지 공유</button>}
-            {sheets.length > 1 && <button className={toolButton} type="button" disabled={busy} onClick={() => void run(() => downloadAll())}>전체 현장 엑셀 저장</button>}
+            {!props.agentPreview && sheets.length > 1 && <button className={toolButton} type="button" disabled={busy} onClick={() => void run(() => downloadAll())}>전체 현장 엑셀 저장</button>}
             <button className={toolButton} type="button" aria-expanded={showText} onClick={() => setShowText(!showText)}>공유 문구</button>
             {showText && <textarea readOnly aria-label="공유 문구" rows={5} value={text} className="w-full rounded-lg border p-2" />}
             </div>
@@ -266,6 +289,10 @@ export default function SupportLaborStatementWorkspace(props: Props) {
         </section>;
     };
     const editor = <LaborCostStatementGeneratorPage source={{ month, sheets, workers, primaryAccountScope: accountScope,
+        agentExport: props.agentPreview ? doc => run(async () => {
+            await checkedDownload([doc], '노무내역서_' + doc.siteNameInput + '_' + month + '.xlsx');
+            setMessage('현재 현장의 공수·금액을 대조해 엑셀로 저장했습니다.');
+        }) : undefined,
         onClose, onMonthChange, onDelegateAccountChange, renderTools, savedOptions, compact }} />;
     return mobile ? <dialog aria-label="지원팀 노무내역서" className="labor-mobile-dialog" ref={modal} onCancel={onClose}>
         {editor}

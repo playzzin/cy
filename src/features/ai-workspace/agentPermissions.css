@@ -1,0 +1,18 @@
+.cy-agent-dialog {width:min(540px,95vw);max-height:92dvh;margin:auto;padding:clamp(16px,4vw,28px);color:#173651;background:#fff;border:1px solid #c7dbe7;border-radius:22px;box-shadow:0 24px 96px #00152850;text-align:left;color-scheme:light;font-size:14px;overflow:auto}
+.cy-agent-dialog::backdrop {background:#07192bb3;backdrop-filter:blur(4px)}
+.cy-agent-dialog :is(header,footer,.cy-agent-tags){display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.cy-agent-dialog small,.cy-agent-dialog [role=status]{color:#08746c;font-weight:700}
+.cy-agent-dialog h2{font-size:23px;font-weight:800}
+.cy-agent-dialog p{margin:12px 0;color:#4a6275;line-height:1.6}
+.cy-agent-dialog .cy-agent-tags{justify-content:flex-start;margin-bottom:18px}
+.cy-agent-dialog :is(button,.cy-agent-tags b){color:#24516c;background:#edf4fa;border-radius:9px;padding:9px 12px;font-weight:700}
+.cy-agent-dialog .cy-agent-tags b,.cy-agent-dialog .cy-agent-review{background:#e1f7ef;color:#006550;border-radius:9px;padding:9px 12px}
+.cy-agent-dialog .cy-agent-config,button.cy-agent-config{padding:10px 14px;background:#0a756b;color:#fff;border-radius:10px;white-space:nowrap;font-size:14px;font-weight:700}
+.cy-agent-dialog button:disabled{opacity:.55;cursor:default}
+.cy-agent-dialog label,.cy-agent-dialog legend{font-weight:700}
+.cy-agent-dialog :is(select,input:not([type=checkbox])){display:block;width:100%;background:white;color:#1b3851;padding:10px;margin:6px 0 14px;border:1px solid #b6cbd9;border-radius:9px}
+.cy-agent-dialog fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(192px,1fr));gap:6px}
+.cy-agent-dialog fieldset label{display:flex;gap:9px;align-items:center;padding:9px;border:1px solid #e0e7ee;border-radius:8px}
+.cy-agent-dialog fieldset label:has(:checked){border-color:#69b8aa;background:#f2fefb}
+.cy-agent-dialog input[type=checkbox]{width:17px;height:17px;accent-color:#08736c}
+.cy-agent-dialog footer{margin-top:16px}
