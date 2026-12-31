@@ -1,6 +1,7 @@
 import {StatementMemo} from './StatementMemo';
 import {allowStatementMemo,memoIntent} from './statementMemoModel';
-import {BillingTransfer} from './BillingTransfer';
+import {BillingTasks} from './BillingConsult';
+import {allowConsult,consultIntent} from './billingConsultModel';
 import {allowTransfer,transferIntent} from './billingTransferModel';
 import {DailyCorrection} from './DailyCorrection';
 import {allowCorrection,correctionIntent} from './dailyCorrectionModel';
@@ -68,6 +69,14 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
   const [preclose,setPreclose]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='preclose'?'':undefined);
   const [balance,setBalance]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='balance'?'':undefined);
   const [payroll,setPayroll]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='payroll'?'':undefined);
+  const [consult,setConsult]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='consult'?'':undefined);
+  const openConsult=(command='')=>{
+    const url=new URL(window.location.href);
+    url.searchParams.set('routine','consult');
+    url.searchParams.delete('case');
+    window.history.replaceState(window.history.state,'',url);
+    setConsult(command);
+  };
   const [statement,setStatement]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='statement'?'':undefined);
   const openStatement=(command='')=>{
     const url=new URL(window.location.href);
@@ -116,9 +125,9 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
     setPreclose(command);
   };
   const closeRoutine=()=>{
-    setRoutine(undefined);setPreclose(undefined);setBalance(undefined);setPayroll(undefined);setCorrection(undefined);setTransfer(undefined);setStatement(undefined);
+    setRoutine(undefined);setPreclose(undefined);setBalance(undefined);setPayroll(undefined);setCorrection(undefined);setTransfer(undefined);setStatement(undefined);setConsult(undefined);
     const url=new URL(window.location.href);
-    url.searchParams.delete('routine');
+    url.searchParams.delete('routine');url.searchParams.delete('case');
     url.searchParams.delete('checkMonth');url.searchParams.delete('checkTeam');
     window.history.replaceState(window.history.state,'',url);
   };
@@ -173,6 +182,11 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
     if(features&&!plan&&!saved&&memoIntent(value)){
       if(allowStatementMemo(features)){setQuestion('');openStatement(value);}
       else setError('청구메모 추가는 가상자료 환경과 청구메모·저장 권한이 필요합니다.');
+      return;
+    }
+    if(features&&!plan&&!saved&&consultIntent(value)){
+      if(allowConsult(features)){setQuestion('');openConsult(value);}
+      else setError('담당자 확인은 청구팀 변경 및 확인 요청 권한이 있는 가상 환경에서 사용할 수 있습니다.');
       return;
     }
     if(features&&!plan&&!saved&&transferIntent(value)){
@@ -313,7 +327,9 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
   };
   if(features&&statement!==undefined)return allowStatementMemo(features)?<StatementMemo command={statement} close={closeRoutine}/>:
     <p role="alert">가상 청구메모 환경과 직책 권한을 확인해 주세요. <button onClick={closeRoutine}>돌아가기</button></p>;
-  if(features&&transfer!==undefined)return allowTransfer(features)?<BillingTransfer command={transfer} close={closeRoutine}/>:
+  if(features&&consult!==undefined)return allowConsult(features)?<BillingTasks command={consult} close={closeRoutine}/>:
+    <p role="alert">담당자 확인 실습 환경과 직책 권한을 확인해 주세요. <button onClick={closeRoutine}>돌아가기</button></p>;
+  if(features&&transfer!==undefined)return allowTransfer(features)?<BillingTasks direct canAsk={allowConsult(features)} command={transfer} close={closeRoutine}/>:
     <p role="alert">가상 청구팀 변경 환경과 직책 권한을 확인해 주세요. <button onClick={closeRoutine}>돌아가기</button></p>;
   if(features&&correction!==undefined)return allowCorrection(features)?<DailyCorrection command={correction} close={closeRoutine}/>:
     <p role="alert">일보 정정 실습 환경과 직책 권한을 확인해 주세요. <button onClick={closeRoutine}>돌아가기</button></p>;
@@ -341,6 +357,9 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       <a className="cy-ops-launch" href="/reports/ai-workspace?hub=all">
         <strong>통합 업무 찾기</strong><span>Gemini 추천 · 즐겨찾기 · 내 작업함</span><b>열기 →</b>
       </a>}
+    {features&&!onReturn&&allowConsult(features)&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>openConsult()}>
+      <strong>청구팀 담당자 확인</strong><span>두 후보 확인 요청 · 회신함과 원장 재검토</span><b>요청하기 →</b>
+    </button>}
     {features&&!onReturn&&allowStatementMemo(features)&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>openStatement()}>
       <strong>대납출력부 청구메모 추가</strong><span>월·팀별 원문 비교 · 승인 후 한 줄 추가와 되돌리기</span><b>메모 쓰기 →</b>
     </button>}

@@ -19,7 +19,8 @@ async function run() {
     const uid = 'cy-agent-demo-dev';
     const ctx = { auth: { uid, token: {} } };
     const users = await admin.auth().listUsers(1000);
-    assert(!users.pageToken && users.users.every(u => /^cy-agent-demo-(dev|manager|leader)$/.test(u.uid)));
+    assert(!users.pageToken && users.users.every(u => /^cy-agent-demo-(dev|manager|leader)$/.test(u.uid) ||
+        (u.uid === 'cy-agent-demo-reviewer' && u.email === 'agent-reviewer@example.test')));
     const { actor, runtime } = await currentAgent(ctx);
     assert(actor.dev);
     const reference = db.doc('server_settings/ai_workspace');

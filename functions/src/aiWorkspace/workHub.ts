@@ -73,7 +73,7 @@ async function available(src:Source,session:Session){
     if(key==='balanceWatch')return balanceEligible(uid,profile,active.dev);
     if(key==='payrollClose')return payrollEligible(uid,profile,fresh.menu,active.dev);
     if(key==='dailyCorrection')return correctionEligible(uid,profile,active.dev);
-    if(key==='billingTransfer')return transferEligible(uid,profile,active.dev);
+    if(key==='billingTransfer'||key==='billingConsult')return transferEligible(uid,profile,active.dev);
     if(key==='statementMemo')return memoEligible(uid,profile,active.dev);
     if(key==='dailyRoutine')return routineEligible(profile,fresh.menu);
     if(key==='receipt'||key==='worker')return reviewer;
@@ -83,7 +83,7 @@ async function available(src:Source,session:Session){
     return true;
   });
   // This lab-only card has no saved conditions. Preserve existing pins when the lab becomes available.
-  const scopeIds=ids.filter(id=>id!=='A34'&&id!=='A35'&&id!=='A36'&&id!=='A37'&&id!=='A38'&&id!=='A39'&&id!=='A40'&&id!=='A41'&&id!=='A42');
+  const scopeIds=ids.filter(id=>id!=='A34'&&id!=='A35'&&id!=='A36'&&id!=='A37'&&id!=='A38'&&id!=='A39'&&id!=='A40'&&id!=='A41'&&id!=='A42'&&id!=='A43');
   const scope=digest(JSON.stringify([uid,active.position.id,active.accessRevision,runtime.revision,
     profile.companyId,profile.linkedCompanyIds,profile.teamId,profile.linkedWorkerIds,profile.role,
     profile.roles,profile.systemRole,profile.additionalPositions,scopeIds]));
@@ -155,6 +155,10 @@ export async function handleWorkHub(input:any,context:functions.https.CallableCo
   const labels=Object.fromEntries(items.map(t=>[t.id,t.title+' · '+t.detail])) as Record<TaskId,string>;
   // A typed memo belongs in the local editor, never in a model routing request.
   const note=typeof input.question==='string' ? input.question.replace(/\s/g,'') : '';
+  if(/청구팀/.test(note)&&/담당자|보완요청|회신|물어|두후보/.test(note)){
+    need(items.some(task=>task.id==='A43'),'청구팀 확인 요청 권한과 가상 환경을 확인하세요.');
+    return {id:'A43'};
+  }
   if(/청구메모|대납출력부.*메모/.test(note)){
     const append=/추가|덧붙|이어/.test(note)||(/대납출력부/.test(note)&&!/수정|편집|변경/.test(note));
     const id=append?'A42':'A14';

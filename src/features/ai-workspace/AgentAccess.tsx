@@ -31,6 +31,7 @@ export const featureLabels = {
   dailyCorrection: '선택한 일보 공수 정정 (가상 자료)',
   billingTransfer: '숙소·차량·카드 청구팀 변경 (가상 자료)',
   statementMemo: '대납출력부 청구메모 추가 (가상 자료)',
+  billingConsult: '청구팀 담당자 확인·회신 (가상 자료)',
   materialSlip: '자재 입고 전표 대조 (가상 자료)',
 };
 export type Feature = keyof typeof featureLabels;

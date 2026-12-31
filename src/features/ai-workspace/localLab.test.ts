@@ -39,6 +39,16 @@ it('refreshes a matching lab link without signing in again and preserves the req
   expect(localStorage.getItem('cy_user_cy-agent-demo-dev_cy_current_position')).toBe('dev');
 });
 
+it('opens the original request as the separate demo reviewer under the DEV position', async () => {
+  window.history.replaceState(null, '', '/reports/ai-workspace?agentDemo=reviewer&routine=consult&case=fixture');
+  const uid = 'cy-agent-demo-reviewer';
+  jest.mocked(signInWithEmailAndPassword).mockResolvedValueOnce({ user: { uid } } as any);
+  await startLabSession();
+  expect(signInWithEmailAndPassword).toHaveBeenCalledWith(rawAuth, 'agent-reviewer@example.test', expect.any(String));
+  expect(window.location.search).toBe('?routine=consult&case=fixture');
+  expect(localStorage.getItem('cy_user_' + uid + '_cy_current_position')).toBe('dev');
+});
+
 it('signs in when the lab link switches roles', async () => {
   window.history.replaceState(null, '', workerUrl + '&agentDemo=manager');
   jest.mocked(signInWithEmailAndPassword).mockResolvedValueOnce({ user: { uid: 'cy-agent-demo-manager' } } as any);

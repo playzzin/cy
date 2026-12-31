@@ -35,7 +35,7 @@ test('조건과 명칭을 조합해 검색하며 목록에 없는 추천을 제�
   expect(Object.keys(areas)).toHaveLength(29);
   expect(areas['/payroll/daily-advance-workbook']).toEqual(['A42','A14','A13']);
   for(const path of ['/support/accommodation','/support/vehicles','/support/cards','/support/card-audit'])
-    expect(areas[path]).toContain('A41');
+    expect(areas[path]).toEqual(expect.arrayContaining(['A41','A43']));
 });
 test('입력과 Enter는 로컬 필터만 변경하고 Gemini 추천으로 조회를 시작하지 않는다',async()=>{
   api.mockResolvedValueOnce(initial).mockResolvedValueOnce({id:'A17'});

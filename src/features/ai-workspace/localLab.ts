@@ -7,7 +7,7 @@ export async function startLabSession() {
   const url = new URL(window.location.href);
   const role = url.searchParams.get('agentDemo');
   const resume = !role && ['/reports/ai-workspace', '/manpower/team-worker-requests'].includes(url.pathname);
-  if (!resume && (!role || !['dev', 'manager', 'leader'].includes(role))) return;
+  if (!resume && (!role || !['dev', 'manager', 'leader', 'reviewer'].includes(role))) return;
   if (rawAuth.emulatorConfig?.host !== '127.0.0.1' || rawAuth.emulatorConfig.port !== 9099 ||
       rawAuth.app.options.apiKey !== 'localAgentTestKey' || rawAuth.app.options.projectId !== 'cy-erp-staging-9c1e4') {
     if (resume) return;
@@ -16,7 +16,7 @@ export async function startLabSession() {
   // Reuse the verified fixture across tabs. Explicit role changes still require a new sign-in.
   await rawAuth.authStateReady();
   const current = rawAuth.currentUser;
-  const existingRole = /^cy-agent-demo-(dev|manager|leader)$/.exec(current?.uid || '')?.[1];
+  const existingRole = /^cy-agent-demo-(dev|manager|leader|reviewer)$/.exec(current?.uid || '')?.[1];
   const reuse = current && existingRole && current.email === 'agent-' + existingRole + '@example.test' &&
       (resume || existingRole === role);
   if (!resume) disableDevAdminSession();
@@ -26,7 +26,7 @@ export async function startLabSession() {
   if (!role) return;
   const user = reuse ? current :
     (await signInWithEmailAndPassword(rawAuth, 'agent-' + role + '@example.test', 'local-agent-demo')).user;
-  localStorage.setItem(getMenuModeStorageKey('cy_current_position', user.uid), role);
+  localStorage.setItem(getMenuModeStorageKey('cy_current_position', user.uid), role === 'reviewer' ? 'dev' : role);
   localStorage.setItem(getMenuModeStorageKey('cy_position_manual', user.uid), 'true');
   url.searchParams.delete('agentDemo');
   window.history.replaceState(window.history.state, '', url);

@@ -6,9 +6,10 @@ import {reject} from '../intakeFields';
 import {Asset,catalog,clean,Conditions,nameOf,parseRequest} from './model';
 import {categories,planAsset,View} from './logic';
 import {deny,Owner,read,refFor} from './store';
+import {validateReview} from './consultState';
 
 type Plan={from:string;to:string;day:string;views:View[];reverse:boolean};
-type Draft={uid:string;scope:string;status:'pending'|'saved'|'cancelled';expires:number;conditions:Conditions;
+type Draft={uid:string;consultId?:string;scope:string;status:'pending'|'saved'|'cancelled';expires:number;conditions:Conditions;
   version:string;stamp:string;before:Asset[];after:Asset[];plan:Plan;savedAt?:number;verified?:string};
 const tickets=(a:Owner)=>a.db.collection('requests');
 const stale=()=>reject('aborted','청구 원장·이력 또는 마감 상태가 바뀌었습니다. 다시 조회하세요.');
@@ -32,20 +33,20 @@ async function ticket(a:Owner,id:unknown){
   if(!draft||draft.uid!==a.uid||draft.scope!==a.scope)return deny();
   return {draft,ref};
 }
-function create(a:Owner,c:Conditions,now:number,version:string,before:Asset[],after:Asset[],plan:Plan){
+function create(a:Owner,c:Conditions,now:number,version:string,before:Asset[],after:Asset[],plan:Plan,consult?:{id:string;deadline:number}){
   const id=randomUUID();
-  const d:Draft={uid:a.uid,scope:a.scope,status:'pending',expires:now+600000,conditions:c,version,stamp:a.stamp,before,after,plan};
+  const d:Draft={...(consult?{consultId:consult.id}:{}),uid:a.uid,scope:a.scope,status:'pending',expires:Math.min(now+600000,consult?.deadline??Infinity),conditions:c,version,stamp:a.stamp,before,after,plan};
   guard(Buffer.byteLength(JSON.stringify(d))<500000,'청구 자료가 많습니다. 자산을 나눠서 조회하세요.');
   a.tx.create(tickets(a).doc(id),d);
   return visible(d,id);
 }
-export async function preview(a:Owner,input:unknown,now:number){
+export async function preview(a:Owner,input:unknown,now:number,consult?:{id:string;deadline:number}){
   const c=clean(input,a.ctx);
   const {assets,version}=await read(a,c.ids);
   const changes=assets.map(asset=>planAsset(asset,c,a.ctx));
   return create(a,c,now,version,assets,changes.map(x=>x.next),{
     from:nameOf(a.ctx,c.from),to:nameOf(a.ctx,c.to),day:c.day,reverse:false,views:changes.map(x=>x.view)
-  });
+  },consult);
 }
 async function check(a:Owner,d:Draft,now:number):Promise<void>{
   if(d.status!=='pending'||now>=d.expires)return reject('failed-precondition','취소되었거나 검토 시간이 지났습니다. 다시 조회하세요.');
@@ -56,8 +57,15 @@ async function check(a:Owner,d:Draft,now:number):Promise<void>{
     if(!isDeepStrictEqual(again.map(v=>v.view),d.plan.views)||!isDeepStrictEqual(again.map(v=>v.next),d.after))return stale();
   }
 }
+export async function consultOriginal(a:Owner,id:unknown,now:number){
+  const {ref,draft}=await ticket(a,id);
+  guard(!draft.plan.reverse&&!draft.consultId,'처음 비교한 변경안에서만 담당자 확인을 요청할 수 있습니다.');
+  await check(a,draft,now);
+  return {ref,conditions:draft.conditions};
+}
 export async function guide(a:Owner,id:unknown,now:number,charge:boolean){
-  const {draft}=await ticket(a,id);
+  const {draft,ref:ticketRef}=await ticket(a,id);
+  if(draft.consultId)await validateReview(a,draft.consultId,ticketRef.id,draft.conditions,now);
   await check(a,draft,now);
   if(charge){
     const ref=a.db.collection('limits').doc(hash(a.uid)),old=(await a.tx.get(ref)).data();
@@ -67,16 +75,23 @@ export async function guide(a:Owner,id:unknown,now:number,charge:boolean){
   }
   return categories(draft.plan.views);
 }
-export async function cancel(a:Owner,id:unknown){
+export async function cancel(a:Owner,id:unknown,now:number){
   const {draft,ref}=await ticket(a,id);
   guard(draft.status!=='saved','이미 반영됐습니다. 이력을 다시 조회하세요.');
-  if(draft.status==='pending')a.tx.update(ref,{status:'cancelled'});
+  if(draft.status==='pending'){
+    if(draft.consultId){
+      const inquiry=await validateReview(a,draft.consultId,ref.id,draft.conditions,now);
+      a.tx.update(inquiry,{activeId:'',activeUntil:0});
+    }
+    a.tx.update(ref,{status:'cancelled'});
+  }
   return {cancelled:true};
 }
 export async function confirm(a:Owner,input:any,now:number){
   if(input.confirmed!==true)return invalid('자산별 변경 내역을 확인하고 승인하세요.');
   const {draft:d,ref}=await ticket(a,input.id);
   if(d.status==='saved')return true;
+  const inquiry=d.consultId?await validateReview(a,d.consultId,ref.id,d.conditions,now):undefined;
   await check(a,d,now);
   guard(changed(d).length,'적용할 수 있는 자산이 없습니다.');
   // A hold never updates that asset, even if some of its bills were individually movable.
@@ -86,6 +101,7 @@ export async function confirm(a:Owner,input:any,now:number){
     a.tx.create(ref.collection('outcomes').doc(v.id),{asset:v.id,kind:v.kind,
       status:v.hold?'held':d.plan.reverse?'restored':'applied',reason:v.hold,totals:v.totals,savedAt:now});
   }
+  if(inquiry)a.tx.update(inquiry,{status:'applied',appliedAt:now});
   a.tx.update(ref,{status:'saved',savedAt:now});
   return false;
 }

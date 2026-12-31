@@ -8,8 +8,12 @@ import {reviewPriority} from '../reviewPriority';
 import {Check,headings,tips} from './model';
 import {deny,inLab,Owner,owner} from './store';
 import {cancel,guide,confirm,desk,preview,receipt,undo} from './engine';
+import * as consult from './consult';
+import {reviewer} from './consultState';
 
 const fields:Record<string,string[]>={list:['question'],preview:['conditions'],guide:['id'],
+  consultInbox:[],consultPrepare:['conditions','previous','minutes'],consultSend:['id','confirmed'],consultDetail:['id'],
+  consultAnswer:['id','confirmed','choice','evidence'],consultWithdraw:['id','confirmed'],consultReview:['id','previous'],
   cancel:['id'],confirm:['id','confirmed'],receipt:['id'],undo:['id']};
 const rankChecks=(keys:Check[])=>reviewPriority('숙소 차량 카드 청구팀 변경 전',keys,headings,tips);
 export async function handleBillingTransfer(input:any,ctx:functions.https.CallableContext,clock=Date.now,rank=rankChecks){
@@ -18,11 +22,19 @@ export async function handleBillingTransfer(input:any,ctx:functions.https.Callab
   if(typeof action!=='string'||!Object.hasOwn(fields,action)||Object.keys(input).some(k=>k!=='action'&&!fields[action].includes(k)))
     return invalid('허용된 청구팀 변경 요청만 처리합니다.');
   const uid=await agentActor(ctx);
+  if(uid===reviewer&&!['consultInbox','consultDetail','consultAnswer'].includes(action))return deny();
   const run=<T>(fn:(a:Owner)=>Promise<T>)=>admin.firestore().runTransaction(async tx=>fn(await owner(tx,uid)));
   switch(action){
+    case 'consultInbox':return run(a=>consult.inbox(a,clock()));
+    case 'consultPrepare':return run(a=>consult.prepare(a,input,clock()));
+    case 'consultSend':return run(a=>consult.send(a,input,clock()));
+    case 'consultDetail':return run(a=>consult.detail(a,input.id,clock()));
+    case 'consultAnswer':return run(a=>consult.answer(a,input,clock()));
+    case 'consultWithdraw':return run(a=>consult.withdraw(a,input,clock()));
+    case 'consultReview':return run(a=>consult.recheck(a,input,clock()));
     case 'list':return run(a=>desk(a,input.question));
     case 'preview':return run(a=>preview(a,input.conditions,clock()));
-    case 'cancel':return run(a=>cancel(a,input.id));
+    case 'cancel':return run(a=>cancel(a,input.id,clock()));
     case 'confirm':{
       const reused=await run(a=>confirm(a,input,clock()));
       // A successful transaction alone is not evidence that the billing records and history still agree.

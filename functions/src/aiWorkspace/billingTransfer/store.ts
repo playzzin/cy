@@ -11,7 +11,7 @@ import {Asset,catalog,Context,key,order,practice,validDate} from './model';
 export const deny=():never=>reject('permission-denied','가상 청구팀 변경 권한과 소속을 확인하세요.');
 export function inLab(){
   const env=process.env;
-  return ['cy-erp-staging-9c1e4','demo-cy-agent-billing-transfer'].includes(env.GCLOUD_PROJECT||'')&&
+  return ['cy-erp-staging-9c1e4','demo-cy-agent-billing-transfer','demo-cy-agent-billing-consult'].includes(env.GCLOUD_PROJECT||'')&&
     [env.FIREBASE_AUTH_EMULATOR_HOST,env.FIRESTORE_EMULATOR_HOST].every(h=>/^127\.0\.0\.1:\d+$/.test(h||''))&&
     (!admin.app().options.projectId||admin.app().options.projectId===env.GCLOUD_PROJECT);
 }
@@ -54,8 +54,9 @@ export async function owner(tx:FirebaseFirestore.Transaction,uid:string){
   const scope=hash([practice,uid,company,runtime.revision,actor.position.id,actor.revision,actor.accessRevision,actor.features,
     profile.companyId,profile.role,profile.roles,profile.teamId,profile.systemRole,profile.additionalPositions,profile.linkedCompanyIds]);
   const ctx:Context={teams,closed};
-  const stamp=hash([scope,...docs.map(version),...settlements.docs.map(version)]);
-  return {uid,tx,ctx,db,scope,stamp};
+  const records=[...docs.map(version),...settlements.docs.map(version)];
+  const stamp=hash([scope,...records]);
+  return {uid,tx,ctx,db,scope,stamp,records,canConsult:actor.features.includes('billingConsult')};
 }
 export type Owner=Awaited<ReturnType<typeof owner>>;
 // Each resource is an isolated projection of its billing history, source evidence and grouped invoices.
@@ -74,5 +75,6 @@ export async function read(a:Owner,ids:string[]){
     const {sources,history,bills}=asset;
     return {...info,sources,history,bills} as Asset;
   });
-  return {assets,stamp:a.stamp,version:hash([a.stamp,...docs.map(version)])};
+  return {assets,stamp:a.stamp,version:hash([a.stamp,...docs.map(version)]),
+    evidence:hash([...a.records,...docs.map(version)])};
 }

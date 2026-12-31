@@ -40,7 +40,8 @@ async function seedLocalLab() {
  admin.initializeApp({projectId});
  try {
    const users=await admin.auth().listUsers(1000);
-   if(users.pageToken || users.users.some(u=>!/^cy-agent-demo-(dev|manager|leader)$/.test(u.uid))) throw new Error('다른 계정이 있는 검증 DB에는 가상 자료를 추가하지 않습니다.');
+   if(users.pageToken || users.users.some(u=>!/^cy-agent-demo-(dev|manager|leader)$/.test(u.uid) &&
+      !(u.uid==='cy-agent-demo-reviewer' && u.email==='agent-reviewer@example.test'))) throw new Error('다른 계정이 있는 검증 DB에는 가상 자료를 추가하지 않습니다.');
    await seed(admin);
    console.log('Local CY agent lab ready.');
  } finally { await admin.app().delete(); }

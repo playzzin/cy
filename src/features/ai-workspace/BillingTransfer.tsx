@@ -5,12 +5,12 @@ import {explanation,symbols,TransferComparison} from './TransferComparison';
 import './preclose.css';
 import './billingTransfer.css';
 
-type FormProps={desk:Desk;c:Conditions;update:(v:Conditions)=>void;preview:()=>void;disabled:boolean};
-function Picker({desk,c,update,preview,disabled}:FormProps){
+type FormProps={desk:Desk;c:Conditions;update:(v:Conditions)=>void;preview:()=>void;disabled:boolean;consult?:boolean};
+export function TransferPicker({desk,c,update,preview,disabled,consult}:FormProps){
   const reason=issue(c);
   const select=(field:'from'|'to',label:string)=><label>{label}
     <select value={c[field]} disabled={disabled} onChange={e=>update({...c,[field]:e.target.value})}>
-      <option value="">팀 선택</option>{desk.teams.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
+      <option value="">팀 선택</option>{desk.teams.filter(t=>!consult||field!=='to'||t.id!==c.from).map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
     </select>
   </label>;
   return <>
@@ -18,7 +18,7 @@ function Picker({desk,c,update,preview,disabled}:FormProps){
       <div className="bt-controls"><label>적용 시작일
         <input type="date" value={c.day} min="2026-11-01" max="2027-01-31" disabled={disabled}
           onChange={e=>update({...c,day:e.target.value})}/></label>
-        {select('from','기존 청구팀')}{select('to','새 청구팀')}
+        {select('from','기존 청구팀')}{select('to',consult?'첫 번째 후보':'새 청구팀')}
       </div>
       <div className="bt-examples">{[['2026-12-01','12월 1일'],['2026-12-15','12월 15일'],['2027-01-01','1월 1일']].map(([day,title])=>
         <button key={day} type="button" aria-pressed={c.day===day} disabled={disabled} onClick={()=>update({...c,day})}>{title}</button>)}</div>
@@ -38,13 +38,14 @@ function Picker({desk,c,update,preview,disabled}:FormProps){
         <span>{team?'적용일 기준 '+team:'적용일 확인'}</span><small>{explanation[a.kind]}</small>
       </label>;
     })}</div>
-    <div className="bt-actions"><p>{reason||'변경안을 먼저 확인하세요. 승인 전까지 원장은 유지됩니다.'}</p>
-      <button className="bt-primary" disabled={disabled||!!reason} onClick={preview}>세 달 비교하기 <ArrowRight size={16}/></button>
+    <div className="bt-actions"><p>{reason||(consult?'기존 팀을 제외한 두 후보를 함께 표시합니다.':'변경안을 먼저 확인하세요. 승인 전까지 원장은 유지됩니다.')}</p>
+      <button className="bt-primary" disabled={disabled||!!reason} onClick={preview}>{consult?'요청문 미리보기':'세 달 비교하기'} <ArrowRight size={16}/></button>
     </div>
   </>;
 }
-type Props={close:()=>void;command?:string};
-export function BillingTransfer({close,command=''}:Props){
+export type FollowUp={draft?:Review;saved?:Receipt;notice:string};
+type Props={close:()=>void;command?:string;ask?:(review:Review)=>void;followUp?:FollowUp};
+export function BillingTransfer({close,command='',ask,followUp}:Props){
   const [desk,setDesk]=useState<Desk>(),[cond,setCond]=useState<Conditions>();
   const [draft,setDraft]=useState<Review>(),[saved,setSaved]=useState<Receipt>();
   const [tips,setTips]=useState<Tips>(),[checked,setChecked]=useState(false),[retry,setRetry]=useState(false);
@@ -85,9 +86,11 @@ export function BillingTransfer({close,command=''}:Props){
     if(showHistory)focus();
   }),[reset,run]);
   useEffect(()=>{
-    void load(command);
+    if(followUp){
+      setDraft(followUp.draft);setSaved(followUp.saved);setStatus(followUp.notice);focus();
+    }else void load(command);
     return ()=>{seq.current++;lock.current=false;};
-  },[load,command]);
+  },[load,command,followUp]);
   useEffect(()=>{
     if(!draft||busy||retry)return;
     const id=window.setTimeout(()=>{
@@ -101,6 +104,7 @@ export function BillingTransfer({close,command=''}:Props){
   });
   const cancel=()=>run('변경안을 취소하고 있습니다',async alive=>{
     await request('cancel',{id:draft?.id});
+    if(alive()&&followUp){close();return;}
     if(alive()){reset();setStatus('변경안을 취소했습니다. 원장은 그대로입니다.');focus();}
   });
   const guide=()=>run('Gemini가 검토 순서를 정리하고 있습니다',async alive=>{
@@ -114,7 +118,7 @@ export function BillingTransfer({close,command=''}:Props){
   const outcome=draft||saved,disabled=!!busy;
   const counts=outcome?group(outcome.plan):undefined;
   return <div className="pc-lab bt-lab">
-    <div className="pc-top"><button className="pc-back" disabled={disabled} onClick={close}><ArrowLeft size={16}/>업무로 돌아가기</button>
+    <div className="pc-top"><button className="pc-back" disabled={disabled} onClick={close}><ArrowLeft size={16}/>{followUp?'회신함으로 돌아가기':'업무로 돌아가기'}</button>
       <span><ShieldCheck size={15}/>가상 자료 전용</span></div>
     <div className="pc-head"><div><h1>청구팀 변경</h1><p>숙소·차량·카드의 적용일과 청구 금액을 비교합니다.</p></div>
       {desk&&!draft&&!saved&&<button disabled={disabled} aria-expanded={history} onClick={()=>setHistory(!history)}>
@@ -128,8 +132,8 @@ export function BillingTransfer({close,command=''}:Props){
           <span>{h.day} · {h.reverse?h.to:h.from} → {h.reverse?h.from:h.to}</span>
           <b>{h.reverse?'복원':'반영'} {h.done}건 · 보류 {h.held}건</b><small>{stamp(h.at)} 저장</small></button>)}</div>}
       {(status||busy)&&<p role="status" className="bt-note">{busy||status}</p>}
-      {error&&<p role="alert" className="bt-warn">{error} {!desk&&<button disabled={disabled} onClick={()=>load()}>다시 조회</button>}</p>}
-      {desk&&cond&&!outcome&&<Picker c={cond} desk={desk} update={v=>{setError('');setStatus('');setCond(v);}}
+      {error&&<p role="alert" className="bt-warn">{error} {!desk&&<button disabled={disabled} onClick={()=>followUp?close():load()}>다시 조회</button>}</p>}
+      {desk&&cond&&!outcome&&<TransferPicker c={cond} desk={desk} update={v=>{setError('');setStatus('');setCond(v);}}
         disabled={disabled} preview={()=>preview()}/>}
       {saved&&<h2 role="status" className={saved.verified?'bt-note':'bt-warn'}>{saved.verified?
         <><CheckCircle2 size={19}/>{saved.plan.reverse?'되돌리기 완료':'변경 저장 완료'} · 청구와 이력 일치</>:
@@ -149,7 +153,8 @@ export function BillingTransfer({close,command=''}:Props){
             적용일과 자산별 금액을 확인했습니다.</label>
         </div>:<p className="bt-warn">모든 자산이 보류되었습니다. 조건을 다시 선택하세요.</p>}
         <div className="bt-actions">
-          {retry?<button disabled={disabled} onClick={()=>load('',true)}>이력 다시 조회</button>:
+          {ask&&!retry&&!draft.plan.reverse&&<button disabled={disabled} onClick={()=>ask(draft)}>담당자에게 두 후보 확인</button>}
+          {retry?<button disabled={disabled} onClick={()=>followUp?close():load('',true)}>이력 다시 조회</button>:
             <button disabled={disabled} onClick={cancel}>{counts.ready?'변경안 취소':'조건 다시 선택'}</button>}
           {counts.ready>0&&<button className="bt-primary" disabled={disabled||!checked} onClick={()=>result(draft.id,true)}>
             {retry?'같은 요청으로 재확인':draft.plan.reverse?'되돌리기 승인':'승인 후 가상 원장 반영'}</button>}
@@ -159,8 +164,8 @@ export function BillingTransfer({close,command=''}:Props){
         <p>{stamp(saved.savedAt)} 저장 {saved.reused&&'· 기존 처리 결과'}</p>
         <div className="bt-actions">
           {saved.verified&&!saved.plan.reverse&&<button disabled={disabled} onClick={()=>preview(true)}><Undo2 size={16}/>되돌리기 검토</button>}
-          <button disabled={disabled} onClick={()=>load('',true)}>이력 다시 조회</button>
-          <button className="bt-primary" disabled={disabled} onClick={()=>{void load();focus();}}>새 변경 시작</button>
+          <button disabled={disabled} onClick={()=>followUp?close():load('',true)}>{followUp?'회신 결과 보기':'이력 다시 조회'}</button>
+          {!followUp&&<button className="bt-primary" disabled={disabled} onClick={()=>{void load();focus();}}>새 변경 시작</button>}
         </div>
       </>}
       <p className="bt-footer">가상 청구팀 이력과 청구 초안만 변경합니다. 확정·마감 내역과 2027년 2월의 예약은 유지됩니다.</p>

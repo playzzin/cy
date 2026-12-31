@@ -5,7 +5,8 @@ async function localOnly(admin) {
   assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST,'127.0.0.1:9099');
   admin.initializeApp({projectId:'cy-erp-staging-9c1e4'});
   const users=await admin.auth().listUsers(1000);
-  assert(!users.pageToken&&users.users.length===3&&users.users.every(u=>/^cy-agent-demo-(dev|manager|leader)$/.test(u.uid)));
+  const base=users.users.filter(u=>u.uid!=='cy-agent-demo-reviewer'||u.email!=='agent-reviewer@example.test');
+  assert(!users.pageToken&&base.length===3&&base.every(u=>/^cy-agent-demo-(dev|manager|leader)$/.test(u.uid)));
   const db=admin.firestore();
   assert.equal((await db.doc('users/cy-agent-demo-dev').get()).get('position'),'dev');
   return db;
