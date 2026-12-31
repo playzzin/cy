@@ -1,3 +1,5 @@
+import {MaterialSlip} from './MaterialSlip';
+import {allowSlips,slipIntent} from './materialSlipModel';
 import {DailyRoutine} from './DailyRoutine';
 import {allowedRoutine,routineIntent} from './routineModel';
 import {WorkerApplication} from './WorkerApplication';
@@ -50,6 +52,13 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
     else url.searchParams.delete('operation');
     window.history.replaceState(window.history.state, '', url);
     setPage(next);
+  };
+  const [slips,setSlips]=useState(()=>new URLSearchParams(window.location.search).get('slip')==='material');
+  const closeSlips=()=>{
+    setSlips(false);
+    const url=new URL(window.location.href);
+    url.searchParams.delete('slip');
+    window.history.replaceState(window.history.state,'',url);
   };
   const [routine,setRoutine]=useState<string|undefined>(()=>new URLSearchParams(window.location.search).get('routine')==='daily'?'':undefined);
   const closeRoutine=()=>{
@@ -106,6 +115,11 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
   };
   const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis) => {
     if (!value.trim() || inFlight.current) return;
+    if(features&&!plan&&!saved&&slipIntent(value)){
+      if(allowSlips(features)){setQuestion('');setSlips(true);}
+      else setError('자재 입고 전표는 가상 연습 환경과 입고 권한이 필요합니다.');
+      return;
+    }
     if(features&&!plan&&!saved&&routineIntent(value)){
       if(allowedRoutine(features)){setQuestion('');setRoutine(value);}
       else setError('반복 일보 점검은 가상 연습 환경에서 해당 권한이 필요합니다.');
@@ -214,6 +228,8 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       window.history.replaceState(window.history.state, '', url);
     }
   };
+  if(features&&slips)return allowSlips(features)?<MaterialSlip close={closeSlips}/>:
+    <p role="alert">자재 전표 연습 환경과 직책 권한을 확인해 주세요. <button onClick={closeSlips}>돌아가기</button></p>;
   if(features&&routine!==undefined)return allowedRoutine(features)?<DailyRoutine initial={routine} close={closeRoutine}/>:
     <p role="alert">반복 점검 연습 환경과 직책 권한을 확인해 주세요. <button onClick={closeRoutine}>돌아가기</button></p>;
   if(features&&workerRequest)return isLab&&can('workerRequest')?<WorkerApplication close={closeWorker}/>:
@@ -230,6 +246,9 @@ export function AiWorkspace({ client, features, manage, starter, onReturn }: { c
       <a className="cy-ops-launch" href="/reports/ai-workspace?hub=all">
         <strong>통합 업무 찾기</strong><span>Gemini 추천 · 즐겨찾기 · 내 작업함</span><b>열기 →</b>
       </a>}
+    {features&&!onReturn&&allowSlips(features)&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>setSlips(true)}>
+      <strong>자재 입고 전표 대조</strong><span>Gemini 판독 · 주문 잔량 확인 · 선택 입고</span><b>연습하기 →</b>
+    </button>}
     {features&&!onReturn&&allowedRoutine(features)&&<button type="button" className="cy-ops-launch" disabled={isBusy} onClick={()=>setRoutine('')}>
       <strong>미제출 일보 반복 점검</strong><span>전날 배정·일보 대조와 팀별 안내문</span><b>점검 설정 →</b>
     </button>}

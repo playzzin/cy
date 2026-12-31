@@ -116,7 +116,7 @@ export async function saveTeamMaterialTransactions(input: any, context: function
 
 export function writeMaterialWithLog(tx: FirebaseFirestore.Transaction, db: FirebaseFirestore.Firestore, direction: string,
     actor: {uid:string;name:string}, ref: FirebaseFirestore.DocumentReference, before: FirebaseFirestore.DocumentData | undefined,
-    after: FirebaseFirestore.DocumentData, now: Timestamp, source: 'teamMaterialTransactions' | 'aiAgentOperations') {
+    after: FirebaseFirestore.DocumentData, now: Timestamp, source: 'teamMaterialTransactions' | 'aiAgentOperations' | 'aiAgentMaterialSlips') {
     if (source === 'teamMaterialTransactions' || before) tx.set(ref, after, { merge: true });
     else tx.create(ref, after);
     const log = db.collection('material_logs').doc();
