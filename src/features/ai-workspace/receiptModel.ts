@@ -14,11 +14,6 @@ export type Row=Source&{
   parent?:number;review?:Review;warnings?:string[];reason?:string;selected?:boolean;error?:string;sent?:Result;
 };
 export type Change=(index:number,patch:Partial<Row>)=>void;
-export function batchIntent(s:string){
-  const q=s.replace(/\s+/g,'');
-  if(/조회|삭제|취소|어떻게|보여|내역|누락|잔액/.test(q))return false;
-  return /영수증|경비/.test(q)&&/여러|묶음|일괄|한꺼번에|한번에|모아서|(?:\d{2,}|[2-9두세네다섯여섯일곱여덟아홉열])장/.test(q);
-}
 export function request<T>(action:string,data:object={}){
   return callAgent<T>({...data,action},'aiAgentReceiptBatch');
 }
@@ -92,24 +87,4 @@ export async function sendOne(all:Row[],row:Row){
     if(!status.uploaded)throw new Error('증빙 저장 상태를 확인해 주세요.');
   }
   return request<Result>('submit',approved);
-}
-// A fresh synthetic date keeps practice runs independent. Real receipts always retain their read date.
-export function practiceDate(history:History[],now=Date.now()){
-  const used=new Set(history.filter(r=>r.status!=='rejected'&&[5000,12000].includes(r.amount)).map(r=>r.date));
-  let day=now+9*3600000;
-  while(used.has(new Date(day).toISOString().slice(0,10)))day-=86400000;
-  return new Date(day).toISOString().slice(0,10);
-}
-export async function receiptDemo(date:string):Promise<Source[]>{
-  const {demoDocument}=await import('./intakeDemo');
-  const suffix=String(Math.floor(100000+Math.random()*900000));
-  const meal={date,merchant:'가상한식당',amount:12000,note:'점심 식대'};
-  const first=demoDocument('receipt',suffix+'-1',meal);
-  return [
-    {name:'점심 식대',file:first},
-    {name:'점심 식대 · 고객용',file:demoDocument('receipt',suffix+'-1',{...meal,note:'점심 식대 (고객용)'})},
-    {name:'주차비',file:demoDocument('receipt',suffix+'-2',{date,merchant:'가상주차장',amount:5000,note:'주차 요금'})},
-    {name:'점심 식대 · 사본',file:first},
-    {name:'취소된 물품비',file:demoDocument('receipt',suffix+'-3',{date,merchant:'가상문구점',amount:8500,note:'문구류',cancelled:true})},
-  ];
 }

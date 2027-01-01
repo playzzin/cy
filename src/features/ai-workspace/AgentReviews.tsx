@@ -1,11 +1,11 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {useNavigate} from 'react-router-dom';
-import {ArrowLeft,ArrowUpRight,CalendarClock,ChevronRight,FileCheck2,Landmark,Mail,RefreshCw,Users} from 'lucide-react';
+import {ArrowLeft,ArrowUpRight,CalendarClock,FileCheck2,Landmark,Mail,RefreshCw,Users} from 'lucide-react';
 import type {Feature} from './AgentAccess';
 import type {WorkspaceClient} from './service';
 import {ScheduledReports} from './ScheduledReports';
 import {isLab,Values} from './operations';
-import {CheckResult,clearReview,destinations,requestReview,ReviewKind,reviewKinds,reviewNames,ReviewPage,stageReview,tasks} from './reviews';
+import {CheckResult,clearReview,destinations,requestReview,ReviewKind,reviewNames,ReviewPage,stageReview,tasks} from './reviews';
 import {teamAccountApprovalEnabled} from '../../utils/teamAccountApprovalFeature';
 import './agentOperations.css';
 import './agentReviews.css';
@@ -16,28 +16,16 @@ type Item={id:string;label:string;version?:string;amount?:number|null};
 type Options={choices?:Item[];recipients?:Item[];sender?:string};
 const initial=():Values=>({month:isLab?'2026-07':new Date(Date.now()+9*3600000).toISOString().slice(0,7),tenant:'cheongyeon',
   topic:'invoice',tone:'polite',recipient:'',title:'',body:'',amount:'',issue:'',ledger:'',version:'',cursor:''});
-type Props={page:ReviewPage;client:WorkspaceClient;features:Feature[];open:(next?:ReviewPage)=>void};
+type Props={page:ReviewPage;client:WorkspaceClient;features:Feature[];open:()=>void};
 
 export default function AgentReviews({page,features,client,open}:Props){
   const [busy,setBusy]=useState(false);
-  const catalog=page==='catalog',available=reviewKinds.filter(k=>features.includes(k));
   return <section className="cy-ops cy-reviews" aria-label="사전 점검과 예약">
     <div className="cy-ops-top">
-      <button type="button" disabled={busy} onClick={()=>open(catalog?undefined:'catalog')}><ArrowLeft size={16}/>{catalog?'AI 업무 도우미':'점검 목록'}</button>
+      <button type="button" disabled={busy} onClick={open}><ArrowLeft size={16}/>대화로 돌아가기</button>
       {isLab&&<span>가상 자료 전용</span>}
     </div>
-    {catalog?<>
-      <div className="cy-ops-head"><div><strong>업무 도우미 · 사전 검토</strong><h1>승인 전 점검과 보고 예약</h1>
-        <p>송금·승인·발행·발송 전에 놓친 내용을 확인하세요. 도우미는 최종 처리를 실행하지 않습니다.</p>
-      </div></div>
-      <div className="cy-ops-cards">{available.map(k=>{
-        const Icon=icons[k];
-        return <button type="button" key={k} onClick={()=>open(k)}>
-          <span><Icon size={20}/></span><div><small>{k==='schedule'?'확인 후 예약':k==='messageDraft'?'초안 검토':'사전 점검'}</small>
-          <strong>{reviewNames[k]}</strong><p>{tasks[k]}</p></div><ChevronRight size={16}/>
-        </button>;
-      })}</div>
-    </>:!available.includes(page)?<p role="alert">해당 업무에 대한 직책 권한이 필요합니다.</p>:
+    {!features.includes(page)?<p role="alert">해당 업무에 대한 직책 권한이 필요합니다.</p>:
       page==='schedule'?<>
         <header className="cy-ops-title"><CalendarClock size={28}/><div><small>확인 후 예약</small>
           <h1>{reviewNames.schedule}</h1><p>{tasks.schedule}</p></div><span>조회 전용</span></header>

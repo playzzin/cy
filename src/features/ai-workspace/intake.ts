@@ -9,13 +9,6 @@ export type Draft = { draftId: string; expiresMs: number; revision: number; valu
 export type Review = { revision: number; confirmation: string; values: Values };
 export type Upload = { contentType: string; base64: string };
 export const intakeLabel = { receipt: '영수증 경비입력', worker: '신분증 작업자 등록' };
-export function intakeIntent(input: string): IntakeKind | undefined {
-  const q = input.replace(/\s/g, '');
-  if (/조회|삭제|취소|어떻게|보여|내역|누락|잔액/.test(q)) return undefined;
-  if (/영수증|경비(입력|등록|추가|접수)/.test(q)) return 'receipt';
-  if (/신분증|(근로자|작업자|인력)(신규)?(추가|등록|입력)/.test(q)) return 'worker';
-  return undefined;
-}
 export function documentUpload(file: File): Promise<Upload> {
   if (!['image/jpeg', 'image/webp', 'image/png', 'application/pdf'].includes(file.type) ||
       !file.size || file.size > 5 * 1024 * 1024) throw new Error('5MB 이하 JPG·PNG·WEBP 또는 PDF를 선택해 주세요.');

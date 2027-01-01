@@ -7,13 +7,6 @@ export const templates = {
 const normalize = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, '');
 const positiveMoney = (v: string) => /^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(v) && +v.replace(/,/g, '') > 0 && +v.replace(/,/g, '') <= 1e9;
 export type Row = { line: number; cells: string[]; formula?: boolean };
-export const sampleRows = (kind: IntakeKind): Row[] => {
-  const cells = kind === 'worker'
-    ? ['가상작업자', '010-0000-0042', '가상구 연습로', '1팀', '일급제', '180000']
-    : ['2026-12-22', '1팀', '2팀', '식대', '12000', '점심', '현찰'];
-  return [{ line: 1, cells: templates[kind] }, { line: 2, cells }, { line: 3, cells },
-    { line: 4, cells: cells.map((v, i) => i === 0 ? '' : i === (kind === 'worker' ? 5 : 4) ? '-1000' : v) }];
-};
 export function inspectRows(kind: IntakeKind, rows: Row[]) {
   const [header, ...data] = rows;
   if (!header || header.formula || !data.length) throw new Error('첫 행에 제목, 두 번째 행부터 자료를 입력해 주세요.');

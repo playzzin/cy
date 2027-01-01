@@ -1,7 +1,8 @@
+import { allowedMonthly } from './monthlySupportModel';
 import type { Feature } from './AgentAccess';
 
 type Link = { text: string; path: string };
-export type ActionResult = { title: string; description: string; links?: Link[]; items?: string[] };
+export type ActionResult = { monthly?: boolean; title: string; description: string; links?: Link[]; items?: string[] };
 type Board = { date: string; checked: number; missing: {team: string; site: string}[]; uncertain: number };
 
 export const businessDate = (daysAgo = 0, now = Date.now()) => new Date(now + 9 * 3600000 - daysAgo * 86400000).toISOString().slice(0, 10);
@@ -35,6 +36,9 @@ export async function handleAgentAction(question: string, features: Feature[], m
     }
     if (!matches.length) return unavailable;
     return { title: '내 메뉴에서 찾은 업무', description: '현재 직책에서 보이는 메뉴 중 최대 12개입니다. 실제 조회는 각 화면의 권한을 따릅니다.', links: matches.slice(0, 12) };
+  }
+  if (allowedMonthly(features) && /외부지원|내부지원|지원(?:나간|받은|간곳|온곳)/.test(text) && !/배정|청구팀|정산/.test(text)) {
+    return {monthly:true,title:'월별 지원 노무내역서',description:'지원 내역을 확인합니다.'};
   }
   if (/외부지원/.test(text) && /노무|엑셀|xlsx|명세서/.test(text)) {
     const download = /엑셀|xlsx|저장|다운로드/.test(text);

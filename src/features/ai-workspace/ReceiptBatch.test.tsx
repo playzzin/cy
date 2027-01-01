@@ -3,13 +3,11 @@ import '@testing-library/jest-dom';
 import {fireEvent,render,screen,within} from '@testing-library/react';
 import {callAgent} from './AgentAccess';
 import {ReceiptBatch} from './ReceiptBatch';
-import {batchIntent,History,practiceDate,readFiles} from './receiptModel';
+import {readFiles} from './receiptModel';
 
 jest.mock('./AgentAccess',()=>({callAgent:jest.fn()}));
 jest.mock('./operations',()=>({isLab:true}));
-jest.mock('./intakeDemo',()=>({
-  demoDocument:(_kind:string,_suffix:string,o:{note:string})=>({contentType:'image/png',base64:o.note})
-}));
+jest.mock('./intake',()=>({documentUpload:async(f:File)=>({contentType:'image/png',base64:f.name.replace(' · 사본','').replace(' · 고객용',' (고객용)')})}));
 const api=jest.mocked(callAgent);
 const team={id:'test',name:'연습팀',companyId:'c'};
 const button=(name:string|RegExp)=>screen.getByRole('button',{name});
@@ -45,15 +43,15 @@ beforeEach(()=>{
 });
 async function start(){
   render(<ReceiptBatch close={jest.fn()}/>);
-  fireEvent.click(await screen.findByRole('button',{name:'가상 영수증 5장 분석'}));
+  const names=['점심 식대','점심 식대 · 고객용','주차 요금','점심 식대 · 사본','문구류'];
+  const files=names.map(n=>new File(['가상'],n,{type:'image/png'}));
+  fireEvent.change(await screen.findByLabelText(/영수증 선택/),{target:{files}});
+  expect(button('선택한 5장 분석')).toBeDisabled();
+  tick(/판독에 동의/);
+  click('선택한 5장 분석');
   await screen.findByText(/판독을 마쳤습니다/);
 }
-test('묶음 신청 발화, 일자 경계와 10장 제한을 구분한다',async()=>{
-  expect(batchIntent('영수증 10장 신청해 줘')).toBe(true);
-  expect(batchIntent('경비 여러 건 접수')).toBe(true);
-  expect(batchIntent('영수증 1장 등록')).toBe(false);
-  expect(batchIntent('경비 여러 건 내역 조회')).toBe(false);
-  expect(practiceDate([{date:'2027-01-01',amount:5000,status:'pending'} as History],Date.parse('2026-12-31T15:01Z'))).toBe('2026-12-31');
+test('영수증 묶음은 10장을 초과할 수 없다',async()=>{
   await expect(readFiles(new Array(11).fill({}))).rejects.toThrow('1~10장');
 });
 test('사진 묶기, 해제, 선택 합계, 부분 실패와 재시도에서 신청번호와 증빙을 유지한다',async()=>{
@@ -117,11 +115,10 @@ test('사유 확인 이전 일괄 대조를 막고 취소 뒤에는 선택한 �
   expect(calls('upload').map(r=>r.proofId)).toEqual(['주차 요금']);
   expect(calls('submit')).toHaveLength(1);
 });
-test('소속팀이나 권한이 없을 때 첨부와 체험을 모두 차단한다',async()=>{
+test('소속팀이나 권한이 없을 때 첨부를 차단한다',async()=>{
   api.mockRejectedValueOnce(new Error('소속팀을 확인해 주세요.'));
   render(<ReceiptBatch close={jest.fn()}/>);
   expect(await screen.findByRole('alert')).toHaveTextContent('소속팀');
-  expect(screen.queryByRole('button',{name:/5장 분석/})).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/영수증 선택/)).not.toBeInTheDocument();
   expect(calls('analyze')).toHaveLength(0);
 });

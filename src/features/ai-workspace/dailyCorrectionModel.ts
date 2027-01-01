@@ -14,8 +14,6 @@ export type Draft={id:string;summary:Summary;expires:number};
 export type Saved={id:string;summary:Summary;savedAt:number;logId:string;report:Report;verified:boolean;reused?:boolean};
 export type Advice={code:string;label:string;text:string}[];
 export const allowCorrection=(features:Feature[])=>isLab&&(['read','save','dailyEdit','dailyCorrection'] as const).every(k=>features.includes(k));
-export const correctionIntent=(text:string)=>/일보/.test(text)&&/공수/.test(text)&&
-  /정정|수정|고쳐|바꿔|변경/.test(text)&&!/수정\s*가능|단가|가능\s*여부/.test(text);
 export function request<T>(action:string,data:object={}){
   if(!isLab)throw new Error('가상 일보 실습 환경에서만 열 수 있습니다.');
   return callAgent<T>({action,...data},'aiAgentDailyCorrection');

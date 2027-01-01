@@ -2,7 +2,7 @@ import React from 'react';
 import '@testing-library/jest-dom';
 import {fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {callAgent} from './AgentAccess';
-import {allowCorrection,correctionIntent,selection} from './dailyCorrectionModel';
+import {allowCorrection,selection} from './dailyCorrectionModel';
 import {DailyCorrection} from './DailyCorrection';
 
 jest.mock('./AgentAccess',()=>({callAgent:jest.fn()}));
@@ -35,9 +35,6 @@ afterEach(()=>{api.mockReset();});
 test('일반 조회·가능 여부 점검과 선택 행 저장 권한 분리',()=>{
   expect(allowCorrection(['read','save','dailyEdit','dailyCorrection'])).toBe(true);
   expect(allowCorrection(['read','save','dailyEdit'])).toBe(false);
-  expect(correctionIntent('12월 15일 새빛현장 일보 공수 1.5로 고쳐줘')).toBe(true);
-  expect(correctionIntent('일보 공수 수정 가능 여부')).toBe(false);
-  expect(correctionIntent('일보 공수와 단가를 변경하고 싶어')).toBe(false);
   for(const v of ['',' ','0.111','-1','1','26'])expect(selection(base,{0:v}).reason).toBeTruthy();
   expect(selection(base,{1:'0'}).edits).toEqual([{workerId:'W2',index:1,manDay:0}]);
 });

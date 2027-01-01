@@ -3,7 +3,7 @@ import '@testing-library/jest-dom';
 import {fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {callAgent} from './AgentAccess';
 import {PayrollClose} from './PayrollClose';
-import {allowPayroll,payrollIntent} from './payrollCloseModel';
+import {allowPayroll} from './payrollCloseModel';
 
 jest.mock('./AgentAccess',()=>({callAgent:jest.fn()}));
 jest.mock('./operations',()=>({isLab:true}));
@@ -26,8 +26,6 @@ afterEach(()=>{api.mockReset();});
 test('권한과 급여 마감 질문을 구분한다',()=>{
   expect(allowPayroll(['read','wageSource','declaration','payrollClose'])).toBe(true);
   expect(allowPayroll(['read','payrollClose'])).toBe(false);
-  expect(payrollIntent('지난달 1팀 급여 마감 도와줘')).toBe(true);
-  expect(payrollIntent('팀 정산 마감 전날')).toBe(false);
 });
 test('자연어로 고른 월과 팀을 먼저 대조하고 보관 권한을 구분한다',async()=>{
   const choice={...filter,teamId:'t1'};

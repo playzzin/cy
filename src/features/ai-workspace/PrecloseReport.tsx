@@ -35,7 +35,7 @@ export function PrecloseReport({data,guide,ask,disabled,link=true,title}:{data:E
   const rows=group?data.changed.filter(t=>t.issues.some(i=>i.group===group)):data.changed;
   if(!data.available)return <section className="pc-report pc-card" aria-label={title}>
     <div className="pc-empty"><FileClock size={30}/><h2>{data.month} 가상 정산 자료가 없습니다</h2>
-      <p>{data.label}의 비교 근거가 없어 판단을 보류했습니다. 2026년 9월 예제로 점검해 보세요.</p></div>
+      <p>{data.label}의 비교 근거가 없어 판단을 보류했습니다.</p></div>
   </section>;
   return <section className="pc-report" aria-label={title}>
     <div className="pc-summary pc-card">

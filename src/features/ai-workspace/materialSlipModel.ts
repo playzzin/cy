@@ -18,7 +18,6 @@ export const money=(v:number)=>v.toLocaleString('ko-KR')+'원';
 export const stamp=(n:number)=>new Date(n).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
 export const kinds={mixed:'정상과 예외',normal:'정상 입고',repeat:'기입고 전표'};
 export const allowSlips=(features:Feature[])=>isLab&&features.includes('read')&&features.includes('material')&&features.includes('materialSlip');
-export const slipIntent=(q:string)=>/입고|납품|자재/.test(q)&&/전표|납품서|주문서|발주서|거래명세|주문\s*잔량/.test(q)&&!/출고|영수증|경비/.test(q);
 export function slipApi<T>(action:string,data:object={}){
   if(!isLab)throw new Error('가상 자료 전용입니다.');
   return callAgent<T>({action,...data},'aiAgentMaterialSlips');

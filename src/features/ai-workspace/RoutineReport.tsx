@@ -1,6 +1,6 @@
 import React,{useState} from 'react';
 import {CheckCircle2, Clipboard, FileSearch, Sparkles} from 'lucide-react';
-import {api,Assessment,Compare,kst,Report} from './routineModel';
+import {api,Compare,kst,Report} from './routineModel';
 
 type Run=(label:string,fn:()=>Promise<void>)=>Promise<void>;
 export function BoardSummary({report}:{report:Report}){
@@ -57,32 +57,4 @@ export function ReportDetail({report,busy,run}:{report:Report;busy:boolean;run:R
       <p className="dr-dim">마지막 요청 문장만 다듬습니다. 편집한 문구는 이 화면에서만 유지됩니다.</p>
     </section>)}
   </div>;
-}
-
-export function Scorecard({run,busy}:{run:Run;busy:boolean}){
-  const [failed,setFailed]=useState(false);
-  const [score,save]=useState<Assessment>();
-  return <section className="dr-panel">
-    <div className="dr-between"><h2>가상 사례로 규칙 평가</h2>
-      <button className="dr-main" disabled={busy} onClick={()=>run('고정 사례 평가 중',async()=>{
-        save(await api<Assessment>('evaluate'));setFailed(false);
-      })}>{score?'다시 평가':'126개 사례 평가'}</button>
-    </div>
-    <p>한국어 요청 100개, 추가 확인이 필요한 요청 15개, 달력 6개, 원장 대조 5개를 같은 규칙으로 검사합니다.</p>
-    <p className="dr-dim">실행이나 예약 저장 없이 검사합니다. Gemini 응답의 정확도와 실제 업무 시간은 측정하지 않습니다.</p>
-    {score&&<>
-      <dl className="dr-count" aria-live="polite"><div><dt>전체 통과</dt><dd>{score.passed}<small> / {score.total}</small></dd></div>
-        <div><dt>명령 해석 일치</dt><dd>{score.score}%</dd></div><div data-warn={score.total>score.passed}><dt>불일치</dt><dd>{score.total-score.passed}<small>건</small></dd></div></dl>
-      <p>규칙 v{score.version} · 한국어 해석 시간 중앙값 {score.median.toFixed(3)}ms · 95백분위 {score.p95.toFixed(3)}ms</p>
-      <label className="dr-check"><input type="checkbox" checked={failed} onChange={e=>setFailed(e.target.checked)}/>불일치만 보기</label>
-      {['요청 해석','추가 확인','달력','원장 대조'].map(group=>{
-        const rows=score.rows.filter(r=>r.group===group);
-        return <details key={group} className="dr-eval"><summary>{group} · {rows.filter(r=>r.pass).length}/{rows.length} 통과</summary>
-          {rows.filter(r=>!failed||!r.pass).map((r,n)=><p key={n}><b>{r.pass?'통과':'확인 필요'}</b> {r.input}
-            <small>예상 {r.expected} · 결과 {r.actual}</small></p>)}
-          {failed&&rows.every(r=>r.pass)&&<p>불일치가 없습니다.</p>}
-        </details>;
-      })}
-    </>}
-  </section>;
 }

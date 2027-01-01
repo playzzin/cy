@@ -4,33 +4,5 @@
   display:grid;place-items:center;background:#e3f5f0;color:#005950;font:bold 14px Pretendard,system-ui,sans-serif;
   padding:0;width:36px;height:36px;border-radius:11px;border:1px solid #a3d4cb;cursor:pointer;
 }
-.cy-task-dialog {margin:0 0 0 auto;padding:22px;width:min(420px,96vw);height:100dvh;max-height:100dvh;max-width:100vw;box-sizing:border-box;
-  border:none;border-radius:18px 0 0 18px;color:#153149;background:white;box-shadow:0 18px 44px #00172f41;
-  font:500 15px/1.55 Pretendard,system-ui,sans-serif;text-align:left;white-space:normal;word-break:keep-all}
-.cy-task-dialog::backdrop {background:#0f243d77}
-.cy-task-dialog .cy-task-top {display:flex;justify-content:space-between;align-items:center;font-size:18px}
-.cy-task-dialog button {font:600 14px Pretendard,system-ui,sans-serif;padding:9px 12px;color:#21425b;cursor:pointer;background:#f0f4f7;border:none;border-radius:9px}
-.cy-task-dialog p,.cy-task-dialog span {display:block;margin:5px 0;color:#516479;font-size:14px}
-.cy-task-dialog a {display:block;padding:12px 14px;margin-top:12px;background:#eef8f6;color:#07544f;border-radius:12px;text-decoration:none}
-.cy-task-dialog a:hover {background:#d5eee8}
-.cy-task-dialog[open] {display:flex;flex-direction:column;gap:6px;overscroll-behavior:contain}
-.cy-task-dialog input[type=search] {border:1px solid #a3b6c0;color:#153149;background:white;border-radius:10px;font:inherit;
-  font-size:16px;width:100%;padding:10px 13px;min-height:46px;box-sizing:border-box}
-.cy-task-dialog .cy-task-results {overflow:auto;min-height:100px;overscroll-behavior:contain;flex:1}
-.cy-task-dialog .cy-task-results a {margin:8px 3px}
-.cy-task-dialog footer {display:flex;gap:10px}
-.cy-task-dialog footer a {flex:1;margin-top:3px;font-weight:700;text-align:center}
-.cy-task-dialog footer a:last-child {background:#14394b;color:white;text-align:center}
-@media(max-width:660px) {
-  .cy-task-dialog {inset:auto 0 var(--covered,0px);margin:0;width:100%;height:min(590px,86dvh,var(--visible-h,100dvh));border-radius:18px 18px 0 0;
-    padding:16px 14px calc(12px + env(safe-area-inset-bottom))}
-  .cy-task-dialog .cy-task-top {font-size:16px}
-  .cy-task-dialog .cy-task-top button {padding:10px}
-  .cy-task-dialog[data-short] {height:var(--visible-h,100dvh);padding-block:5px;gap:2px}
-  .cy-task-dialog[data-short]>p:not([role]) {display:none}
-  .cy-task-dialog[data-short] .cy-task-results {min-height:56px}
-  .cy-task-dialog[data-short] .cy-task-results a {margin:4px 1px;padding:6px 10px}
-  .cy-task-dialog[data-short] footer a {padding-block:8px}
-}
-@media print {#cy-screen-tasks,.cy-task-dialog {display:none!important}}
+@media print {#cy-screen-tasks {display:none!important}}
 @media(max-width:360px){#main-header .cy-task-trigger{width:32px;height:34px}}

@@ -3,7 +3,7 @@ import '@testing-library/jest-dom';
 import {fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {callAgent} from './AgentAccess';
 import {WorkerApplication} from './WorkerApplication';
-import {reviewLabel,Registration,workerIntent} from './workerRequestModel';
+import {reviewLabel,Registration} from './workerRequestModel';
 
 jest.mock('./AgentAccess',()=>({callAgent:jest.fn()}));
 jest.mock('./operations',()=>({isLab:true}));
@@ -43,11 +43,7 @@ beforeEach(()=>{
     }
   });
 });
-test('팀원 신청 의도만 전환하고 등록 ID 검증 전에는 완료를 표시하지 않는다',()=>{
-  expect(workerIntent('신분증과 통장으로 팀원 신청해 줘')).toBe(true);
-  expect(workerIntent('작업자 첫 배정 준비')).toBe(true);
-  expect(workerIntent('신분증 작업자 직접 등록해 줘')).toBe(false);
-  expect(workerIntent('작업자 계정 연결 검토')).toBe(false);
+test('등록 ID 검증 전에는 완료를 표시하지 않는다',()=>{
   expect(reviewLabel({...row,status:'approved'})).toBe('작업자 연결 확인 필요');
 });
 test('서류를 선택할 때 파일 경로와 원문을 보내지 않고 승인 후에만 첫 배정 준비를 보여준다',async()=>{

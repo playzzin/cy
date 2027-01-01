@@ -142,7 +142,6 @@ export function Preclose({close,initial=''}:Props){
               {!desk.enabled&&<p>관리자가 예약 실행을 중지했습니다.</p>}
               <button type="button" className={proof?'pc-outline':'pc-primary'} disabled={!value.month||(monthly&&!value.time)}
                 onClick={()=>preview(value)}><RefreshCw size={15}/>{proof?'원장 다시 점검':scheduled?'예약 내용 미리보기':'선택한 조건으로 점검'}</button>
-              {value.month!==initialSettings.month&&<button type="button" className="pc-sample" onClick={()=>preview(initialSettings)}>2026년 9월 예제 열기</button>}
             </fieldset>
             {proof&&<div className="pc-confirm">
               {scheduled&&<><b>{schedule(proof.c)}</b><p>{monthly?proof.due.month+' 정산 · 마감일 '+proof.due.closing:'변경 감시 시작'}<br/>다음 점검 {time(proof.due.at)}</p></>}
@@ -152,7 +151,7 @@ export function Preclose({close,initial=''}:Props){
             </div>}
           </div>
           <details className="pc-card pc-notes"><summary>점검 기준과 가상자료 범위</summary>
-            <p>기본 예제는 2026년 9월입니다. 실습용 정산과 원장만 비교합니다. 공수는 담당 현장, 지원단가는 방향별 상세와 월별 설정, 청구는 확정된 카드·숙소·차량별 연결을 확인합니다. 미확정 원본은 기존 화면에서 최신 자료로 재집계될 수 있습니다.</p>
+            <p>실습용 정산과 원장만 비교합니다. 공수는 담당 현장, 지원단가는 방향별 상세와 월별 설정, 청구는 확정된 카드·숙소·차량별 연결을 확인합니다. 미확정 원본은 기존 화면에서 최신 자료로 재집계될 수 있습니다.</p>
             <p>지급은 확정 급여의 지급 행 기준입니다. 신분증과 통장은 가상 접수 표시만 봅니다. 실제 이체나 서류 진위는 별도 확인하세요.</p>
             <p>Gemini에는 선택한 점검 항목의 종류만 전송합니다. 점검은 10분 안에 저장할 수 있습니다. 예약은 실습 서버가 실행 중일 때 작동합니다.</p>
           </details>

@@ -4,7 +4,7 @@ import {fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {callAgent} from './AgentAccess';
 import {Preclose} from './Preclose';
-import {initialSettings,isAllowed,precloseIntent} from './precloseModel';
+import {initialSettings,isAllowed} from './precloseModel';
 
 jest.mock('./AgentAccess',()=>({callAgent:jest.fn()}));
 jest.mock('./operations',()=>({isLab:true}));
@@ -29,9 +29,7 @@ test('브라우저 뒤로가기에서 검증한 월과 팀 조건만 복원',asy
   await open();
   expect(backend).toHaveBeenLastCalledWith({action:'preview',settings:{...initialSettings,teamId:'t2'}},'aiAgentPreclose');
 });
-test('검토와 기존 업무 구분, 기능 설정·예약 권한 검사',()=>{
-  expect(precloseIntent('정산 마감 전날 공수와 청구 차이 확인해줘')).toBe(true);
-  expect(precloseIntent('지난달 확정 정산에 저장된 일보·지원비 근거를 점검해줘')).toBe(false);
+test('기능 설정·예약 권한 검사',()=>{
   expect(isAllowed(['read','save','preclose'])).toBe(false);
   expect(isAllowed(['read','save','schedule','preclose'])).toBe(true);
 });

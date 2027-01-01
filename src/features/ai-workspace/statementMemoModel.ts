@@ -23,11 +23,6 @@ export function saveApproved(p:Review,expected:StatementTeamMemo){
 export const plain=(v:StatementTeamMemo)=>v.status==='present'?v.memo:'';
 export const formatMonth=(s:string)=>s.slice(0,4)+'년 '+Number(s.slice(5))+'월';
 export const formatTime=(n:number)=>new Date(n).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
-export function memoIntent(command:string){
-  const text=command.replace(/\s/g,'');
-  const append=/추가|덧붙|이어/.test(text)||(/대납출력부/.test(text)&&!/수정|편집|변경/.test(text));
-  return /청구메모|대납출력부.*메모/.test(text)&&append;
-}
 const quote=/["“‘'「]([^"”’'」]+)["”’'」]/g;
 export function parseMemo(command:string,desk:Desk,now=new Date()){
   if(!command.trim())return {month:desk.months[1],teamKey:desk.teams[0].id,addition:'',warning:''};

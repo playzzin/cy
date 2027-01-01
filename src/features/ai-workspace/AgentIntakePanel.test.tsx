@@ -3,9 +3,7 @@ import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { callAgent } from './AgentAccess';
 import { AgentIntakePanel } from './AgentIntakePanel';
-import { intakeIntent } from './intake';
-import { officeIntent } from './AgentOfficeTools';
-import { checkWorkbook, inspectRows, sampleRows } from './preflight';
+import { checkWorkbook, inspectRows, templates, Row } from './preflight';
 
 jest.mock('./AgentAccess', () => ({ callAgent: jest.fn() }));
 const agent = jest.mocked(callAgent);
@@ -72,15 +70,13 @@ test('신분증은 분석 요청에서만 전송하며 취소하면 값과 원�
   expect(agent.mock.calls.map(([v]:any)=>v.action)).toEqual(['options','analyze','review','cancel']);
   expect(agent.mock.calls.filter(([v]:any)=>v.file)).toHaveLength(1);
 });
-test('업무 문구는 입력 화면만 열고 조회·취소·발송 요청은 새 등록으로 해석하지 않는다', () => {
-  expect(intakeIntent('영수증으로 경비 입력해 줘')).toBe('receipt');
-  expect(intakeIntent('신분증 작업자 등록')).toBe('worker');
-  expect(intakeIntent('작업자 등록 취소')).toBeUndefined();
-  expect(officeIntent('가불 신청')).toBe('advance');
-  expect(officeIntent('이번 달 청구 메모 수정')).toBe('memo');
-  expect(officeIntent('미제출 안내 문자')).toBe('notice');
-  expect(officeIntent('미제출 문자 보내줘')).toBeUndefined();
-});
+const sampleRows = (kind: 'worker'|'receipt'): Row[] => {
+  const cells = kind === 'worker'
+    ? ['가상작업자', '010-0000-0042', '가상구 연습로', '1팀', '일급제', '180000']
+    : ['2026-12-22', '1팀', '2팀', '식대', '12000', '점심', '현찰'];
+  return [{ line: 1, cells: templates[kind] }, { line: 2, cells }, { line: 3, cells },
+    { line: 4, cells: cells.map((v, i) => i === 0 ? '' : i === (kind === 'worker' ? 5 : 4) ? '-1000' : v) }];
+};
 test.each(['worker','receipt'] as const)('엑셀 %s 열 위치가 달라도 오류행과 중복행을 분리한다', kind => {
   const rows=sampleRows(kind).map(r=>({...r,cells:[...r.cells].reverse()}));
   expect(inspectRows(kind,rows)).toMatchObject({total:3,invalid:1,duplicates:1});

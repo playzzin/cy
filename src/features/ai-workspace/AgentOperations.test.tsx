@@ -1,10 +1,10 @@
 import React from 'react';
 import '@testing-library/jest-dom';
-import {fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {fireEvent,render,screen} from '@testing-library/react';
 import {callAgent} from './AgentAccess';
 import {AgentOperations} from './AgentOperations';
 import {compareEstimates,receivableReport,Snapshot} from './operationResults';
-import {forms,operationIntent,operationKinds} from './operations';
+import {forms,operationKinds} from './operations';
 
 jest.mock('./AgentAccess',()=>({
   featureLabels:{material:'자재 입출고 등록',wageSource:'급여 원장 대조',lodging:'숙소 청구팀 변경안'},callAgent:jest.fn()
@@ -12,25 +12,13 @@ jest.mock('./AgentAccess',()=>({
 const api=jest.mocked(callAgent);
 beforeEach(()=>api.mockReset());
 test('all ten planned workflows are reachable, never turn a read or preview into approval',()=>{
-  const requests=['미수금 분석','숙소 청구팀 변경','카드 취소 내역 대조','자재 출고 등록','지원팀 배정 변경','일보를 수정해줘',
-    '견적서 비교','도면 미해결 의견','신고 금액 누락','급여 원장 대조'];
-  expect(requests.map(operationIntent)).toEqual([...operationKinds]);
-  expect(operationIntent('미수금과 자재 입고')).toBeUndefined();
-  expect(operationIntent('지난달 팀별 확정 정산에 연결된 카드·숙소·차량 청구서를 대사해줘')).toBeUndefined();
+  expect(Object.keys(forms)).toEqual([...operationKinds]);
   expect(operationKinds.filter(k=>forms[k].preview)).toEqual(['lodging','dispatch','dailyEdit']);
 });
-test('catalog respects individual grants and only sends a routing request',async()=>{
-  const open=jest.fn();
-  render(<AgentOperations page="catalog" features={['read','wageSource']} onOpen={open}/>);
-  expect(screen.queryByText('자재 입출고 등록')).not.toBeInTheDocument();
-  api.mockResolvedValueOnce({kind:'material'}).mockResolvedValueOnce({kind:'wageSource'});
-  fireEvent.change(screen.getByLabelText('Gemini로 업무 찾기'),{target:{value:'공제 확인'}});
-  fireEvent.click(screen.getByText('찾기'));
-  expect(await screen.findByRole('alert')).toHaveTextContent('권한');
-  expect(open).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('찾기'));
-  await waitFor(()=>expect(open).toHaveBeenCalledWith('wageSource'));
-  expect(api.mock.calls.map(([input])=>input)).toEqual(Array(2).fill({action:'route',question:'공제 확인'}));
+test('권한이 없는 원장 도구는 열거나 조회하지 않는다',()=>{
+  render(<AgentOperations page="material" features={['read','wageSource']} onOpen={jest.fn()}/>);
+  expect(screen.getByRole('alert')).toHaveTextContent('권한');
+  expect(api).not.toHaveBeenCalled();
 });
 test('material review, edit invalidation and explicit approval preserve the trade ID',async()=>{
   Object.defineProperty(window,'crypto',{configurable:true,value:{randomUUID:()=> 'qa-1000'}});

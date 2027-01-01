@@ -5,12 +5,12 @@
   scroll-margin-top:74px; outline:none;
 }
 .cy-monthly-lab * { box-sizing:border-box; min-width:0; }
-.cy-monthly-lab h1,.cy-monthly-lab h2,.cy-monthly-lab h3,.cy-monthly-lab p { margin:0; }
-.cy-monthly-lab button,.cy-monthly-lab select,.cy-monthly-lab textarea {
+.cy-monthly-lab h2,.cy-monthly-lab h3,.cy-monthly-lab p { margin:0; }
+.cy-monthly-lab button {
   color:inherit; border:1px solid var(--stroke); border-radius:11px; background:white; padding:9px 13px;
   font:inherit; font-weight:620; min-height:42px;
 }
-.cy-monthly-lab button,.cy-monthly-toolbar,.cy-monthly-toolbar span,.cy-monthly-lab header,.cy-monthly-query form,.cy-monthly-prompts,.cy-monthly-voice,.cy-monthly-check,.cy-monthly-sites,.cy-monthly-output summary {
+.cy-monthly-lab button,.cy-monthly-lab header,.cy-monthly-voice,.cy-monthly-check,.cy-monthly-output summary {
   display:flex; align-items:center; gap:8px;
 }
 .cy-monthly-lab button { justify-content:center; font-size:14px; cursor:pointer; }
@@ -21,36 +21,18 @@
 .cy-monthly-lab button.cy-monthly-primary:hover:not(:disabled) { background:#034b45; color:white; }
 .cy-monthly-lab :is(button,input,textarea,select,summary):focus-visible { outline:3px solid #217cc5; outline-offset:2px; }
 .cy-monthly-lab .cy-monthly-wide { width:100%; min-height:46px; font-weight:740; }
-.cy-monthly-lab .cy-monthly-toolbar,.cy-monthly-lab header { justify-content:space-between; flex-wrap:wrap; }
-.cy-monthly-toolbar button { background:transparent; padding:0; border:none; }
-.cy-monthly-toolbar span { border-radius:28px; background:#dcf3ed; color:#065e53; padding:6px 10px; font-size:13px; font-weight:700; }
-.cy-monthly-lab header { margin:13px 0 18px; }
-.cy-monthly-lab h1 { color:var(--ink); font-weight:760; line-height:1.35; font-size:clamp(22px,2.3vw,28px); letter-spacing:-.04em; }
 .cy-monthly-lab header p,.cy-monthly-lab small,.cy-monthly-export p { color:var(--sub); font-size:14px; }
 .cy-monthly-lab [tabindex="-1"] { scroll-margin-top:86px; outline:none; }
 .cy-monthly-message p { font-size:14px; color:#0d5269; border-radius:12px; padding:13px; background:#e2effb; margin-bottom:10px; }
 .cy-monthly-message [role=alert] { background:#fff0df; color:#893d12; }
-.cy-monthly-query,.cy-monthly-form,.cy-monthly-output { background:white; border:1px solid var(--stroke); padding:20px; border-radius:17px; }
-.cy-monthly-lab .cy-monthly-query textarea { flex:1 1 auto; field-sizing:content; max-height:12em; resize:vertical; overflow-wrap:anywhere; min-height:46px; font-weight:500; font-size:16px; }
-.cy-monthly-query form button { min-height:46px; flex-shrink:0; }
-.cy-monthly-prompts,.cy-monthly-voice,.cy-monthly-sites { flex-wrap:wrap; }
-.cy-monthly-prompts { margin-top:10px; gap:6px; }
-.cy-monthly-prompts button { background:#f4f7f9; border-color:transparent; min-height:34px; padding:5px 10px; color:#354d60; font-size:13px; }
+.cy-monthly-output { background:white; border:1px solid var(--stroke); padding:20px; border-radius:17px; }
 .cy-monthly-voice { margin-top:14px; border-top:1px solid #ecf0f3; padding-top:12px; }
 .cy-monthly-voice span { color:#903707; font-weight:700; }
 .cy-monthly-voice audio { width:min(100%,300px); max-width:100%; height:42px; }
 .cy-monthly-voice [role=alert] { color:#903707; }
-.cy-monthly-grid { margin-top:15px; display:grid; grid-template-columns:minmax(328px, .9fr) 1.35fr; gap:15px; align-items:start; }
-.cy-monthly-form,.cy-monthly-fields,.cy-monthly-directions,.cy-monthly-totals,.cy-monthly-export,.cy-monthly-line { display:grid; gap:12px; }
-.cy-monthly-form { gap:18px; }
-.cy-monthly-fields,.cy-monthly-directions,.cy-monthly-totals { grid-template-columns:repeat(2,minmax(0,1fr)); }
-.cy-monthly-form fieldset { border:none; margin:0; padding:0; }
-.cy-monthly-form legend,.cy-monthly-fields label,.cy-monthly-check { font-size:14px; font-weight:680; }
-.cy-monthly-form legend { margin-bottom:8px; }
-.cy-monthly-fields select { margin-top:6px; background:#f9fbfc; display:block; width:100%; font-size:16px; }
-.cy-monthly-directions,.cy-monthly-sites { gap:6px; }
-.cy-monthly-directions button,.cy-monthly-sites button { padding:9px 5px; gap:4px; }
-.cy-monthly-sites button { flex:1; }
+.cy-monthly-totals,.cy-monthly-export,.cy-monthly-line { display:grid; gap:12px; }
+.cy-monthly-totals { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.cy-monthly-fields label,.cy-monthly-check { font-size:14px; font-weight:680; }
 .cy-monthly-check input { width:19px; height:19px; accent-color:var(--accent); margin:0; }
 .cy-monthly-cover { padding:22px; background:linear-gradient(115deg,#132f45 0%,#114459 76%,#0b5759); border-radius:14px; color:#fff; }
 .cy-monthly-cover div { font-size:15px; word-break:keep-all; color:#c6f3e7; font-weight:630; }
@@ -68,27 +50,20 @@
 .cy-monthly-export { margin-top:18px; }
 .cy-monthly-export p.cy-monthly-done { color:#066253; overflow-wrap:anywhere; padding:12px; background:#eaf9f2; border-radius:12px; }
 @container (max-width:760px) {
-  .cy-monthly-grid { grid-template-columns:minmax(0,1fr); }
-  .cy-monthly-query,.cy-monthly-form,.cy-monthly-output { padding:14px; }
+  .cy-monthly-output { padding:14px; }
   .cy-monthly-lab button { min-height:44px; }
-  .cy-monthly-lab .cy-monthly-prompts button { min-height:38px; }
   .cy-monthly-voice small { flex:1 1 160px; font-size:13px; }
   .cy-monthly-cover { padding:16px; }
   .cy-monthly-lab .cy-monthly-totals { gap:6px; }
   .cy-monthly-totals>div { padding:9px; }
   .cy-monthly-totals strong { font-size:16px; }
 }
-@container (max-width:450px) {
-  .cy-monthly-query form { flex-direction:column; align-items:stretch; }
-  .cy-monthly-lab .cy-monthly-directions button { font-size:13px; }
-  .cy-monthly-fields { gap:6px; }
-  .cy-monthly-fields select { padding:8px 4px; }
-  .cy-monthly-lab .cy-monthly-prompts button { flex:auto; }
-}
 @container (max-width:300px) {
-  .cy-monthly-query,.cy-monthly-form,.cy-monthly-output { padding:10px; }
-  .cy-monthly-directions button svg { display:none; }
-  .cy-monthly-lab .cy-monthly-toolbar { gap:4px; }
-  .cy-monthly-lab .cy-monthly-toolbar button,.cy-monthly-toolbar span { font-size:12px; }
+  .cy-monthly-output { padding:10px; }
   .cy-monthly-output summary { font-size:14px; }
 }
+.cy-monthly-lab header { margin-bottom:14px; }
+.cy-monthly-lab h2 { color:var(--ink); }
+.cy-monthly-lab .cy-monthly-check { display:flex; gap:8px; align-items:center; }
+.cy-monthly-lab .cy-monthly-voice { flex-wrap:wrap; }
+.cy-monthly-lab .cy-monthly-cover p { color:white; }

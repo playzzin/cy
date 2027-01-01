@@ -27,8 +27,8 @@
 .dr-between,.dr-time,.dr-header { justify-content:space-between; flex-wrap:wrap }
 .dr-line { flex-wrap:wrap; margin-top:9px }
 .dr-top { margin-bottom:14px }
-.dr-top span,.dr .dr-example { color:var(--teal); font-size:13px; font-weight:640 }
-.dr .dr-example,.dr-top button { padding:2px; border:0; background:none }
+.dr-top span { color:var(--teal); font-size:13px; font-weight:640 }
+.dr-top button { padding:2px; border:0; background:none }
 .dr-header { border-radius:19px; background:linear-gradient(110deg,#103044,#104750 84%); padding:clamp(20px,3vw,32px); color:white }
 .dr-header span { color:#84e1ce; font-size:13px; font-weight:690 }
 .dr-header p { color:#e0edee; font-size:14px; margin-bottom:0 }
@@ -44,9 +44,6 @@
 .dr-label { margin:8px 0 18px }
 .dr input:not([type=checkbox]),.dr select,.dr textarea { border:1px solid #cbd9df; background:#fff; padding:10px; border-radius:10px; font-size:15px; color:var(--ink); font-weight:500; min-height:44px; max-width:100% }
 .dr select,.dr textarea { width:100%; margin-top:6px; resize:vertical }
-.dr .dr-prompt { display:grid; grid-template-columns:1fr auto; gap:7px; margin-top:16px }
-.dr .dr-prompt textarea { margin:0; resize:vertical; min-height:65px; line-height:1.4 }
-.dr .dr-prompt button { color:var(--teal); background:#f1f9f7 }
 .dr fieldset { border:0; padding:0; margin:0 }
 .dr-options { display:flex; flex-wrap:wrap; gap:6px; margin:9px 0 13px }
 .dr-options button { flex:1 0 auto; padding:7px 9px }
@@ -86,8 +83,7 @@
   .dr { padding:8px 5px 44px; font-size:14px }
   .dr nav button { padding:6px 1px; font-size:14px }
   .dr nav svg { display:none }
-  .dr .dr-prompt { grid-template-columns:1fr }
-  .dr .dr-prompt input,.dr textarea,.dr select { font-size:16px }
+  .dr textarea,.dr select { font-size:16px }
   .dr-options button { flex-basis:28%; min-height:44px; padding:6px 4px; white-space:nowrap }
   .dr .dr-row { grid-template-columns:1fr 17px }
   .dr .dr-row span { grid-row:2; font-weight:500 }

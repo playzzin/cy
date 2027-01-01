@@ -1,17 +1,16 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
-import {ArrowLeft,ArrowRight,CalendarClock,Check,ChevronRight,Clock3,FileCheck2,Inbox,RefreshCw,ScanSearch,ShieldCheck} from 'lucide-react';
+import {ArrowLeft,ArrowRight,CalendarClock,Check,ChevronRight,Clock3,FileCheck2,Inbox,RefreshCw,ShieldCheck} from 'lucide-react';
 import {api,choices,Conditions,Desk,first,kst,nameOf,Parse,Plan,Preview,timed,Trigger,when} from './routineModel';
-import {BoardSummary,ReportDetail,Scorecard} from './RoutineReport';
+import {BoardSummary,ReportDetail} from './RoutineReport';
 import './dailyRoutine.css';
 
-const tabs=[['setup','점검 설정',CalendarClock],['desk','내 작업함',Inbox],['score','규칙 평가',ScanSearch]] as const;
+const tabs=[['setup','점검 설정',CalendarClock],['desk','내 작업함',Inbox]] as const;
 type Tab=typeof tabs[number][0];
-const example='평일 오전 8시에 전체 팀 미제출 일보 안내문 준비해 줘';
 const errorText=(e:unknown)=>e instanceof Error?e.message:'작업함을 다시 확인해 주세요.';
 
 export function DailyRoutine({close,initial=''}:{close:()=>void;initial?:string}){
   const [tab,setTab]=useState<Tab>('setup'),[desk,setDesk]=useState<Desk>();
-  const [command,setCommand]=useState(initial),[hint,setHint]=useState('');
+  const [unresolved,setUnresolved]=useState(false),[hint,setHint]=useState('');
   const [value,setValue]=useState<Conditions>(first),[proof,setProof]=useState<Preview>();
   const [busy,setBusy]=useState(''),[error,setError]=useState(''),[note,setNote]=useState('');
   const [selected,select]=useState(''),[deleting,askDelete]=useState<Plan>();
@@ -47,7 +46,8 @@ export function DailyRoutine({close,initial=''}:{close:()=>void;initial?:string}
         if(initial){
           const result=await api<Parse>('parse',{question:initial});
           if(!valid)return;
-          if(result.value){setValue(result.value);setCommand('');}
+          if(result.value)setValue(result.value);
+          else setUnresolved(true);
           setHint(result.question||'요청에서 찾은 조건입니다. 실행 전에 확인하세요.');
         }
         setDesk(d);
@@ -57,13 +57,7 @@ export function DailyRoutine({close,initial=''}:{close:()=>void;initial?:string}
     return ()=>{valid=false;live.current=false;};
   },[initial]);
   const refresh=()=>run('작업함 확인 중',async()=>{askDelete(undefined);setProof(undefined);await load();});
-  const change=(next:Conditions)=>{setProof(undefined);setHint('');setError('');setNote('');setValue(next);};
-  const parse=()=>run('조건 확인 중',async()=>{
-    setProof(undefined);
-    const result=await api<Parse>('parse',{question:command});
-    if(result.value){change(result.value);setCommand('');}
-    setHint(result.question||'조건을 채웠습니다. 실행 전에 검토하세요.');
-  });
+  const change=(next:Conditions)=>{setProof(undefined);setUnresolved(false);setHint('');setError('');setNote('');setValue(next);};
   const preview=()=>run('전날 배정표와 일보 대조 중',async()=>{
     setProof(undefined);
     const p=await api<Preview>('preview',{conditions:value});
@@ -83,7 +77,6 @@ export function DailyRoutine({close,initial=''}:{close:()=>void;initial?:string}
     askDelete(undefined);await load();setNote(remove?'예약만 삭제했습니다. 저장된 결과는 유지됩니다.':'예약을 중지했습니다.');
   });
   const frozen=!!busy,once=value.trigger==='once',needsTime=timed(value.trigger);
-  const unresolved=!!command.trim();
   return <section ref={section} className="dr" aria-label="미제출 일보 반복 점검" aria-busy={frozen}>
     <div className="dr-between dr-top">
       <button disabled={frozen} onClick={close}><ArrowLeft size={15}/>AI 업무 도우미</button>
@@ -105,14 +98,7 @@ export function DailyRoutine({close,initial=''}:{close:()=>void;initial?:string}
     {!desk&&!error&&<p role="status">점검 권한과 회사를 확인하고 있습니다.</p>}
     {desk&&tab==='setup'&&<div className="dr-columns">
       <section className="dr-panel">
-        <h2>어떻게 확인할까요?</h2>
-        <form className="dr-prompt" onSubmit={e=>{e.preventDefault();if(!frozen&&unresolved)void parse();}}>
-          <textarea aria-label="반복 업무 요청" rows={2} placeholder="평일 8시 전체 팀 미제출 일보 확인" maxLength={200} value={command} disabled={frozen}
-            onChange={e=>{setCommand(e.target.value);setProof(undefined);setHint('');}}/>
-          <button type="submit" disabled={frozen||!unresolved}>조건 채우기</button>
-        </form>
-        <button className="dr-example" disabled={frozen} onClick={()=>{setProof(undefined);setCommand(unresolved?'':example);setHint('');}}>
-          {unresolved?'요청 지우고 직접 설정':'예시 요청 불러오기'}</button>
+        <h2>점검 조건</h2>
         {hint&&<p className="dr-info" role="status">{hint}</p>}
         <label className="dr-label">대상 팀 · {desk.company}
           <select disabled={frozen} value={value.teamId} onChange={e=>change({...value,teamId:e.target.value})}>
@@ -162,7 +148,7 @@ export function DailyRoutine({close,initial=''}:{close:()=>void;initial?:string}
           {p.last&&<p>최근 실행 {kst(p.last)}</p>}{p.reason&&<p>{p.reason}</p>}
           <div className="dr-line">
             {p.active?<button disabled={frozen} onClick={()=>manage(p)}>예약 중지</button>:
-              <button disabled={frozen} onClick={()=>{go('setup');change(p.c);setCommand('');}}>다시 설정</button>}
+              <button disabled={frozen} onClick={()=>{go('setup');change(p.c);}}>다시 설정</button>}
             <button disabled={frozen} onClick={()=>askDelete(p)}>예약 삭제</button></div>
           {deleting?.id===p.id&&<div className="dr-caution">저장된 결과를 유지하고 예약만 삭제할까요?
             <div className="dr-line"><button disabled={frozen} onClick={()=>askDelete(undefined)}>취소</button>
@@ -177,13 +163,12 @@ export function DailyRoutine({close,initial=''}:{close:()=>void;initial?:string}
           {selected===r.id&&<>
             <ReportDetail report={r} busy={frozen} run={run}/>
             {(r.teamId==='all'||desk.teams.some(t=>t.id===r.teamId))&&<button disabled={frozen} onClick={()=>{
-              go('setup');change({trigger:'weekday',time:'08:00',teamId:r.teamId,draft:r.draft});setCommand('');
+              go('setup');change({trigger:'weekday',time:'08:00',teamId:r.teamId,draft:r.draft});
               setHint('이전 팀과 보고 형식을 불러왔습니다. 평일 오전 8시로 제안한 일정을 확인하세요.');
             }}>다음에도 이렇게</button>}
           </>}
         </article>)}
       </section>
     </>}
-    {desk&&tab==='score'&&<Scorecard busy={frozen} run={run}/>}
   </section>;
 }

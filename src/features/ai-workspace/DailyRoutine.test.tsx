@@ -3,7 +3,7 @@ import '@testing-library/jest-dom';
 import {fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {callAgent} from './AgentAccess';
 import {DailyRoutine} from './DailyRoutine';
-import {allowedRoutine,first,routineIntent} from './routineModel';
+import {allowedRoutine,first} from './routineModel';
 
 jest.mock('./AgentAccess',()=>({callAgent:jest.fn()}));
 jest.mock('./operations',()=>({isLab:true}));
@@ -21,7 +21,7 @@ const click=(name:string|RegExp)=>fireEvent.click(btn(name));
 const calls=(action:string)=>api.mock.calls.map(c=>c[0] as any).filter(i=>i.action===action);
 async function open(){
   render(<DailyRoutine close={jest.fn()}/>);
-  await screen.findByRole('heading',{name:'어떻게 확인할까요?'});
+  await screen.findByRole('heading',{name:'점검 조건'});
 }
 beforeEach(()=>{
   api.mockReset().mockImplementation(async(input:any,name)=>{
@@ -34,14 +34,11 @@ beforeEach(()=>{
       case 'compare':return {changed:true,at:ts,current:report,prior:{date:'2026-12-23',summary:null,reason:'배정표 미확인'}};
       case 'rewrite':return {text:'제출해 주셨는지 확인 부탁드립니다.'};
       case 'remove':case 'pause':return {ok:true};
-      case 'evaluate':return {version:1,passed:126,total:126,score:100,median:0.1,p95:0.2,rows:[]};
       default:throw Error('unknown action');
     }
   });
 });
-test('반복 점검과 단건 의도를 분리하고 결합 권한을 확인한다',()=>{
-  expect(routineIntent('매일 8시 전체 팀 미제출 일보 점검')).toBe(true);
-  expect(routineIntent('어제 미제출 일보 조회')).toBe(false);
+test('반복 점검 결합 권한을 확인한다',()=>{
   expect(allowedRoutine(['dailyRoutine','read','save','schedule'])).toBe(false);
   expect(allowedRoutine(['read','save','schedule','notice','dailyRoutine'])).toBe(true);
 });
@@ -59,11 +56,12 @@ test('미리보기만 실행하고 조건 변경 때 확인 카드를 폐기한�
   expect(screen.queryByText('이 조건으로 예약 저장')).not.toBeInTheDocument();
 });
 test('미해결 요청은 실행하지 않으며 분석 결과로도 자동 예약하지 않는다',async()=>{
-  await open();
-  fireEvent.change(screen.getByLabelText('반복 업무 요청'),{target:{value:'모호함'}});
-  click('조건 채우기');await screen.findByText('팀을 확인해 주세요.');
+  const view=render(<DailyRoutine close={jest.fn()} initial="모호함"/>);
+  await screen.findByText('팀을 확인해 주세요.');
   expect(btn('점검 결과 미리보기')).toBeDisabled();
-  click('요청 지우고 직접 설정');click('예시 요청 불러오기');click('조건 채우기');
+  expect(screen.queryByRole('textbox')).toBeNull();
+  view.unmount();
+  render(<DailyRoutine close={jest.fn()} initial="평일 8시 미제출 점검"/>);
   await screen.findByText('예약 내용 미리보기');
   expect(screen.getByLabelText('실행 시각')).toHaveValue('08:00');
   expect(calls('preview')).toHaveLength(0);expect(calls('confirm')).toHaveLength(0);
@@ -102,9 +100,8 @@ test('작업함의 조건으로 예약을 제안하되 미리보기와 저장은
   click('예약 내용 미리보기');await screen.findByText('이 조건으로 예약 저장');
   expect(calls('preview')[0].conditions).toEqual(c);
 });
-test('규칙 평가는 원장이나 예약을 저장하지 않는다',async()=>{
-  await open();click('규칙 평가');click('126개 사례 평가');
-  await screen.findByText('100%');
-  expect(calls('confirm')).toHaveLength(0);
-  expect(calls('evaluate')).toHaveLength(1);
+test('업무 화면에 개발용 규칙 평가나 연습 입력창을 노출하지 않는다',async()=>{
+  await open();
+  expect(screen.queryByText('규칙 평가')).toBeNull();
+  expect(screen.queryByLabelText('반복 업무 요청')).toBeNull();
 });

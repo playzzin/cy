@@ -13,10 +13,6 @@ export type Kind=keyof typeof operations;
 export const isOperation=(v:unknown):v is Kind=>typeof v==='string' && Object.prototype.hasOwnProperty.call(operations,v);
 
 // Only task choice is model-assisted. No identifiers, data fields or approval can come back from the model.
-export async function routeOperation(question:unknown,allowed:Kind[],settings?: Promise<{apiKey?:string;model:string}>,request:typeof fetch=fetch){
-  return chooseTask(question, allowed, operations, settings, request);
-}
-
 export async function chooseTask<T extends string>(question:unknown, allowed:T[], labels:Record<T,string>,
     settings?: Promise<{apiKey?:string;model:string}>,request:typeof fetch=fetch):Promise<{kind:T}> {
   const q=text(question);

@@ -23,8 +23,6 @@ export const stamp=(v:number)=>new Date(v).toLocaleString('ko-KR',{timeZone:'Asi
   hour:'2-digit',minute:'2-digit'});
 export const allowTransfer=(features:Feature[])=>isLab&&(['read','save','cardCheck','lodging','billingTransfer'] as const)
   .every(f=>features.includes(f));
-export const transferIntent=(q:string)=>/청구\s*팀/.test(q)&&/숙소|차량|카드/.test(q)&&/변경|바꿔|이전|옮겨|바꾸/.test(q)&&
-  !/미리보기|변경안만|가능\s*여부/.test(q);
 export function request<T>(action:string,args:object={}){
   if(!isLab)throw new Error('가상 청구 실습 환경에서만 열 수 있습니다.');
   return callAgent<T>({action,...args},'aiAgentBillingTransfer');

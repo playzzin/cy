@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {ArrowLeft,ArrowUpRight,Boxes,CalendarRange,ChevronRight,ClipboardCheck,FileDiff,FileSearch,Landmark,Layers3,RefreshCw,Search,ShieldCheck,WalletCards,Warehouse} from 'lucide-react';
+import {ArrowLeft,ArrowUpRight,Boxes,CalendarRange,ClipboardCheck,FileDiff,FileSearch,Landmark,Layers3,ShieldCheck,WalletCards,Warehouse} from 'lucide-react';
 import {callAgent,featureLabels,Feature} from './AgentAccess';
-import {Choices,defaults,forms,isLab,Operation,operationKinds,OperationPage,Report,Values} from './operations';
+import {Choices,defaults,forms,isLab,Operation,Report,Values} from './operations';
 import {compareEstimates,Ledger,receivableReport,Snapshot} from './operationResults';
 import './agentOperations.css';
 
@@ -17,50 +17,16 @@ export type WorkContinuation={
   hasCondition:boolean;
   keep?:(values:Values,stamp:string)=>Promise<void>;
 };
-type Props={page:OperationPage;features:Feature[];onOpen:(page?:OperationPage)=>void;continuation?:WorkContinuation};
+type Props={page:Operation;features:Feature[];onOpen:()=>void;continuation?:WorkContinuation};
 
 export function AgentOperations({page,features,onOpen,continuation}:Props){
   const [saving,setSaving]=useState(false);
-  const allowed=operationKinds.filter(k=>features.includes(k));
-  const [question,setQuestion]=useState('');
-  const [busy,setBusy]=useState(false);
-  const [error,setError]=useState('');
-  const catalog=page==='catalog';
-  const find=async(e:React.FormEvent)=>{
-    e.preventDefault();
-    if(!question.trim()||busy)return;
-    setBusy(true);setError('');
-    try{
-      const result=await callAgent<{kind:Operation}>({question:question.trim(),action:'route'},'aiAgentOperations');
-      if(!allowed.includes(result.kind))throw new Error('업무 권한을 확인해 주세요.');
-      setQuestion('');onOpen(result.kind);
-    }catch(err){setError(problem(err));}
-    finally{setBusy(false);}
-  };
   return <section className="cy-ops" aria-label="원장·현장 업무">
     <div className="cy-ops-top">
-      <button type="button" disabled={busy||saving} onClick={()=>onOpen(catalog?undefined:'catalog')}><ArrowLeft size={16} />{continuation?'통합 업무로 돌아가기':catalog?'AI 업무 도우미':'업무 목록'}</button>
+      <button type="button" disabled={saving} onClick={onOpen}><ArrowLeft size={16}/>대화로 돌아가기</button>
       {isLab&&<span>가상 자료 전용</span>}
     </div>
-    {catalog?<>
-      <div className="cy-ops-head"><div><h1>원장·현장 업무</h1><p>금액과 근거를 대조하고, 변경 전에 영향을 확인하세요.</p></div>
-        <form onSubmit={find}><label htmlFor="ops-intent">Gemini로 업무 찾기</label>
-          <div><input id="ops-intent" placeholder="예시) 완납한 거래처가 또 나와요" value={question} maxLength={120} onChange={e=>setQuestion(e.target.value)}/>
-          <button className="cy-ops-primary" disabled={busy||!question.trim()}><Search size={16}/>{busy?'찾는 중':'찾기'}</button></div>
-          <small>개인정보 없이 업무만 입력하세요. 선택한 업무는 직접 실행합니다.</small>
-          {error&&<p role="alert">{error}</p>}
-        </form>
-      </div>
-      {Array.from(new Set(allowed.map(k=>forms[k].group))).map(group=><section className="cy-ops-section" key={group}>
-        <h2>{group}</h2><div className="cy-ops-cards">
-          {allowed.filter(k=>forms[k].group===group).map(k=>{
-            const Icon=icons[k];
-            return <button type="button" key={k} disabled={busy} onClick={()=>onOpen(k)}>
-              <span><Icon size={20}/></span><div><small>{actionName(k)}</small><strong>{title(k)}</strong><p>{forms[k].description}</p></div><ChevronRight size={16}/>
-            </button>;
-          })}
-        </div></section>)}
-    </>:allowed.includes(page)?<OperationPanel key={page} kind={page} continuation={continuation} lockNavigation={setSaving} />:<p role="alert">이 업무에 대한 직책 권한이 필요합니다.</p>}
+    {features.includes(page)?<OperationPanel key={page} kind={page} continuation={continuation} lockNavigation={setSaving} />:<p role="alert">이 업무에 대한 직책 권한이 필요합니다.</p>}
   </section>;
 }
 
@@ -195,7 +161,6 @@ function OperationPanel({kind,continuation,lockNavigation}:{kind:Operation;conti
           {continuation?.keep&&!report?.saved&&<button type="button" disabled={held||busy||loading||!ready} onClick={()=>void keep()}>
             {held?'작업함에 보관됨':continuation.hasCondition?'보관 조건 바꾸기':'작업함에 조건 보관'}
           </button>}
-          {isLab&&!report?.saved&&<button type="button" disabled={busy} onClick={reset}><RefreshCw size={15}/>가상 예시 다시 채우기</button>}
           {report?.saved?<button type="button" onClick={reset}>새 거래 시작</button>:
           <button className="cy-ops-primary" disabled={busy||loading||!ready} type="submit">{busy?'확인 중…':loading?'자료 확인 중…':label}</button>}
         </div>

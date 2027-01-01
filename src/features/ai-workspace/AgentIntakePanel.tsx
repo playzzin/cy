@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Check, FileText, ScanLine } from 'lucide-react';
+import { ArrowLeft, Check, FileText } from 'lucide-react';
 import { callAgent } from './AgentAccess';
 import { documentUpload, Draft, formatReview, intakeLabel, IntakeKind, Options, Review, Upload, Values } from './intake';
 import './agentIntake.css';
@@ -33,7 +33,6 @@ export function AgentIntakePanel({ kind, onClose }: { kind: IntakeKind; onClose:
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const [leaving, setLeaving] = useState(false);
-  const [sample, setSample] = useState(false);
   const [confirmedFile, setConfirmedFile] = useState(false);
   const [selected, setSelected] = useState<File>();
   const [bank, setBank] = useState<File>();
@@ -62,21 +61,14 @@ export function AgentIntakePanel({ kind, onClose }: { kind: IntakeKind; onClose:
     catch (e) { setError(errorMessage(e)); }
     finally { lock.current = false; setBusy(''); }
   };
-  const analyze = (demo: boolean) => run('Gemini가 문서를 읽고 있습니다', async () => {
-    let files: Files;
-    if (demo && lab) {
-      const { demoDocument } = await import('./intakeDemo');
-      const suffix = String(Math.floor(Math.random() * 9000) + 1000);
-      files = { file: demoDocument(kind, suffix), ...(!receipt ? { bank: demoDocument('bank', suffix) } : {}) };
-    } else {
-      if (!selected || !confirmedFile) throw new Error('파일과 전송 동의를 확인해 주세요.');
-      if (selected.size + (bank?.size || 0) > 6 * 1024 * 1024) throw new Error('첨부파일 합계는 6MB 이하여야 합니다.');
-      files = { file: await documentUpload(selected), ...(bank ? { bank: await documentUpload(bank) } : {}) };
-    }
+  const analyze = () => run('Gemini가 문서를 읽고 있습니다', async () => {
+    if (!selected || !confirmedFile) throw new Error('파일과 전송 동의를 확인해 주세요.');
+    if (selected.size + (bank?.size || 0) > 6 * 1024 * 1024) throw new Error('첨부파일 합계는 6MB 이하여야 합니다.');
+    const files: Files = { file: await documentUpload(selected), ...(bank ? { bank: await documentUpload(bank) } : {}) };
     setSource(files);
     const result = await send<Draft>(kind, { action: 'analyze', ...files });
-    setDraft(result); setSample(demo); setReview(undefined); setApproved(false);
-    setValues({ ...result.values, ...(demo ? { teamId: 't1', ...(receipt ? { chargeToTeamId: 't1' } : { unitPrice: 180000, payType: '일급제' }) } : {}) });
+    setDraft(result); setReview(undefined); setApproved(false);
+    setValues({ ...result.values });
   });
   const identity = { draftId: draft?.draftId, revision: draft?.revision };
   const preview = () => run('등록 값과 중복 여부 확인 중', async () => {
@@ -87,7 +79,7 @@ export function AgentIntakePanel({ kind, onClose }: { kind: IntakeKind; onClose:
   });
   const reset = () => {
     setSource(undefined); setSelected(undefined); setBank(undefined); setConfirmedFile(false);
-    setValues({}); setDraft(undefined); setReview(undefined); setApproved(false); setSample(false); setError('');
+    setValues({}); setDraft(undefined); setReview(undefined); setApproved(false); setError('');
   };
   const confirm = () => run('승인한 내용을 등록하고 있습니다', async () => {
     if (!review || !approved || !source) return;
@@ -143,28 +135,22 @@ export function AgentIntakePanel({ kind, onClose }: { kind: IntakeKind; onClose:
             <p>{receipt ? '사용팀과 청구팀을 구분해 주세요. 승인하면 영수증 원본을 경비에 첨부합니다.' :
               '신분증과 통장 원본은 등록하지 않습니다. 주민번호를 가리고, 연락처와 계좌번호를 확인해 주세요.'}</p>
             <p>파일은 Gemini API로 전송됩니다. 대화 기록에 남기지 않습니다.</p>
-            {lab && <p className="intake-note">연습용 화면입니다. 실제 영수증이나 신분증을 올리지 마세요.</p>}
+            {lab && <p className="intake-note">실제 영수증이나 신분증을 올리지 마세요.</p>}
           </aside>
           <div className="intake-box">
             {!draft && <fieldset disabled={!!busy || !options}>
-              {lab && <div className="intake-demo">
-                <h2>가상 자료로 체험</h2>
-                <p>{receipt ? '식대 영수증 1장' : '작업자 신분증과 통장 각 1장'}을 만들어 Gemini로 분석합니다.</p>
-                <button type="button" className="intake-primary" onClick={() => void analyze(true)}><ScanLine size={18} />{receipt ? '가상 영수증 분석' : '가상 신분증·통장 분석'}</button>
-              </div>}
               <h2>파일에서 초안 만들기</h2>
               {filePick(receipt ? '영수증' : '신분증', setSelected)}
               {!receipt && filePick('통장 사본 (선택)', setBank)}
               <p>JPG · PNG · WEBP · PDF / 각 5MB, 합계 6MB 이하</p>
               <label className="intake-check"><input type="checkbox" checked={confirmedFile} onChange={e => setConfirmedFile(e.target.checked)} />
                 {lab ? '가상 자료임을 확인하고 Gemini 분석에 동의합니다.' : '처리 권한이 있는 자료이며 Gemini 분석에 동의합니다.'}</label>
-              <button type="button" disabled={!selected || !confirmedFile} onClick={() => void analyze(false)}>첨부파일 분석</button>
+              <button type="button" disabled={!selected || !confirmedFile} onClick={() => void analyze()}>첨부파일 분석</button>
             </fieldset>}
             {draft && options && <fieldset disabled={!!busy || leaving}>
               <h2>{review ? destination + ' 등록 전 확인' : 'AI 초안 · 아직 미등록'}</h2>
               {!review ? <>
                 <p>{draft.model} · {new Date(draft.expiresMs).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}까지 검토 가능</p>
-                {sample && <p className="intake-note">연습용으로 {receipt ? '사용팀과 청구팀' : '소속팀과 급여 구분, 단가'}을 미리 선택했습니다.</p>}
                 {draft.warnings.length > 0 && <ul className="intake-note">{draft.warnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul>}
                 {!receipt && <p>소속회사 · {options.company?.name}</p>}
                 <div className="intake-fields">

@@ -13,7 +13,6 @@ export type Review={view:View;proof:Filter&{id:string;at:number};expires:number;
 export type Original={id:string;advice:string;lines:{title:string;ref:string;value:string}[]};
 export type Guide={code:Code;text:string}[];
 export const allowPayroll=(features:Feature[])=>isLab&&(['read','wageSource','declaration','payrollClose'] as const).every(f=>features.includes(f));
-export const payrollIntent=(q:string)=>/(급여|임금)/.test(q)&&/(마감|공제.*누락|위임.*누락|급여\s*점검)/.test(q);
 export const request=<T,>(action:string,params:object={})=>{
   if(!isLab)throw new Error('가상 자료 연습 환경에서만 열 수 있습니다.');
   return callAgent<T>({action,...params},'aiAgentPayrollClose');

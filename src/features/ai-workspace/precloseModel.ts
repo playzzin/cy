@@ -20,11 +20,6 @@ export type Plan={id:string;c:Conditions;version:string;active:boolean;next:numb
 export type Desk={company:string;teams:Team[];enabled:boolean;plans:Plan[];results:Omit<RecordView,'changed'|'stamp'|'confirmed'|'drafts'>[]};
 export const initialSettings:Conditions={mode:'once',teamId:'all',month:'2026-09',day:0,time:''};
 export const isAllowed=(features:Feature[])=>isLab&&(['read','save','schedule','preclose'] as const).every(f=>features.includes(f));
-export const precloseIntent=(s:string)=>{
-  if(!/정산/.test(s))return false;
-  if(/마감\s*(하기\s*)?전|마감\s*(점검|확인|대조|검토)|정산\s*사전\s*점검/.test(s))return true;
-  return /마감/.test(s)&&/공수|단가|청구|서류|지급|차이|누락/.test(s);
-};
 export const call=<T,>(action:string,params:object={})=>{
   if(!isLab)throw new Error('가상자료 실습 환경에서만 열 수 있습니다.');
   return callAgent<T>({action,...params},'aiAgentPreclose');

@@ -20,12 +20,6 @@ export type Registration={
   id:string;status:'pending'|'approved'|'rejected'|'unverified';teamName:string;submittedAt:string;
   workerId:string;bank:boolean;docsOk:boolean;teamOk:boolean;ready:boolean;
 };
-export const workerIntent=(q:string)=>{
-  const clean=q.replace(/\s/g,'');
-  if(/삭제|취소|수정|직접등록|일괄승인/.test(clean))return false;
-  return /(작업자|근로자|팀원)/.test(clean)&&(/신청|접수|첫배정준비|승인요청/.test(clean)||
-    (/신분증|통장/.test(clean)&&/팀장|팀원|가상|연습/.test(clean)));
-};
 export function query<T>(action:string,params:object={}){
   if(!isLab)throw new Error('가상 서류 연습 환경에서만 이용할 수 있습니다.');
   return callAgent<T>({action,...params},'aiAgentWorkerRequest');

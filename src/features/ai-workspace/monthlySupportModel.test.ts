@@ -1,4 +1,4 @@
-import {allowedMonthly,blank,defaults,Desk,interpret,monthlyIntent,prior} from './monthlySupportModel';
+import {allowedMonthly,blank,defaults,Desk,interpret,prior} from './monthlySupportModel';
 jest.mock('./operations',()=>({isLab:true}));
 const d:Desk={company:'가상',months:['2026-11','2026-12','2027-01'],revision:'r',anchor:'2027-01',canBank:true,
   canExport:true,canVoice:true,teams:[{id:'t1',name:'1팀'},{id:'t2',name:'2팀'}],sites:[{id:'s1',name:'A현장'},{id:'s2',name:'B현장'}]};
@@ -8,7 +8,6 @@ const scopes=[['1팀만','t1',''],['2팀만','t2',''],['전체 팀','all',''],['
 const cases=variants.flatMap(([date,month])=>ways.flatMap(([way,direction])=>scopes.map(([part,team,site])=>
   [date+' '+way+' '+part+' 보여줘',month,direction,team,site])));
 test.each(cases)('%s',(request,month,direction,team,site)=>{
-  expect(monthlyIntent(request)).toBe(true);
   expect(interpret(request,d)).toEqual({problem:'',excel:false,filters:{month,direction,team,sites:site?[site]:[],accounts:false}});
 });
 test('화면 안에서만 후속 지시를 이어가고 계좌 포함은 다시 확인한다',()=>{
@@ -24,7 +23,6 @@ test('화면 안에서만 후속 지시를 이어가고 계좌 포함은 다시 
   expect(interpret('지난달 지원 갔던 곳 중 1팀만',d).filters).toEqual({...defaults(d),team:'t1'});
   expect(interpret('지난달 에이현장만',d,first.filters).filters.sites).toEqual(['s1']);
   expect(interpret('지난달 지원 내역 보여줘',d).problem).toMatch(/방향/);
-  expect(monthlyIntent('지난달 지원 내역 보여줘')).toBe(true);
   expect(interpret('그중 1팀만',d).problem).toMatch(/이전/);
   expect(prior('2027-01')).toBe('2026-12');
 });
@@ -40,5 +38,4 @@ test('모호한 지시와 금지 동작은 범위를 넓히거나 파일을 생�
   expect(interpret('이번달 외부지원간곳 1팀만',d).problem).toBe('');
   expect(allowedMonthly(['read','support'])).toBe(false);
   expect(allowedMonthly(['read','monthlySupport','support'])).toBe(true);
-  expect(monthlyIntent('지원팀 배정')).toBe(false);
 });

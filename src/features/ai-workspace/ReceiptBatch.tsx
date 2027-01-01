@@ -1,8 +1,8 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {ArrowLeft,CheckCircle2,ChevronRight,FileStack,History as HistoryIcon,RefreshCw,ScanLine,UploadCloud,X} from 'lucide-react';
+import {ArrowLeft,CheckCircle2,ChevronRight,FileStack,History as HistoryIcon,RefreshCw,UploadCloud,X} from 'lucide-react';
 import {isLab} from './operations';
 import {analyze,attachments,canCheck,canJoin,editable,Expense,History,message,newRows,Options,readFiles,
-  practiceDate,receiptDemo,request,reviewOne,Row,sendOne,similar,summary,won} from './receiptModel';
+  request,reviewOne,Row,sendOne,similar,summary,won} from './receiptModel';
 import './receiptBatch.css';
 
 type Mode='start'|'work'|'history';
@@ -20,7 +20,6 @@ export function ReceiptBatch({close}:{close:()=>void}){
   const [confirmExit,setConfirmExit]=useState<'start'|'close'>();
   const [reload,setReload]=useState(0),[picture,setPicture]=useState<Row>();
   const submitPanel=useRef<HTMLElement>(null);
-  const [demoDay,setDemoDay]=useState('');
   const preview=useRef<HTMLDialogElement>(null);
   const lock=useRef(false),active=useRef(true);
   const {rows:groups,ready,selected,sent,total,sentTotal,excluded}=summary(rows);
@@ -44,12 +43,9 @@ export function ReceiptBatch({close}:{close:()=>void}){
     catch(e){setError(message(e));}
     finally{lock.current=false;setBusy('');}
   };
-  const start=(demo:boolean)=>run('영수증 준비 중',async()=>{
-    if(!options||(!demo&&!consent))return;
-    const date=demo&&isLab?practiceDate(await loadHistory()):'';
-    if(!active.current)return;
-    const initial=newRows(date?await receiptDemo(date):await readFiles(files));
-    setDemoDay(date);
+  const start=()=>run('영수증 준비 중',async()=>{
+    if(!options||!consent)return;
+    const initial=newRows(await readFiles(files));
     if(!active.current)return;
     setRows(initial);setMode('work');setApproved(false);setFiles([]);setConsent(false);
     const fresh=initial.filter(r=>!r.problem);
@@ -140,13 +136,9 @@ export function ReceiptBatch({close}:{close:()=>void}){
         {!!files.length&&<><ul>{files.map((f,i)=><li key={i}>{f.name}</li>)}</ul>
           <label className="rb-check"><input type="checkbox" disabled={!!busy} checked={consent} onChange={e=>setConsent(e.target.checked)}/>
             {isLab?'가상 자료입니다.':'처리 권한이 있는 자료입니다.'} 개인정보를 확인하고 Gemini 판독에 동의합니다.</label>
-          <button className="rb-primary" disabled={!!busy||!consent||files.length>10} onClick={()=>void start(false)}>선택한 {files.length}장 분석</button></>}
+          <button className="rb-primary" disabled={!!busy||!consent||files.length>10} onClick={()=>void start()}>선택한 {files.length}장 분석</button></>}
       </section>
       <section className="rb-box rb-guide">
-        {isLab&&<><small>연습용 증빙 5장</small><h2>가상 영수증으로 체험</h2>
-          <p>1·2번 식대는 같은 거래입니다. 두 장을 묶고 3번 주차비와 함께 대조해 보세요. 사본과 취소 건은 제외됩니다.</p>
-          <button className="rb-primary" disabled={!!busy} onClick={()=>void start(true)}><ScanLine size={18}/>가상 영수증 5장 분석</button>
-          <p>최근 접수와 겹치지 않는 연습 날짜로 만듭니다. Gemini에 가상 영수증만 보내세요.</p></>}
         <h3>신청 전에 확인해 주세요</h3>
         <p>사용팀은 현재 소속 기준입니다. 이전 소속 이력이 없을 수 있으니 사용일 당시 소속과 청구팀을 직접 확인하세요.</p>
         <p>취소·혼합 거래, 금액이나 날짜가 불명확한 사진은 따로 표시합니다. 선택한 거래만 사무실로 접수합니다.</p>
@@ -165,7 +157,6 @@ export function ReceiptBatch({close}:{close:()=>void}){
     </div>}
     {mode==='work'&&options&&<>
       <div className="rb-counts">
-        {demoDay&&<span>연습일 <b>{demoDay}</b></span>}
         <span>증빙 <b>{rows.length}장</b></span><span>대조 완료 <b>{ready.length}건</b></span>
         <span>제외 <b>{excluded}건</b></span><span>접수 <b>{sent.length}건 · {won(sentTotal)}</b></span>
       </div>

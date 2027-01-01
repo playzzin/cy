@@ -3,7 +3,7 @@ import '@testing-library/jest-dom';
 import {fireEvent,render,screen} from '@testing-library/react';
 import {callAgent} from './AgentAccess';
 import {BillingConsult,BillingTasks} from './BillingConsult';
-import {allowConsult,consultIntent,consultQuestion,reviewLink} from './billingConsultModel';
+import {allowConsult,consultQuestion,reviewLink} from './billingConsultModel';
 
 jest.mock('./AgentAccess',()=>({callAgent:jest.fn()}));
 jest.mock('./operations',()=>({isLab:true}));
@@ -47,9 +47,7 @@ test('요청 경로와 직책 기능을 확인하고 원본 링크에는 번호�
   expect(allowConsult(['read','save','lodging','cardCheck','billingTransfer'])).toBe(false);
   expect(allowConsult(['read','save','lodging','billingTransfer','billingConsult'])).toBe(false);
   const q='12월 1일부터 숙소 청구팀을 1팀에서 2팀으로 변경 전 담당자에게 확인 요청해줘';
-  expect(consultIntent(q)).toBe(true);
   expect(consultQuestion(q)).toBe('12월 1일부터 숙소 청구팀을 1팀에서 2팀으로');
-  expect(consultIntent('숙소 청구팀을 변경해줘')).toBe(false);
   expect(reviewLink('https://example.test')).toBe('');
   expect(new URL(reviewLink(id)).search).toBe('?agentDemo=reviewer&routine=consult&case='+id);
 });

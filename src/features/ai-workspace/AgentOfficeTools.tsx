@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { callAgent, featureLabels } from './AgentAccess';
 import { businessDate } from './agentActions';
 import type { IntakeKind } from './intake';
-import { checkWorkbook, inspectRows, sampleRows, templates } from './preflight';
+import { checkWorkbook, inspectRows, templates } from './preflight';
 
 type Item = { id: string; name: string };
 type Memo = { memo: string; version: string };
@@ -12,15 +12,6 @@ export type OfficeKind = typeof officeKinds[number];
 const agentOffice = <T,>(kind: OfficeKind, action: string, data: object = {}) => callAgent<T>({ ...data, kind, action }, 'aiAgentOffice');
 const errorText = (e: unknown) => e instanceof Error ? e.message : '다시 시도해 주세요.';
 
-export function officeIntent(input: string): OfficeKind | undefined {
-  const value = input.replace(/\s+/g, '');
-  if (/삭제|취소|지급|발송|보내|송금/.test(value)) return undefined;
-  if (/가불신청/.test(value)) return 'advance';
-  if (/청구메모/.test(value)) return 'memo';
-  if (/미제출/.test(value) && /안내|문구|문자/.test(value)) return 'notice';
-  if (/엑셀/.test(value) && /사전점검|오류행|등록전|중복검사/.test(value)) return 'preflight';
-  return undefined;
-}
 function Application({ kind }: { kind: 'memo' | 'advance' }) {
   const [teams, setTeams] = useState<Item[]>([]);
   const [workers, setWorkers] = useState<Item[]>([]);
@@ -142,9 +133,9 @@ function Preflight() {
   const [report, setReport] = useState<ReturnType<typeof inspectRows>>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const run = async (file?: File) => {
+  const run = async (file: File) => {
     setReport(undefined); setBusy(true); setError('');
-    try { setReport(file ? await checkWorkbook(file, kind) : inspectRows(kind, sampleRows(kind))); }
+    try { setReport(await checkWorkbook(file, kind)); }
     catch (e) { setError(errorText(e)); }
     finally { setBusy(false); }
   };
@@ -158,7 +149,6 @@ function Preflight() {
       if (file) void run(file);
       e.target.value = '';
     }} /></label>
-    <button disabled={busy} onClick={() => void run()}>가상 3행 점검</button>
     {report && <><h2>총 {report.total}행 · 오류 {report.invalid}행 · 중복 후보 {report.duplicates}행</h2>
       <p>파일 내부 기준입니다. 팀·작업자 ID와 기존 DB 중복은 등록 전에 별도로 확인하세요.</p>
       {report.issues.map(issue => <p key={issue}>{issue}</p>)}</>}

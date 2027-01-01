@@ -2,7 +2,7 @@ import React from 'react';
 import '@testing-library/jest-dom';
 import {fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {callAgent} from './AgentAccess';
-import {allowStatementMemo,Base,combine,memoIntent,parseMemo} from './statementMemoModel';
+import {allowStatementMemo,Base,combine,parseMemo} from './statementMemoModel';
 import {StatementMemo} from './StatementMemo';
 import {AgentPositionManager} from './AgentPositionManager';
 
@@ -73,9 +73,6 @@ test('추가 요청, 월·팀 선택과 DEV 추가 기능에 필요한 권한',(
   expect(allowStatementMemo(['read','memo','save'])).toBe(false);
   expect(allowStatementMemo(['read','save','statementMemo'])).toBe(false);
   const request='12월 해솔 1팀 대납출력부 청구메모에 “11월 2팀에서 준 자료 확인” 추가해 줘';
-  expect(memoIntent(request)).toBe(true);
-  expect(memoIntent('월별 청구메모 수정')).toBe(false);
-  expect(memoIntent('대납출력부 청구메모를 수정해줘')).toBe(false);
   expect(parseMemo(request,desk)).toMatchObject({month:'2026-12',teamKey:'one',addition:'11월 2팀에서 준 자료 확인'});
   expect(parseMemo('전달 2팀 청구메모에 가상 자료 확인 추가해줘',desk,new Date('2026-12-31T16:30:00Z')))
     .toMatchObject({month:'2026-12',teamKey:'two',addition:'가상 자료 확인'});

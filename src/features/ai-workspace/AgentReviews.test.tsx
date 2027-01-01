@@ -4,7 +4,7 @@ import {act,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {callAgent} from './AgentAccess';
 import AgentReviews from './AgentReviews';
 import AgentReviewNotice from './AgentReviewNotice';
-import {clearReview,readHandoff,reviewIntent,reviewKinds,stageReview} from './reviews';
+import {reviewKinds,clearReview,readHandoff,stageReview} from './reviews';
 import type {WorkspaceClient} from './service';
 
 const mockNavigate=jest.fn();
@@ -26,14 +26,9 @@ afterEach(()=>{
   else Reflect.deleteProperty(window,'crypto');
 });
 test('기획한 다섯 업무를 구분하고 권한이 없는 메뉴는 직접 접근도 막는다',()=>{
-  expect(['이체 전 계좌 점검','작업자 계정 연결','계산서 발행 여부','거래처 안내문 준비','매주 보고서 예약'].map(reviewIntent)).toEqual([...reviewKinds]);
-  expect(reviewIntent('미제출 팀에 안내문 작성')).toBeUndefined();
   const open=jest.fn();
-  const {rerender}=render(<AgentReviews client={client} open={open} page="catalog" features={['read','invoiceCheck']}/>);
-  expect(screen.queryByText('이체 전 계좌 점검')).toBeNull();
-  fireEvent.click(screen.getByText('계산서 발행 전 확인'));
-  expect(open).toHaveBeenCalledWith('invoiceCheck');
-  rerender(<AgentReviews client={client} open={open} page="bankCheck" features={['read','invoiceCheck']}/>);
+  expect(reviewKinds).toHaveLength(5);
+  render(<AgentReviews client={client} open={open} page="bankCheck" features={['read','invoiceCheck']}/>);
   expect(screen.getByRole('alert')).toHaveTextContent('직책 권한');
   expect(api).not.toHaveBeenCalled();
 });

@@ -6,9 +6,6 @@
 .cy-review-notice p {margin:4px 0}
 .cy-review-notice a {text-decoration:underline;color:#145d59;font-weight:650}
 .cy-review-notice button {border:0;border-radius:8px;padding:10px;background:#006b63;color:#fff;cursor:pointer}
-.cy-ops.cy-reviews .cy-ops-cards {margin-top:16px;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr))}
-.cy-reviews .cy-ops-head p {max-width:690px}
-.cy-reviews .cy-ops-head strong {color:#a5f1da;font-size:13px}
 .cy-reviews .cy-ops-title {margin-bottom:14px}
 .cy-reviews .cy-ops-title>span {color:#11645e;background:#e8f7f0;padding:5px 10px;border-radius:8px;font-weight:600}
 .cy-ops .cy-review-words {grid-column:1/-1}
@@ -18,8 +15,6 @@
 .cy-reviews .cy-ops-actions .cy-review-left {margin-right:auto}
 .cy-reviews .cy-review-alert {color:#8f3613;padding:12px;background:#fff4df;border-radius:10px}
 .cy-reviews button:disabled {cursor:not-allowed}
-.ai-workspace .cy-ops-launch.cy-review-launch {margin-top:8px;background:#eef4fc;border-color:#cadaec;color:#173953}
-.ai-workspace .cy-ops-launch.cy-review-launch b {color:#214f79}
 .cy-reviews .ai-workspace {
   --aw-bg:#fff;--aw-panel:#f6fafc;--aw-text:#163349;--aw-muted:#496275;--aw-line:#cbd9e1;--aw-accent:#006b63;
   min-height:0;display:block;border-radius:16px;border:1px solid var(--aw-line);

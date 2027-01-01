@@ -3,7 +3,6 @@ import {allowTransfer,Conditions,Review} from './billingTransferModel';
 import {isLab} from './operations';
 
 export const allowConsult=(features:Feature[])=>allowTransfer(features)&&features.includes('billingConsult');
-export const consultIntent=(q:string)=>/청구\s*팀/.test(q)&&/담당자|보완\s*요청|회신|물어|두\s*후보/.test(q);
 export function consultQuestion(command:string){
   if(!command||!/숙소|차량|카드/.test(command))return '';
   return command.replace(/(?:담당자(?:에게|한테)?|에게|한테|먼저|변경\s*전(?:에)?|확인\s*요청|보완\s*요청|물어봐|물어봐줘|확인해|보내줘|문의해|줘|해줘|주세요|좀|부탁해|[?.!])/g,'').trim();

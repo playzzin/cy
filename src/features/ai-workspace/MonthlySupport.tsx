@@ -1,25 +1,25 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
-import {ArrowLeft,ArrowRight,ArrowUpRight,ArrowDownLeft,FileSpreadsheet,FlaskConical,RefreshCw} from 'lucide-react';
+import {FileSpreadsheet} from 'lucide-react';
+import {RequestComposer} from './RequestComposer';
 import {callAgent} from './AgentAccess';
 import {isLab} from './operations';
 import {MonthlySupportVoice} from './MonthlySupportVoice';
-import {amount,blank,defaults,Desk,Direction,directions,Filters,interpret,issue,nameOf,outgoing,Report} from './monthlySupportModel';
+import {amount,blank,Desk,Direction,directions,Filters,interpret,nameOf,Report} from './monthlySupportModel';
 import './monthlySupport.css';
 
 async function request<T>(action:string,params:object={}){
   if(!isLab)throw new Error('가상 월별 지원 보고 전용입니다.');
   return callAgent<T>({action,...params},'aiAgentMonthlySupport');
 }
-const prompts=['지난달 지원 나간 곳','그중 1팀만','전체 팀','이번 달로','A현장만','전체 현장'];
 const scopeText=(d:Desk,f:Filters)=>[f.month||'월 선택',directions[f.direction as Direction]||'방향 선택',nameOf(d,f.team),
   f.sites.length?d.sites.filter(s=>f.sites.includes(s.id)).map(s=>s.name).join(' · '):'전체 현장'].join(' / ');
 
-export function MonthlySupport({command='',close}:{command?:string;close:()=>void}){
+type Props = {command?:string; close:()=>void; onSend?:(value:string)=>void};
+export function MonthlySupport({command='',close,onSend}:Props){
   const [desk,setDesk]=useState<Desk>(),[filter,setFilter]=useState<Filters>(blank),[report,setReport]=useState<Report>();
-  const [query,setQuery]=useState(command),[pending,setPending]=useState(false),[voice,setVoice]=useState(false);
+  const [query,setQuery]=useState(''),[voice,setVoice]=useState(false);
   const [checked,setChecked]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
   const [busy,setBusy]=useState(''),[file,setFile]=useState('');
-  const panel=useRef<HTMLDivElement>(null);
   const serial=useRef(0),lock=useRef(false),form=useRef<HTMLDivElement>(null),result=useRef<HTMLDivElement>(null);
   const focus=(node:HTMLDivElement|null)=>requestAnimationFrame(()=>{
     if(node?.isConnected){node.focus({preventScroll:true});node.scrollIntoView?.({block:'start'});}
@@ -45,30 +45,26 @@ export function MonthlySupport({command='',close}:{command?:string;close:()=>voi
       }
     }finally{if(active()){lock.current=false;setBusy('');}}
   },[blocked]);
-  const load=useCallback((initial:string,first:boolean)=>run('조회 권한과 가상 일보를 확인합니다.',async active=>{
-    clearOutput();setDesk(undefined);setPending(false);setVoice(false);
-    const d=await request<Desk>('desk');
+  const preview=useCallback(async(d:Desk,next:Filters,active:()=>boolean)=>{
+    const data=await request<Report>('preview',{revision:d.revision,filter:next});
+    if(active()){setReport(data);focus(result.current);}
+  },[]);
+  const ask=useCallback((value:string,source?:Desk,previous?:Filters)=>run('가상 일보에서 지원 내역을 확인합니다.',async active=>{
+    clearOutput();
+    setQuery('');
+    const d=source||await request<Desk>('desk');
     if(!active())return;
-    setDesk(d);setQuery(initial);
-    if(initial){
-      const parsed=interpret(initial,d);
-      setFilter(parsed.filters);
-      if(parsed.problem){setError(parsed.problem);setPending(!issue(parsed.filters));}
-      else setNotice('요청에서 읽은 조건입니다. 범위를 확인하고 조회하세요.');
-    }else{
-      const f=first?defaults(d):blank();
-      setFilter(f);
-      if(first&&!issue(f)){
-        const data=await request<Report>('preview',{revision:d.revision,filter:f});
-        if(active())setReport(data);
-      }
-    }
-  }),[run,clearOutput]);
+    setDesk(d);
+    if(!value)return;
+    const {filters,problem}=interpret(value,d,previous);
+    setFilter(filters);
+    if(problem){setError(problem);focus(form.current);return;}
+    await preview(d,filters,active);
+  }),[clearOutput,preview,run]);
   useEffect(()=>{
-    focus(panel.current);
-    void load(command,true);
+    void ask(command);
     return ()=>{serial.current++;lock.current=false;};
-  },[command,load]);
+  },[command,ask]);
   useEffect(()=>{
     const hide=()=>{
       if(!document.hidden)return;
@@ -81,28 +77,19 @@ export function MonthlySupport({command='',close}:{command?:string;close:()=>voi
     return ()=>document.removeEventListener('visibilitychange',hide);
   },[]);
   const disabled=!!busy||voice;
-  const update=(patch:Partial<Filters>)=>{
-    clearOutput();setQuery('');setPending(false);setError('');setNotice('');
-    setFilter({...filter,accounts:false,...patch});
-  };
   const edit=(value:string)=>{
-    setQuery(value);setPending(!!value.trim());clearOutput();setError('');setNotice('');
+    setQuery(value);clearOutput();setError('');setNotice('');
   };
-  const apply=(value:string)=>{
-    if(!desk||disabled)return;
-    clearOutput();setQuery(value);
-    const parsed=interpret(value,desk,filter);
-    setFilter(parsed.filters);setPending(!!parsed.problem&&!issue(parsed.filters));setError(parsed.problem);
-    setNotice(parsed.problem?'':(parsed.excel?'엑셀은 조회 후 직접 요청하세요. ':'')+'조건을 반영했습니다. '+scopeText(desk,parsed.filters));
+  const changeAccounts=(accounts:boolean)=>{
+    if(!desk?.canBank||!report||disabled)return;
+    const next={...report.filter,accounts};
+    void run('출력 범위를 다시 확인합니다.',async active=>{
+      clearOutput();setFilter(next);
+      await preview(desk,next,active);
+    });
   };
-  const preview=()=>void run('방향과 팀별 가상 일보를 구분합니다.',async active=>{
-    if(!desk||pending||issue(filter))return;
-    setReport(undefined);
-    const data=await request<Report>('preview',{revision:desk.revision,filter});
-    if(active()){setReport(data);focus(result.current);}
-  });
   const download=()=>void run('엑셀을 만들고 다시 열어 원본과 대조합니다.',async active=>{
-    if(!desk||!checked||!report||pending||!desk.canExport||!report.count)return;
+    if(!desk||!checked||!report||!desk.canExport||!report.count)return;
     const verify=async()=>{
       if(!active())throw new Error('화면이 바뀌었습니다.');
       const proof=await request<{proof:string}>('verify',{revision:desk.revision,filter:report.filter,proof:report.proof,confirmed:true});
@@ -114,68 +101,34 @@ export function MonthlySupport({command='',close}:{command?:string;close:()=>voi
     await writer.exportMonthly(desk,report,verify);
     if(active()){setFile(writer.fileName(desk,report));focus(result.current);}
   });
-  return <div ref={panel} tabIndex={-1} className="cy-monthly-lab">
-    <div className="cy-monthly-toolbar">
-      <button disabled={disabled} onClick={close}><ArrowLeft size={16}/>업무로 돌아가기</button>
-      <span><FlaskConical size={15}/>가상 자료 전용</span>
-    </div>
-    <header><div><h1>월별 지원 노무내역서</h1><p>{desk?.company} · 한국 시간 기준{desk?' '+desk.anchor:''}</p></div>
-      <button disabled={disabled} onClick={()=>void load('',false)}><RefreshCw size={15}/>원본 다시 조회</button>
-    </header>
+  return <>
+    <RequestComposer disabled={disabled} limit={120} value={query} onChange={edit}
+      placeholder="지난달 지원 나간 곳을 보여줘" onSend={value=>{
+        onSend?.(value);
+        void ask(value,desk,desk&&(filter.direction||filter.month||filter.team!=='all'||filter.sites.length)?filter:undefined);
+      }}>
+      <button type="button" disabled={disabled} onClick={close}>지원 내역 조회 끝내기</button>
+    </RequestComposer>
+    <div className="cy-monthly-lab">
+      <header><div><h2>월별 지원 노무내역서</h2>
+        <p>가상 자료 전용{desk?' · '+desk.company+' · '+desk.anchor+' 기준':''}</p></div>
+      </header>
     <div tabIndex={-1} className="cy-monthly-message" ref={form}>
       <div role="status">{(busy||notice)&&<p>{busy||notice}</p>}</div>
       {error&&<p role="alert">{error}</p>}
     </div>
     {desk&&<>
-      <section className="cy-monthly-query" aria-label="지원 보고 요청">
-        <form onSubmit={e=>{e.preventDefault();if(query.trim())apply(query);}}>
-          <textarea rows={2} aria-label="지원 보고 요청" placeholder="지난달 지원 나간 곳 1팀만 보여줘" maxLength={120} disabled={disabled}
-            onKeyDown={e=>{
-              if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){
-                e.preventDefault();
-                if(query.trim())apply(query);
-              }
-            }}
-            value={query} onChange={e=>edit(e.target.value)}/>
-          <button className="cy-monthly-primary" disabled={disabled||!query.trim()}>조건 반영<ArrowRight size={16}/></button>
-        </form>
-        <div className="cy-monthly-prompts">{prompts.map(p=><button disabled={disabled} key={p} onClick={()=>apply(p)}>{p}</button>)}</div>
-        {desk.canVoice&&<MonthlySupportVoice revision={desk.revision} disabled={!!busy} onPending={setVoice} blocked={blocked}
-          receive={v=>{edit(v);setNotice('인식한 문장을 확인한 뒤 조건 반영을 누르세요.');}}/>}
-      </section>
-      <div className="cy-monthly-grid">
-        <section className="cy-monthly-form" aria-label="보고 조건">
-          <div className="cy-monthly-fields">
-            <label>조회 월<select value={filter.month} onChange={e=>update({month:e.target.value})} disabled={disabled}>
-              <option value="">월 선택</option>{desk.months.map(m=><option key={m}>{m}</option>)}</select></label>
-            <label>{!filter.direction?'기준 팀':outgoing(filter.direction)?'작업팀':'현장담당팀'}
-              <select aria-label="기준 팀" value={filter.team} onChange={e=>update({team:e.target.value})} disabled={disabled}>
-                <option value="all">전체 팀</option>{desk.teams.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
-          </div>
-          <fieldset disabled={disabled}><legend>지원 방향</legend><div className="cy-monthly-directions">
-            {(Object.keys(directions) as Direction[]).map(dir=><button key={dir} aria-pressed={filter.direction===dir}
-              onClick={()=>update({direction:dir})}>{outgoing(dir)?<ArrowUpRight size={16}/>:<ArrowDownLeft size={16}/>}
-              {directions[dir]}</button>)}
-          </div></fieldset>
-          <fieldset disabled={disabled}><legend>현장 선택</legend><div className="cy-monthly-sites">
-            <button aria-pressed={!filter.sites.length} onClick={()=>update({sites:[]})}>전체</button>
-            {desk.sites.map(s=>{const on=filter.sites.includes(s.id);
-              return <button key={s.id} aria-pressed={on} onClick={()=>update({
-                sites:on?filter.sites.filter(v=>v!==s.id):[...filter.sites,s.id]})}>{s.name}</button>;})}
-          </div></fieldset>
-          {desk.canBank&&<label className="cy-monthly-check"><input type="checkbox" checked={filter.accounts} disabled={disabled}
-            onChange={e=>update({accounts:e.target.checked})}/>엑셀에 가상 계좌 포함</label>}
-          <small>{pending?'입력한 문장의 조건 반영을 누르세요.':issue(filter)||'월과 방향을 바꿔도 선택한 팀과 현장은 유지됩니다.'}</small>
-          <button className="cy-monthly-primary cy-monthly-wide" disabled={disabled||pending||!!issue(filter)} onClick={preview}>선택 조건 조회</button>
-        </section>
+      {desk.canVoice&&<MonthlySupportVoice revision={desk.revision} disabled={!!busy} onPending={setVoice} blocked={blocked}
+        receive={v=>{edit(v);setNotice('인식한 문장을 확인한 뒤 요청하기를 누르세요.');}}/>}
+      {report&&<>
         <section className="cy-monthly-output" aria-label="월별 보고 결과" ref={result} tabIndex={-1}>
           <div className="cy-monthly-cover">
             <div>{scopeText(desk,filter)}</div>
-            <h2>{report?.count?amount(report.amount+report.extra):report?'해당 내역 없음':'조회 전'}</h2>
-            <p>{report?.count?report.sheets.length+'개 현장 · '+report.sheets.length+'개 시트 · '+report.count+'건 · 실인원 '+report.workers+'명 · '+report.days+'공수':
-              report?'선택한 범위에 일보가 없습니다. 팀이나 현장을 확인하세요.':'월·방향·팀·현장을 확인하세요.'}</p>
+            <h2>{report.count?amount(report.amount+report.extra):'해당 내역 없음'}</h2>
+            <p>{report.count?report.sheets.length+'개 현장 · '+report.sheets.length+'개 시트 · '+report.count+'건 · 실인원 '+report.workers+'명 · '+report.days+'공수':
+              '선택한 범위에 일보가 없습니다. 팀이나 현장을 확인하세요.'}</p>
           </div>
-          {!!report?.count&&<>
+          {!!report.count&&<>
             <div className="cy-monthly-totals"><div>노무비<strong>{amount(report.amount)}</strong></div><div>후청구 경비<strong>{amount(report.extra)}</strong></div></div>
             <h3>현장별 원본</h3>
             {report.sheets.map(sheet=><details key={sheet.id}>
@@ -187,6 +140,8 @@ export function MonthlySupport({command='',close}:{command?:string;close:()=>voi
                 {row.expense>0&&<span>후청구 경비 {amount(row.expense)}</span>}
               </div>)}
             </details>)}
+            {desk.canBank&&desk.canExport&&<label className="cy-monthly-check"><input type="checkbox" checked={filter.accounts} disabled={disabled}
+              onChange={e=>changeAccounts(e.target.checked)}/>엑셀에 가상 계좌 포함</label>}
             <div className="cy-monthly-export">
               <p>현장별 노무내역서 · {filter.accounts?'가상 계좌 포함':'계좌 제외'} · 주민번호와 연락처 제외</p>
               {desk.canExport?<><label className="cy-monthly-check"><input type="checkbox" checked={checked} disabled={disabled}
@@ -198,7 +153,8 @@ export function MonthlySupport({command='',close}:{command?:string;close:()=>voi
             </div>
           </>}
         </section>
-      </div>
+      </>}
     </>}
-  </div>;
+    </div>
+  </>;
 }

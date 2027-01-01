@@ -5,7 +5,7 @@ import {FEATURES} from './positionPolicy';
 
 // The server settings module initializes its Firestore client on import.
 if(!admin.apps.length)admin.initializeApp({projectId:'demo-cy-agent-hub-unit'});
-const {chooseTask,routeOperation}:typeof import('./operations/routing')=require('./operations/routing');
+const {chooseTask}:typeof import('./operations/routing')=require('./operations/routing');
 const {describes,featureAllowed,isTask,taskIds}:typeof import('./workCatalog')=require('./workCatalog');
 const {parseConditions}:typeof import('./workConditions')=require('./workConditions');
 test('워크플로 44종의 ID와 권한 조합, 보관 가능 업무 10종',()=>{
@@ -40,13 +40,13 @@ function fakeResponse(data:unknown,inspect?:(body:any)=>void):typeof fetch {
     return Response.json({candidates:[{content:{parts:[{text:JSON.stringify(data)}]}}]});
   };
 }
-test('추천은 허용된 ID 한 개만 반환하고 기존 원장 분류도 유지',async()=>{
+test('추천은 허용된 업무 ID 한 개만 반환하고 원장 이름으로 직접 실행하지 않는다',async()=>{
   let sent:any;
   const from=await chooseTask('미수금 추적',['A17'],labels,settings,fakeResponse({kind:'A17'},body=>sent=body));
   assert.deepEqual(from,{kind:'A17'});
   assert.deepEqual(sent.generationConfig.responseJsonSchema.properties.kind.enum,['A17','none']);
   assert.doesNotMatch(JSON.stringify(sent),/A20|자재 입고/);
-  assert.deepEqual(await routeOperation('미수금 확인',['receivable'],settings,fakeResponse({kind:'receivable'})),{kind:'receivable'});
+  await assert.rejects(chooseTask('미수금 확인',['A17'],labels,settings,fakeResponse({kind:'receivable'})));
 });
 test('권한 밖 추천, 임의 파라미터, 모호한 결과는 거부',async()=>{
   for(const result of [{kind:'A20'},{kind:'A17',action:'approve'},['A17'],null,{kind:'none'}]){

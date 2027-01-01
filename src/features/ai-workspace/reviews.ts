@@ -1,8 +1,8 @@
 import type {Report,Values} from './operations';
 
 export const reviewKinds=['bankCheck','accountReview','invoiceCheck','messageDraft','schedule'] as const;
-export type ReviewPage=typeof reviewKinds[number]|'catalog';
-export type ReviewKind=Exclude<ReviewPage,'catalog'|'schedule'>;
+export type ReviewPage=typeof reviewKinds[number];
+export type ReviewKind=Exclude<ReviewPage,'schedule'>;
 export const reviewNames={
   bankCheck:'이체 전 계좌 점검',accountReview:'작업자 계정 연결 검토',invoiceCheck:'계산서 발행 전 확인',
   messageDraft:'거래처 안내문 준비',schedule:'읽기 보고서 예약'
@@ -20,19 +20,6 @@ export const tasks={
   messageDraft:'Gemini로 안내문을 작성하고 ERP 수신자 한 명에게 보낼 내용을 검토합니다.',
   schedule:'내 저장 분석의 첫 실행 시각을 확인하고 예약하거나 중지합니다.'
 };
-export const readReviewPage=():ReviewPage|undefined=>{
-  const v=new URLSearchParams(window.location.search).get('review');
-  return v==='catalog'?'catalog':reviewKinds.find(k=>k===v);
-};
-export function reviewIntent(q:string):ReviewPage|undefined{
-  const input=q.replace(/\s+/g,'');
-  if(/(정기보고|보고서?예약|예약.*보고)/.test(input))return 'schedule';
-  if(/(송금|이체).*(점검|전확인|누락|계좌|준비)|계좌.*(송금전|이체전)/.test(input))return 'bankCheck';
-  if(/계정.*(연결|승인|대기|신청)/.test(input))return 'accountReview';
-  if(/계산서.*(발행|상태|중복|확인)/.test(input))return 'invoiceCheck';
-  if(!/미제출/.test(input)&&/(거래처.*안내|메시지.*(작성|초안|준비)|안내문.*(준비|작성))/.test(input))return 'messageDraft';
-  return undefined;
-}
 export type CheckResult=Report&{proof:string;nextCursor?:string|null};
 export const requestReview=async<T>(kind:ReviewKind,action:'options'|'check'|'draft'|'verify',data:Values,proof?:string)=>{
   const {callAgent}=await import('./AgentAccess');

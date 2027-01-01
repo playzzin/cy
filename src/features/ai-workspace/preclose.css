@@ -47,7 +47,6 @@
 .pc-lab button.pc-primary:hover:not(:disabled) {background:#064b49;color:white}
 .pc-lab .pc-confirm {gap:9px;padding-top:14px;border-top:1px dashed #c8d9e2}
 .pc-lab .pc-confirm p:last-child {font-size:12px;text-align:center}
-.pc-lab button.pc-sample {border:0;padding:3px;color:var(--pc-key);min-height:28px}
 .pc-lab .pc-notes {padding:14px 18px;font-size:14px}
 .pc-lab summary {cursor:pointer;font-weight:690}
 .pc-lab .pc-notes p,.pc-lab .pc-inbox h2+p {margin-top:9px}

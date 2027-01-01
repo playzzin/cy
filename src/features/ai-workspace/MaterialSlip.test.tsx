@@ -3,7 +3,7 @@ import '@testing-library/jest-dom';
 import {fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {callAgent} from './AgentAccess';
 import {MaterialSlip} from './MaterialSlip';
-import {allowSlips,slipIntent} from './materialSlipModel';
+import {allowSlips} from './materialSlipModel';
 
 jest.mock('./AgentAccess',()=>({callAgent:jest.fn()}));
 jest.mock('./operations',()=>({isLab:true}));
@@ -48,10 +48,7 @@ beforeEach(()=>{
     }
   });
 });
-test('기존 단건 입고·경비·출고와 전표 대조를 구분하고 결합 권한을 확인한다',()=>{
-  expect(slipIntent('자재 입고 전표를 읽어 줘')).toBe(true);
-  expect(slipIntent('납품서 주문 잔량을 확인해줘')).toBe(true);
-  for(const q of ['입고 2개','자재 출고 전표','경비 영수증 전표'])expect(slipIntent(q)).toBe(false);
+test('자재 전표 대조에 필요한 결합 권한을 확인한다',()=>{
   expect(allowSlips(['read','materialSlip'])).toBe(false);
   expect(allowSlips(['read','material','materialSlip'])).toBe(true);
 });

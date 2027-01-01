@@ -21,7 +21,7 @@ export const featureLabels = {
   accountReview: '작업자 계정 연결 검토',
   invoiceCheck: '계산서 발행 전 확인',
   messageDraft: '거래처 안내문 준비',
-  workHub: '통합 업무 찾기·내 작업함',
+  workHub: '업무 선택·추천 및 내 작업함',
   receiptBatch: '영수증 묶음 신청',
   workerRequest: '팀 작업자 등록 신청 (가상 서류 연습)',
   dailyRoutine: '미제출 일보 반복 점검 (가상 자료)',

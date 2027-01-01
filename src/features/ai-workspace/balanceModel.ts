@@ -22,8 +22,6 @@ type RecordRow={id:string;at:number;label:string;c:Config;returned:number;held:n
 export type Desk={company:string;enabled:boolean;choices:{partners:{id:string;name:string}[];dates:string[]};plans:Watch[];results:RecordRow[]};
 export const initial:Config={mode:'once',time:'',base:'2026-10-15',asOf:'2026-11-11',partner:'all'};
 export const allowed=(features:Feature[])=>isLab&&(['read','save','schedule','receivable','balanceWatch'] as const).every(f=>features.includes(f));
-export const balanceIntent=(q:string)=>/(미수|완납|매출\s*잔액|입금\s*연결)/.test(q)&&
-  /(재등장|다시|변동|감시|바뀌|바뀔|변경|이력|대비|이전|또\s*(나|보|떠|뜨)|취소|풀렸|풀린|전후|늘었|줄었)/.test(q);
 export const request=<T,>(action:string,params:object={})=>{
   if(!isLab)throw new Error('가상자료 실습 환경에서만 열 수 있습니다.');
   return callAgent<T>({action,...params},'aiAgentBalanceWatch');

@@ -134,8 +134,7 @@ export function PayrollClose({close,command=''}:Props){
     </form>}
     {(busy||note)&&<p role="status" className="pay-message">{busy||note}</p>}
     {error&&<p role="alert" className="pay-message">{error} {!desk&&<button onClick={init}>다시 열기</button>}</p>}
-    {view&&review&&(view.people===0?<section className="pay-empty"><h2>해당 월과 팀에 가상 원장이 없습니다.</h2>
-      <button type="button" disabled={disabled} onClick={()=>check({month:desk!.sampleMonth,teamId:'all'})}>가상 예시로 돌아가기</button></section>:
+    {view&&review&&(view.people===0?<section className="pay-empty"><h2>해당 월과 팀에 가상 원장이 없습니다.</h2></section>:
       <>
         <section className="pay-summary" aria-label="점검 결과">
           <div><small>{view.month} · {view.label} · {clock(review.proof.at)} 기준</small>

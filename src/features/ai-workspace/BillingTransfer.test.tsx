@@ -2,7 +2,7 @@ import React from 'react';
 import '@testing-library/jest-dom';
 import {fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {callAgent} from './AgentAccess';
-import {allowTransfer,group,initial,issue,Plan,transferIntent} from './billingTransferModel';
+import {allowTransfer,group,initial,issue,Plan} from './billingTransferModel';
 import {BillingTransfer} from './BillingTransfer';
 
 jest.mock('./AgentAccess',()=>({callAgent:jest.fn()}));
@@ -39,8 +39,6 @@ afterEach(()=>{api.mockReset();});
 test('필수 권한, 문장 경로와 선택 오류를 구분한다',()=>{
   expect(allowTransfer(['read','lodging','cardCheck','save','billingTransfer'])).toBe(true);
   expect(allowTransfer(['read','lodging','save','billingTransfer'])).toBe(false);
-  expect(transferIntent('숙소·차량·카드 청구팀을 변경해줘')).toBe(true);
-  expect(transferIntent('숙소 청구팀 변경안만 미리보기')).toBe(false);
   expect(initial(desk,'')).toEqual(conditions);
   expect(initial(desk,'미확인')).toEqual({ids:[],day:'',from:'',to:''});
   expect(issue({...conditions,from:'two'})).toMatch(/다른 팀/);

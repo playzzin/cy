@@ -2,7 +2,7 @@ import React from 'react';
 import '@testing-library/jest-dom';
 import {fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {callAgent} from './AgentAccess';
-import {allowed,balanceIntent,initial} from './balanceModel';
+import {allowed,initial} from './balanceModel';
 import {BalanceWatch} from './BalanceWatch';
 
 jest.mock('./AgentAccess',()=>({callAgent:jest.fn()}));
@@ -26,10 +26,7 @@ const open=async()=>{
   await screen.findByText('증감 +1,100,000원');
 };
 beforeEach(()=>{server.mockReset();});
-test('단건 미수금 조회와 재등장 요청 구분, 필수 권한 모두 검사',()=>{
-  expect(balanceIntent('미수금 확인')).toBe(false);
-  expect(balanceIntent('급여 입금 계좌 변경 이력')).toBe(false);
-  expect(balanceIntent('완납한 거래처가 미수금에 또 나와요')).toBe(true);
+test('필수 권한 모두 검사',()=>{
   expect(allowed(['read','save','schedule','balanceWatch'])).toBe(false);
   expect(allowed(['read','save','schedule','receivable','balanceWatch'])).toBe(true);
 });

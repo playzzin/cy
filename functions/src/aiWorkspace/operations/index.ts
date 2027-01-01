@@ -9,7 +9,7 @@ import { currentAgent, readAgentPosition, requireFeature } from '../positionPoli
 import { requireWorkspaceRuntime } from '../runtime';
 import { reject } from '../intakeFields';
 import { Data, need, object, Source, text } from './common';
-import { isOperation, Kind, routeOperation } from './routing';
+import { isOperation, Kind } from './routing';
 import { options, details } from './options';
 import { cardCheck, lodging, receivable } from './billing';
 import { materialOperation, verifyStock } from './material';
@@ -36,7 +36,6 @@ export function originalAccess(kind:Kind,profile?:FirebaseFirestore.DocumentData
 export async function handleOperations(input:any,ctx:functions.https.CallableContext){
   const {actor,uid,profile,runtime}=await currentAgent(ctx);
   const {kind,action}=input||{};
-  if(action==='route')return routeOperation(input.question,actor.features.filter(isOperation).filter(k=>originalAccess(k,profile)));
   if(!isOperation(kind))reject('invalid-argument','업무를 선택해 주세요.');
   requireFeature(actor,kind);
   const data:Data=object(input.data);
