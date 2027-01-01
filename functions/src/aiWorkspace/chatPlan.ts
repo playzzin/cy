@@ -96,6 +96,9 @@ export function requestBody(input:Input,model:string){
     ...(ids.includes('A42')&&/대납\s*출력부/.test(input.question)?[
       '대납출력부의 청구메모를 남기거나 저장할 때는 A42를 선택한다. 팀, 월, 메모는 검토 화면에서 다시 확인한다. 조회·비교·초안·검토만 계획하고 임의로 확정하지 않는다.'
     ]:[]),
+    ...(ids.includes('A39')?['지급 전 단가·공수·가불·공제 확인과 위임장 누락 검토는 급여 마감 점검 A39에서 시작한다. 지급을 요청하지 않은 경우 송금으로 해석하지 않는다. 별도 증빙 첨부 없이 read,compare,review로 계획한다.']:[]),
+    ...(ids.includes('A36')?['이미 대조한 전표 품목을 골라 입고하거나 증빙에서 규격을 읽으면 A36이다. 기존 전표와 선택을 다시 확인하도록 attach,read,compare,review 순서로 계획한다. 일반 입고 입력으로 대체하지 않는다.']:[]),
+    '내 메뉴 조회로 다른 직책의 권한을 비교할 수 없다. 본인 사용량은 이번 달만 제공한다. 선택하지 않은 특정인이나 전체 회사 합계를 추정하지 말고 범위 밖이면 clarify 또는 unsupported로 답한다.',
     ...ids.filter(id=>chatHints[id]).map(id=>id+' '+chatHints[id]),
     ...(ids.includes('A47')?['기존 전용 업무가 있으면 그것부터 사용한다. 내 할 일 마감·미완료 메모 건수는 A45·A46. 할 일이나 스마트 메모의 목록 조회, 새로 작성, 등록, 수정, 엑셀 출력과 전용 도구가 없는 ERP 메뉴(증명서 인쇄, 견적서 작성, 거래명세표 등)는 A47, steps=["read","review"]. 파일 생성도 이 경우 review로 끝낸다.']:[]),
     '위 대조 업무는 한 번 실행이 기본이다. 날짜·팀·거래처·변경 대상 보충 답변은 이전 업무에 follow=true. 조건이 빠져도 업무가 명확하면 해당 task를 고른다. report 이외의 month, team, area, flow는 빈 문자열, sites는 []다.',
@@ -169,6 +172,24 @@ const monthText=(q:string,anchor:string)=>{
   if(!parts)return 'invalid';
   return [anchor,shift(anchor,-1),shift(anchor,-2)].find(m=>(!parts[1]||m.startsWith(parts[1]))&&+m.slice(-2)===+parts[2])||'invalid';
 };
+// A proposed tool may be related to the question but unable to enforce its scope.
+// Never let the fallback tool run against a wider population, ledger or period.
+function scopeMismatch(task:TaskId,q:string):string|undefined{
+  if((task==='A01'||task==='A02')&&/다른직책|직책별|권한별|직책.*(?:영향|차이)|영향.*직책|메뉴.*(?:차이|비교)|(?:팀장|매니저|관리자).*(?:팀장|매니저|관리자)/.test(q))
+    return '현재 계정에서 보이는 메뉴만 확인할 수 있습니다. 어떤 메뉴를 찾으시나요?';
+  if(task==='A03'&&/(?:이|해당|선택한|지정한|그)(?:근로자|작업자|사람|직원)|개인별|동명이인|중복(?:된)?(?:일자|날짜)/.test(q))
+    return '개인별 중복 일자를 팀 전체 공수로 대신 조회할 수 없습니다. 먼저 작업자와 기준 일보를 확인해 주세요.';
+  if(task==='A31'&&/실패|오류|유형|최근|일주일|지난|저번|어제|오늘|이번주|전월|\d+(?:년|월|일|주)|(?:전체|타인|직원|다른사람).*사용량/.test(q))
+    return '이번 달 본인의 호출 수와 예상 비용만 확인할 수 있습니다. 이 조건으로 다시 요청해 주세요.';
+  if(task==='A07'&&/사무실|본사|각팀|모든팀|전팀|팀별.*(?:합계|대조)/.test(q))
+    return '정산 근거 비교는 한 팀씩 진행합니다. 확인할 월과 팀을 지정해 주세요.';
+  if((task==='A14'||task==='A42')&&/정산메모/.test(q))return '정산 메모와 청구메모의 원장이 다릅니다. 팀 정산에서 대상을 확인해 주세요.';
+  if(task==='A20'&&/대조|증빙|전표.*(?:확인|선택)/.test(q))return '일반 입고로 전환하지 않았습니다. 입고 전표 대조에서 증빙과 품목을 확인해 주세요.';
+  if((task==='A41'||task==='A18')&&/(?:이중|중복)(?:된)?청구|리스비.*(?:변경|바꿔)/.test(q))return '청구팀 변경과 다른 업무입니다. 확인할 자산과 청구 기간을 알려주세요.';
+  if(task==='A37'&&/지급전|급여마감|위임장|현장마감|마감할현장|기성액/.test(q))return '팀 정산 마감과 구분해서 조회할 대상과 기준 월을 알려주세요.';
+  if((task==='A09'||task==='A10')&&/미승인|반려|신청내역|경비목록|모아줘/.test(q))return '기존 경비 조회는 새 영수증 등록과 구분됩니다. 조회할 팀과 월을 확인해 주세요.';
+  return undefined;
+}
 function groundedSupport(input:Input,p:Proposal,steps:Sequence):Decision{
   const q=plain(input.question).replace(/계좌(?:는|를)?(?:제외하고|제외|빼고|없이)/g,'').replace(/일팀/g,'1팀').replace(/삼팀/g,'3팀').replace(/에이현장/g,'a현장').replace(/비현장/g,'b현장').replace(/씨현장/g,'c현장');
   const before=p.follow&&input.previous?.task==='A44'?input.previous:undefined;
@@ -245,6 +266,8 @@ export function checkProposal(input:Input,raw:unknown):Decision{
   if(p.task==='clarify')return question(p.missing||'scope');
   if(!isTask(p.task)||!input.ids.includes(p.task))return forbidden();
   const task:TaskId=p.task;
+  const mismatch=scopeMismatch(task,plain(input.question));
+  if(mismatch)return {...question('scope'),message:mismatch};
   const spec=toolFor(task);
   const order=p.steps;
   if(!order.length||order.length>spec.steps.length||new Set(order).size!==order.length||

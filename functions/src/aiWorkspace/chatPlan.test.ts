@@ -38,6 +38,23 @@ const first=()=>checkProposal(input,excel);
 const scoped=(question:string)=>({...input,question,previous:first().memory});
 const plain={...input,question:'지난달 외부지원 간 곳 조회'};
 const blank={...next,follow:false};
+test('모델이 가까운 다른 기능을 제안해도 대상·원장·기간을 넓히지 않는다',()=>{
+  for(const [task,q] of [
+    ['A03','해당 근로자의 월별 공수와 중복 일자 비교'],
+    ['A02','팀장과 매니저 메뉴 차이를 보여줘'],['A02','통합메뉴 변경 후 영향을 받는 직책을 정리해줘'],
+    ['A31','최근 일주일 Gemini 사용량과 실패 유형을 보여줘'],
+    ['A07','사무실 합계와 각 팀의 확정 합계를 대조해줘'],
+    ['A14','이 팀의 정산 메모만 저장해줘'],['A20','대조가 끝난 품목만 입고로 등록해줘'],
+    ['A41','숙소와 차량의 이중 청구를 확인해줘'],['A10','미승인 경비를 모아줘'],
+    ['A37','지급 전 단가 확인'],['A41','이 차의 리스비를 바꿔줘']
+  ] as const){
+    const decision=checkProposal({...input,ids:[task],question:q},{...blank,task,steps:['read','show']});
+    assert.equal(decision.status,'clarify',q);
+    assert.deepEqual(decision.steps,[]);
+    assert.equal(decision.memory,undefined);
+  }
+  assert.equal(checkProposal({...input,question:'이번 달 내 Gemini 사용량을 보여줘'},{...blank,task:'A31',steps:['read','show']}).status,'ready');
+});
 
 test('paraphrases with a year boundary yield the same verified report and explicit file step',()=>{
   const expected=first();

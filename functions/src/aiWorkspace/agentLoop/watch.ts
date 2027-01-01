@@ -2,7 +2,7 @@ import * as admin from 'firebase-admin';
 import type {Grant} from './plan';
 import {changed,check,dayAt,denied,invalid} from '../menuReports/table';
 import {hash} from '../routines/storage';
-import {compareDailyBoard} from '../missingDaily';
+import {dailyInboxEvidence} from '../missingDaily';
 import {owner,read} from '../billingTransfer/store';
 import {catalog} from '../billingTransfer/model';
 
@@ -67,9 +67,9 @@ export async function watch(tx:Tx,uid:string,role:string,grant:Grant,input:Recor
           .select('siteId','teamId','responsibleTeamId','status','companyId','deletedAt','isDeleted').limit(501));
         check(docs.size<=500);
         const reports=docs.docs.map(d=>d.data()).filter(r=>(!r.companyId||r.companyId==='home')&&!r.deletedAt&&!r.isDeleted);
-        const {missing,uncertain}=compareDailyBoard(board.assignments,reports,'all');
+        const {pairs,uncertain}=dailyInboxEvidence(board.assignments,reports);
         boardAvailable=uncertain===0;
-        add('daily',missing,date+' 확정 배정과 담당팀별 제출 일보');
+        add('daily',pairs,date+' 확정 배정과 담당팀별 제출 일보');
       }
     }
     if(rule.duplicate||rule.gap){
