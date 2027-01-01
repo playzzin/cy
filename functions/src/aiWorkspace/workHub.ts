@@ -27,6 +27,7 @@ import {eligible as workerTeams} from './workerChecks';
 import {reviewAccess} from './reviews';
 import {describes,featureAllowed,isTask,taskIds,tasks,TaskId} from './workCatalog';
 import {validateConditions} from './workConditions';
+import {isPersonal,personalMenu,readPersonal} from './personalQueue';
 
 const hour=3600000;
 type Session=Awaited<ReturnType<typeof currentAgent>>;
@@ -35,6 +36,7 @@ type Desk={scope:string;pins:TaskId[];recent:TaskId[];drafts:Draft[]};
 const deny=():never=>reject('permission-denied','업무와 직책 권한을 다시 확인해 주세요.');
 const invalid=():never=>reject('invalid-argument','작업함 요청을 확인해 주세요.');
 const allowKeys: Record<string,string[]>={
+  screenCheck:[],personal:['id'],
   history:[], keepComparison:['id','version','values'], resumeChat:['id','version'],pauseChat:['id','version'],forgetChat:['id','version'],clearChats:['snapshot'],
   plan:['question','previous','staged','remember','reference','version'], plannedRead:['question','ticket'], delivery:['token','proof'], transferReview:['token'], list:[], suggest:['question'], open:['id'], pin:['id','pinned'], clear:[],
   keep:['id','revision','values','stamp'],resume:['id','revision'],forget:['id','revision']
@@ -68,6 +70,7 @@ async function available(src:Source,session:Session){
   ]);
   const ids=permitted.filter(id=>{
     const key=tasks[id][0];
+    if(isPersonal(id))return personalMenu(id,fresh.menu,active.position.id);
     if(isOperation(key))return originalAccess(key,profile);
     if(key==='receiptBatch')return submitter;
     if(key==='workerRequest')return applicant;
@@ -87,7 +90,7 @@ async function available(src:Source,session:Session){
     return true;
   });
   // This lab-only card has no saved conditions. Preserve existing pins when the lab becomes available.
-  const scopeIds=ids.filter(id=>id!=='A34'&&id!=='A35'&&id!=='A36'&&id!=='A37'&&id!=='A38'&&id!=='A39'&&id!=='A40'&&id!=='A41'&&id!=='A42'&&id!=='A43'&&id!=='A44');
+  const scopeIds=ids.filter(id=>id<'A34');
   const scope=digest(JSON.stringify([uid,active.position.id,active.accessRevision,runtime.revision,
     profile.companyId,profile.linkedCompanyIds,profile.teamId,profile.linkedWorkerIds,profile.role,
     profile.roles,profile.systemRole,profile.additionalPositions,scopeIds]));
@@ -155,6 +158,21 @@ export async function handleWorkHub(input:any,context:functions.https.CallableCo
   if(typeof action!=='string'||!Object.hasOwn(allowKeys,action)||
      Object.keys(input).some(k=>k!=='action'&&!allowKeys[action].includes(k)))return invalid();
   const session=await currentAgent(context);
+  if(action==='screenCheck'){
+    requireFeature(session.actor,'workHub');
+    requireFeature(session.actor,'screenCheck');
+    return {allowed:true};
+  }
+  if(action==='personal'){
+    const id=input.id;
+    if(!isTask(id)||!isPersonal(id))return invalid();
+    const db=admin.firestore();
+    return db.runTransaction(async tx=>{
+      const access=await available(new Source(db,tx),session);
+      if(!access.ids.includes(id))return deny();
+      return readPersonal(tx,db,session.uid,id,(clock||Date.now)());
+    });
+  }
   const memoryAction=['history','keepComparison','resumeChat','pauseChat','forgetChat','clearChats'].includes(action);
   if(memoryAction||action==='plan'||action==='plannedRead'||action==='delivery'||action==='transferReview'){
     const authorize=async (tx:FirebaseFirestore.Transaction)=>{

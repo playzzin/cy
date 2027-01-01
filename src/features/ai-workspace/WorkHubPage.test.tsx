@@ -37,6 +37,64 @@ const select=async (id='A17')=>{
   await screen.findByRole('option',{name:/완납/});
   fireEvent.change(screen.getByLabelText('업무 목록'),{target:{value:id}});
 };
+describe('메뉴별 도우미',()=>{
+  const provide=(e:Event)=>(e as CustomEvent).detail.push({text:'가상 매출',path:'/payroll/workbook-ledger'},
+    {text:'가상 할 일',path:'/todo'},{text:'사용자 정의',path:'/custom/new'},{text:'제외',path:'//outside.test'});
+  beforeEach(()=>{
+    window.addEventListener('cy-agent-visible-menu',provide);
+    window.history.replaceState({},'','/reports/ai-workspace?hub=menus');
+  });
+  afterEach(()=>window.removeEventListener('cy-agent-visible-menu',provide));
+  test('보이는 메뉴만 검색하고 업무 선택 직전 권한을 다시 확인한다',async()=>{
+    api.mockResolvedValueOnce(initial).mockResolvedValueOnce({...initial,items:[]});
+    render(hub);
+    expect(await screen.findByRole('button',{name:/가상 매출 관련 업무/})).toBeEnabled();
+    expect(screen.queryByText('제외')).toBeNull();
+    fireEvent.change(screen.getByLabelText('메뉴 또는 업무 검색'),{target:{value:'완납'}});
+    expect(screen.queryByText('사용자 정의')).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:/가상 매출 관련 업무/}));
+    fireEvent.click(screen.getByRole('button',{name:/완납.*요청문/}));
+    await screen.findByText(/메뉴나 업무 권한이 바뀌었습니다/);
+    expect(screen.getByLabelText('업무 요청')).toHaveValue('');
+    expect(calls()).toEqual([{action:'list'},{action:'open',id:'A17'}]);
+  });
+  test('신규 메뉴에서도 현재 화면을 점검하고 원문·경로·팝업 지시나 숨은 쿼리를 서버로 보내지 않는다',async()=>{
+    window.history.replaceState({},'','/custom/new?intake=worker&query=private');
+    api.mockResolvedValueOnce(initial).mockResolvedValueOnce({allowed:true});
+    const inspect=jest.fn();
+    render(<><main id="main-content"><button type="button">가상 개인어</button></main>
+      <AiWorkspace {...props} features={[...props.features,'screenCheck']} screen={{path:'/custom/new',showSource:inspect}}/></>);
+    await screen.findByText(/전용 도구가 연결되지 않은/);
+    fireEvent.change(screen.getByLabelText('업무 요청'),{target:{value:'이 화면에서 “가상 개인어” 찾아줘'}});
+    click('요청하기');
+    await screen.findByRole('heading',{name:/제목·버튼/});
+    expect(calls()).toEqual([{action:'list'},{action:'screenCheck'}]);
+    click('새 대화');
+    expect(window.location.search).toBe('?intake=worker&query=private');
+    expect(inspect).not.toHaveBeenCalled();
+  });
+  test('화면 점검 권한이 없는 경우 개인 정보가 포함될 수 있는 요청을 모델로 넘기지 않는다',async()=>{
+    window.history.replaceState({},'','/reports/ai-workspace');
+    render(hub);
+    fireEvent.change(screen.getByLabelText('업무 요청'),{target:{value:'이 화면 표 집계해줘'}});
+    click('요청하기');
+    await screen.findByText(/화면 점검 권한을 확인/);
+    expect(calls()).toEqual([]);
+  });
+  test('직접 승인과 복구, 공통 점검만 가능한 메뉴를 현재 허용 목록에서 구분한다',async()=>{
+    api.mockResolvedValueOnce({...initial,items:[{...a,extent:'approve'}]});
+    render(<AiWorkspace {...props} features={[...props.features,'screenCheck']}/>);
+    await screen.findByRole('button',{name:/가상 매출 관련 업무/});
+    click('직접 승인');
+    expect(screen.getByText('가상 매출')).toBeInTheDocument();
+    expect(screen.queryByText('가상 할 일')).toBeNull();
+    click('복구 가능');
+    expect(screen.getByText(/일치하는 메뉴가 없습니다/)).toBeInTheDocument();
+    click('공통 점검만');
+    expect(screen.queryByText('가상 매출')).toBeNull();
+    expect(screen.getByText('사용자 정의')).toBeInTheDocument();
+  });
+});
 afterEach(()=>jest.restoreAllMocks());
 test('하나의 요청란에서 업무를 고른 뒤 조회 전에 문구를 검토한다',async()=>{
   api.mockResolvedValueOnce(initial).mockResolvedValueOnce(initial);

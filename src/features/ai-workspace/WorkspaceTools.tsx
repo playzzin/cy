@@ -68,7 +68,10 @@ export function clearTaskUrl(){
 
 type MenuProps={features:Feature[]; disabled:boolean; question:string; choose:(s:Selection)=>void; fill:(s:string)=>void};
 export function TaskMenu({features,question,disabled,choose,fill}:MenuProps){
-  const [expanded,setExpanded]=useState(()=>new URLSearchParams(window.location.search).has('hub'));
+  const [expanded,setExpanded]=useState(()=>{
+    const query=new URLSearchParams(window.location.search);
+    return query.has('hub')&&query.get('hub')!=='menus';
+  });
   const [state,setState]=useState<HubState>();
   const [selected,setSelected]=useState('');
   const [error,setError]=useState('');

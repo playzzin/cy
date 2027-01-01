@@ -50,14 +50,26 @@ export const tasks = {
   A42: ['statementMemo','대납출력부 청구메모 추가','급여·정산','신청·등록','월·팀별 기존 메모와 새 문구를 대조하고 승인 후 가상 청구서에 한 번만 추가합니다.','대납 출력부 청구 메모 추가 충돌 이어쓰기'],
   A43: ['billingConsult','청구팀 담당자 확인','매출·청구','인계','청구팀 두 후보를 담당자에게 묻고, 회신과 최신 원장을 대조해 새 변경안을 검토합니다.','청구팀 보완 요청 회신 담당자 확인 질문 숙소 차량 카드 후보'],
   A44: ['monthlySupport','월별 지원 노무내역서','급여·정산','조회','말하거나 입력한 조건으로 월·팀·현장별 지원 방향을 검토하고 엑셀을 대조합니다.','월별 지원 보고 외부지원간곳 외부지원온곳 내부지원 지원 나간 곳 음성 엑셀 후속 지시'],
+  A45: ['myRequests','내가 요청한 할 일 점검','개인 업무','조회','내 계정으로 만든 요청의 진행 상태와 기한 초과, 오늘 마감 건수를 확인합니다.','할일 할 일 내 요청 마감 기한 긴급'],
+  A46: ['myChecklist','내 스마트 메모 체크리스트 점검','개인 업무','조회','내 계정의 스마트 메모에서 미완료 체크 항목과 중요 메모 건수를 집계합니다.','메모장 체크리스트 미완료 미체크'],
 } satisfies Record<string, Entry>;
 
 export type TaskId = keyof typeof tasks;
+// What this assistant can do, not the authority of the destination ERP screen.
+// Keep this exhaustive so that adding a tool requires an explicit review of the write boundary.
+const capabilities = {
+  A01:'read', A02:'read', A03:'read', A04:'read', A05:'handoff', A06:'handoff', A07:'read', A08:'read',
+  A09:'draft', A10:'approve', A11:'draft', A12:'approve', A13:'apply', A14:'confirm', A15:'draft', A16:'read',
+  A17:'read', A18:'preview', A19:'read', A20:'approve', A21:'preview', A22:'preview', A23:'read', A24:'read',
+  A25:'read', A26:'read', A27:'handoff', A28:'handoff', A29:'handoff', A30:'handoff', A31:'read', A32:'schedule',
+  A33:'apply', A34:'apply', A35:'schedule', A36:'approve', A37:'schedule', A38:'schedule', A39:'read',
+  A40:'reversible', A41:'reversible', A42:'reversible', A43:'apply', A44:'read', A45:'read', A46:'read',
+} satisfies Record<TaskId,'read'|'draft'|'preview'|'apply'|'approve'|'confirm'|'handoff'|'schedule'|'reversible'>;
 export const taskIds = Object.keys(tasks) as TaskId[];
 export const isTask = (value:unknown): value is TaskId => typeof value==='string' && Object.hasOwn(tasks,value);
 export const describes = (id:TaskId) => {
   const [feature,title,group,mode,detail,keywords] = tasks[id];
-  return {id,feature,title,group,mode,detail,keywords,canResume:isOperation(feature)};
+  return {id,feature,title,group,mode,detail,keywords,extent:capabilities[id],canResume:isOperation(feature)};
 };
 export function featureAllowed(id:TaskId, features:Feature[]) {
   return features.includes('read') && features.includes('workHub') && features.includes(tasks[id][0]) &&

@@ -14,6 +14,17 @@ const base={task:'A44',steps:['read','group','sum','show'],month:'2026-12',area:
   flow:'out',team:'',sites:[],follow:false,missing:''};
 const excel={...base,steps:[...base.steps,'excel']};
 const next={...base,follow:true,month:'',flow:'',area:''};
+test('개인 업무는 본인 현황 조회만 계획하며 다른 업무나 수정으로 바꾸지 않는다',()=>{
+  const req:Input={...input,ids:['A45','A46'],question:'내 할 일 기한 확인'};
+  const choice={...next,task:'A45',follow:false,steps:['read','show']};
+  assert.equal(checkProposal(req,choice).status,'ready');
+  assert.equal(checkProposal({...req,question:'내가 요청한 할 일 중 기한이 지난 건과 오늘 마감 건수를 확인해줘'},choice).status,'ready');
+  assert.equal(checkProposal({...req,question:'내 할 일 완료 처리'},choice).status,'blocked');
+  assert.equal(checkProposal({...req,question:'내 스마트 메모 체크리스트 확인'},{...choice,task:'A46'}).status,'ready');
+  assert.notEqual(checkProposal({...req,question:'내 할 일 중 지난달만'},choice).status,'ready');
+  assert.notEqual(checkProposal(req,{...choice,task:'A46'}).status,'ready');
+  assert.throws(()=>checkProposal({...req,ids:['A46']},choice));
+});
 const first=()=>checkProposal(input,excel);
 const scoped=(question:string)=>({...input,question,previous:first().memory});
 const plain={...input,question:'지난달 외부지원 간 곳 조회'};

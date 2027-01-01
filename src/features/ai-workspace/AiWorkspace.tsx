@@ -25,6 +25,9 @@ import { isLab } from './operations';
 import { hubRequest } from './workHubModel';
 import {checkMonthlySource,createRun,Delivery,prepareAnalysisDelivery,prepareMonthlyDelivery,requestFile,Run,wantsDownload} from './agentDelivery';
 import { ChatPlan, ExecutionPlan } from './ExecutionPlan';
+import { MenuDesk } from './MenuDesk';
+import { contextualRequest, ScreenContext } from './menuWork';
+import { Inspection, inspectScreen, inspectionMode } from './screenInspection';
 import './aiWorkspace.css';
 
 const heldPoint=(ids:string[],p?:ChatPoint)=>!!p&&ids.includes(p.id);
@@ -36,8 +39,8 @@ const reportCount=(r:AiResult)=>r.evidence?.rows.length??r.missingBilling?.teams
   r.settlement?.rows.length??(r.plan.operation==='search'?r.records.length:r.rows.length);
 const fileUrl = (file: WorkspaceFile) => URL.createObjectURL(new Blob([Uint8Array.from(atob(file.base64), char => char.charCodeAt(0))], { type: file.contentType }));
 
-export function AiWorkspace({ client, features, manage }: { client: WorkspaceClient; features?: Feature[]; manage?: boolean }) {
-  const [active, setActive] = useState<Selection | undefined>(() => features ? requestedTask() : undefined);
+export function AiWorkspace({ client, features, manage, screen }: { client: WorkspaceClient; features?: Feature[]; manage?: boolean; screen?: ScreenContext }) {
+  const [active, setActive] = useState<Selection | undefined>(() => features && !screen ? requestedTask() : undefined);
   const [billing,setBilling]=useState<FollowUp>();
   const receipt=useRef<Receipt>();
   const toolSummary=useRef('');
@@ -46,6 +49,7 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
   useEffect(()=>{if(active?.fromChat||billing)toolHeading.current?.focus();},[active,billing]);
   const can = (feature: Feature) => !features || features.includes(feature);
   const [action, setAction] = useState<ActionResult | null>(null);
+  const [inspection,setInspection]=useState<Inspection>();
   const automatic = isLab && !!features?.includes('workHub') && features.includes('read');
   const memoryAllowed=automatic&&can('save');
   const {enabled:remember,toggle:toggleMemory}=useMemoryChoice();
@@ -78,10 +82,10 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
   const [files, setFiles] = useState<PreparedFile[]>([]);
   const outcomeRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    if ((action || result || error || execution?.workflow) && !busy && !deliveries.length && window.innerWidth <= 850) {
+    if ((inspection || action || result || error || execution?.workflow) && !busy && !deliveries.length && (screen || window.innerWidth <= 850)) {
       outcomeRef.current?.scrollIntoView?.({ block: 'start' });
     }
-  }, [action, result, busy, error,deliveries.length,execution?.workflow]);
+  }, [action, result, busy, error,deliveries.length,execution?.workflow,inspection,screen]);
   const history = useRef<HTMLDivElement>(null);
   useEffect(() => { if (history.current) history.current.scrollTop = history.current.scrollHeight; }, [messages]);
   const sequence = useRef(0), urls = useRef<string[]>([]), inFlight = useRef(false);
@@ -96,7 +100,7 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
     setSelected(undefined);setBilling(undefined);setActive(undefined);receipt.current=undefined;toolSummary.current='';
     halt();setDeliveries([]);sequence.current++; inFlight.current=false; urls.current.forEach(url=>URL.revokeObjectURL(url));urls.current=[];
     initialRequest.current='';setReportLock(false);setFiles([]);setBusy('');setPending(null);setResult(null);setMessages([]);
-    setAction(null);setExecution(null);setError(message);setQuestion('');setDownloaded(false);setEditing(false);
+    setAction(null);setInspection(undefined);setExecution(null);setError(message);setQuestion('');setDownloaded(false);setEditing(false);
   },[halt,clearTrace]);
   useEffect(()=>{
     const leave=()=>{
@@ -189,6 +193,29 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
   const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis, recall?:Recall) => {
     if (!value.trim() || inFlight.current || reportLock) return;
     const planning=automatic&&!saved&&!plan;
+    if(screen&&planning&&!recall&&!selected)value=contextualRequest(value.trim(),screen.path);
+    const mode=!plan&&!saved&&!recall?inspectionMode(value.trim()):undefined;
+    if(mode){
+      if(!screen||!features?.includes('screenCheck')||!features.includes('workHub')){
+        setError('화면 점검 권한을 확인하고 원본 메뉴 상단의 AI 버튼으로 요청해 주세요.');return;
+      }
+      const request=++sequence.current;
+      inFlight.current=true;setError('');setInspection(undefined);setQuestion('');setAction(null);
+      setBusy('현재 화면 점검 권한을 확인하고 있습니다.');
+      try{
+        // No page path, fields, cell text or local user query are transmitted.
+        const grant=await hubRequest<{allowed:boolean}>('screenCheck');
+        if(request!==sequence.current)return;
+        const root=document.getElementById('main-content');
+        if(!grant.allowed||!root||document.hidden)throw new Error('열어 둔 ERP 화면을 다시 확인해 주세요.');
+        const summary=inspectScreen(root,mode,value.trim());
+        setInspection(summary);setEditing(true);setShowSaved(false);
+        setMessages(prev=>[...prev.slice(-18),{role:'user',text:'현재 화면 점검'},{role:'assistant',text:summary.title}]);
+      }catch(e){
+        if(request===sequence.current)setError(e instanceof Error?e.message:'현재 화면을 점검하지 못했습니다.');
+      }finally{if(request===sequence.current){inFlight.current=false;setBusy('');}}
+      return;
+    }
     const intent=planning&&memoryAllowed?memoryIntent(value):undefined;
     if(planning&&memoryAllowed&&!recall){
       if(intent?.paused&&paused?.waiting)return;
@@ -211,7 +238,7 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
       running.current=run;activity.current=log;
       log.stage(recall||intent?'이전 대화와 현재 권한 확인':execution?.token?'이전 조건과 이번 요청 확인':'권한 확인과 Gemini 실행 계획 수립');
     }
-    setAction(null); setQuestion(''); setError(''); clearFiles();
+    setInspection(undefined);setAction(null); setQuestion(''); setError(''); clearFiles();
     setBusy(planning?'planning':'조건을 확인하고 자료를 분석하고 있습니다.');
     setEditing(false); setExecution(null);setDownloaded(false);
     if(planning){setPending(null);setResult(null);setView('table');setShowSaved(false);}
@@ -363,7 +390,8 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
       setMessages(prev=>[...prev.slice(-19),{role:'assistant',text:summary}]);
       initialRequest.current='';receipt.current=undefined;toolSummary.current='';setBilling(undefined);setExecution(null);
     }
-    clearTaskUrl();setActive(undefined);
+    if(!screen)clearTaskUrl();
+    setActive(undefined);
   };
   const beginTransfer=async()=>{
     if(inFlight.current||!features||editing||execution?.task!=='A41'||execution.feature!=='billingTransfer'||
@@ -382,6 +410,7 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
     finally{if(request===sequence.current){inFlight.current=false;setBusy('');}}
   };
   const choose = (selection:Selection,record=true) => {
+    setInspection(undefined);
     clearPause();setSelected(undefined);clearTrace();
     setExecution(null);setEditing(false);setDownloaded(false);
     const text = selection.command;
@@ -441,6 +470,9 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
       {features && <span className="cy-agent-label">{automatic?'Gemini · 가상 자료 전용':process.env.REACT_APP_AGENT_LAB === 'true' ? '가상 자료 전용' : '내 직책 권한 적용'}</span>}</div><button type="button" onClick={reset} disabled={managing||!!intake}>새 대화</button></header>
     <div className="ai-workspace__layout">
       <aside className="ai-workspace__conversation" aria-label="대화">
+        {!active&&!intake&&features?.includes('workHub')&&features.includes('read')&&
+          <MenuDesk key={'desk'+menuVersion} screen={screen} features={features} started={!!messages.length} busy={isBusy}
+            choose={choose} fill={changeText} inspect={text=>void submit(text)}/>}
         {memoryAllowed&&!active&&!intake&&<ConversationMenu key={menuVersion} enabled={remember} toggle={toggleMemory}
           busy={isBusy} point={memoryPoint} selected={selected}
           select={p=>{setSelected(p);document.getElementById('ai-workspace-question')?.focus();}}
@@ -469,7 +501,7 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
           }}/> : active ? <MonthlySupport command={active.command} close={back}
           onSend={value=>setMessages(prev=>[...prev.slice(-19),{role:'user',text:value}])}/> : <>
           <RequestComposer disabled={isBusy} value={question} limit={automatic?480:1200} onChange={changeText} onSend={value=>void submit(value)}
-            placeholder={automatic?(messages.length?'추가 조건이나 다음 업무를 입력하세요':'지난달 외부지원간 노무내역서를 엑셀로 정리해 줘'):messages.length ? '그중 A현장만, 팀별로 나눠줘' : '지난달 현장별 공수와 일보 금액을 보여줘'}>
+            placeholder={screen&&!messages.length?'이 화면 표 집계해줘, 지난달 일보 분석해줘':automatic?(messages.length?'추가 조건이나 다음 업무를 입력하세요':'지난달 외부지원간 노무내역서를 엑셀로 정리해 줘'):messages.length ? '그중 A현장만, 팀별로 나눠줘' : '지난달 현장별 공수와 일보 금액을 보여줘'}>
             {busy && <button type="button" onClick={stop}>{running.current?'작업 중단':'응답 표시 중지'}</button>}
             {can('save') && <button type="button" aria-expanded={showSaved} disabled={isBusy}
               onClick={()=>setShowSaved(!showSaved)}>{showSaved?'저장한 분석 닫기':'저장한 분석'}</button>}
@@ -491,15 +523,24 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
       <main ref={outcomeRef} className="ai-workspace__results" aria-label="업무 결과">
         {busy && busy!=='planning' && !shownPlan && <p role="status">{busy}</p>}
         {error && <p role="alert" className="ai-workspace__error">{error}</p>}
-        {execution?.workflow&&!busy&&!error&&<>
+        {inspection&&screen&&<section className="cy-agent-outcome" aria-live="polite">
+          <h2>{inspection.title}</h2><p>{inspection.description}</p>
+          {inspection.items.map((item,i)=><div key={i}>{item}</div>)}
+          <section className="ai-workspace__actions">{inspection.targets.map(({label,element})=>
+            <button type="button" key={label} onClick={()=>{
+              if(!element.isConnected){setError('원본 화면이 바뀌었습니다. 다시 점검해 주세요.');return;}
+              screen.showSource(element);
+            }}>{label}</button>)}</section>
+        </section>}
+        {!inspection&&execution?.workflow&&!busy&&!error&&<>
           <ChatWork key={execution.token} work={execution.workflow}/>
           {!editing&&execution.transferReview&&execution.task==='A41'&&execution.feature==='billingTransfer'&&execution.workflow.kind==='transfer'&&
             features&&canOpen('billingTransfer',features)&&<button type="button" className="cw-return cw-review" onClick={()=>void beginTransfer()}>청구팀 변경 승인 검토</button>}
           <button type="button" className="cw-return" onClick={()=>document.getElementById('ai-workspace-question')?.focus()}>이어서 요청하기</button>
         </>}
-        {action ? <section className="cy-agent-outcome" aria-live="polite"><h2>{action.title}</h2><p>{action.description}</p>
+        {inspection?null:action ? <section className="cy-agent-outcome" aria-live="polite"><h2>{action.title}</h2><p>{action.description}</p>
           {action.items?.map((item, i) => <div key={i}>{item}</div>)}
-          {action.links?.map(link => <a key={link.path} href={link.path}>{link.text} ↗</a>)}
+          {action.links?.map(link => <a key={link.path} href={link.path} target={screen?'_blank':undefined} rel="noopener noreferrer">{link.text} ↗</a>)}
         </section> : pending?.savedMatches ? <SavedMatches items={pending.savedMatches.items} disabled={isBusy} onRun={item => submit(`저장한 분석 “${item.name}” 다시 실행`, undefined, item)} /> : !result ? null : <>
           <div className="ai-workspace__result-heading"><h2>{result.evidence ? '일보·지원비 저장 근거 점검' : result.missingBilling ? '정산 미연결 청구서 점검' : result.reconciliation ? '정산 청구서 대사' : result.plan.operation === 'search' ? '현재 인력 DB 검색' : `${AI_GROUP_LABELS[result.plan.groupBy]}별 분석`}</h2><span>{result.completeness === 'partial' ? '부분 결과' : '조회 완료'}</span></div>
           <div className="ai-workspace__conditions"><span>{result.plan.operation === 'search' ? '현재 마스터 기준' : `${result.plan.range.startDate} ~ ${result.plan.range.endDate}`}</span>{result.plan.comparison && <span>비교 {result.plan.comparison.startDate} ~ {result.plan.comparison.endDate}</span>}{result.plan.filters.map(filter => <span key={filter.entity}>{filter.name}</span>)}</div>

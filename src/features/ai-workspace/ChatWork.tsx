@@ -19,6 +19,8 @@ export type Workflow=
   | {kind:'transfer';plan:Transfer};
 
 const examples=[
+  {title:'내 할 일 마감 점검',icon:ClipboardCopy,needs:['workHub','myRequests'],text:'내가 요청한 할 일 중 기한이 지난 건과 오늘 마감 건수를 확인해줘'},
+  {title:'스마트 메모 미완료 점검',icon:FileSearch,needs:['workHub','myChecklist'],text:'내 스마트 메모에서 미완료 체크리스트 항목 수를 확인해줘'},
   {title:'외부지원 엑셀 검증',icon:FileText,needs:['read','monthlySupport','support','export'],text:'지난달 외부지원간 노무내역서를 엑셀로 정리해줘'},
   {title:'일보 누락과 안내문',icon:FileText,needs:['notice'],text:'2026년 12월 29일 일보 누락 확인하고 팀별 안내문 작성해줘'},
   {title:'정산 근거 대조',icon:FileSearch,needs:['read'],text:'2026년 12월 1팀 확정 정산 근거 대조해줘'},

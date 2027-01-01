@@ -483,16 +483,21 @@ const Sidebar: React.FC<SidebarProps> = ({
     useEffect(() => {
         if (!agent?.enabled) return;
         const collect = (event: Event) => {
-            const list = (event as CustomEvent<{ text: string; path: string }[]>).detail;
-            const add = (item: MenuItem | string) => {
+            const list = (event as CustomEvent<{ text: string; path: string; group?: string }[]>).detail;
+            const add = (item: MenuItem | string, group = '') => {
+                if (isMenuDivider(item)) return;
                 const text = typeof item === 'string' ? item : item.text;
                 const path = (typeof item === 'string' ? undefined : item.path) || menuPaths[text];
-                if (path && /^\/[a-zA-Z0-9]/.test(path)) list.push({ text: getMenuDisplayText(text), path });
-                if (typeof item !== 'string') item.sub?.forEach(add);
+                const label = getMenuDisplayText(text);
+                if (path && /^\/[a-zA-Z0-9]/.test(path) && hasPermission(text, typeof item === 'string' ? undefined : item.roles, path)) {
+                    list.push({ text: label, path, group });
+                }
+                if (typeof item !== 'string') item.sub?.forEach(child => add(child, group ? group + ' / ' + label : label));
             };
-            filteredMenu.forEach(add);
+            filteredMenu.forEach((item: MenuItem) => add(item));
         };
         window.addEventListener('cy-agent-visible-menu', collect);
+        window.dispatchEvent(new Event('cy-agent-menu-refresh'));
         return () => window.removeEventListener('cy-agent-visible-menu', collect);
     }, [agent?.enabled, filteredMenu, getMenuDisplayText, menuPaths]);
     const finalMenu: MenuItem[] = filteredMenu;
@@ -604,7 +609,8 @@ const Sidebar: React.FC<SidebarProps> = ({
     return (
         <>
             {agent?.enabled && agent.features?.includes('workHub') && filteredMenu.some(containsWorkspace) &&
-                <ScreenTasks key={[location.pathname, agent.positionId, agent.revision, agent.runtimeRevision].join(':')} pathname={location.pathname} />}
+                <ScreenTasks key={[location.pathname, location.search, currentSite, agent.positionId, agent.revision, agent.runtimeRevision, agent.scopeRevision].join(':')}
+                    pathname={location.pathname} enabledInPlace={agent.features.includes('read')} />}
             <nav id="sidebar" tabIndex={theme !== 'default' ? -1 : undefined} aria-label="사이드 메뉴"
                 data-mobile-rail={mobileRail || undefined} data-mini={mini || undefined} {...railEvents}
                 onMouseLeave={railEvents?.onMouseLeave ?? handleMouseLeaveNav}

@@ -27,7 +27,7 @@ const attachment:Tool={operation:'prepare',steps:['attach','read','compare','dra
 export function toolFor(id:TaskId):Tool{
   if(id==='A44')return support;
   if(['A03','A07','A08'].includes(id))return analysis;
-  if(['A01','A02','A04','A05','A06','A31'].includes(id))return read;
+  if(['A01','A02','A04','A05','A06','A31','A45','A46'].includes(id))return read;
   if(['A09','A10','A11','A12','A16','A33','A34','A36'].includes(id))return attachment;
   return form;
 }
@@ -258,6 +258,11 @@ export function checkProposal(input:Input,raw:unknown):Decision{
   if(task==='A04'&&/팀|현장만|\d+일|부터|까지|지난달|지지난달/.test(q))return question('scope');
   if(task==='A04'&&!(p.follow||/일보|일지|미제출|미등록|누락/.test(q)))return question('scope');
   if(task==='A31'&&!/사용량|비용|토큰|사용료|호출|과금/.test(q))return question('scope');
+  if(task==='A45'||task==='A46'){
+    if(/삭제|변경|수정|등록|추가|완료처리|저장|전송|작성|체크해제|체크해줘|모든사용자|다른사람|전체직원|타인|담당자별|대신/.test(q))return stopped();
+    if(!(task==='A45'?/할일|내요청|개발요청/.test(q):/메모|체크리스트/.test(q))||
+      /지난(?:달|주|해|번|\d)|작년|이번달|이번주|어제|내일|\d+월|\d+일|\d+팀|\d{4}-|부터|본문|제목|원문/.test(q))return question('scope');
+  }
   if(task!=='A44'&&(p.team||p.sites.length||p.area||p.flow||p.month))return invalid();
   if(/외부지원|내부지원|지원나간|지원받은/.test(q)&&spec.operation==='analysis'&&!/정산/.test(q))return question('scope');
   const steps=order.map(id=>({id,label:names[id]}));

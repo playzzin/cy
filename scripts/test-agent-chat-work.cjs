@@ -21,6 +21,24 @@ async function run(){
   const {ledger,journal}=require('../functions/lib/aiWorkspace/balance/store');
   const ctx={auth:{uid:'cy-agent-demo-dev',token:{}}};
   let now=Date.parse('2027-01-01T09:00:00+09:00');
+  const menuSeed=require('./seed-agent-menus.cjs');
+  await menuSeed.seed(now);
+  assert.deepEqual(await menuSeed.seed(now),{groupsAdded:0,documentsAdded:0});
+  const personalQuery=(id,other=ctx)=>handleWorkHub({action:'personal',id},other,undefined,()=>now);
+  assert.deepEqual((await personalQuery('A45')).counts,{total:4,active:2,review:1,done:1,unknown:0,overdue:1,today:1,undated:0,urgent:1});
+  assert.deepEqual((await personalQuery('A46')).counts,{total:2,open:1,important:1,pending:2,checked:2,unknown:0,items:4,malformed:0});
+  assert.deepEqual(await handleWorkHub({action:'screenCheck'},ctx),{allowed:true});
+  await assert.rejects(handleWorkHub({action:'screenCheck',page:'/todo'},ctx),{code:'invalid-argument'});
+  await assert.rejects(handleWorkHub({action:'personal',id:'A45',uid:'other'},ctx),{code:'invalid-argument'});
+  await assert.rejects(personalQuery('A45',{auth:{uid:'cy-agent-demo-manager',token:{}}}),{code:'permission-denied'});
+  const menuRef=db.doc('settings/menus_v12'),beforeMenus=(await menuRef.get()).get('pos_dev.menu');
+  const hide=beforeMenus.map(g=>g.id==='demo-agent-menu-0'?{...g,hide:true}:g);
+  await menuRef.update({'pos_dev.menu':hide});
+  await assert.rejects(personalQuery('A46'),{code:'permission-denied'});
+  await menuRef.update({'pos_dev.menu':beforeMenus});
+  await db.doc('tasks/demo-agent-menu-0').update({status:'검토'});
+  assert.equal((await personalQuery('A45')).counts.overdue,0);
+  console.log('PASS personal queue, checklist, revoked menu, first-party screen check and cross-user isolation');
   const snapshot=async()=>Promise.all([
     ...catalog.map(item=>refFor(item.id).get().then(d=>d.data())),
     ...[db.collection(ledger),db.collection(journal),db.collection('system_configs'),db.collection('daily_reports'),
