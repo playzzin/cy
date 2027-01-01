@@ -31,7 +31,8 @@ import { hubRequest } from './workHubModel';
 import {checkMonthlySource,createRun,Delivery,prepareAnalysisDelivery,prepareMonthlyDelivery,requestFile,Run,wantsDownload} from './agentDelivery';
 import {retryRead} from './recovery';
 import {pcQuestion} from './pcModel';
-import {Monitor} from 'lucide-react';
+import {FileText,Monitor} from 'lucide-react';
+import {reportCommand} from './reportCatalog';
 import { Batch, ChatPlan, ExecutionPlan } from './ExecutionPlan';
 import { MenuDesk } from './MenuDesk';
 import { contextualRequest, ScreenContext } from './menuWork';
@@ -48,6 +49,7 @@ const reportCount=(r:AiResult)=>r.evidence?.rows.length??r.missingBilling?.teams
 const fileUrl = (file: WorkspaceFile) => URL.createObjectURL(new Blob([Uint8Array.from(atob(file.base64), char => char.charCodeAt(0))], { type: file.contentType }));
 
 const PCDesk=React.lazy(()=>import('./PCDesk'));
+const ReportDesk=React.lazy(()=>import('./ReportDesk'));
 export function AiWorkspace({ client, features, manage, screen, pcDev }: { client: WorkspaceClient; features?: Feature[]; manage?: boolean; screen?: ScreenContext; pcDev?:boolean }) {
   const [active, setActive] = useState<Selection | undefined>(() => features && !screen ? requestedTask() : undefined);
   const [billing,setBilling]=useState<FollowUp>();
@@ -63,6 +65,8 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
   const memoryAllowed=automatic&&can('save');
   const driveAvailable=automatic&&canDrive(features);
   const pcAvailable=driveLab&&pcDev&&driveAvailable&&can('monthlySupport')&&can('support')&&can('export')&&can('save');
+  const reportsAvailable=driveLab&&pcDev&&driveAvailable;
+  const [reportAsk,setReportAsk]=useState<string|undefined>(()=>reportsAvailable&&!screen&&new URLSearchParams(window.location.search).get('hub')==='reports'?'':undefined);
   const [pc,setPC]=useState<string|undefined>(()=>pcAvailable&&!screen&&new URLSearchParams(window.location.search).get('pc')==='1'?'':undefined);
   const [driving,setDriving]=useState(initialDrive);
   const {enabled:remember,toggle:toggleMemory}=useMemoryChoice();
@@ -270,6 +274,9 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
     const planning=automatic&&!saved&&!plan;
     if(pcAvailable&&planning&&!recall&&!selected&&!driveOnly&&pcQuestion(value)){
       setPC(value.trim());setQuestion('');return;
+    }
+    if(reportsAvailable&&planning&&!recall&&!selected&&!driveOnly&&reportCommand(value)){
+      setReportAsk(value.trim());setQuestion('');return;
     }
     if(driveAvailable&&features&&planning&&!recall&&!selected&&shouldDrive(value,driveOnly)){
       const request=++sequence.current;
@@ -567,6 +574,9 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
   const intake=automatic&&!busy&&(!batch||attach)&&shownPlan?.intake;
   const showManualExport=can('export')&&(!automatic||!result||(result.completeness==='complete'&&!!reportCount(result)));
   const showAmount = result?.plan.report.includeAmount !== false;
+  if(reportsAvailable&&reportAsk!==undefined&&features)return <React.Suspense fallback={<p role="status">원본 메뉴 확인 중…</p>}>
+    <ReportDesk initial={reportAsk} features={features} back={()=>setReportAsk(undefined)}/>
+  </React.Suspense>;
   if(pcAvailable&&pc!==undefined)return <React.Suspense fallback={<p role="status">PC 연결 확인 중…</p>}>
     <PCDesk initial={pc} back={()=>{setPC(undefined);setDriving(false);}}/>
   </React.Suspense>;
@@ -590,6 +600,10 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
       {features && <span className="cy-agent-label">{automatic?'Gemini · 가상 자료 전용':process.env.REACT_APP_AGENT_LAB === 'true' ? '가상 자료 전용' : '내 직책 권한 적용'}</span>}</div><button type="button" onClick={reset} disabled={managing||!!intake}>새 대화</button></header>
     <div className={'ai-workspace__layout'+(batch&&!intake&&!screen?' cy-series-layout':'')}>
       <aside className="ai-workspace__conversation" aria-label="대화">
+        {reportsAvailable&&!active&&!intake&&!batch&&!selected&&!driveOnly&&
+          <button type="button" className="cy-drive-ask cy-pc-entry" disabled={isBusy} onClick={()=>setReportAsk('')}>
+            <FileText size={18}/> 보고서·증명서 <small>일보 · 청구 · 자재 · 견적 전환</small>
+          </button>}
         {pcAvailable&&!active&&!intake&&!batch&&!selected&&!driveOnly&&
           <button type="button" className="cy-drive-ask cy-pc-entry" disabled={isBusy} onClick={()=>setPC('')}>
             <Monitor size={18}/> PC 작업 <small>폴더 · 엑셀 · PDF · 가상 발송</small>

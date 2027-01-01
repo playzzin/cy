@@ -31,6 +31,7 @@ import {isPersonal,personalMenu,readPersonal} from './personalQueue';
 import {menuCommand,menuKeys,menuLab} from './menuCommands';
 import {driveCommand,driveKeys} from './screenDrive';
 import {pcCommand,pcKeys} from './pcConnection';
+import {reportCommand,reportKeys} from './menuReports';
 
 const hour=3600000;
 type Session=Awaited<ReturnType<typeof currentAgent>>;
@@ -42,6 +43,7 @@ const allowKeys: Record<string,string[]>={
   ...menuKeys,
   ...driveKeys,
   ...pcKeys,
+  ...reportKeys,
   screenCheck:[],personal:['id'],
   history:[], keepComparison:['id','version','values'], resumeChat:['id','version'],pauseChat:['id','version'],forgetChat:['id','version'],clearChats:['snapshot'],
   plan:['question','previous','staged','remember','reference','version','part'], plannedRead:['question','ticket'], delivery:['token','proof'], transferReview:['token'], list:[], suggest:['question'], open:['id'], pin:['id','pinned'], clear:[],
@@ -166,6 +168,7 @@ export async function handleWorkHub(input:any,context:functions.https.CallableCo
      Object.keys(input).some(k=>k!=='action'&&!allowKeys[action].includes(k)))return invalid();
   const session=await currentAgent(context);
   if(Object.hasOwn(pcKeys,action))return pcCommand(session.uid,input,context);
+  if(Object.hasOwn(reportKeys,action))return reportCommand(session,input,clock);
   if(Object.hasOwn(driveKeys,action))return driveCommand(session,input,clock);
   if(Object.hasOwn(menuKeys,action))return menuCommand(session,input,clock);
   if(action==='screenCheck'){

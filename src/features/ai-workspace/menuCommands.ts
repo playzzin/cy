@@ -1,4 +1,6 @@
 import type {Feature} from './AgentAccess';
+import {createContext,useContext,useMemo} from 'react';
+import {reportFor,isHR} from './reportCatalog';
 import {findCurrent,MenuLink,safeMenuPath,visibleMenus} from './menuWork';
 import {MenuMode,modes,sourceMap,verbs} from './menuSourceMap';
 import {hubRequest} from './workHubModel';
@@ -9,14 +11,15 @@ const rosters=['/database/manpower-db','/database/manpower-db?newTab=1','/manpow
   '/manpower/team-management','/database/company-db','/site/management','/site/management/closed',
   '/manpower/refine-workers','/manpower/refine-sites','/manpower/refine-teams','/manpower/refine-companies'];
 export const roster=(p:string)=>rosters.includes(p);
-export const hasSheet=(p:string,mode:MenuMode)=>personal(p)||(roster(p)&&(mode==='read'||mode==='output'));
-export const hasLookup=(p:string)=>hasSheet(p,'read')||!!sourceMap[p]?.read?.length;
-export function availableModes(path:string,features:Feature[]):MenuMode[]{
+export const ReportAccess=createContext(false);
+export const hasSheet=(p:string,mode:MenuMode,reports=false)=>personal(p)||((roster(p)||(reports&&!!reportFor(p)))&&(mode==='read'||mode==='output'));
+export const hasLookup=(p:string,reports=false)=>hasSheet(p,'read',reports)||!!sourceMap[p]?.read?.length;
+export function availableModes(path:string,features:Feature[],reports=false):MenuMode[]{
   if(!Object.hasOwn(sourceMap,path)||!features.includes('menuActions')||
      !features.includes('workHub')||!features.includes('read')||
      (personal(path)&&!features.includes(path==='/todo'?'myRequests':'myChecklist')))return [];
   return modes.filter(mode=>mode==='read'||((mode==='output'?features.includes('export'):features.includes('save'))&&
-    (hasSheet(path,mode)||!!sourceMap[path][mode])));
+    (hasSheet(path,mode,reports)||!!sourceMap[path][mode])));
 }
 export const normalizeMenu=(query:string)=>query.normalize('NFKC').toLowerCase().replace(/[\s·./_()-]/g,'');
 export const menuAliases:Record<string,string[]>={
@@ -73,10 +76,28 @@ export function currentMenu(){
     window.location.pathname==='/payroll/field-buyback'?'/payroll/buyback-ledger':undefined;
   return visibleMenus().find(m=>m.path===redirect);
 }
-export function modeName(path:string,mode:MenuMode){
-  if(mode==='read'&&!hasLookup(path))return '화면 보기';
+export function modeName(path:string,mode:MenuMode,reports=false){
+  const report=reports&&reportFor(path);
+  if(mode==='read'&&!hasLookup(path,reports))return '화면 보기';
+  if(mode==='output'&&report)return isHR(report.key)?'PDF':'엑셀·PDF';
   if(mode==='output'&&hasSheet(path,mode))return '엑셀';
   return verbs[mode];
+}
+
+export function useMenuCommands(features:Feature[]){
+  const enabled=useContext(ReportAccess);
+  return useMemo(()=>{
+    const reports=(p:string)=>{
+      const d=enabled&&reportFor(p);
+      return !!d&&features.includes(d.feature);
+    };
+    return {
+      hasSheet:(p:string,m:MenuMode)=>hasSheet(p,m,reports(p)),
+      hasLookup:(p:string)=>hasLookup(p,reports(p)),
+      availableModes:(p:string)=>availableModes(p,features,reports(p)),
+      modeName:(p:string,m:MenuMode)=>modeName(p,m,reports(p))
+    };
+  },[enabled,features]);
 }
 
 // Labels are reviewed literal JSX controls, not model selectors or text copied

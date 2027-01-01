@@ -385,3 +385,11 @@ aside repl --host local --agent codex --title "청연 가상 업무 대화 검�
 3. Windows에서 **Excel 원장 대조**를 승인한다. 전체와 현장별 시트를 확인한 뒤 두 첨부가 가상 이메일 검토에 모두 표시되는지 본다. PDF 미리보기, 선택한 문서의 복사·이동·이름 변경, 취소·재승인·권한 회수·창 전환·파일 변경·3분 만료를 확인한다. 주의가 필요한 경우 재실행하지 않고 중단한다.
 4. **저장하고 전달**에서 카카오톡 나에게 요약과 첨부 없는 링크, 이메일 수신자와 첨부 두 개를 확인한다. 체크 전에는 가상 발송이 불가능해야 한다. 취소 후 건수 유지와 승인 후 가상 수신함 두 건을 대조한다. 실제 OAuth 토큰과 외부 발송은 사용하지 않는다.
 5. `node --test desktop/agent-pc/connector.test.cjs`, `node --test functions/lib/aiWorkspace/pcPlan.test.js`, `node scripts/react-scripts-test.cjs --watchAll=false --runInBand --runTestsByPath src/features/ai-workspace/PCDesk.test.tsx`를 실행한다. 데스크톱 테스트는 임시 폴더와 가짜 프로그램 및 서비스 응답을 사용한다.
+
+## 후속 작업 1. 가상 메뉴 보고서와 거래명세표 전환
+
+1. Functions를 컴파일하고 위의 가상 DEV 기본 자료와 채팅 실습 자료를 준비한다. 로컬 API에서 `aiAgentWorkHub`를 사용한다. `GCLOUD_PROJECT=cy-erp-staging-9c1e4`, `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080`, `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099`인 환경에서 `node scripts/seed-agent-menu-reports.cjs`를 실행한다. 추가 자료는 가상 작업자 3명, 견적 3건, 거래명세표 1건, 자재와 입출고 3건이다. 기존 자료를 덮어쓰지 않는다.
+2. [보고서·증명서](http://localhost:3000/reports/ai-workspace?agentDemo=dev&hub=reports)에서 팀별 출력과 현장별 공수 예시를 실행한다. 확정 일보의 공수 합계와 두 결과를 비교하고 팀·현장별 중복 인원을 확인한다. 월·팀 조건을 바꾼 뒤 엑셀과 PDF를 대조한다. 별도 급여 마감 실습 자료가 있어도 그 일보가 합계에 섞이지 않아야 한다.
+3. 메뉴로 직접 들어가 가상 지원 내역의 외부·내부 방향별 합계, 숙소·차량·카드의 당월 귀속과 자재 입출고액을 확인한다. 가상 작업자 한 명과 용도를 선택해 재직 또는 해촉증명서를 받는다. 실습 표시가 있고 개인 식별번호·직인이 없어야 한다.
+4. **견적서로 거래명세표 초안을 만들어줘**를 요청한다. 한 건을 선택해 품목명·현장·공급가액·세액을 확인한다. 취소, 3분 만료, 원본 변경, 권한 회수, 두 탭 동시 승인 시 중복 생성을 검사한다. 저장 직후와 1.2초 후 대조가 끝나면 저장한 달의 거래명세표를 확인한다. 기존 `/transaction/manage` 화면에도 현장명, 수평재 40개, 안전발판 15개와 110,550원이 표시되는지 확인한다.
+5. 별도 에뮬레이터에서 `node scripts/test-agent-chat-work.cjs`를 실행한다. `node --test functions/lib/aiWorkspace/menuReports/plan.test.js`와 `node scripts/react-scripts-test.cjs --watchAll=false --runInBand --runTestsByPath src/features/ai-workspace/ReportDesk.test.tsx src/features/ai-workspace/menuCommands.test.tsx`를 실행해 모델 응답 불일치, 지원 경로 수, 메뉴 접근 범위, 파일 증명, 승인 절차를 확인한다.

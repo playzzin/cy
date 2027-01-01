@@ -5,7 +5,7 @@ import {canOpen,isReviewTool,Selection} from './WorkspaceTools';
 import {describeError,examples,HubItem,hubRequest} from './workHubModel';
 import {extentLabel,findCurrent,menuMatches,MenuLink,relatedIds,requestFor,ScreenContext,visibleMenus,workspacePath} from './menuWork';
 import {isLab} from './operations';
-import {availableModes,hasLookup,hasSheet,menuIntentHash,menuNames,modeName,normalizeMenu} from './menuCommands';
+import {useMenuCommands,menuIntentHash,menuNames,normalizeMenu} from './menuCommands';
 import {MenuMode,modes,verbs} from './menuSourceMap';
 import {MenuAbility} from './MenuAbility';
 import {landmarks} from './menuLandmarks';
@@ -36,7 +36,8 @@ export function MenuDesk({screen,features,busy,started,choose,fill,inspect}:Prop
   const serial=useRef(0);
   const unlocked=features.includes('screenCheck');
   const linked=isLab&&features.includes('menuActions')&&tasks.some(t=>t.id==='A47'&&t.feature==='menuActions');
-  const actionsFor=(link:MenuLink)=>linked?availableModes(link.path,features):[];
+  const {availableModes,hasLookup,hasSheet,modeName}=useMenuCommands(features);
+  const actionsFor=(link:MenuLink)=>linked?availableModes(link.path):[];
   const provides=(m:MenuMode,path:string)=>m!=='read'||hasLookup(path);
   const guide=(path:string,actions:MenuMode[])=>actions.includes('read')&&Object.hasOwn(landmarks,path);
   const screenOnly=(path:string,actions:MenuMode[])=>!guide(path,actions)&&!actions.some(a=>provides(a,path));
