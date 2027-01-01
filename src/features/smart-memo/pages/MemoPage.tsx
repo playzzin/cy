@@ -1156,14 +1156,14 @@ export function MemoPage() {
                 : '#f97316';
     const listAccentTheme = buildAccentTheme(activeListCategoryColor);
     const draftAccentTheme = buildAccentTheme(getCategoryColor(draftCategoryId || null));
-    const autoSaveLabel = autoSaveState === 'saving'
+    const autoSaveLabel = draftConflict ? '충돌 · 미저장' : autoSaveState === 'saving'
         ? '저장 중…'
         : autoSaveState === 'pending'
             ? '자동 저장 대기'
             : autoSaveState === 'error'
                 ? '저장 실패'
                 : '저장됨';
-    const autoSaveTone = autoSaveState === 'error'
+    const autoSaveTone = draftConflict || autoSaveState === 'error'
         ? 'text-red-700'
         : autoSaveState === 'pending' || autoSaveState === 'saving'
             ? 'text-amber-700'
@@ -1591,7 +1591,11 @@ export function MemoPage() {
             autoSaveTimerRef.current = null;
         }
 
-        if (!selectedMemo || !hasDraftChanges || draftConflict) {
+        if (draftConflict) {
+            setAutoSaveState('idle');
+            return;
+        }
+        if (!selectedMemo || !hasDraftChanges) {
             setAutoSaveState(previous => previous === 'pending' ? 'saved' : previous);
             return;
         }
@@ -2419,7 +2423,7 @@ export function MemoPage() {
                                                     <button
                                                         type="button"
                                                         onClick={() => void saveMemo()}
-                                                        disabled={isSaving || !hasDraftChanges}
+                                                        disabled={isSaving || !hasDraftChanges || draftConflict}
                                                         className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md bg-slate-950 px-3 text-xs font-bold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50 sm:h-9"
                                                     >
                                                         <Save className="h-3.5 w-3.5" />
@@ -3127,7 +3131,7 @@ export function MemoPage() {
                                             <button
                                                 type="button"
                                                 onClick={() => void saveMemo()}
-                                                disabled={isSaving || !hasDraftChanges}
+                                                disabled={isSaving || !hasDraftChanges || draftConflict}
                                                 className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-emerald-700 px-3 text-sm font-bold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 sm:h-9"
                                             >
                                                 <Save className="h-4 w-4" />

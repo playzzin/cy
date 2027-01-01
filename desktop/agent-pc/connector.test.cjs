@@ -133,6 +133,19 @@ test('설치된 Excel의 전체 및 현장별 합계를 확인하고 한 시트�
   await assert.rejects(h.execute(await check(xlsx)),/일치하지 않습니다/);
   assert.deepEqual(h.runs,[]);
 });
+test('두 번째 만든 엑셀과 PDF의 한글 이름·중복 번호·확장자를 메일에도 보존한다',async t=>{
+  const h=await lab(t);
+  await h.save();
+  const saved=await h.save(),r=await h.preview('send',saved.result.ids,{targets:['email']});
+  const one=await h.execute(r);
+  const eml=await fs.readFile(path.join(h.root,'.outbox',one.result.receipts[0]+'.eml'),'utf8');
+  const names=[...eml.matchAll(/filename\*=UTF-8''([^\r\n]+)/g)].map(([,name])=>{
+    assert.match(name,/^[A-Za-z0-9!#$&+.^_`|~%-]+$/);
+    return decodeURIComponent(name);
+  });
+  assert.deepEqual(names,saved.result.ids.map(id=>saved.files.find(f=>f.id===id).name));
+  assert.match(names[0],/\(1\)\.xlsx$/);assert.match(names[1],/\(1\)\.pdf$/);
+});
 test('가상 수신함에만 카카오 요약과 두 첨부 이메일을 보관하고 중복 승인을 무시한다',async t=>{
   const h=await lab(t),saved=await h.save(),r=await h.preview('send',saved.result.ids,{targets:plan.targets});
   assert.equal(r.views[0].recipient,'나에게');

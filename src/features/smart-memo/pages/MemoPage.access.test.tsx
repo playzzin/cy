@@ -121,13 +121,24 @@ describe('smart memo dev access', () => {
         act(() => allMemoSubscription()?.next(snapshotFor(rows.map(row => row.id === 'own'
             ? { ...row, title: '외부 변경' } : row))));
         expect(await screen.findByText(/다른 화면에서 메모가 변경/)).toBeInTheDocument();
+        expect(screen.queryByText('저장됨')).not.toBeInTheDocument();
+        expect(screen.getAllByText('충돌 · 미저장').length).toBeGreaterThan(0);
+        for (const button of screen.getAllByRole('button', {name: '저장'})) {
+            expect(button).toBeDisabled();
+            fireEvent.click(button);
+        }
         await act(async () => { await new Promise(resolve => setTimeout(resolve, 890)); });
         expect(updateDoc).not.toHaveBeenCalled();
+        expect(runTransaction).not.toHaveBeenCalled();
         expect(editor).toHaveValue('내 개인 메모\n아직 입력 중');
-        const ok = jest.spyOn(window,'confirm').mockReturnValue(true);
+        const ok = jest.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+        fireEvent.click(screen.getByText('최신 메모 불러오기'));
+        expect(editor).toHaveValue('내 개인 메모\n아직 입력 중');
         fireEvent.click(screen.getByText('최신 메모 불러오기'));
         ok.mockRestore();
         expect(editor).toHaveValue('외부 변경\n내 본문');
+        expect(screen.queryByText('충돌 · 미저장')).not.toBeInTheDocument();
+        expect(screen.getAllByText('저장됨').length).toBeGreaterThan(0);
     });
 
     it('opens the memo identified by a notification link', async () => {

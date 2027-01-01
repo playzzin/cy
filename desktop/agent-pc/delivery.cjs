@@ -12,7 +12,9 @@ function mailBytes(to,subject,body,attachments){
     '--'+b,'Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',encode(body)];
   for(const {name,format,bytes} of attachments){
     ensure(mime[format]&&name.endsWith('.'+format)&&!/\r|\n/.test(name));
-    parts.push('--'+b,'Content-Type: '+mime[format],"Content-Disposition: attachment; filename*=UTF-8''"+encodeURIComponent(name),
+    // In extended MIME parameters, literal parentheses introduce a comment.
+    const filename=encodeURIComponent(name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase());
+    parts.push('--'+b,'Content-Type: '+mime[format],"Content-Disposition: attachment; filename*=UTF-8''"+filename,
       'Content-Transfer-Encoding: base64','',encode(bytes));
   }
   return Buffer.from(parts.concat('--'+b+'--','').join('\r\n'));
