@@ -19,12 +19,14 @@ type Props = {
   close:()=>void;
   onSend?:(value:string)=>void;
   prepared?:{desk:Desk;report:Report};
+  automaticFile?:boolean;
+  startManual?:()=>void;
   onTranscript?:(value:string)=>void;
   onExport?:(value:boolean)=>void;
   onLock?:(locked:boolean)=>void;
   onInvalid?:(message:string)=>void;
 };
-export function MonthlySupport({command='',close,onSend,prepared,onTranscript,onExport,onLock,onInvalid}:Props){
+export function MonthlySupport({command='',close,onSend,prepared,automaticFile,startManual,onTranscript,onExport,onLock,onInvalid}:Props){
   const [desk,setDesk]=useState<Desk|undefined>(prepared?.desk),[filter,setFilter]=useState<Filters>(prepared?.report.filter||blank),[report,setReport]=useState<Report|undefined>(prepared?.report);
   const [query,setQuery]=useState(''),[voice,setVoice]=useState(false);
   const [checked,setChecked]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
@@ -152,6 +154,10 @@ export function MonthlySupport({command='',close,onSend,prepared,onTranscript,on
                 {row.expense>0&&<span>후청구 경비 {amount(row.expense)}</span>}
               </div>)}
             </details>)}
+            {automaticFile?<div className="cy-monthly-export">
+              <p>자동 출력은 계좌·주민번호·연락처를 제외합니다.</p>
+              {desk.canBank&&desk.canExport&&<button type="button" disabled={disabled} onClick={startManual}>가상 계좌 포함 여부 직접 선택</button>}
+            </div>:<>
             {desk.canBank&&desk.canExport&&<label className="cy-monthly-check"><input type="checkbox" checked={filter.accounts} disabled={disabled}
               onChange={e=>changeAccounts(e.target.checked)}/>엑셀에 가상 계좌 포함</label>}
             <div className="cy-monthly-export">
@@ -163,6 +169,7 @@ export function MonthlySupport({command='',close,onSend,prepared,onTranscript,on
                 {file&&<p className="cy-monthly-done" role="status">파일 생성·재대조 완료 · 다운로드 요청됨<br/>{file}<br/>기기 저장 여부는 다운로드 목록에서 확인하세요.</p>}
               </>:<p>현재 직책은 조회만 가능합니다.</p>}
             </div>
+            </>}
           </>}
         </section>
       </>}

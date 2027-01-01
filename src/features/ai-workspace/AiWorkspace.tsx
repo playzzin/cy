@@ -14,6 +14,7 @@ import { canOpen, clearTaskUrl, requestedTask, TaskMenu, TaskReview, Selection }
 import { ActionResult, handleAgentAction } from './agentActions';
 import { isLab } from './operations';
 import { hubRequest } from './workHubModel';
+import {checkMonthlySource,createRun,Delivery,prepareAnalysisDelivery,prepareMonthlyDelivery,requestFile,Run,wantsDownload} from './agentDelivery';
 import { ChatPlan, ExecutionPlan } from './ExecutionPlan';
 import './aiWorkspace.css';
 
@@ -21,6 +22,8 @@ type Message = { role: 'user' | 'assistant'; text: string };
 type PreparedFile = { url: string; name: string; format: 'pdf' | 'xlsx' };
 const formatNumber = (value: number) => value.toLocaleString('ko-KR', { maximumFractionDigits: 1 });
 const percentage = (value: number | null) => value === null ? '기준값 0' : `${value > 0 ? '+' : ''}${value}%`;
+const reportCount=(r:AiResult)=>r.evidence?.rows.length??r.missingBilling?.teams.length??r.reconciliation?.rows.length??
+  r.settlement?.rows.length??(r.plan.operation==='search'?r.records.length:r.rows.length);
 const fileUrl = (file: WorkspaceFile) => URL.createObjectURL(new Blob([Uint8Array.from(atob(file.base64), char => char.charCodeAt(0))], { type: file.contentType }));
 
 export function AiWorkspace({ client, features, manage }: { client: WorkspaceClient; features?: Feature[]; manage?: boolean }) {
@@ -32,6 +35,9 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
   const [editing,setEditing]=useState(false);
   const [reportLock,setReportLock]=useState(false);
   const [downloaded,setDownloaded]=useState(false);
+  const [deliveries,setDeliveries]=useState<Delivery[]>([]);
+  const running=useRef<Run|null>(null);
+  const halt=useCallback(()=>{running.current?.stop();running.current=null;},[]);
   const initialRequest=useRef('');
   const [question, setQuestion] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
@@ -47,20 +53,27 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
   const [files, setFiles] = useState<PreparedFile[]>([]);
   const outcomeRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    if ((action || result || error) && !busy && window.innerWidth <= 850) {
+    if ((action || result || error) && !busy && !deliveries.length && window.innerWidth <= 850) {
       outcomeRef.current?.scrollIntoView?.({ block: 'start' });
     }
-  }, [action, result, busy, error]);
+  }, [action, result, busy, error,deliveries.length]);
   const history = useRef<HTMLDivElement>(null);
   useEffect(() => { if (history.current) history.current.scrollTop = history.current.scrollHeight; }, [messages]);
   const sequence = useRef(0), urls = useRef<string[]>([]), inFlight = useRef(false);
-  useEffect(() => () => { sequence.current++; urls.current.forEach(url => URL.revokeObjectURL(url)); }, []);
-  const clearFiles = () => { urls.current.forEach(url => URL.revokeObjectURL(url)); urls.current = []; setFiles([]); };
+  useEffect(() => () => { halt(); sequence.current++; urls.current.forEach(url => URL.revokeObjectURL(url)); }, [halt]);
+  const clearFiles = () => { setDeliveries([]);urls.current.forEach(url => URL.revokeObjectURL(url)); urls.current = []; setFiles([]); };
   const invalidate = useCallback((message:string)=>{
-    sequence.current++; inFlight.current=false; urls.current.forEach(url=>URL.revokeObjectURL(url));urls.current=[];
+    halt();setDeliveries([]);sequence.current++; inFlight.current=false; urls.current.forEach(url=>URL.revokeObjectURL(url));urls.current=[];
     initialRequest.current='';setReportLock(false);setFiles([]);setBusy('');setPending(null);setResult(null);setMessages([]);
     setAction(null);setExecution(null);setError(message);setQuestion('');setDownloaded(false);setEditing(false);
-  },[]);
+  },[halt]);
+  useEffect(()=>{
+    const leave=()=>{
+      if(document.hidden&&running.current)invalidate('화면이 바뀌어 남은 작업을 중단했습니다. 다시 요청해 주세요.');
+    };
+    document.addEventListener('visibilitychange',leave);
+    return ()=>document.removeEventListener('visibilitychange',leave);
+  },[invalidate]);
   useEffect(()=>{
     if(!execution?.validForMs)return;
     const timer=window.setTimeout(()=>invalidate('대화가 만료됐습니다. 업무를 다시 요청해 주세요.'),execution.validForMs);
@@ -68,6 +81,7 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
   },[execution,invalidate]);
   const changeText=(value:string)=>{
     setQuestion(value);setEditing(true);setDownloaded(false);
+    if(deliveries.length)setDeliveries([]);
   };
   const prepareFile = async (id: string, format: 'pdf' | 'xlsx', request: number) => {
     if (!can('export')) throw new Error('파일 출력 권한이 필요합니다.');
@@ -75,6 +89,39 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
     if (request !== sequence.current) return;
     const url = fileUrl(file); urls.current.push(url);
     setFiles(prev => [...prev.filter(value => value.format !== format), { url, name: file.fileName, format }]);
+  };
+  const deliver = (filesToSend:Delivery[],command:string,run:Run) => {
+    run.check();
+    if(!filesToSend.length)return;
+    // Browsers may suppress scripted downloads. Always leave a verified item in the conversation.
+    setDeliveries(filesToSend);
+    if(filesToSend.length===1&&wantsDownload(command)){
+      try{setDeliveries([requestFile(filesToSend[0],run)]);}
+      catch{setError('브라우저에서 자동 다운로드를 시작하지 못했습니다. 파일 받기를 눌러 주세요.');}
+    }
+  };
+  const receive = async (file:Delivery) => {
+    if(inFlight.current||!execution||!deliveries.includes(file)||!can('export'))return;
+    const run=createRun(45000,2);
+    running.current=run;
+    inFlight.current=true;
+    const request=++sequence.current;
+    setBusy('최신 원본과 출력 권한을 다시 확인하고 있습니다.');setError('');
+    try{
+      if(execution.monthly)await run.step(()=>checkMonthlySource(execution));
+      else if(result){
+        const receipt=await run.step(()=>client.verifyDelivery(result.id));
+        if(receipt.verifiedId!==result.id)throw new Error('분석 결과가 바뀌었습니다. 다시 조회해 주세요.');
+      }
+      else throw new Error('다시 조회해 주세요.');
+      if(request!==sequence.current)return;
+      const sent=requestFile(file,run);
+      setDeliveries(prev=>prev.map(f=>f===file?sent:f));
+    }catch(e){
+      if(request===sequence.current)invalidate(e instanceof Error?e.message:'출력 범위를 다시 확인해 주세요.');
+    }finally{
+      if(request===sequence.current){halt();inFlight.current=false;setBusy('');}
+    }
   };
   const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis) => {
     if (!value.trim() || inFlight.current || reportLock) return;
@@ -85,6 +132,8 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
     }
     inFlight.current = true;
     const request = ++sequence.current;
+    const run=createRun();
+    if(planning)running.current=run;
     setAction(null); setQuestion(''); setError(''); clearFiles();
     setBusy(planning?'planning':'조건을 확인하고 자료를 분석하고 있습니다.');
     setEditing(false); setExecution(null);setDownloaded(false);
@@ -95,7 +144,7 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
       let nextPlan:ChatPlan|undefined;
       if (planning && features) {
         initialRequest.current=value.trim();
-        nextPlan=await hubRequest<ChatPlan>('plan',{question:value.trim(),...(execution?.token?{previous:execution.token}:{})});
+        nextPlan=await run.step(()=>hubRequest<ChatPlan>('plan',{question:value.trim(),...(execution?.token?{previous:execution.token}:{})}));
         if(request!==sequence.current)return;
         if(nextPlan.feature&&!features.includes(nextPlan.feature))throw new Error('현재 직책으로 사용할 수 없는 업무입니다.');
         setExecution(nextPlan);
@@ -104,13 +153,20 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
           const summary=monthly ? monthly.report.count
             ? monthly.report.filter.month+' · '+monthly.report.sheets.length+'개 현장 · '+monthly.report.days+'공수 · '+formatNumber(monthly.report.amount+monthly.report.extra)+'원입니다.'
             : '선택하신 조건에 맞는 지원 내역이 없습니다.' : nextPlan.message;
+          if(monthly&&nextPlan.delivery){
+            if(!can('export'))throw new Error('파일 출력 권한이 필요합니다.');
+            const file=await prepareMonthlyDelivery(nextPlan,run,setBusy);
+            if(request!==sequence.current)return;
+            deliver([file],value,run);
+          }
           setMessages(prev=>[...prev,{role:'assistant',text:summary}]);
           return;
         }
         setBusy('계획에 따라 원본을 조회하고 있습니다.');
       }
       if (features && !saved && !plan && (!nextPlan || nextPlan.operation==='lookup')) {
-        const answer = await handleAgentAction(value, features, manage, nextPlan?.task);
+        const lookup=()=>handleAgentAction(value,features,manage,nextPlan?.task);
+        const answer = planning?await run.step(lookup):await lookup();
         if (request !== sequence.current) return;
         if (answer?.monthly && canOpen('monthlySupport', features)) {
           setPending(null); setResult(null); setView('table');
@@ -125,8 +181,9 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
       }
       if(nextPlan&&nextPlan.operation!=='analysis')throw new Error('지원 범위를 확인해 주세요.');
       const continuing=!nextPlan||nextPlan.follow;
-      const response = saved ? await client.runSaved(saved.id, saved.revision)
-        : await client.analyze({ question: value.trim(), previousId: continuing ? result?.id : undefined, ...(plan ? { plan } : {}), ...(continuing&&pending ? { contextPlan: pending.plan } : {}), ...(continuing&&pending?.savedMatches ? { savedContextId: pending.savedMatches.contextId } : {}) });
+      const analyze=()=>saved ? client.runSaved(saved.id, saved.revision)
+        : client.analyze({ question: value.trim(), previousId: continuing ? result?.id : undefined, ...(plan ? { plan } : {}), ...(continuing&&pending ? { contextPlan: pending.plan } : {}), ...(continuing&&pending?.savedMatches ? { savedContextId: pending.savedMatches.contextId } : {}) });
+      const response=planning?await run.step(analyze):await analyze();
       if (request !== sequence.current) return;
       if (response.status === 'saved' && response.savedMatches) {
         setPending(response); setResult(null); setView('table');
@@ -142,9 +199,20 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
         setPending(null); setResult(next);
         setMessages(prev => [...prev, { role: 'assistant', text: next.summary }]);
         const format=next.plan.report.format;
-        const planned=(step:string)=>!nextPlan||nextPlan.steps.some(s=>s.id===step);
-        const pdf=['pdf','both'].includes(format)&&planned('pdf');
-        const xlsx=['xlsx','both'].includes(format)&&planned('excel');
+        if(nextPlan){
+          const outputs=nextPlan.steps.flatMap(step=>step.id==='excel'?['xlsx' as const]:step.id==='pdf'?['pdf' as const]:[]);
+          if(!outputs.length||next.completeness!=='complete'||!reportCount(next))return;
+          if(!can('export'))throw new Error('파일 출력 권한이 필요합니다.');
+          const prepared:Delivery[]=[];
+          for(const kind of outputs){
+            setBusy((kind==='xlsx'?'엑셀':'PDF')+' 생성 · 파일 재검사와 원본 대조 중');
+            prepared.push(await prepareAnalysisDelivery(client,next,kind,run));
+          }
+          if(request===sequence.current)deliver(prepared,value,run);
+          return;
+        }
+        const pdf=['pdf','both'].includes(format);
+        const xlsx=['xlsx','both'].includes(format);
         if (pdf||xlsx) {
           setView('report'); setBusy('같은 분석 결과로 파일을 만들고 있습니다.');
           if (pdf) await prepareFile(next.id, 'pdf', request);
@@ -154,10 +222,10 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
     } catch (e) {
       if(request!==sequence.current)return;
       const message=e instanceof Error?e.message:'분석을 완료하지 못했습니다.';
-      if(planning&&/aborted|unauthenticated|permission-denied/.test(String((e as {code?:string})?.code)))invalidate(message);
-      else setError(message);
+      if(planning&&/aborted|unauthenticated|permission-denied|failed-precondition/.test(String((e as {code?:string})?.code)))invalidate(message);
+      else {setDeliveries([]);setExecution(null);setError(message);}
     }
-    finally { if (request === sequence.current) { setBusy(''); inFlight.current = false; } }
+    finally { if (request === sequence.current) { halt();setBusy(''); inFlight.current = false; } }
   };
   const exportFile = async (format: 'pdf' | 'xlsx') => {
     if (!result || inFlight.current) return;
@@ -194,8 +262,9 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
     setMenuVersion(value=>value+1); setShowSaved(false);
     back(); setView('table'); invalidate('');
   };
-  const stop = () => { sequence.current++; inFlight.current = false; setExecution(null);setBusy(''); setError('응답 표시를 중지했습니다. 서버에서 진행 중인 분석은 잠시 후 종료됩니다.'); };
+  const stop = () => { if(running.current){invalidate('작업을 중단했습니다. 남은 조회와 파일 전달은 실행하지 않습니다.');return;} sequence.current++; inFlight.current = false; setExecution(null);setBusy(''); setError('응답 표시를 중지했습니다. 서버에서 진행 중인 분석은 잠시 후 종료됩니다.'); };
   const shownPlan=editing?null:execution;
+  const showManualExport=can('export')&&(!automatic||!result||(result.completeness==='complete'&&!!reportCount(result)));
   const showAmount = result?.plan.report.includeAmount !== false;
   const rows = result?.rows || [], largest = Math.max(...rows.map(row => row.manDay), 1);
   if (active && features && (active.feature !== 'monthlySupport' || !canOpen(active.feature,features))) {
@@ -208,7 +277,9 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
       <aside className="ai-workspace__conversation" aria-label="대화">
         <div ref={history} className="ai-workspace__messages" aria-live="polite">{messages.map((message, index) => <div key={index} className={`ai-workspace__message ai-workspace__message--${message.role}`}><span>{message.role === 'user' ? '나' : 'CY'}</span><p>{message.text}</p></div>)}</div>
         {automatic&&<ExecutionPlan plan={shownPlan} loading={busy==='planning'} busy={!!busy} pending={!!pending}
-          error={!!error} onReview={()=>void review()} exported={downloaded||files.length>0}/>}
+          error={!!error} onReview={()=>void review()} exported={downloaded||files.length>0}
+          progress={busy==='planning'?'':busy} deliveries={deliveries} onReceive={file=>void receive(file)}
+          incomplete={result?.completeness==='partial'} emptyResult={!!result&&!reportCount(result)}/>}
         {pending && <div className="ai-workspace__choices" aria-label="대상 선택">{pending.choices?.map(choice => <button key={choice.id} disabled={isBusy} onClick={() => {
           const plan = { ...pending.plan, filters: pending.plan.filters.map((filter, index) => index === choice.filterIndex ? { ...filter, id: choice.id, name: choice.name } : filter) };
           void submit(`${choice.label} 선택`, plan);
@@ -217,14 +288,17 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
           onSend={value=>setMessages(prev=>[...prev.slice(-19),{role:'user',text:value}])}/> : <>
           <RequestComposer disabled={isBusy} value={question} limit={automatic?480:1200} onChange={changeText} onSend={value=>void submit(value)}
             placeholder={automatic?(messages.length?'추가 조건이나 다음 업무를 입력하세요':'지난달 외부지원간 노무내역서를 엑셀로 정리해 줘'):messages.length ? '그중 A현장만, 팀별로 나눠줘' : '지난달 현장별 공수와 일보 금액을 보여줘'}>
-            {busy && <button type="button" onClick={stop}>응답 표시 중지</button>}
+            {busy && <button type="button" onClick={stop}>{running.current?'작업 중단':'응답 표시 중지'}</button>}
             {can('save') && <button type="button" aria-expanded={showSaved} disabled={isBusy}
               onClick={()=>setShowSaved(!showSaved)}>{showSaved?'저장한 분석 닫기':'저장한 분석'}</button>}
             {features && !isBusy && <TaskMenu key={menuVersion} features={features} disabled={isBusy} question={question} choose={choose} fill={changeText}/>}
           </RequestComposer>
-          {automatic&&!messages.length&&<p className="ai-workspace__note">Gemini가 실행 순서를 정합니다. 개인정보 없이 업무만 입력해 주세요. 등록과 변경은 직접 확인 후 진행합니다.</p>}
+          {automatic&&!messages.length&&<p className="ai-workspace__note">Gemini가 실행 순서를 정합니다. 개인정보 없이 업무만 입력해 주세요. 파일은 원본 대조 후 전달하고 등록과 변경은 직접 확인 후 진행합니다.</p>}
           {(!automatic||!!result)&&<p className="ai-workspace__note">조회 범위는 현재 계정 권한을 따릅니다. 일보 산출액은 확정 정산액·실지급액과 다릅니다.</p>}
-          {shownPlan?.monthly&&<MonthlySupport key={shownPlan.token} prepared={shownPlan.monthly} close={reset}
+          {shownPlan?.monthly&&!busy&&!error&&<MonthlySupport key={shownPlan.token} prepared={shownPlan.monthly} close={reset}
+            automaticFile={!!shownPlan.delivery} startManual={()=>{
+              setDeliveries([]);setExecution({...shownPlan,delivery:false});
+            }}
             onTranscript={changeText} onLock={setReportLock} onExport={setDownloaded} onInvalid={invalidate}/>}
         {showSaved && can('save') && <SavedAnalyses client={client} result={result} disabled={isBusy}
           onRun={item => submit(`저장한 분석 “${item.name}” 다시 실행`, undefined, item)}
@@ -232,7 +306,7 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
         </>}
       </aside>
       <main ref={outcomeRef} className="ai-workspace__results" aria-label="업무 결과">
-        {busy && busy!=='planning' && <p role="status">{busy}</p>}
+        {busy && busy!=='planning' && !shownPlan && <p role="status">{busy}</p>}
         {error && <p role="alert" className="ai-workspace__error">{error}</p>}
         {action ? <section className="cy-agent-outcome" aria-live="polite"><h2>{action.title}</h2><p>{action.description}</p>
           {action.items?.map((item, i) => <div key={i}>{item}</div>)}
@@ -247,14 +321,14 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
           {result.evidence && <EvidenceMetrics result={result} />}
           {result.missingBilling && <MissingBillingMetrics result={result} />}
           <nav className="ai-workspace__tabs" aria-label="분석 결과 보기">{(['table', 'chart', 'sources', 'report'] as const).map(key => <button key={key} aria-pressed={view === key} onClick={() => setView(key)}>{({ table: '표', chart: '그래프', sources: '근거', report: '보고서' })[key]}</button>)}</nav>
-          {!result.settlement && view === 'table' && <div className="ai-workspace__table-wrap">{result.plan.operation === 'search' ? <><p>전체 {result.records.length}건 · 화면에 최대 50건 표시</p><table><thead><tr><th>이름</th><th>소속팀</th><th>상태</th><th>계좌</th></tr></thead><tbody>{result.records.slice(0, 50).map(row => <tr key={row.id}><td>{row.name}<small>{row.id}</small></td><td>{row.teamName || '미지정'}</td><td>{row.status || '미지정'}</td><td>{row.accountRegistered === null ? '확인 대상 아님' : row.accountRegistered ? '등록' : '미등록'}</td></tr>)}</tbody></table>{!result.records.length && <p>조건에 맞는 자료가 없습니다.</p>}</> : <><p>전체 {rows.length}개 그룹 · 화면에 최대 50개 표시</p><table><thead><tr><th>{AI_GROUP_LABELS[result.plan.groupBy]}</th><th>공수</th><th>인원</th>{showAmount && <th>일보 산출액</th>}{result.previousTotals && <><th>전기 공수</th><th>공수 증감률</th>{showAmount && <><th>전기 산출액</th><th>금액 증감률</th></>}</>}</tr></thead><tbody>{rows.slice(0, 50).map(row => <tr key={row.id}><td>{row.name}</td><td>{formatNumber(row.manDay)}</td><td>{row.workers}명</td>{showAmount && <td>{formatNumber(row.amount)}원</td>}{result.previousTotals && <><td>{formatNumber(row.previous?.manDay || 0)}</td><td>{percentage(row.manDayChangePercent)}</td>{showAmount && <><td>{formatNumber(row.previous?.amount || 0)}원</td><td>{percentage(row.amountChangePercent)}</td></>}</>}</tr>)}</tbody></table>{!rows.length && <p>조건에 맞는 일보가 없습니다.</p>}</>}</div>}
+          {!result.settlement && view === 'table' && <div className="ai-workspace__table-wrap">{result.plan.operation === 'search' ? <><p>전체 {result.records.length}건 · 화면에 최대 50건 표시</p><table><thead><tr><th>이름</th><th>소속팀</th><th>상태</th><th>계좌</th></tr></thead><tbody>{result.records.slice(0, 50).map(row => <tr key={row.id}><td>{row.name}<small>{row.id}</small></td><td>{row.teamName || '미지정'}</td><td>{row.status || '미지정'}</td><td>{row.accountRegistered === null ? '확인 대상 아님' : row.accountRegistered ? '등록' : '미등록'}</td></tr>)}</tbody></table>{!result.records.length && <p>조건에 맞는 자료가 없습니다.</p>}</> : <><p>{result.completeness==='partial'?'확인한':'전체'} {rows.length}개 그룹 · 화면에 최대 50개 표시</p><table><thead><tr><th>{AI_GROUP_LABELS[result.plan.groupBy]}</th><th>공수</th><th>인원</th>{showAmount && <th>일보 산출액</th>}{result.previousTotals && <><th>전기 공수</th><th>공수 증감률</th>{showAmount && <><th>전기 산출액</th><th>금액 증감률</th></>}</>}</tr></thead><tbody>{rows.slice(0, 50).map(row => <tr key={row.id}><td>{row.name}</td><td>{formatNumber(row.manDay)}</td><td>{row.workers}명</td>{showAmount && <td>{formatNumber(row.amount)}원</td>}{result.previousTotals && <><td>{formatNumber(row.previous?.manDay || 0)}</td><td>{percentage(row.manDayChangePercent)}</td>{showAmount && <><td>{formatNumber(row.previous?.amount || 0)}원</td><td>{percentage(row.amountChangePercent)}</td></>}</>}</tr>)}</tbody></table>{!rows.length && <p>조건에 맞는 일보가 없습니다.</p>}</>}</div>}
           {!result.settlement && view === 'chart' && <div aria-label="그룹별 공수 막대그래프" className="ai-workspace__chart"><p>현재 정렬 기준 상위 10개 그룹 · 공수</p>{rows.slice(0, 10).map(row => <div key={row.id}><span>{row.name}</span><div><i style={{ width: `${Math.max(0, row.manDay) / largest * 100}%` }} /></div><b>{formatNumber(row.manDay)}</b></div>)}{!rows.length && <p>집계 결과가 있을 때 그래프를 표시합니다.</p>}</div>}
-          {!result.settlement && view === 'sources' && <div><p>조회 시점: {new Date(result.createdAt).toLocaleString('ko-KR')}</p><p>결과 ID: {result.id}</p><p>원본 일보 {result.totals.reports}건 · 파일에는 전체 결과를 반영합니다.</p><dl>{AI_METRICS.map(metric => <React.Fragment key={metric.id}><dt>{metric.label}</dt><dd>{metric.definition}</dd></React.Fragment>)}</dl><a href="/reports/daily?tab=list-v2">일보 화면 열기</a><div className="ai-workspace__table-wrap"><table><thead><tr><th>일보 ID</th><th>일자</th><th>현장</th><th>작업자</th></tr></thead><tbody>{result.details.slice(0, 50).map((row, index) => <tr key={`${row.reportId}-${index}`}><td>{row.reportId}</td><td>{row.date}</td><td>{row.siteName}</td><td>{row.workerName}</td></tr>)}</tbody></table></div></div>}
+          {!result.settlement && view === 'sources' && <div><p>조회 시점: {new Date(result.createdAt).toLocaleString('ko-KR')}</p><p>결과 ID: {result.id}</p><p>원본 일보 {result.totals.reports}건 · {result.completeness==='partial'?'일부 자료가 제외됐습니다.':'파일에는 전체 결과를 반영합니다.'}</p><dl>{AI_METRICS.map(metric => <React.Fragment key={metric.id}><dt>{metric.label}</dt><dd>{metric.definition}</dd></React.Fragment>)}</dl><a href="/reports/daily?tab=list-v2">일보 화면 열기</a><div className="ai-workspace__table-wrap"><table><thead><tr><th>일보 ID</th><th>일자</th><th>현장</th><th>작업자</th></tr></thead><tbody>{result.details.slice(0, 50).map((row, index) => <tr key={`${row.reportId}-${index}`}><td>{row.reportId}</td><td>{row.date}</td><td>{row.siteName}</td><td>{row.workerName}</td></tr>)}</tbody></table></div></div>}
           {result.settlement && !result.reconciliation && !result.missingBilling && !result.evidence && <SettlementResults result={result} view={view} />}
           {result.reconciliation && <ReconciliationResults result={result} view={view} />}
           {result.evidence && <EvidenceResults result={result} view={view} />}
           {result.missingBilling && <MissingBillingResults result={result} view={view} />}
-          {view === 'report' && <div className="ai-workspace__report"><h3>{result.plan.report.title || '일보 분석 보고서'}</h3><p>{result.plan.report.includeDetails ? '상세 내역 포함' : '요약과 그룹별 결과'} · {showAmount ? '금액 포함' : '금액 제외'} · {result.plan.report.splitByGroup ? '그룹별 시트 분리' : '통합 시트'}</p><p>“금액 열 빼줘”, “상세 내역 포함”, “팀별 시트로 나눠줘”처럼 요청할 수 있습니다.</p>{can('export') && <div className="ai-workspace__actions"><button disabled={isBusy} onClick={() => void exportFile('pdf')}>PDF 만들기</button><button disabled={isBusy} onClick={() => void exportFile('xlsx')}>엑셀 만들기</button></div>}<p className="ai-workspace__note">계정별 최신 분석 결과를 1시간 동안 출력할 수 있습니다. 새 분석 또는 권한 변경 후에는 다시 조회해야 할 수 있습니다.</p></div>}
+          {view === 'report' && <div className="ai-workspace__report"><h3>{result.plan.report.title || '일보 분석 보고서'}</h3><p>{result.plan.report.includeDetails ? '상세 내역 포함' : '요약과 그룹별 결과'} · {showAmount ? '금액 포함' : '금액 제외'} · {result.plan.report.splitByGroup ? '그룹별 시트 분리' : '통합 시트'}</p><p>“금액 열 빼줘”, “상세 내역 포함”, “팀별 시트로 나눠줘”처럼 요청할 수 있습니다.</p>{showManualExport && <div className="ai-workspace__actions"><button disabled={isBusy} onClick={() => void exportFile('pdf')}>PDF 만들기</button><button disabled={isBusy} onClick={() => void exportFile('xlsx')}>엑셀 만들기</button></div>}<p className="ai-workspace__note">계정별 최신 분석 결과를 1시간 동안 출력할 수 있습니다. 새 분석 또는 권한 변경 후에는 다시 조회해야 할 수 있습니다.</p></div>}
           {files.length > 0 && <div className="ai-workspace__files" aria-label="완성 파일">{files.map(file => <a key={file.format} href={file.url} download={file.name}>{file.format.toUpperCase()} 다운로드</a>)}</div>}
         </>}
       </main>

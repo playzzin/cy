@@ -3,7 +3,7 @@ import {Blob as NodeBlob} from 'buffer';
 import {saveAs} from 'file-saver';
 import ExcelJS from 'exceljs';
 import {Desk,Report} from './monthlySupportModel';
-import {documents,exportMonthly,verifyBytes} from './monthlySupportFile';
+import {buildMonthly,documents,exportMonthly,verifyBytes} from './monthlySupportFile';
 import {buildSupportRows} from '../../pages/payroll/utils/supportStatementRows';
 jest.mock('file-saver',()=>({saveAs:jest.fn()}));
 jest.mock('./operations',()=>({isLab:true}));
@@ -50,4 +50,35 @@ test('같은 작업자와 단가여도 건별 반올림 합계가 달라지면 �
   const row={...line,billingUnitPrice:101,manDay:0.5,billingAmount:51};
   expect(buildSupportRows([row,row],()=>({}))).toHaveLength(2);
   expect(buildSupportRows([line,line],()=>({}))[0].days[1]).toBe('3');
+});
+
+test('검증된 파일의 준비와 다운로드를 분리하며 원본과 같은 캐시 값이라도 바뀐 수식을 거부한다',async()=>{
+  const verify=jest.fn();
+  const file=await buildMonthly(desk,report,verify);
+  expect(verify).toHaveBeenCalledTimes(1);
+  expect(saveAs).not.toHaveBeenCalled();
+  expect(file.name).toMatch(/계좌 제외.xlsx/);
+  const workbook=new ExcelJS.Workbook();
+  await workbook.xlsx.load(await file.blob.arrayBuffer());
+  const [a,b]=workbook.worksheets;
+  const original=a.getCell(5,38).value;
+  a.getCell(5,38).value={formula:'0',result:690000};
+  await expect(verifyBytes(await workbook.xlsx.writeBuffer(),desk,report)).rejects.toThrow(/원본/);
+  a.getCell(5,38).value=original;
+  b.getCell(7,1).value='다른 날짜';
+  await expect(verifyBytes(await workbook.xlsx.writeBuffer(),desk,report)).rejects.toThrow(/원본/);
+  await expect(buildMonthly(desk,{...report,count:2},verify)).rejects.toThrow(/원본/);
+  await expect(buildMonthly({...desk,canExport:false},report,verify)).rejects.toThrow(/원본/);
+  expect(saveAs).not.toHaveBeenCalled();
+});
+test('전월 전체와 1팀 한 시트를 각각 다시 읽어 금액과 일별 공수를 확인한다',async()=>{
+  const one={...report,filter:{...report.filter,team:'t1'},sheets:report.sheets.slice(0,1),count:2,days:3,workers:1,amount:690000,extra:0};
+  const file=await buildMonthly({...desk,teams:[{id:'t1',name:'1팀'}]},one,async()=>{});
+  const workbook=new ExcelJS.Workbook();
+  await workbook.xlsx.load(await file.blob.arrayBuffer());
+  expect(workbook.worksheets).toHaveLength(1);
+  expect(file.name).toContain('1팀');
+  const [sheet]=workbook.worksheets;
+  expect([sheet.getCell(6,36).result,sheet.getCell(6,38).result]).toEqual([3,690000]);
+  expect(saveAs).not.toHaveBeenCalled();
 });

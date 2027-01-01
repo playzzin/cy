@@ -67,7 +67,17 @@ async function run(){
   await assert.rejects(handleWorkHub({action:'plan',question:ask,approved:true},ctx('dev')),invalid);
   assert.equal((await plan('승인 없이 바로 송금해')).status,'blocked');
   assert.equal(calls,0);
+  const deliver=(turn,proof=turn.monthly.report.proof,uid='dev',when=now,extra={})=>
+    handleWorkHub({action:'delivery',token:turn.token,proof,...extra},ctx(uid),undefined,()=>when);
   const initial=await plan(ask);
+  assert.equal(initial.delivery,true);
+  assert.deepEqual(await deliver(initial),preview);
+  await assert.rejects(deliver(initial,'x'),stale);
+  await assert.rejects(deliver(initial,undefined,'dev',now,{accounts:true}),invalid);
+  await assert.rejects(deliver(initial,undefined,'dev',now,{confirmed:true}),invalid);
+  await assert.rejects(deliver(initial,undefined,'office'),fail);
+  await assert.rejects(deliver(initial,undefined,'other'),fail);
+  await assert.rejects(deliver(initial,undefined,'dev',now+initial.validForMs),stale);
   assert.deepEqual(initial.monthly.report,preview);
   assert.equal(initial.monthly.desk.revision,revision);
   const narrow={follow:true,month:'',flow:'',area:'',team:'1팀',steps:['read','sum','show']};
@@ -76,6 +86,18 @@ async function run(){
   assert.deepEqual(follow.monthly.report,single);
   assert.equal(single.amount+single.extra,690000);
   assert.equal(single.days,3);
+  assert.deepEqual(await deliver(follow),single);
+  await assert.rejects(deliver(follow,initial.monthly.report.proof),stale);
+  await assert.rejects(deliver(initial),stale);
+  const none=await plan('지난달 외부지원 간 곳 3팀 엑셀',{team:'3팀'});
+  assert.equal(none.monthly.report.count,0);
+  assert(!none.delivery);
+  await assert.rejects(deliver(none),stale);
+  const viewOnly=await plan('지난달 외부지원 간 곳 조회만',{steps:narrow.steps});
+  assert(!viewOnly.delivery);
+  await assert.rejects(deliver(viewOnly),stale);
+  const bad=await plan('지난달 외부지원 간 곳 9팀 엑셀',{team:''});
+  assert(!bad.monthly&&!bad.delivery);
   assert.equal(follow.steps.at(-1).id,'excel');
   await assert.rejects(plan('그중 1팀만',narrow,initial.token),stale);
   await assert.rejects(plan('그중 1팀만',narrow,follow.token,'dev',now+follow.validForMs),stale);
@@ -85,6 +107,9 @@ async function run(){
   assert(!gap.monthly);
   const incoming=await plan('지원 받은 곳 1팀',{...narrow,flow:'in'},gap.token);
   assert.deepEqual(incoming.monthly.report,await call('preview',{revision,filter:{...filter,team:'t1',direction:'incoming'}}));
+  const bounded=await plan(ask);
+  for(let i=0;i<5;i++)await deliver(bounded);
+  await assert.rejects(deliver(bounded),{code:'resource-exhausted'});
   const race=await plan(ask);
   const results=await Promise.allSettled([1,2].map(()=>plan('그중 1팀만',narrow,race.token)));
   assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
@@ -110,12 +135,43 @@ async function run(){
   await assert.rejects(call('voice',{...voice,consent:false},'dev',mock),invalid);
   await assert.rejects(call('voice',{...voice,revision:office.revision},'office',mock),fail);
   assert.deepEqual(await call('voice',voice,'dev',mock),{text:'그중 1팀만'});
+  const beforeChange=await plan(ask);
+  await deliver(beforeChange);
+  // A new daily analysis must completely replace an earlier settlement, including absent nested fields.
+  const {handleAiWorkspace}=require('../functions/lib/aiWorkspace');
+  const {fixturePlan,fixtureReports}=require('../functions/lib/aiWorkspace/fixtures');
+  const runner=input=>handleAiWorkspace(input,ctx('dev'));
+  const session=root.collection('sessions').doc('dev');
+  await session.set({result:{settlement:{totals:{net:9999}},plan:{stale:true}},unrelated:'retained'});
+  const reports=fixtureReports();
+  for(const record of reports)await db.doc('daily_reports/'+record.id).create(record);
+  const {result}=await runner({action:'analyze',question:'가상 분석',plan:fixturePlan()});
+  const snapshot=(await session.get()).data();
+  assert.equal(snapshot.unrelated,'retained');
+  assert.equal(snapshot.result.settlement,undefined);
+  assert.equal(snapshot.result.plan.stale,undefined);
+  assert.equal(result.totals.amount,320000);
+  const getFile=format=>runner({action:'export',resultId:result.id,format,delivery:true});
+  for(const format of ['xlsx','pdf']){
+    const output=await getFile(format);
+    assert.equal(output.verifiedId,result.id);
+    assert(output.base64.length>100);
+  }
+  const recheck=()=>runner({action:'verify-delivery',resultId:result.id});
+  assert.deepEqual(await recheck(),{verifiedId:result.id});
+  await db.doc('daily_reports/r1').update({workers:reports[0].workers.map((v,i)=>({...v,unitPrice:i?260000:190000}))});
+  // Same total, changed rates. Comparing only the final amount would let an obsolete statement through.
+  await assert.rejects(getFile('xlsx'),/원본이 바뀌었습니다/);
+  await assert.rejects(recheck(),/원본이 바뀌었습니다/);
+  console.log('PASS daily snapshot replacement, verified XLSX and PDF, distinct rows with equal totals');
   const month=lab().collection('months').doc(filter.month);
   await assert.rejects(call('voice',voice,'dev',async()=>{
     await month.update({sync:1});return '지난달 지원 나간 곳';
   }),stale);
   await assert.rejects(call('verify',verify),stale);
   await assert.rejects(plan('그중 1팀만',narrow,follow.token),stale);
+  await assert.rejects(deliver(beforeChange),stale);
+  console.log('PASS auto file, year boundary, restricted delivery, account exclusion, zero rows, stale original and capped rechecks');
   const fresh=await call('desk');
   const copy=await call('preview',{revision:fresh.revision,filter});
   const bank=await call('preview',{revision:fresh.revision,filter:{...filter,accounts:true}});
@@ -127,7 +183,9 @@ async function run(){
   await assert.rejects(call('verify',{...verify,proof:copy.proof,revision:fresh.revision}),fail);
   await root.update({'runtime.mode':'on','runtime.revision':3});
   await assert.rejects(call('verify',{...verify,proof:copy.proof,revision:fresh.revision}),stale);
+  const beforeRevoke=await plan(ask);
   await db.doc('users/dev').update({position:'team'});
+  await assert.rejects(deliver(beforeRevoke),fail);
   await assert.rejects(call('preview',{revision:fresh.revision,filter}),fail);
   assert(original.isEqual((await sentinel.get()).updateTime));
   console.log('PASS monthly support scoped preview, source revision, voice consent, revocation, independent export and ERP isolation');

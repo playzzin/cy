@@ -1,4 +1,6 @@
 import React from 'react';
+import {saveAs} from 'file-saver';
+import {buildMonthly} from './monthlySupportFile';
 import '@testing-library/jest-dom';
 import {act,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import type {WorkspaceClient} from './service';
@@ -8,6 +10,8 @@ import {AgentOperations} from './AgentOperations';
 import {ScreenTasks} from './ScreenTasks';
 import type {HubItem} from './workHubModel';
 import {TaskMenu} from './WorkspaceTools';
+jest.mock('file-saver',()=>({saveAs:jest.fn()}));
+jest.mock('./monthlySupportFile',()=>({buildMonthly:jest.fn()}));
 jest.mock('./operations',()=>({...jest.requireActual('./operations'),isLab:true}));
 jest.mock('./AgentAccess',()=>({
   callAgent:jest.fn(),featureLabels:{receipt:'영수증 경비입력',worker:'신분증 작업자 등록',receivable:'완납·미수금 추적',dailyEdit:'일보 수정 점검'}
@@ -183,6 +187,11 @@ describe('Gemini 실행 계획',()=>{
   const setup=()=>{
     window.history.replaceState({},'','/reports/ai-workspace');
     analyze.mockReset();
+    jest.mocked(saveAs).mockClear();
+    jest.mocked(buildMonthly).mockReset().mockImplementation(async(_desk,_report,verify)=>{
+      await verify();
+      return {name:'가상_1팀.xlsx',blob:new Blob(['verified'])};
+    });
     const client={...props.client,analyze};
     render(<AiWorkspace client={client} features={['workHub','read','support','monthlySupport','export','receipt']}/>);
   };
@@ -280,5 +289,65 @@ describe('Gemini 실행 계획',()=>{
     await act(async()=>{finish(view);});
     expect(screen.queryByText('출력 확인 필요')).not.toBeInTheDocument();
     expect(screen.queryByRole('region',{name:'월별 보고 결과'})).not.toBeInTheDocument();
+  });
+
+  const report={...view.monthly.report,proof:'p1'};
+  const checked={...view,delivery:true,monthly:{...view.monthly,report}};
+  test('가상 엑셀 저장은 동의 값을 만들어 내지 않고 원장 재조회 뒤 한 번만 요청한다',async()=>{
+    setup();
+    api.mockResolvedValueOnce(checked).mockResolvedValueOnce(report);
+    send('지난달 외부지원간 노무내역서 엑셀로 저장해 줘');
+    await screen.findByText('다운로드 요청됨');
+    expect(screen.getByText('가상_1팀.xlsx')).toBeVisible();
+    expect(buildMonthly).toHaveBeenCalledTimes(1);
+    expect(saveAs).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('checkbox',{name:/지원 방향과 출력/})).toBeNull();
+    expect(calls()[1]).toEqual({action:'delivery',token:'next',proof:'p1'});
+    expect(calls()).toHaveLength(2);
+    expect(screen.getByText(/기기 저장 여부/)).toBeVisible();
+    type('그중 3팀만');
+    expect(screen.queryByText('가상_1팀.xlsx')).toBeNull();
+  });
+  test('링크만 받고 다시 요청할 때 원본이 바뀌면 직전 엑셀을 폐기한다',async()=>{
+    setup();
+    api.mockResolvedValueOnce(checked).mockResolvedValueOnce(report)
+      .mockRejectedValueOnce(Object.assign(Error('권한이 회수되었습니다.'),{code:'functions/permission-denied'}));
+    send('지난달 외부지원간 노무내역서 엑셀로 정리해 줘');
+    await screen.findByText('파일 준비 완료');
+    expect(saveAs).not.toHaveBeenCalled();
+    click('엑셀 받기');
+    await screen.findByText('권한이 회수되었습니다.');
+    expect(saveAs).not.toHaveBeenCalled();
+    expect(screen.queryByText('가상_1팀.xlsx')).toBeNull();
+    expect(screen.queryByText(/690,000/)).toBeNull();
+  });
+  test('원본 대조 전에 결과 금액이 달라지면 다운로드도 파일 전달도 하지 않는다',async()=>{
+    setup();
+    api.mockResolvedValueOnce(checked).mockResolvedValueOnce({...report,amount:9000});
+    send('지난달 외부지원간 엑셀 저장해줘');
+    await screen.findByText(/대조한 원본이 달라/);
+    expect(saveAs).not.toHaveBeenCalled();
+    expect(screen.queryByText('가상_1팀.xlsx')).toBeNull();
+  });
+  test('확인 중 작업 중단 후 늦게 돌아온 응답은 저장을 유발하지 않는다',async()=>{
+    setup();
+    let done!:(v:unknown)=>void;
+    api.mockResolvedValueOnce(checked).mockReturnValueOnce(new Promise(resolve=>{done=resolve;}));
+    send('지난달 외부지원간 엑셀 저장해줘');
+    await waitFor(()=>expect(calls()).toHaveLength(2));
+    click('작업 중단');
+    await act(async()=>{done(report);});
+    expect(screen.getByRole('alert')).toHaveTextContent(/중단/);
+    expect(saveAs).not.toHaveBeenCalled();
+    expect(screen.queryByText('가상_1팀.xlsx')).toBeNull();
+  });
+  test('빈 결과는 파일 생성을 생략하고 다음 요청에서 남은 데이터가 없다',async()=>{
+    setup();
+    api.mockResolvedValueOnce({...view,monthly:{...view.monthly,report:{...report,count:0,sheets:[]}}});
+    send('지난달 3팀 외부지원간 엑셀 저장해줘');
+    await screen.findByText('조회 0건');
+    expect(buildMonthly).not.toHaveBeenCalled();
+    expect(saveAs).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button',{name:/엑셀 받기/})).toBeNull();
   });
 });

@@ -9,10 +9,11 @@ import {supportPreview} from './monthlySupport/preview';
 
 export type Access={scope:string;ids:TaskId[];canExport:boolean};
 type Authorize=(tx:FirebaseFirestore.Transaction)=>Promise<Access>;
-type Turn={key:string;expires:number;scope:string;revision:string;memory:Memory};
+type Turn={key:string;expires:number;scope:string;revision:string;memory:Memory;fileProof?:string;checks?:number};
 type History={minute:number;requests:number;turns:Turn[]};
 const expired=():never=>reject('aborted','대화가 만료됐거나 권한·원본이 바뀌었습니다. 새로 요청해 주세요.');
 const ttl=10*60*1000;
+const historyRef=(uid:string)=>admin.firestore().doc('server_settings/ai_workspace').collection('agent_plan_contexts').doc(digest(uid));
 const empty={minute:0,requests:0,turns:[]};
 const revisionOf=(a:Access)=>digest(JSON.stringify([a.scope,a.ids,a.canExport]));
 
@@ -27,7 +28,7 @@ export async function planTurn(uid:string, input:{question:unknown;previous?:unk
   const token=input.previous;
   if(token!==undefined&&(typeof token!=='string'||!/^[a-f0-9-]{36}$/.test(token)))return expired();
   const db=admin.firestore();
-  const ref=db.doc('server_settings/ai_workspace').collection('agent_plan_contexts').doc(digest(uid));
+  const ref=historyRef(uid);
   const read=async(tx:FirebaseFirestore.Transaction)=>{
     const access=await authorize(tx);
     const state=((await tx.get(ref)).data()||empty) as History;
@@ -70,11 +71,7 @@ export async function planTurn(uid:string, input:{question:unknown;previous?:unk
       revision=a.revision;
       if(prior?.revision&&prior.revision!==revision)return expired();
       if(decision.status==='ready'){
-        const s=memory.scope;
-        if(!s?.flow||!s.month)return expired();
-        const direction=s.area==='internal'?(s.flow==='out'?'internalOut':'internalIn'):(s.flow==='out'?'external':'incoming');
-        const filter=criteria({month:s.month,team:s.team==='전체'?'all':teams.find(t=>t.name===s.team)?.id,
-          direction,sites:s.sites.map(name=>sites.find(site=>site.name===name)?.id),accounts:false},months);
+        const filter=monthlyFilter(memory,months);
         monthly={desk:{months,company,anchor,revision,canExport,canVoice,canBank,teams,sites},
           report:supportPreview(a,filter)};
       }
@@ -82,9 +79,43 @@ export async function planTurn(uid:string, input:{question:unknown;previous?:unk
     const expires=now+ttl;
     // One-use, per-user references. Retain no chat text, amounts, ERP rows, document images or approvals.
     const next=turns.filter(t=>t.key!==token).slice(-5);
-    next.push({key,scope,revision,expires,memory});
+    const fileProof=memory.excel&&monthly?.report.count&&monthly.desk.canExport?monthly.report.proof:'';
+    next.push({key,scope,revision,expires,memory,...(fileProof?{fileProof,checks:0}:{})});
     tx.set(ref,{...state,turns:next});
     return {...base,task,feature:tasks[task][0],output:toolFor(task).output,token:key,
-      validForMs:ttl,...(monthly?{monthly}:{})};
+      validForMs:ttl,...(monthly?{monthly}:{}),...(fileProof?{delivery:true}:{})};
+  });
+}
+
+function monthlyFilter(memory:Memory,months:string[]){
+  const s=memory.scope;
+  if(!s?.flow||!s.month)return expired();
+  const direction=s.area==='internal'?(s.flow==='out'?'internalOut':'internalIn'):(s.flow==='out'?'external':'incoming');
+  return criteria({month:s.month,team:s.team==='전체'?'all':teams.find(t=>t.name===s.team)?.id,
+    direction,sites:s.sites.map(name=>sites.find(site=>site.name===name)?.id),accounts:false},months);
+}
+
+// Reuse only the scope issued by this user's plan. No client filter, bank flag or implied manual confirmation.
+export async function verifyDelivery(uid:string,input:{token?:unknown;proof?:unknown},authorize:Authorize,clock=Date.now){
+  if(!inLab())return reject('permission-denied','자동 파일 대조는 검증 환경에서만 사용할 수 있습니다.');
+  const {token,proof}=input;
+  if(typeof token!=='string'||!/^[a-f0-9-]{36}$/.test(token)||typeof proof!=='string'||!proof)return expired();
+  const ref=historyRef(uid);
+  return admin.firestore().runTransaction(async tx=>{
+    const access=await authorize(tx);
+    if(!access.canExport||!access.ids.includes('A44'))return reject('permission-denied','현재 직책은 지원 내역을 출력할 수 없습니다.');
+    const history=(await tx.get(ref)).data() as History|undefined;
+    const now=clock();
+    const turn=history?.turns.find(t=>t.key===token);
+    if(!history||!turn||turn.expires<=now||turn.scope!==revisionOf(access)||turn.memory.task!=='A44'||
+        !turn.memory.excel||turn.memory.gap||turn.fileProof!==proof)return expired();
+    if((turn.checks??0)>=5)return reject('resource-exhausted','파일 확인 횟수를 초과했습니다. 원본을 다시 조회해 주세요.');
+    const a=await monthlyAccess(tx,uid,now);
+    if(!a.canExport||a.revision!==turn.revision)return expired();
+    const report=supportPreview(a,monthlyFilter(turn.memory,a.months));
+    if(!report.count||report.proof!==proof||report.filter.accounts)return expired();
+    tx.update(ref,{turns:history.turns.map(t=>t.key===token?{...t,checks:(t.checks??0)+1}:t)});
+    // The client compares the decoded workbook with the authorized source again, including row-level evidence.
+    return report;
   });
 }

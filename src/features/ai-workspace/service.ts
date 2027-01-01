@@ -4,7 +4,7 @@ import { aiSettingsService } from '../../services/aiSettingsService';
 import { AiPlan, AiResponse, AiSavedAnalysis, AiSaveAnalysisInput, AiReportOverview, AiReportScheduleInput } from './contract';
 
 export type WorkspaceQuery = { question: string; previousId?: string; plan?: AiPlan; contextPlan?: AiPlan; savedContextId?: string };
-export type WorkspaceFile = { fileName: string; contentType: string; base64: string };
+export type WorkspaceFile = { verifiedId?: string; fileName: string; contentType: string; base64: string };
 export type ScheduleReview = {reviewId:string;owner:string;range:{startDate:string;endDate:string};nextRunAt:string;expiresAt:string};
 export interface WorkspaceReportClient {
   prepare(input: AiReportScheduleInput): Promise<ScheduleReview>;
@@ -18,7 +18,8 @@ export interface WorkspaceReportClient {
 export interface WorkspaceClient {
   reports: WorkspaceReportClient;
   analyze(input: WorkspaceQuery): Promise<AiResponse>;
-  exportFile(resultId: string, format: 'pdf' | 'xlsx'): Promise<WorkspaceFile>;
+  exportFile(resultId: string, format: 'pdf' | 'xlsx', delivery?: boolean): Promise<WorkspaceFile>;
+  verifyDelivery(resultId:string):Promise<{verifiedId:string}>;
   listSaved(): Promise<{ items: AiSavedAnalysis[] }>;
   saveAnalysis(input: AiSaveAnalysisInput): Promise<{ items: AiSavedAnalysis[] }>;
   deleteSaved(id: string, revision: number): Promise<{ items: AiSavedAnalysis[] }>;
@@ -44,7 +45,7 @@ const call = async <T>(input: object, endpoint = 'aiWorkspace'): Promise<T> => {
     const response = await httpsCallable<object, T>(functions, endpoint, { timeout: 125000 })(input);
     if (auth.currentUser?.uid !== uid) throw new Error('로그인 계정이 변경되었습니다. 다시 조회해 주세요.');
     return response.data;
-  } catch (error) { throw new Error(workspaceError(error)); }
+  } catch (error) { throw Object.assign(new Error(workspaceError(error)),{code:(error as {code?:string})?.code}); }
 };
 export const workspaceClient: WorkspaceClient = {
   reports: {
@@ -57,7 +58,8 @@ export const workspaceClient: WorkspaceClient = {
     exportFile: (runId, format) => call({ action: 'export', runId, format }, 'aiWorkspaceReports'),
   },
   analyze: input => call<AiResponse>({ action: 'analyze', ...input }),
-  exportFile: (resultId, format) => call<WorkspaceFile>({ action: 'export', resultId, format }),
+  exportFile: (resultId, format, delivery) => call<WorkspaceFile>({ action: 'export', resultId, format, ...(delivery?{delivery:true}:{}) }),
+  verifyDelivery: resultId=>call({action:'verify-delivery',resultId}),
   listSaved: () => call({ action: 'saved-list' }),
   saveAnalysis: input => call({ action: 'saved-save', ...input }),
   deleteSaved: (id, revision) => call({ action: 'saved-delete', id, revision }),

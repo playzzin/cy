@@ -108,3 +108,15 @@ test('structured Gemini request is limited to assigned tasks, does not expose fi
   await assert.rejects(askGemini(req,settings,async()=>Response.json({candidates:[{finishReason:'MAX_TOKENS'}]})),{code:'failed-precondition'});
   await assert.rejects(askGemini(req,settings,async()=>{throw Error('fault');}),{code:'unavailable'});
 });
+test('automatic delivery respects explicit view-only, no-bank and two-format requests',()=>{
+  const all=checkProposal({...input,question:'계좌 제외하고 지난달 외부지원간 노무내역서 엑셀'},excel);
+  assert.equal(all.status,'ready');
+  assert.equal(all.memory?.excel,true);
+  const view=checkProposal(scoped('1팀은 조회만'),{...next,team:'1팀',steps:excel.steps});
+  assert.equal(view.status,'ready');
+  assert.equal(view.memory?.excel,false);
+  assert.ok(!view.steps.some(s=>s.id==='excel'));
+  assert.equal(checkProposal({...input,question:'지난달 외부지원간 곳 엑셀은 만들지마'},excel).status,'clarify');
+  const both=checkProposal({...input,question:'지난달 공수 엑셀과 PDF로 정리'},{...blank,task:'A03'});
+  assert.deepEqual(both.steps.slice(-2).map(s=>s.id),['excel','pdf']);
+});

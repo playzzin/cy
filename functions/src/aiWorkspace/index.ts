@@ -9,7 +9,9 @@ import { executeWorkspacePlan } from './execution';
 import { AiPlan, AiResponse, AiResult, AiSavedAnalysis } from './contract';
 import { text, validatePlan, WorkspaceError } from './domain';
 import { planQuestion } from './planner';
-import { generateWorkspaceExcel, generateWorkspacePdf } from './artifacts';
+import { compareFreshResult, requireCompleteReport } from './delivery';
+import { inLab } from './monthlySupport/access';
+import { generateWorkspaceExcel, generateWorkspacePdf, verifyWorkspacePdf } from './artifacts';
 import { findSavedAnalysis, readSavedAnalyses, saveAnalysis, savedExecutionPlan } from './savedAnalyses';
 import { isSavedCommand, resolveSavedCommand, SavedSelection } from './savedCommands';
 import { requireWorkspaceRuntime } from './runtime';
@@ -32,13 +34,13 @@ export const applyExportPlan = (result: AiResult, plan: AiPlan): AiResult => {
   if (semanticPlan(result.plan) !== semanticPlan(plan)) throw new WorkspaceError('invalid-argument', '조회 조건도 바뀌었습니다. 먼저 새 조건으로 분석한 뒤 출력해 주세요.');
   return { ...result, plan: { ...result.plan, report: plan.report }, summary: `같은 분석 결과의 보고서 구성을 변경했습니다. ${plan.report.includeAmount ? '금액을 포함합니다.' : '금액을 제외합니다.'}` };
 };
-export async function handleAiWorkspace(input: any, context: functions.https.CallableContext): Promise<AiResponse | { items: AiSavedAnalysis[] } | { fileName: string; contentType: string; base64: string }> {
+export async function handleAiWorkspace(input: any, context: functions.https.CallableContext): Promise<AiResponse | { items: AiSavedAnalysis[] } | { fileName: string; contentType: string; base64: string; verifiedId?:string } | {verifiedId:string}> {
   const startedAt = Date.now();
   const access = await authorizeWorkspace(context);
   const ref = stateRef(access.uid);
   const action = text(input?.action);
   if (action.startsWith('saved-')) requireFeature(access, 'save');
-  if (action === 'export') requireFeature(access, 'export');
+  if (action === 'export'||action==='verify-delivery') requireFeature(access, 'export');
   const verifyAccess = async () => {
     if ((await authorizeWorkspace(context)).hash !== access.hash)
       throw new functions.https.HttpsError('permission-denied', '조회 중 권한이 변경되었습니다. 다시 로그인해 주세요.');
@@ -73,16 +75,37 @@ export async function handleAiWorkspace(input: any, context: functions.https.Cal
   }
   let savedItem = action === 'saved-run'
     ? findSavedAnalysis(readSavedAnalyses((await savedRef(access.uid).get()).data()), input.id, input.revision) : null;
-  if (action === 'export') {
+  if (action === 'export'||action==='verify-delivery') {
     const saved = (await ref.get()).data();
     const result = requireCurrentResult(saved, access, input.resultId);
+    const checked=action==='verify-delivery'||input.delivery===true;
+    if(checked){
+      if(!inLab())throw new functions.https.HttpsError('permission-denied','자동 대조는 가상 환경 전용입니다.');
+      requireFeature(access,'workHub');
+      requireCompleteReport(result);
+    }
+    const compare=async()=>{
+      const fresh=await executeWorkspacePlan(result.plan,access,context,true);
+      compareFreshResult(result,fresh.result);
+    };
+    const latest=async()=>requireCurrentResult((await ref.get()).data(), await authorizeWorkspace(context),result.id);
+    if(action==='verify-delivery'){
+      // The browser retains the verified immutable Blob. Validate its source again without re-rendering a PDF.
+      await compare();
+      await latest();
+      return {verifiedId:result.id};
+    }
     if (!['pdf', 'xlsx'].includes(input.format)) throw new WorkspaceError('invalid-argument', '출력 형식을 확인해 주세요.');
-    const bytes = input.format === 'pdf' ? await generateWorkspacePdf(result) : await generateWorkspaceExcel(result);
+    const bytes = input.format === 'pdf' ? await generateWorkspacePdf(result) : await generateWorkspaceExcel(result,checked);
     if (bytes.length > 5 * 1024 * 1024) throw new WorkspaceError('resource-exhausted', '파일이 큽니다. 상세 내역 또는 조회 기간을 줄여 주세요.');
+    if(checked){
+      if(input.format==='pdf')await verifyWorkspacePdf(bytes,result);
+      await compare();
+    }
     // Recheck both account membership and snapshot version immediately before returning the file.
-    requireCurrentResult((await ref.get()).data(), await authorizeWorkspace(context), result.id);
+    await latest();
     return { fileName: `CY_${result.plan.range.startDate}_${result.id.slice(0, 8)}.${input.format}`,
-      contentType: input.format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', base64: bytes.toString('base64') };
+      contentType: input.format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', base64: bytes.toString('base64'), ...(checked?{verifiedId:result.id}:{}) };
   }
   if (!savedItem && (action !== 'analyze' || typeof input.question !== 'string' || !input.question.trim() || input.question.length > 1200))
     throw new WorkspaceError('invalid-argument', '질문은 1~1,200자로 입력해 주세요.');
@@ -163,7 +186,8 @@ export async function handleAiWorkspace(input: any, context: functions.https.Cal
       const saved = (await transaction.get(ref)).data();
       if (saved?.leaseId !== requestId) throw new functions.https.HttpsError('aborted', '분석 요청이 변경되었습니다. 다시 시도해 주세요.');
       if (savedItem) findSavedAnalysis(readSavedAnalyses((await transaction.get(savedRef(access.uid))).data()), savedItem.id, savedItem.revision);
-      transaction.set(ref, { result, accessHash: access.hash, savedSelection: null }, { merge: true });
+      // Replace the entire snapshot. A recursive merge can retain an earlier settlement in a daily report.
+      transaction.update(ref, { result, accessHash: access.hash, savedSelection: null });
     });
     functions.logger.info('ai-workspace', { kind: result.plan.operation, inputTokens: planned.inputTokens,
       outputTokens: planned.outputTokens, rows: result.rows.length, reports: result.totals.reports, completeness: result.completeness, elapsedMs: Date.now() - startedAt });

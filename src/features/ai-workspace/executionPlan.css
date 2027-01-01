@@ -32,3 +32,16 @@
   .cy-plan ol {display:grid;grid-template-columns:repeat(auto-fit,minmax(102px,1fr))}
   .ai-workspace .cy-plan button {width:100%;min-height:44px;justify-content:center}
 }
+.cy-plan__files {border-top:1px solid #37586b;margin-top:13px;padding-top:14px;display:grid;gap:10px}
+.cy-plan__delivery {display:flex;flex-wrap:wrap;align-items:center;gap:12px;color:#a9f4df}
+.cy-plan__delivery>div {min-width:0;flex:1 1 190px}
+.cy-plan__delivery strong {display:block;color:#f4ffff;overflow-wrap:anywhere;font-size:14px;line-height:1.55}
+.cy-plan__delivery small,.cy-plan__files>small {display:block;font-size:13px;line-height:1.5}
+.ai-workspace .cy-plan .cy-plan__delivery button {
+  min-height:44px;margin:0;justify-content:center;padding:10px 14px;border-radius:10px;
+  background:#aff5e1;color:#103835;border:1px solid #bffff0;cursor:pointer;
+}
+.ai-workspace .cy-plan .cy-plan__delivery button:hover:not(:disabled) {background:#d5fff3}
+.ai-workspace .cy-plan .cy-plan__delivery button:focus-visible {outline:3px solid white;outline-offset:3px}
+.ai-workspace .cy-plan .cy-plan__delivery button:disabled {opacity:.6;cursor:wait}
+@media(max-width:520px){.cy-plan__delivery>div {flex-basis:calc(100% - 40px)}}

@@ -13,7 +13,7 @@ const result = (): AiResult => ({ id: 'synthetic-result', version: AI_WORKSPACE_
   records: [], details: [], warnings: [], completeness: 'complete', summary: '1.5공수 집계 완료' });
 const createClient = (): jest.Mocked<WorkspaceClient> => ({ analyze: jest.fn().mockResolvedValue({ status: 'complete', plan: plan(), result: result() }),
   reports: { prepare: jest.fn(), list: jest.fn(), save: jest.fn(), pause: jest.fn(), delete: jest.fn(), retry: jest.fn(), exportFile: jest.fn() },
-  listSaved: jest.fn().mockResolvedValue({ items: [] }), saveAnalysis: jest.fn().mockResolvedValue({ items: [] }),
+  verifyDelivery:jest.fn(),listSaved: jest.fn().mockResolvedValue({ items: [] }), saveAnalysis: jest.fn().mockResolvedValue({ items: [] }),
   deleteSaved: jest.fn().mockResolvedValue({ items: [] }), runSaved: jest.fn().mockResolvedValue({ status: 'complete', plan: plan(), result: result() }),
   exportFile: jest.fn().mockResolvedValue({ fileName: 'test.pdf', contentType: 'application/pdf', base64: 'cGRm' }) });
 const ask = (text: string) => { fireEvent.change(screen.getByLabelText('업무 요청'), { target: { value: text } }); fireEvent.click(screen.getByRole('button', { name: '요청하기' })); };

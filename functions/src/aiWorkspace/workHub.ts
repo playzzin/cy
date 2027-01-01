@@ -6,7 +6,7 @@ import {scopeFor as accountScope} from '../teamAccountApprovals';
 import {requireCurrentReviewer} from '../teamExpenseRequests';
 import {currentAgent,readAgentPosition,requireFeature} from './positionPolicy';
 import {workspaceRuntimeAllows} from './runtime';
-import {planTurn} from './planTurn';
+import {planTurn,verifyDelivery} from './planTurn';
 import {digest,reject} from './intakeFields';
 import {directAccess} from './office';
 import {originalAccess} from './operations';
@@ -35,7 +35,7 @@ type Desk={scope:string;pins:TaskId[];recent:TaskId[];drafts:Draft[]};
 const deny=():never=>reject('permission-denied','업무와 직책 권한을 다시 확인해 주세요.');
 const invalid=():never=>reject('invalid-argument','작업함 요청을 확인해 주세요.');
 const allowKeys: Record<string,string[]>={
-  plan:['question','previous'], list:[], suggest:['question'], open:['id'], pin:['id','pinned'], clear:[],
+  plan:['question','previous'], delivery:['token','proof'], list:[], suggest:['question'], open:['id'], pin:['id','pinned'], clear:[],
   keep:['id','revision','values','stamp'],resume:['id','revision'],forget:['id','revision']
 };
 async function permits(check:()=>Promise<unknown>) {
@@ -154,13 +154,14 @@ export async function handleWorkHub(input:any,context:functions.https.CallableCo
   if(typeof action!=='string'||!Object.hasOwn(allowKeys,action)||
      Object.keys(input).some(k=>k!=='action'&&!allowKeys[action].includes(k)))return invalid();
   const session=await currentAgent(context);
-  if(action==='plan'){
-    return planTurn(session.uid,input,async tx=>{
+  if(action==='plan'||action==='delivery'){
+    const authorize=async (tx:FirebaseFirestore.Transaction)=>{
       const fresh=await currentAgent(context);
       const grant=await available(new Source(admin.firestore(),tx),fresh);
       return {ids:grant.ids,scope:digest(JSON.stringify([grant.scope,fresh.actor.revision,fresh.actor.features])),
         canExport:fresh.actor.features.includes('export')};
-    },generate,clock);
+    };
+    return action==='plan'?planTurn(session.uid,input,authorize,generate,clock):verifyDelivery(session.uid,input,authorize,clock);
   }
   if(action!=='suggest')return transact(session,input);
   const {items}=await transact(session,{action:'list'});
