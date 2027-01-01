@@ -393,3 +393,11 @@ aside repl --host local --agent codex --title "청연 가상 업무 대화 검�
 3. 메뉴로 직접 들어가 가상 지원 내역의 외부·내부 방향별 합계, 숙소·차량·카드의 당월 귀속과 자재 입출고액을 확인한다. 가상 작업자 한 명과 용도를 선택해 재직 또는 해촉증명서를 받는다. 실습 표시가 있고 개인 식별번호·직인이 없어야 한다.
 4. **견적서로 거래명세표 초안을 만들어줘**를 요청한다. 한 건을 선택해 품목명·현장·공급가액·세액을 확인한다. 취소, 3분 만료, 원본 변경, 권한 회수, 두 탭 동시 승인 시 중복 생성을 검사한다. 저장 직후와 1.2초 후 대조가 끝나면 저장한 달의 거래명세표를 확인한다. 기존 `/transaction/manage` 화면에도 현장명, 수평재 40개, 안전발판 15개와 110,550원이 표시되는지 확인한다.
 5. 별도 에뮬레이터에서 `node scripts/test-agent-chat-work.cjs`를 실행한다. `node --test functions/lib/aiWorkspace/menuReports/plan.test.js`와 `node scripts/react-scripts-test.cjs --watchAll=false --runInBand --runTestsByPath src/features/ai-workspace/ReportDesk.test.tsx src/features/ai-workspace/menuCommands.test.tsx`를 실행해 모델 응답 불일치, 지원 경로 수, 메뉴 접근 범위, 파일 증명, 승인 절차를 확인한다.
+
+## Gemini 자율 실행 및 기존 오류 회귀
+
+1. 위와 동일한 로컬 에뮬레이터와 가상 자료를 사용한다. [자율 실행](http://localhost:3000/reports/ai-workspace?agentDemo=dev&hub=agent)에서 **공수 대조 후 엑셀**을 실행한다. 요약, 양쪽 원본 및 조회 기준 시트를 읽어 두 공수 합계가 같은지 확인한다. 같은 자료로 **다르면 엑셀로 만들어줘** 조건을 지정하면 파일이 없어야 한다.
+2. **그중 1팀만 다시 보여줘**로 팀과 현장의 원본 범위가 함께 좁혀지는지 본다. **최다 공수 팀 청구**에서는 팀의 공수를 먼저 계산하고, 선택된 팀의 숙소·차량 합계만 표시해야 한다. 동점 시 청구 범위를 넓히지 않는다. **가장 바쁜 팀**에서는 해당 팀의 확정 일보만 열린다.
+3. 입출고 비교 PDF를 열어 입고액에서 출고액을 뺀 값과 대조한다. 재직증명서의 대상 미선택 시 PDF 차단, 견적 한 건 선택 후 거래명세표 승인 전 저장 차단도 확인한다. 중단한 요청은 늦은 응답으로 재개되지 않아야 한다. 같은 메뉴의 재렌더링은 유지하고 권한 회수는 차단한다.
+4. Functions 컴파일 후 `node --test functions/lib/aiWorkspace/agentLoop/plan.test.js`, `node scripts/test-agent-chat-work.cjs`, `node scripts/react-scripts-test.cjs --watchAll=false --runInBand --runTestsByPath src/features/ai-workspace/AgentPilot.test.tsx src/features/smart-memo/pages/MemoPage.access.test.tsx`, `node --test desktop/agent-pc/connector.test.cjs`를 실행한다. 자동 검증에는 모델 응답 대역과 격리된 DB를 사용한다. 실제 Gemini 선택 결과는 로컬 DEV에서 별도로 확인한다.
+5. 두 창에서 같은 메모를 변경할 때 충돌 창의 미저장 표시와 저장 차단을 확인한다. 가상 메일의 중복 첨부 파일명에서 괄호와 확장자가 보존되는지 MIME을 파싱해 확인한다. 실제 발송은 하지 않는다.

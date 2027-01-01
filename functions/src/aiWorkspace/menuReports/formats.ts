@@ -9,13 +9,16 @@ const display=(v:Cell)=>typeof v==='number'?v.toLocaleString('ko-KR'):v;
 const scopeLine=(data:Report)=>[data.scope.month,data.scope.team,data.scope.site,data.rows.length+'건'].filter(Boolean).join('  /  ');
 const navy='#152f46',green='#006d65',pale='#e1f4ef';
 const asTable=(data:Report)=>[data.columns.map(c=>c.label),...data.rows.map(r=>r.cells),data.totals];
-async function excel(data:Report){
-  const book=new ExcelJS.Workbook();
+export function reportSheets(data:Report){
   const sheets:[string,Cell[][]][]=[['조회 결과',asTable(data)],['조회 기준',[
     ['구분','내용'],['자료','가상 자료 / 제출 불가'],['메뉴',data.title],['조회',scopeLine(data)],['기준일',data.day],['원본',data.path],['설명',data.note]
   ]]];
   const parts=data.rows.flatMap(r=>r.parts?.map(line=>[r.cells[1],...line])||[]);
   if(parts.length)sheets.splice(1,0,['품목',[['문서 번호','품명','단위','수량','단가','금액'],...parts]]);
+  return sheets;
+}
+export async function buildSheets(sheets:[string,Cell[][]][]){
+  const book=new ExcelJS.Workbook();
   for(const [title,rows] of sheets){
     const sheet=book.addWorksheet(title,{views:[{state:'frozen',ySplit:1}],pageSetup:{paperSize:9,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0,printTitlesRow:'1:1'}});
     sheet.addRows(rows);
@@ -118,7 +121,7 @@ async function pdf(data:Report,choice:string,purpose:string){
   return bytes;
 }
 export async function generateFile(data:Report,format:string,choice:string,purpose:string){
-  const bytes=await (format==='xlsx'?excel(data):pdf(data,choice,purpose));
+  const bytes=await (format==='xlsx'?buildSheets(reportSheets(data)):pdf(data,choice,purpose));
   check(bytes.length>0&&bytes.length<=5*1024*1024,'문서가 너무 큽니다. 조회 조건을 좁혀 주세요.');
   return bytes;
 }

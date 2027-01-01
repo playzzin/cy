@@ -45,11 +45,11 @@ async function authorize(session:Session,path:string,tx:Tx,output:boolean,write:
     runtime.revision,profile.companyId,profile.teamId,profile.role,profile.roles,company,path])};
 }
 
-async function dataset(tx:Tx,session:Session,input:Request,now:number,output=false,write=false):Promise<Report>{
+export async function dataset(tx:Tx,session:Session,input:Request,now:number,output=false,write=false):Promise<Report>{
   const {path}=input;
   const access=await authorize(session,path,tx,output,write);
   const {key,title}=access.def,scope=readScope(input.scope,key,now),day=dayAt(now);
-  const data=await readSource(tx,session.uid,key,scope.month,now);
+  const data=await readSource(tx,session.uid,key,scope.month,now,input.crossFilter?scope:undefined);
   const distinct=(k:'team'|'site')=>[...new Set(data.rows.map(r=>r[k]).filter((v):v is string=>!!v))].sort((a,b)=>a.localeCompare(b,'ko',{numeric:true}));
   const teams=distinct('team'),sites=distinct('site');
   if(scope.team&&!teams.includes(scope.team)||scope.site&&!sites.includes(scope.site))

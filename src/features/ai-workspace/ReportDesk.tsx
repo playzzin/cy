@@ -9,11 +9,11 @@ import {allowed,amount,commitDraft,Draft,downloadFile,empty,FileKind,Filter,Plan
 import {ReportTable,Items} from './ReportTable';
 import './reportDesk.css';
 
-type Props={initial?:string;path?:string;back?:()=>void;features:Feature[]};
+type Props={initial?:string;path?:string;back?:()=>void;features:Feature[];requestedScope?:Filter};
 const paths=()=>visibleMenus().map(link=>link.path);
 const groups=Array.from(new Set(library.map(r=>r.group)));
 const transaction='/transaction/manage';
-export default function ReportDesk({initial='',path,back,features}:Props){
+export default function ReportDesk({initial='',path,back,features,requestedScope=empty}:Props){
   const canSave=features.includes('save'),canExport=features.includes('export');
   const [routes,refresh]=useState(paths);
   const [text,setText]=useState(initial);
@@ -88,8 +88,8 @@ export default function ReportDesk({initial='',path,back,features}:Props){
   },[reset]);
   const ready=routes.length>0;
   useEffect(()=>{
-    if(ready&&(path||initial))read(path||'',empty,initial);
-  },[initial,path,read,ready]);
+    if(ready&&(path||initial))read(path||'',requestedScope,initial);
+  },[initial,path,read,ready,requestedScope]);
   useEffect(()=>{
     if(data)panel.current?.scrollIntoView({block:'nearest'});
   },[data]);

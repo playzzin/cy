@@ -1,0 +1,105 @@
+import {test} from 'node:test';
+import {strict as assert} from 'node:assert';
+import * as admin from 'firebase-admin';
+import type {Generate,Goal,Grant} from './plan';
+import type {Report} from '../menuReports/table';
+import type {Stamp} from './execute';
+if(!admin.apps.length)admin.initializeApp({projectId:'demo-cy-agent-loop-unit'});
+const {planGoal,nextTools,reads}:typeof import('./plan')=require('./plan');
+const {ready,mayExport,compareHours,peak}:typeof import('./execute')=require('./execute');
+const now=Date.parse('2027-01-12T09:00:00+09:00');
+const grant:Grant={routes:Object.fromEntries(reads.map(k=>[k,'/'+k])),scope:'mock',output:true,convert:true};
+const fake=(tools:string[],observe?:(msg:string)=>void):Generate=>async make=>{
+  const body=make('gemini-3.8-flash');
+  observe?.(JSON.stringify(body));
+  return {model:'test',proposal:{tools}};
+};
+const plan=async(q:string,keys:string[],g=grant,prior?:Goal)=>(await planGoal(q,g,now,prior,fake(keys))).goal;
+const team='지난달 팀별 공수와 현장별 공수를 대조하고 맞으면 엑셀로 정리해줘';
+const list=['team','site','hours','excel'];
+const status=(tool:string,state:Stamp['state']='ok'):Stamp=>({tool,state,count:2,proof:'mock'});
+
+test('요청에서 이름, 팀 번호, 금액, 실제 행과 경로를 모델에 전달하지 않는다',async()=>{
+  let raw='';
+  const {goal}=await planGoal('가상사원 지난달 9팀 숙소와 차량 청구액 합산해줘',grant,now,undefined,
+    fake(['vehicle','room','charges'],s=>raw=s));
+  assert.match(raw,/숙소/);
+  assert.doesNotMatch(raw,/가상사원|9팀|\/vehicle|\/room|mock/);
+  assert.deepEqual(goal.filter,{month:'2026-12',team:'9팀',site:''});
+  assert.deepEqual(goal.tools,['vehicle','room','charges']);
+  const decision=await nextTools(goal,[{tool:'vehicle',state:'ok',count:42}],['room'],fake(['room'],s=>raw=s));
+  assert.deepEqual(decision.tools,['room']);
+  assert.match(raw,/42/);
+  assert.doesNotMatch(raw,/9팀|2026-12/);
+  await assert.rejects(nextTools(goal,[],['room'],fake(['charges'])));
+});
+
+test('실행 가능한 원본만 먼저 선택하고 중복, 미요청 작업과 자료 확대를 차단한다',async()=>{
+  const g=await plan(team,list);
+  assert.equal(g.when,'match');
+  assert.deepEqual(ready(g,[]),['team','site']);
+  assert.deepEqual(ready(g,[status('site')]),['team']);
+  assert.deepEqual(ready(g,[status('team'),status('site')]),['hours']);
+  for(const bad of [[],['clarify'],['unsupported'],['team','site','team','hours','excel'],
+    ['team','hours','site','excel'],['team','excel','hours','site'],['team','site','excel'],
+    ['team','daily','hours','excel'],['save','team'],['team','site','hours','pdf'],['team','site','room','hours','excel']])
+    await assert.rejects(plan(team,bad));
+  await assert.rejects(plan(team,list,{...grant,output:false}));
+  await assert.rejects(plan(team,list,{...grant,routes:{team:'/team'}}));
+  await assert.rejects(plan('지난달 외부지원 간 곳 엑셀로',['incoming','excel']));
+  await assert.rejects(plan('지난달 숙소와 차량 합산해줘',['room','vehicle']));
+  await assert.rejects(plan('지난달 자재 입출고 차액',['inbound']));
+});
+
+test('후속 필터와 출력 조건은 보존하고 저장·발급은 검토 앞에서 멈춘다',async()=>{
+  const g=await plan(team,list);
+  const narrowed=await plan('그중 1팀만 다시 보여줘',list.slice(0,-1),grant,g);
+  assert.equal(narrowed.filter.team,'1팀');
+  assert.equal(narrowed.filter.month,'2026-12');
+  assert.deepEqual(narrowed.tools,list.slice(0,-1));
+  assert.equal((await plan('그 결과 PDF로 만들어줘',[...list.slice(0,-1),'pdf'],grant,g)).when,'match');
+  await assert.rejects(plan('그중 1팀만 다시 보여줘',['team'],grant,g));
+  await assert.rejects(plan('그중 1팀만 다시 보여줘',['room'],grant,g));
+  assert.deepEqual((await plan('재직증명서 PDF로 출력해줘',['working','review'])).tools,['working','review']);
+  await assert.rejects(plan('재직증명서 PDF로 출력해줘',['working','pdf']));
+  await assert.rejects(plan('견적서로 거래명세표 초안',['estimate','review'],{...grant,convert:false}));
+  await assert.rejects(plan('상세견적서로 거래명세표 만들어줘',['estimate','review']));
+  for(const q of ['지난달과 이번달','영수증 등록','팀별 공수 지워줘','2팀 3팀','이번달 빼고','주소 목록','자료 이메일 발송','메모를 카톡에 보내줘']){
+    let called=false;
+    await assert.rejects(planGoal(q,grant,now,undefined,fake(['team'],()=>called=true)));
+    assert(!called);
+  }
+});
+
+test('집계로 대상을 정한 뒤 해당 팀 청구만 허용한다',async()=>{
+  const q='지난달 공수가 가장 많은 팀의 숙소와 차량 청구액을 합산해줘';
+  const tools=['team','topTeam','room','vehicle','charges'];
+  const g=await plan(q,tools);
+  assert.deepEqual(ready(g,[]),['team']);
+  assert.deepEqual(ready(g,[status('team')]),['topTeam']);
+  assert.deepEqual(ready(g,[status('team'),status('topTeam')]),['room','vehicle']);
+  await assert.rejects(plan(q,['room','team','topTeam','vehicle','charges']));
+  await assert.rejects(plan(q,['team','room','vehicle','peakTeam','charges']));
+  await assert.rejects(plan(team,['team','site','daily','hours','excel']));
+});
+
+test('합계 불일치, 조건 반전, 동점과 빈 결과는 실제 관찰에 따라 처리한다',async()=>{
+  const g=await plan(team,list);
+  const annual=await plan(team.replace('맞으면','다르면'),list);
+  assert(!mayExport(g,[status('hours','different')]));
+  assert(mayExport(annual,[status('hours','different')]));
+  assert(!mayExport(annual,[status('hours','match')]));
+  assert(!mayExport(g,[status('hours','match'),status('team','empty')]));
+  assert(!mayExport(g,[status('hours','match'),status('peakTeam','tie')]));
+  const report=(n:number,team='')=>({scope:{month:'2026-12',site:'',team},key:'team',
+    columns:[{label:'이름'},{label:'공수',sum:'공수'}],totals:['합계',n+1],rows:[
+      {id:'r1',cells:['1팀',n]},{id:'r2',cells:['2팀',1]}
+    ]} as Report);
+  assert.equal(compareHours([report(1),report(2)]).state,'different');
+  assert.equal(compareHours([report(1),report(1)]).state,'match');
+  assert.throws(()=>compareHours([report(1),report(1,'1팀')]));
+  assert.throws(()=>compareHours([report(1),{...report(1),totals:['합계',4]}]));
+  assert.equal(peak(report(1)),undefined);
+  assert.deepEqual(peak(report(1.5)),{label:'1팀',n:1.5});
+  await assert.rejects(plan('지난달 공수가 가장 높은 팀 일보',['team','daily','peakTeam']));
+});

@@ -38,7 +38,7 @@ export function documentRow(d:Data,id:string){
   return {id,parts,cells:[d.issueDate,text(d.estimateNo),text(d.projectName||d.title),text(d.clientCompany),status[d.status],d.subtotal,d.tax,d.total]};
 }
 
-export async function readSource(tx:FirebaseFirestore.Transaction,uid:string,key:ReportKey,month:string,now:number){
+export async function readSource(tx:FirebaseFirestore.Transaction,uid:string,key:ReportKey,month:string,now:number,cross?:{team:string;site:string}){
   const versions:unknown[]=[];
   const load=async(name:string,fields:string[],scope:'demo'|'day'|'material'='demo')=>{
     const ref=db().collection(name);
@@ -73,6 +73,9 @@ export async function readSource(tx:FirebaseFirestore.Transaction,uid:string,key
         if(key==='daily'){
           rows.push({id:id+'-'+i,team,site,cells:[d.date,site,team,text(w.name),units]});
         }else{
+          // Filter before grouping so one team's site totals (or vice versa)
+          // are calculated from the same worker rows as the other report.
+          if(key==='site'&&cross?.team&&team!==cross.team||key==='team'&&cross?.site&&site!==cross.site)continue;
           const group=key==='team'?text(w.teamId||d.teamId):text(d.siteId);
           const label=key==='team'?team:site;
           const g=groups.get(group)||{title:label,reports:new Set<string>(),people:new Set<string>(),units:0};
@@ -82,7 +85,8 @@ export async function readSource(tx:FirebaseFirestore.Transaction,uid:string,key
         }
       }
     }
-    for(const [id,g] of groups)rows.push({id,[key]:g.title,cells:[g.title,g.reports.size,g.people.size,labor(g.units)]});
+    for(const [id,g] of groups)rows.push({id,...(key==='site'&&cross?.team?{team:cross.team}:{}),
+      ...(key==='team'&&cross?.site?{site:cross.site}:{}),[key]:g.title,cells:[g.title,g.reports.size,g.people.size,labor(g.units)]});
     return done(key==='daily'?table('확정 일보의 작업자별 기록입니다. 미확정·취소 자료와 급여 마감용 모의 일보는 제외합니다.',
       columns('일자','현장','소속팀','작업자','공수|공수'),rows):
       table('확정 일보 기준입니다. 급여 마감용 모의 일보는 제외하고 그룹 안에서 작업자 ID로 실인원을 셉니다.',

@@ -7,8 +7,8 @@ export function Items({parts}:{parts:Cell[][]}){
     <b>{label}</b><span>{amount(qty)}{unit} × {amount(price)}원</span><strong>{amount(total)}원</strong>
   </div>)}</div>;
 }
-export function ReportTable({data:d,choice,pick,disabled}:{data:Report;choice:string;pick:(row:ReportRow)=>void;disabled:boolean}){
-  const selectable=isHR(d.key)||isDocument(d.key);
+export function ReportTable({data:d,choice,pick,disabled,readOnly}:{data:Report;choice:string;pick:(row:ReportRow)=>void;disabled:boolean;readOnly?:boolean}){
+  const selectable=!readOnly&&(isHR(d.key)||isDocument(d.key));
   const totals=d.columns.flatMap((col,i)=>col.sum?[{name:col.label,value:d.totals[i],unit:col.sum}]:[]);
   if(!d.rows.length)return <div className="rp-empty">이 조건에 해당하는 자료가 없습니다. 조회 월이나 팀을 바꿔 보세요.</div>;
   return <>

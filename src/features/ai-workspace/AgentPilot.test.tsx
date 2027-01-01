@@ -1,0 +1,109 @@
+import React from 'react';
+import '@testing-library/jest-dom';
+import {act,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {saveAs} from 'file-saver';
+import {hubRequest} from './workHubModel';
+import {library} from './reportCatalog';
+import {Report,empty} from './reportModel';
+import {PlanRun,examples,planRequest,verifyPlan} from './agentPlan';
+import AgentPilot from './AgentPilot';
+
+jest.mock('./workHubModel',()=>({hubRequest:jest.fn(),describeError:(e:Error)=>e.message}));
+jest.mock('file-saver',()=>({saveAs:jest.fn()}));
+const api=hubRequest as jest.Mock;
+const menu=library.map(d=>({text:d.title,path:d.paths[0]}));
+let visible=menu;
+const populate=(event:Event)=>(event as CustomEvent).detail.push(...visible);
+beforeEach(()=>{
+  jest.clearAllMocks();api.mockReset();visible=menu;
+  window.addEventListener('cy-agent-visible-menu',populate);
+  window.HTMLElement.prototype.scrollIntoView=jest.fn();
+});
+afterEach(()=>window.removeEventListener('cy-agent-visible-menu',populate));
+const summary=(key:string):Report=>{
+  const d=library.find(item=>item.key===key)!;
+  return {key,title:d.title,path:d.paths[0],day:'2027-01-12',issuer:'가상',note:'가상 원본',proof:'stamp',
+    scope:{...empty,month:'2026-12'},teams:[],sites:[],periods:['2026-12'],
+    columns:[{label:'이름'},{label:'공수',sum:'공수'}],rows:[{id:'1',cells:[key==='team'?'1팀':'A현장',5.5]}],totals:['합계',5.5]};
+};
+const all=[summary('team'),summary('site')];
+const base:PlanRun={id:'run',model:'test',turn:0,scope:all[0].scope,done:false,when:'match',download:false,
+  paths:all.map(d=>d.path),plan:['team','site','hours','excel'].map((tool,i)=>({tool,title:['팀별 출력','현장별 출력','공수 대조','엑셀 생성'][i]})),
+  results:[],reports:[],files:[]};
+const at=(turn:number):PlanRun=>({...base,turn,done:turn===4,reports:turn===4?all:[],files:turn===4?['xlsx']:[],
+  results:base.plan.slice(0,turn).map((step,i)=>({...step,count:1,state:i===2?'match':'ok',summary:i===2?'5.5공수 일치':'검증'}))});
+const file={id:base.id,turn:4,format:'xlsx',size:4,base64:'UEsDBA=='};
+const renderPilot=(initial='')=>render(<AgentPilot initial={initial} back={()=>undefined} features={['read','workHub','menuActions','export','save']}/>);
+const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
+const mockSteps=async(action:string,params:any)=>{
+  if(action==='agentStart')return base;
+  if(action==='agentStep')return at(params.turn+1);
+  if(action==='agentFile')return file;
+};
+test('예시는 일반 채팅에서도 실행하며 기존 화면 조작, 확인과 전송 지시는 가로채지 않는다',()=>{
+  for(const [,q] of examples)expect(planRequest(q)).toBe(true);
+  for(const q of ['숙소 청구팀 변경해줘','차량 목록 화면 열어줘','카드 청구서 메일로 보내줘','영수증으로 경비 등록','1팀 일보 누락 검사','신분증으로 작업자 등록해줘','팀별 공수 메뉴 클릭','지난달 외부지원간 노무내역서를 엑셀로 저장해줘'])
+    expect(planRequest(q)).toBe(false);
+});
+test('실제 계획 순서와 결과 표시, 파일 재검증 및 후속 지시에는 직전 번호만 전달한다',async()=>{
+  api.mockImplementation(mockSteps);
+  renderPilot(examples[0][1]);
+  await screen.findByText('5.5공수 일치');
+  expect(await screen.findByText('실행 완료')).toBeVisible();
+  expect(api.mock.calls.filter(([k])=>k==='agentStep').map(([,a])=>a.turn)).toEqual([0,1,2,3]);
+  expect(saveAs).not.toHaveBeenCalled();
+  click('엑셀 받기');
+  await waitFor(()=>expect(saveAs).toHaveBeenCalledTimes(1));
+  expect(api.mock.calls.filter(([k])=>k==='agentFile')).toHaveLength(2);
+  const question='그중 1팀만 다시 보여줘';
+  fireEvent.change(screen.getByRole('textbox'),{target:{value:question}});
+  api.mockImplementation(async action=>action==='agentStart'?Promise.reject(new Error('가상 확인')):undefined);
+  click('실행');
+  await screen.findByRole('alert');
+  expect(api).toHaveBeenCalledWith('agentStart',{question,previous:base.id});
+});
+test('메뉴를 그대로 다시 그려도 실행 유지, 중단 시 늦게 도착한 결과와 파일 차단',async()=>{
+  let resolve!:(v:PlanRun)=>void;
+  const pending=new Promise<PlanRun>(r=>resolve=r);
+  api.mockImplementation(async k=>k==='agentStart'?base:k==='agentStep'?pending:undefined);
+  renderPilot();
+  click('공수 대조 후 엑셀');
+  await screen.findByText('팀별 출력');
+  act(()=>{window.dispatchEvent(new Event('cy-agent-menu-refresh'));});
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  click('중단');
+  expect(api).toHaveBeenCalledWith('agentStop',{id:'run'});
+  await act(async()=>{resolve({...at(4),turn:1,download:true});await pending;});
+  expect(screen.queryByText('실행 완료')).not.toBeInTheDocument();
+  expect(saveAs).not.toHaveBeenCalled();
+  expect(api).not.toHaveBeenCalledWith('agentFile',expect.anything());
+});
+test('원본 메뉴가 사라지면 표시 중이던 결과와 파일 링크를 함께 해제한다',async()=>{
+  api.mockImplementation(mockSteps);
+  renderPilot(examples[0][1]);await screen.findByText('실행 완료');
+  visible=[];
+  act(()=>{window.dispatchEvent(new Event('cy-agent-menu-refresh'));});
+  expect(await screen.findByRole('alert')).toHaveTextContent('메뉴 권한');
+  expect(screen.queryByText('5.5공수 일치')).not.toBeInTheDocument();
+  expect(screen.queryByText('엑셀 받기')).not.toBeInTheDocument();
+});
+test('순서·도구·합계·파일의 조건이 달라지면 표시 및 다운로드를 차단한다',async()=>{
+  expect(()=>verifyPlan(at(3),at(1))).toThrow();
+  expect(()=>verifyPlan({...at(4),files:['pdf']})).toThrow();
+  expect(()=>verifyPlan({...at(4),reports:[{...all[0],totals:['합계',4]}]})).toThrow();
+  expect(()=>verifyPlan({...at(4),scope:{...base.scope,team:'9팀'}})).toThrow();
+  api.mockImplementation(async(k,p)=>k==='agentFile'?{...file,id:'another'}:mockSteps(k,p));
+  renderPilot(examples[0][1]);
+  expect(await screen.findByRole('alert')).toHaveTextContent('진행 중 작업');
+  expect(saveAs).not.toHaveBeenCalled();
+});
+test('선행 집계와 다른 팀의 후속 조회 결과를 거부한다',()=>{
+  const tools=['team','topTeam','vehicle'].map(tool=>({tool,title:tool}));
+  const bills=summary('vehicle');
+  bills.rows[0].team=bills.scope.team='1팀';
+  const run:PlanRun={...base,turn:3,plan:tools,done:true,when:'always',paths:[all[0].path,bills.path],
+    results:tools.map(item=>({...item,count:1,state:'ok',summary:'검증'})),reports:[all[0],bills]};
+  expect(verifyPlan(run)).toBe(run);
+  bills.rows[0].team=bills.scope.team='2팀';
+  expect(()=>verifyPlan(run)).toThrow();
+});
