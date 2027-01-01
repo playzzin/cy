@@ -4,12 +4,13 @@ import {inLab} from '../monthlySupport/access';
 import {changed,check,dayAt,denied,invalid} from '../menuReports/table';
 import {hash} from '../routines/storage';
 import type {Grant} from '../agentLoop/plan';
-import {Data,Fields,ids,Plan,Tasks} from './model';
+import {Data,Fields,ids,Plan,Tasks,plus} from './model';
 import {registry} from './registry';
 
 import {operations} from './operations';
-const tasks:Tasks={...registry,...operations};
-export const sourceName=(job:string)=>tasks[job]?.space||(Object.hasOwn(registry,job)?'registry':Object.hasOwn(operations,job)?'operations':job);
+import {accounting} from './accounting';
+const tasks:Tasks={...registry,...accounting,...operations};
+export const sourceName=(job:string)=>tasks[job]?.space||(Object.hasOwn(registry,job)?'registry':Object.hasOwn(operations,job)?'operations':Object.hasOwn(accounting,job)?'accounting':job);
 type Tx=FirebaseFirestore.Transaction;
 type Request=Record<string,unknown>;
 const token=(id:unknown):id is string=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id);
@@ -86,6 +87,7 @@ export async function bench(tx:Tx,uid:string,g:Grant,q:Request,now:number){
   const fields:Fields={...prior?.fields};
   const narrow=!!prior?.narrow||q.refine===true;
   if(q.refine!==undefined&&(!old||q.refine!==true))return invalid();
+  if(q.refine&&job==='S035')fields.month=plus(day.slice(0,7)+'-01',32).slice(0,7);
   if(q.refine&&job==='S023'){
     const choice=data.candidates[1];
     if(!choice)return invalid();

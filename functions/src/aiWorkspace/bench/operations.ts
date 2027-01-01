@@ -23,10 +23,15 @@ const dispatch=['calendar','daily'];
 const name=(d:Data,id:string|number)=>d.sites.find(s=>s.id===id)?.name||'미확인';
 export const operations:Tasks={
   S013:build(dispatch,init,({day,data:d,narrow})=>{
-    const date=plus(day,1),rows=d.sites.map(s=>{
-      const lines=d.assignments.filter(a=>a.date===date&&a.site===s.id);
-      const assigned=distinct(lines.map(a=>a.worker));
-      return [s.name,s.need===''?'미입력':s.need,assigned,s.need===''?'확인 필요':Math.max(0,Number(s.need)-assigned),lines.map(a=>a.id).join(', ')||'배정 없음'];
+    const date=plus(day,1);
+    const assignedToday=d.assignments.filter(a=>a.date===date&&!a.cancelled&&!a.deletedAt);
+    const conflicts=group(assignedToday,'worker').filter(g=>distinct(g.items.map(a=>a.site))>1);
+    const rows=d.sites.map(s=>{
+      const lines=assignedToday.filter(a=>a.site===s.id);
+      const overlap=conflicts.filter(g=>g.items.some(a=>a.site===s.id));
+      const assigned=distinct(lines.filter(a=>!overlap.some(g=>g.id===a.worker)).map(a=>a.worker));
+      const proof=overlap.map(g=>g.id+' 현장 충돌 '+g.items.map(a=>a.id).join('/')).join(', ');
+      return [s.name,s.need===''?'미입력':s.need,assigned,s.need===''||overlap.length?'확인 필요':Math.max(0,Number(s.need)-assigned),proof||lines.map(a=>a.id).join(', ')||'배정 없음'];
     });
     return table('내일 현장별 부족 인원',date+' · 중복 작업자 제외, 필요 인원 미입력은 별도 확인','현장|필요|배정|부족|배정 ID',
       rows.filter(r=>!narrow||Number(r[3])>0));
@@ -56,10 +61,15 @@ export const operations:Tasks={
       [pick('source','현장',d.sites),entry('qty','필요 인원','인원 수')]);
   }),
   S018:build(dispatch,init,({day,data:d,narrow})=>{
-    const rows=d.asked.filter(r=>r.date===day).map(r=>{
-      const lines=d.actual.filter(x=>x.site===r.site&&x.team===r.team&&x.date===r.date);
+    const current=(rows:Data[string])=>rows.filter(r=>r.date===day&&!r.cancelled&&!r.deletedAt&&
+      !['취소','cancelled','superseded','정정 전'].includes(String(r.status)));
+    const requests=current(d.asked);
+    const active=requests.filter(r=>!requests.some(n=>n.replaces===r.id));
+    const rows=group(active.map(r=>({...r,identity:JSON.stringify([r.date,r.site,r.team])})),'identity').map(({items})=>{
+      const r=items[0],qty=items.reduce((n,x)=>n+Number(x.qty),0);
+      const lines=current(d.actual).filter(x=>x.site===r.site&&x.team===r.team&&x.date===r.date);
       const count=distinct(lines.map(x=>x.worker));
-      return [name(d,r.site),r.team,r.qty,count,Number(r.qty)-count,[r.id,...lines.map(x=>x.id)].join(', ')];
+      return [name(d,r.site),r.team,qty,count,qty-count,[...items.map(x=>x.id),...lines.map(x=>x.id)].join(', ')];
     });
     return table('협력팀 출역 대조',day+' · 요청 인원에서 실인원을 뺀 값입니다.','현장|지원팀|요청|실제|차이|근거',rows.filter(r=>!narrow||Number(r[4])>0));
   }),

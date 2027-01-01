@@ -337,6 +337,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
     if(reportsAvailable&&planning&&!recall&&!selected&&!driveOnly){
       const job=benchRequest(value,fresh?undefined:review);
       if(job?.job==='hold'){setError('이 요청에는 적용할 수 없는 대상이나 조건이 있습니다. 현재 소속과 조회 범위를 확인해 주세요.');return;}
+      if(job?.refine&&review?.receipt)return workbench(value,{job:review.job,previous:review.id},'agentBenchRead');
       if(job)return workbench(value,job);
       setReview(undefined);
       const workbook=workbookCommand(value,!fresh&&!!book);
