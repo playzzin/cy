@@ -55,10 +55,15 @@ module.exports=async function testDrive({db,ctx,now,handleWorkHub}){
     assert((await lookup()).empty);
     const valid=await draft();
     const b=await authorize(valid);
+    const inspect=({ticket,path,fields,review},before)=>call('driveInspect',{ticket,path,fields,review,...(before?{before}:{})});
+    assert.equal((await inspect(b)).state,'pending');
+    await assert.rejects(inspect({...b,review:'other'}),abort);
     const alternate=await authorize(await draft());
     assert((await lookup()).empty);
     const saved=await call('driveCommit',b);
     assert(saved.verified&&!saved.repeated);
+    assert.deepEqual(await inspect(b),{state:'saved',record:saved.record,canUndo:false});
+    await assert.rejects(call('driveUndo',{...b,before:p.fields}),abort);
     const replay=await call('driveCommit',b);
     assert(replay.verified&&replay.repeated&&saved.record===replay.record);
     await assert.rejects(call('driveCommit',alternate),invalid);
@@ -70,7 +75,8 @@ module.exports=async function testDrive({db,ctx,now,handleWorkHub}){
     if(path.includes('team-'))assert.equal(initial.get('companyName'),'외부팀');
     if(path.includes('company-'))assert.equal(initial.get('type'),'협력사');
     const edit=()=>plan(menu+' “'+title+'”을 “'+title+' 변경”으로 수정해줘',path,{mode:'edit',target:'값칸1',title:'값칸2'});
-    const first=await authorize(await edit()),second=await authorize(await edit());
+    const editing=await edit();
+    const first=await authorize(editing),second=await authorize(await edit());
     const updated=await call('driveCommit',first);
     assert.equal(updated.record,saved.record);assert(updated.verified);
     await assert.rejects(call('driveCommit',second),abort);
@@ -78,6 +84,28 @@ module.exports=async function testDrive({db,ctx,now,handleWorkHub}){
     assert.equal(after.get(args.detail?'title':'name'),title+' 변경');
     if(args.detail)assert.equal(after.get(path==='/todo'?'description':'content'),p.fields.detail);
     assert.equal((await call('driveCommit',b)).verified,false);
+    await assert.rejects(inspect(b),abort);
+    const undo={...first,before:editing.before};
+    assert.equal((await inspect(first,editing.before)).canUndo,true);
+    await assert.rejects(call('driveUndo',{...undo,confirmed:false}),invalid);
+    await assert.rejects(call('driveUndo',{...undo,before:{...editing.before,title:'변조'}}),abort);
+    await assert.rejects(call('driveUndo',undo,now+600001),abort);
+    await assert.rejects(call('driveUndo',undo,now,{auth:{uid:'cy-agent-demo-manager',token:{}}}));
+    assert.equal((await call('driveUndo',undo)).repeated,false);
+    assert.equal((await call('driveUndo',undo)).repeated,true);
+    assert.equal((await inspect(first,editing.before)).state,'undone');
+    await assert.rejects(call('driveCommit',first),abort);
+    const back=await initial.ref.get();
+    assert.equal(back.get(args.detail?'title':'name'),title);
+    if(args.detail)assert.equal(back.get(path==='/todo'?'description':'content'),p.fields.detail);
+    const again=await edit(),final=await authorize(again);
+    await call('driveCommit',final);
+    // A write outside this job invalidates reversal even when display fields still match.
+    await initial.ref.update({otherRevision:1});
+    await assert.rejects(inspect(final,again.before),abort);
+    await assert.rejects(call('driveUndo',{...final,before:again.before}),abort);
+    assert.equal((await initial.ref.get()).get('otherRevision'),1);
+    console.log('PASS recovery',path,'pending proof, readback, bound rollback, replay, later change');
     console.log('PASS screen drive',path,'cancel, review, expiry, consent, ownership, replay, two edits, readback');
   }
   const blocked=await authorize(await plan('할 일 “권한 재확인” 추가','/todo'));

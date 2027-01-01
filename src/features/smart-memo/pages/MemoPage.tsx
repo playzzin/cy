@@ -9,6 +9,7 @@ import {
     doc,
     onSnapshot,
     query,
+    runTransaction,
     serverTimestamp,
     updateDoc,
     where,
@@ -281,6 +282,12 @@ const prepareChecklistItemsForSave = (items: ChecklistItemRecord[]) => {
 const checklistItemsEqual = (a: ChecklistItemRecord[], b: ChecklistItemRecord[]) => {
     return JSON.stringify(prepareChecklistItemsForSave(a)) === JSON.stringify(prepareChecklistItemsForSave(b));
 };
+
+// Compare only the fields the editor writes. A pin, priority or reminder can change independently.
+const sameEditableMemo = (a: MemoRecord, b: MemoRecord) =>
+    a.id === b.id && a.userId === b.userId && a.scope === b.scope && a.type === b.type &&
+    a.categoryId === b.categoryId && a.title === b.title && a.content === b.content &&
+    checklistItemsEqual(a.checklistItems, b.checklistItems);
 
 const isTransientChecklistRow = (item: ChecklistItemRecord) => (
     item.text.trim() === '' && !item.isChecked && !item.comments?.length
@@ -667,6 +674,8 @@ export function MemoPage() {
     const deleteUndoTimerRef = useRef<number | null>(null);
     const savingLockRef = useRef(false);
     const draftSourceMemoIdRef = useRef<string | null>(null);
+    const editorBase = useRef<MemoRecord | null>(null);
+    const pendingSave = useRef<MemoRecord | null>(null);
     const hasDraftChangesRef = useRef(false);
     const saveMemoRef = useRef<(mode?: 'manual' | 'auto') => Promise<boolean>>(async () => false);
     const checklistItemInputRefs = useRef(new Map<string, HTMLInputElement>());
@@ -734,6 +743,8 @@ export function MemoPage() {
         setCheckedMemoIds([]);
         setDeletedMemoSnapshots([]);
         draftSourceMemoIdRef.current = null;
+        editorBase.current = null;
+        pendingSave.current = null;
         hasDraftChangesRef.current = false;
         if (autoSaveTimerRef.current !== null) {
             window.clearTimeout(autoSaveTimerRef.current);
@@ -1011,13 +1022,19 @@ export function MemoPage() {
                 !checklistItemsEqual(draftChecklistItems, memo.checklistItems))
     ), [draftCategoryId, draftChecklistItems, draftMemoType, draftTitle, parsedDraft.content, parsedDraft.title]);
 
-    const hasDraftChanges = Boolean(selectedMemo && canEditMemo(selectedMemo) && isDraftDirtyForMemo(selectedMemo));
+    // Compare typing against what we loaded, never against an incoming server update.
+    const base = editorBase.current;
+    const hasDraftChanges = Boolean(selectedMemo && base && base.id === selectedMemo.id && canEditMemo(selectedMemo) &&
+        isDraftDirtyForMemo(base) && isDraftDirtyForMemo(selectedMemo));
+    const receivedOwnSave = Boolean(selectedMemo && pendingSave.current && sameEditableMemo(pendingSave.current, selectedMemo));
+    const draftConflict = Boolean(hasDraftChanges && base && selectedMemo && !receivedOwnSave && !sameEditableMemo(base, selectedMemo));
     hasDraftChangesRef.current = hasDraftChanges;
 
 
     useEffect(() => {
         if (!selectedMemo) {
             draftSourceMemoIdRef.current = null;
+            editorBase.current = null;
             setDraftText(previous => previous === '' ? previous : '');
             setDraftMemoType(previous => previous === 'text' ? previous : 'text');
             setDraftTitle(previous => previous === '' ? previous : '');
@@ -1027,9 +1044,12 @@ export function MemoPage() {
         }
 
         const isSameMemo = draftSourceMemoIdRef.current === selectedMemo.id;
-        if (isSameMemo && canEditMemo(selectedMemo) && isDraftDirtyForMemo(selectedMemo)) {
+        if (receivedOwnSave) pendingSave.current = null;
+        if (isSameMemo && hasDraftChanges) {
+            if (receivedOwnSave) editorBase.current = selectedMemo;
             return;
         }
+        editorBase.current = selectedMemo;
 
         if (
             isSameMemo &&
@@ -1057,7 +1077,7 @@ export function MemoPage() {
                 : previous.length === 0 ? previous : []
         ));
         setDraftCategoryId(selectedMemo.categoryId ?? '');
-    }, [draftChecklistItems, draftMemoType, isDraftDirtyForMemo, selectedMemo]);
+    }, [draftChecklistItems, draftMemoType, hasDraftChanges, receivedOwnSave, selectedMemo]);
 
     const beginSaving = useCallback(() => {
         if (savingLockRef.current) return false;
@@ -1487,6 +1507,8 @@ export function MemoPage() {
 
     const saveMemo = async (mode: 'manual' | 'auto' = 'manual'): Promise<boolean> => {
         if (!currentUser?.uid || !selectedMemo || !canEditMemo(selectedMemo)) return false;
+        if (draftConflict) return false;
+        if (!hasDraftChanges) return true;
         if (!beginSaving()) {
             if (mode === 'auto' && autoSaveTimerRef.current === null) {
                 setAutoSaveState('pending');
@@ -1513,6 +1535,11 @@ export function MemoPage() {
                 ? SHARED_CATEGORY_ID
                 : draftCategoryId || null;
             const nextScope: MemoRecord['scope'] = nextCategoryId === SHARED_CATEGORY_ID ? 'public' : 'private';
+            const fields = {
+                type: draftMemoType, title: nextTitle, content: nextContent,
+                checklistItems, scope: nextScope, categoryId: nextCategoryId
+            };
+            pendingSave.current = { ...selectedMemo, ...fields };
 
             if (isLocalMemoMode) {
                 const updatedAt = Date.now();
@@ -1531,26 +1558,22 @@ export function MemoPage() {
                     : memo
                 ));
             } else {
-                await updateDoc(doc(db, MEMO_COLLECTION, selectedMemo.id), {
-                    type: draftMemoType,
-                    title: nextTitle,
-                    content: nextContent,
-                    checklistItems: draftMemoType === 'checklist' ? checklistItems : [],
-                    scope: nextScope,
-                    categoryId: nextCategoryId,
-                    updatedAt: serverTimestamp()
+                const ref = doc(db, MEMO_COLLECTION, selectedMemo.id);
+                await runTransaction(db, async transaction => {
+                    const latest = await transaction.get(ref);
+                    if (!latest.exists() || !sameEditableMemo(selectedMemo, normalizeMemo(selectedMemo.id, latest.data()))) {
+                        throw new Error('memo-changed');
+                    }
+                    transaction.update(ref, { ...fields, updatedAt: serverTimestamp() });
                 });
             }
 
-            setDraftText(composeMemoText(nextTitle, nextContent));
-            setDraftTitle(nextTitle);
-            if (draftMemoType === 'text') {
-                setDraftChecklistItems([]);
-            }
+            // The subscription updates the editor. A late response must not overwrite newer typing.
             setAutoSaveState('saved');
             showStatus(mode === 'auto' ? '자동 저장됨' : '저장했습니다.');
             return true;
         } catch (error) {
+            pendingSave.current = null;
             console.error('Failed to save memo:', error);
             setAutoSaveState('error');
             setErrorMessage('메모를 저장하지 못했습니다.');
@@ -1568,7 +1591,7 @@ export function MemoPage() {
             autoSaveTimerRef.current = null;
         }
 
-        if (!selectedMemo || !hasDraftChanges) {
+        if (!selectedMemo || !hasDraftChanges || draftConflict) {
             setAutoSaveState(previous => previous === 'pending' ? 'saved' : previous);
             return;
         }
@@ -1576,7 +1599,7 @@ export function MemoPage() {
         setAutoSaveState('pending');
         autoSaveTimerRef.current = window.setTimeout(() => {
             autoSaveTimerRef.current = null;
-            void saveMemo('auto');
+            void saveMemoRef.current('auto');
         }, AUTO_SAVE_DELAY_MS);
 
         return () => {
@@ -1592,6 +1615,7 @@ export function MemoPage() {
         draftText,
         draftTitle,
         hasDraftChanges,
+        draftConflict,
         selectedMemo?.id
     ]);
 
@@ -2756,6 +2780,17 @@ export function MemoPage() {
                     </div>
                 )}
 
+                {draftConflict && selectedMemo && (
+                    <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+                        다른 화면에서 메모가 변경되어 자동 저장을 멈췄습니다. 작성한 내용을 복사한 후 최신 메모를 불러오세요.
+                        <button type="button" className="ml-2 font-bold underline" onClick={() => {
+                            if (window.confirm('현재 작성 중인 내용을 버리고 최신 메모를 불러올까요?')) {
+                                setErrorMessage('');
+                                void selectStickyMemo(selectedMemo);
+                            }
+                        }}>최신 메모 불러오기</button>
+                    </div>
+                )}
                 {errorMessage && (
                     <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700" role="alert">
                         {errorMessage}

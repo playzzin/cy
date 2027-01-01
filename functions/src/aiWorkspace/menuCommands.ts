@@ -9,6 +9,7 @@ import {digest,reject} from './intakeFields';
 // collection, arbitrary query, target user, automation, columns or write payload.
 export const menuKeys:Record<string,string[]>={
   menuCheck:['path','mode'],menuRows:['path','mode'],menuPreview:['path','mode','draft'],
+  menuInspect:['path','mode','draft','ticket'],
   menuCommit:['path','mode','draft','ticket','confirmed']
 };
 type Session=Awaited<ReturnType<typeof currentAgent>>;
@@ -96,18 +97,23 @@ export async function menuCommand(session:Session,input:Record<string,any>,clock
     }
     if(!personal||!change)return invalid();
     const draft=parseDraft(input.draft,todo,mode==='edit');
-    const now=clock(),commit=action==='menuCommit';
-    const ticket=commit?input.ticket:randomUUID();
+    const now=clock(),commit=action==='menuCommit',inspect=action==='menuInspect';
+    const ticket=commit||inspect?input.ticket:randomUUID();
     if(!safeId(ticket)||commit&&input.confirmed!==true)return invalid();
     const ref=db.doc('server_settings/ai_workspace').collection('menu_reviews').doc(digest(uid+'|'+ticket));
     const record=collection.doc(mode==='edit'?draft.id:'cy-agent-'+ticket);
     const binding=digest(JSON.stringify([uid,actor.position.id,actor.accessRevision,actor.revision,runtime.revision,path,mode,draft]));
     const [pending,original]=await tx.getAll(ref,record);
     const old=original.data();
-    if(commit){
+    if(commit||inspect){
       if(!pending.exists||pending.get('binding')!==binding||pending.get('expires')<=now)return stale();
       if(pending.get('saved')){
         if(!own(old,uid,todo))return stale();
+        if(inspect){
+          if(!original.updateTime?.isEqual(pending.updateTime!)||old!.title!==draft.title||old!.priority!==draft.priority||
+            (todo&&old!.dueDate!==draft.date))return stale();
+          return {state:'saved',record:record.id};
+        }
         return {record:record.id,repeated:true};
       }
     }
@@ -115,6 +121,7 @@ export async function menuCommand(session:Session,input:Record<string,any>,clock
       if(!own(old,uid,todo)||!editable(old!,todo))return deny();
       if(revision(original)!==draft.version)return stale();
     }else if(original.exists)return stale();
+    if(inspect)return {state:'pending'};
     const fields={title:draft.title,priority:draft.priority,...(todo?{dueDate:draft.date}:{})};
     if(!commit){
       if(old&&Object.entries(fields).every(([key,val])=>val===(old[key]??'')))

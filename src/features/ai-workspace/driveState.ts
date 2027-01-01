@@ -58,7 +58,10 @@ export function clearDrive(){
 export function finishDrive(trip:Trip,returnToChat=false){
   if(active!==trip)return;
   change();
-  if(returnToChat&&bridge?.owner===trip.owner)bridge.go(workspacePath+'?drive=1','');
+  if(returnToChat&&bridge?.owner===trip.owner){
+    const training=new URL(trip.origin,window.location.origin).searchParams.get('recovery')==='1';
+    bridge.go(workspacePath+'?drive=1'+(training?'&recovery=1':''),'');
+  }
 }
 export function ensureAllowed(plan:Plan,features:Feature[]){
   if(!enabled(features)||!safeMenuPath(plan.path)||!Object.hasOwn(sourceMap,plan.path)||

@@ -1,7 +1,7 @@
 import React from 'react';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { collection, doc, onSnapshot, query, serverTimestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query, runTransaction, serverTimestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { MemoPage } from './MemoPage';
 import { canViewAllSmartMemos } from '../utils/memoAccess';
 import { memoReminderService } from '../services/memoReminderService';
@@ -21,6 +21,7 @@ jest.mock('firebase/firestore', () => ({
     doc: jest.fn((_db, path, id) => ({ path, id })),
     onSnapshot: jest.fn(),
     query: jest.fn((ref, ...filters) => ({ ...ref, filters })),
+    runTransaction: jest.fn(),
     serverTimestamp: jest.fn(() => 123),
     updateDoc: jest.fn().mockResolvedValue(undefined),
     where: jest.fn((field, _operator, value) => ({ field, value })),
@@ -67,6 +68,14 @@ describe('smart memo dev access', () => {
         (where as jest.Mock).mockImplementation((field, _operator, value) => ({ field, value }));
         (serverTimestamp as jest.Mock).mockReturnValue(123);
         (updateDoc as jest.Mock).mockResolvedValue(undefined);
+        (runTransaction as jest.Mock).mockImplementation(async (_db, run) => {
+            let written: Promise<void> | undefined;
+            await run({
+                get: async ({id}: {id:string}) => ({exists:()=>true,data:()=>rows.find(row=>row.id===id)}),
+                update: (ref: any, values: any) => { written = updateDoc(ref, values); }
+            });
+            await written;
+        });
         (onSnapshot as jest.Mock).mockImplementation((ref, next, error) => {
             const subscription = { ref, next, error, active: true };
             subscriptions.push(subscription);
@@ -91,6 +100,35 @@ describe('smart memo dev access', () => {
     const changeProfile = (nextProfile: Record<string, unknown>) => {
         act(() => subscriptions.find(sub => sub.active && sub.ref.path === 'users')?.next({ data: () => nextProfile }));
     };
+
+    it('refreshes an open clean draft after an agent edit without writing its previous title back', async () => {
+        mockSearch = '?memoId=own';
+        render(<MemoPage />);
+        const editor = await screen.findByDisplayValue(/내 개인 메모.*내 본문/);
+        act(() => allMemoSubscription()?.next(snapshotFor(rows.map(row => row.id === 'own'
+            ? { ...row, title: 'AI 변경 제목', priority: 'high' } : row))));
+        expect(editor).toHaveValue('AI 변경 제목\n내 본문');
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 920)); });
+        expect(updateDoc).not.toHaveBeenCalled();
+        expect(editor).toHaveValue('AI 변경 제목\n내 본문');
+    });
+
+    it('keeps pending typing and stops autosave when another tab changes the selected memo', async () => {
+        mockSearch = '?memoId=own';
+        render(<MemoPage />);
+        const editor = await screen.findByDisplayValue(/내 개인 메모.*내 본문/);
+        fireEvent.change(editor, {target:{value:'내 개인 메모\n아직 입력 중'}});
+        act(() => allMemoSubscription()?.next(snapshotFor(rows.map(row => row.id === 'own'
+            ? { ...row, title: '외부 변경' } : row))));
+        expect(await screen.findByText(/다른 화면에서 메모가 변경/)).toBeInTheDocument();
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 890)); });
+        expect(updateDoc).not.toHaveBeenCalled();
+        expect(editor).toHaveValue('내 개인 메모\n아직 입력 중');
+        const ok = jest.spyOn(window,'confirm').mockReturnValue(true);
+        fireEvent.click(screen.getByText('최신 메모 불러오기'));
+        ok.mockRestore();
+        expect(editor).toHaveValue('외부 변경\n내 본문');
+    });
 
     it('opens the memo identified by a notification link', async () => {
         mockSearch = '?memoId=other';

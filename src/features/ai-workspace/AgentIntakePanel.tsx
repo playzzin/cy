@@ -2,6 +2,7 @@ import type {Activity} from './executionTrace';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, FileText } from 'lucide-react';
 import { callAgent } from './AgentAccess';
+import {recheckLater,retryRead} from './recovery';
 import { IntakeTicket, changedFields, missingFields, ReceiptCheck, suggestedTeams, documentUpload, Draft, formatReview, intakeLabel, IntakeKind, Options, Review, Upload, Values } from './intake';
 import './agentIntake.css';
 
@@ -52,6 +53,12 @@ export function AgentIntakePanel({ kind, onClose, command, activity }: { activit
   const [selected, setSelected] = useState<File>();
   const [bank, setBank] = useState<File>();
   const lock = useRef(false);
+  const session=useRef(0);
+  useEffect(()=>{
+    const leave=()=>{if(document.hidden)session.current++;};
+    document.addEventListener('visibilitychange',leave);
+    return ()=>{session.current++;document.removeEventListener('visibilitychange',leave);};
+  },[kind]);
   const heading = useRef<HTMLHeadingElement>(null);
   const step = registered ? 3 : review ? 2 : draft ? 1 : 0;
   const destination = receipt ? '경비 원장' : '작업자 DB';
@@ -133,20 +140,36 @@ export function AgentIntakePanel({ kind, onClose, command, activity }: { activit
     setValues({}); setDraft(undefined); setReview(undefined); setApproved(false); setError(''); setSimilar(false);
     setExpired(false);setExample(false);setUncertain(false);setFailedCheck(false);
   };
-  const verify = async (ref:{draftId:string;revision:number}, failure?:unknown) => {
+  const verify = async (ref:{draftId:string;revision:number}, failure?:unknown,attempt=session.current) => {
     if(failure)activity?.finish('attention','응답 확인 불가 · 재등록 없이 대조');
     activity?.stage('접수 번호와 원장 재대조');
     setBusy('접수 번호로 원장 대조 중');
-    setFailedCheck(false);
+    const check=()=>{
+      if(attempt!==session.current||document.hidden)throw Error('화면을 다시 확인하세요.');
+    };
+    const read=async()=>{
+      const current=await retryRead(()=>send<ReceiptCheck>(kind,{...ref,action:'status'}),check,setBusy);
+      if(current.id!=='agent-'+ref.draftId||typeof current.registered!=='boolean')throw new Error();
+      return current;
+    };
     let result:ReceiptCheck;
     try{
-      result=await send<ReceiptCheck>(kind,{...ref,action:'status'});
-      if(result.id!=='agent-'+ref.draftId||typeof result.registered!=='boolean')throw new Error();
+      result=await read();
+      if(!ticket&&(!result.registered||result.matches)){
+        const wasRegistered=result.registered;
+        setBusy('잠시 후 같은 접수 번호로 원장을 다시 확인합니다.');
+        await recheckLater(check);
+        result=await read();
+        // A disappearing record cannot release the approval for another write.
+        if(wasRegistered&&!result.registered)throw new Error();
+      }
+      if(ticket&&!result.registered)throw new Error();
     }catch{
       activity?.finish('attention','처리 상태 재확인 필요');
       setFailedCheck(true);
       throw new Error('등록 결과를 아직 확인할 수 없습니다. 새로 등록하지 말고 같은 번호로 상태를 다시 확인해 주세요.');
     }
+    setFailedCheck(false);
     if(!result.registered){
       setUncertain(false);setApproved(false);setSimilar(false);
       throw new Error(failure ? errorMessage(failure) : '현재 원장에 등록되지 않았습니다. 내용을 다시 확인해 주세요.');
@@ -157,6 +180,7 @@ export function AgentIntakePanel({ kind, onClose, command, activity }: { activit
   const confirm = () => run('승인 내용 등록 요청', async () => {
     if (!draft || !review || !approved || !source || (review.similar&&!similar) || expired || uncertain) return;
     const ref={draftId:draft.draftId,revision:draft.revision};
+    const attempt=session.current;
     setUncertain(true);
     let failure:unknown;
     try{
@@ -166,7 +190,7 @@ export function AgentIntakePanel({ kind, onClose, command, activity }: { activit
       });
     }catch(e){failure=e;}
     // A lost response does not mean the transaction failed. Never retry a write here.
-    await verify(ref,failure);
+    await verify(ref,failure,attempt);
   });
   const cancel = (exit = false) => run('초안 취소', async () => {
     if(uncertain)return;

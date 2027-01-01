@@ -5,6 +5,7 @@ import type {ChatPlan} from './ExecutionPlan';
 import type {Report} from './monthlySupportModel';
 import type {WorkspaceClient} from './service';
 import {hubRequest} from './workHubModel';
+import {retryRead} from './recovery';
 
 export type Delivery={name:string;blob:Blob;format:'xlsx'|'pdf';note:string;requested?:boolean;local?:LocalResult};
 export type Progress=(message:string)=>void;
@@ -88,7 +89,7 @@ export async function prepareMonthlyDelivery(plan:ChatPlan,run:Run,progress:Prog
   const file=await run.step(()=>writer.buildMonthly(desk,report,async()=>{
     run.check();
     progress('엑셀과 최신 원장 재대조');
-    await run.step(()=>checkMonthlySource(plan));
+    await retryRead(()=>run.step(()=>checkMonthlySource(plan)),run.check,progress);
   },run.active));
   return {...file,format:'xlsx',note:report.sheets.length+'개 시트 · '+report.count+'건 · '+report.days+'공수 · 계좌 제외'};
 }

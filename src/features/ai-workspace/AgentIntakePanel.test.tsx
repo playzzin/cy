@@ -49,7 +49,8 @@ test('경비의 재검토 후에는 승인을 다시 확인하고 수정된 값�
   expect(agent.mock.calls.some(([v]:any) => v.action==='approve')).toBe(false);
   fireEvent.click(screen.getByRole('checkbox'));
   click('승인 후 등록');
-  await screen.findByText(/등록 번호 agent-draft/);
+  await screen.findByText(/등록 번호 agent-draft/,{},{timeout:3500});
+  expect(agent.mock.calls.filter(([v]:any)=>v.action==='status')).toHaveLength(2);
   expect(agent.mock.calls.filter(([v]:any)=>v.action==='approve')).toHaveLength(1);
   expect(agent).toHaveBeenCalledWith(expect.objectContaining({ revision:4, confirmed:true, confirmation:'preview4', values:expect.objectContaining({amount:13500}) }), 'aiAgentIntake');
 });
@@ -99,6 +100,20 @@ test('생성한 실제 xlsx 바이트에서 첫 시트의 원래 행 번호를 �
   expect(report.issues[1]).toContain('4행');
 });
 
+test('등록 뒤 조회 통신 오류와 지연 대조 불일치가 연달아 발생해도 원장에 다시 쓰지 않는다',async()=>{
+  await open('receipt');
+  click('등록 내용 확인');
+  await screen.findByRole('button',{name:'승인 후 등록'});
+  fireEvent.click(screen.getByRole('checkbox'));
+  agent.mockResolvedValueOnce({registered:true,id:'agent-draft'})
+    .mockRejectedValueOnce(Object.assign(Error('단절'),{code:'functions/unavailable'}))
+    .mockResolvedValueOnce({id:'agent-draft',registered:true,matches:true,values:expense})
+    .mockResolvedValueOnce({id:'agent-draft',registered:true,matches:false});
+  click('승인 후 등록');
+  await screen.findByText(/승인한 내용이 다릅니다/,{},{timeout:3500});
+  expect(screen.queryByText(/승인한 내용과 원장이 일치/)).toBeNull();
+  expect(agent.mock.calls.map(([data]:any)=>data.action)).toEqual(['options','analyze','review','approve','status','status','status']);
+});
 test('응답이 끊기면 같은 접수 번호를 조회하고 재등록하지 않는다',async()=>{
   await open('receipt');
   expect(agent).toHaveBeenCalledWith(expect.objectContaining({action:'analyze',consent:true}),'aiAgentIntake');
@@ -109,10 +124,11 @@ test('응답이 끊기면 같은 접수 번호를 조회하고 재등록하지 �
   click('승인 후 등록');
   await screen.findByText(/새로 등록하지 말고/);
   expect(screen.queryByRole('button',{name:'승인 후 등록'})).toBeNull();
-  agent.mockResolvedValueOnce({id:'agent-draft',registered:true,matches:true,values:expense});
+  const saved={id:'agent-draft',registered:true,matches:true,values:expense};
+  agent.mockResolvedValueOnce(saved).mockResolvedValueOnce(saved);
   click('등록 상태 다시 확인');
-  await screen.findByText(/승인한 내용과 원장이 일치/);
-  expect(agent.mock.calls.map(([data]:any)=>data.action)).toEqual(['options','analyze','review','approve','status','status']);
+  await screen.findByText(/승인한 내용과 원장이 일치/,{},{timeout:3500});
+  expect(agent.mock.calls.map(([data]:any)=>data.action)).toEqual(['options','analyze','review','approve','status','status','status']);
   agent.mockResolvedValueOnce({id:'agent-draft',registered:true,matches:false});
   click('원장 다시 확인');
   await screen.findByText(/승인한 내용이 다릅니다/);
@@ -128,7 +144,8 @@ test('동명이인은 별도 확인을 요구하고 신분증은 승인 단계�
   expect(approve).toBeDisabled();
   fireEvent.click(screen.getByLabelText(/기존 내역과 다른/));
   fireEvent.click(approve);
-  await screen.findByText(/승인한 내용과 원장이 일치/);
+  await screen.findByText(/승인한 내용과 원장이 일치/,{},{timeout:3500});
+  expect(agent.mock.calls.filter(([v]:any)=>v.action==='status')).toHaveLength(2);
   expect(agent.mock.calls.filter(([data]:any)=>data.file)).toHaveLength(1);
   expect(agent).toHaveBeenCalledWith(expect.objectContaining({action:'approve',similarConfirmed:true}),'aiAgentIntake');
 });

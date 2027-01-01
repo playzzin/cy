@@ -90,7 +90,9 @@ test('엑셀은 원본의 표시 열만 포함하고 재조회 순서·버전·�
 });
 test('신규 메모는 검토·체크·승인 후 한 번 기록하고 원본 재조회까지 확인한다',async()=>{
   api.mockResolvedValueOnce({...sheet,mode:'add',rows:[]}).mockResolvedValueOnce({ticket:'T1',before:null,
-    after:{title:result.title,priority:'medium'}}).mockResolvedValueOnce({record:result.id}).mockResolvedValueOnce({...sheet,mode:'add'});
+    after:{title:result.title,priority:'medium'}}).mockResolvedValueOnce({record:result.id})
+    .mockResolvedValueOnce({state:'saved',record:result.id}).mockResolvedValueOnce({state:'saved',record:result.id})
+    .mockResolvedValueOnce({...sheet,mode:'add'});
   render(<MenuActionReview command="스마트 메모 등록해줘" features={perms} back={jest.fn()}/>);
   fireEvent.change(await screen.findByLabelText('제목'),{target:{value:result.title}});
   fireEvent.click(screen.getByRole('button',{name:'저장 전 검토'}));
@@ -100,20 +102,21 @@ test('신규 메모는 검토·체크·승인 후 한 번 기록하고 원본 �
   fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.click(save);
   fireEvent.click(save);
-  expect(await screen.findByText(/등록 완료 · 원본 재조회 일치/)).toBeInTheDocument();
-  expect(api.mock.calls.map(r=>r[0])).toEqual(['menuRows','menuPreview','menuCommit','menuRows']);
+  expect(await screen.findByText(/등록 완료 · 원본 재조회 일치/,{}, {timeout:3500})).toBeInTheDocument();
+  expect(api.mock.calls.map(r=>r[0])).toEqual(['menuRows','menuPreview','menuCommit','menuInspect','menuInspect','menuRows']);
   expect(api.mock.calls[2][1]).toMatchObject({ticket:'T1',confirmed:true,path:memo.path});
 });
 test('수정 승인 후 재조회가 일치하지 않으면 성공 메시지와 재승인 버튼을 지운다',async()=>{
   api.mockResolvedValueOnce({...sheet,mode:'edit'}).mockResolvedValueOnce({ticket:'T2',before:result,after:{title:'수정안',priority:'medium'}})
-    .mockResolvedValueOnce({record:result.id}).mockResolvedValueOnce({...sheet,mode:'edit'});
+    .mockResolvedValueOnce({record:result.id}).mockResolvedValueOnce({state:'saved',record:result.id})
+    .mockResolvedValueOnce({state:'saved',record:result.id}).mockResolvedValueOnce({...sheet,mode:'edit'});
   render(<MenuAbility link={memo} initial="edit" features={perms}/>);
   fireEvent.click(await screen.findByRole('button',{name:result.title+' 수정'}));
   fireEvent.change(screen.getByLabelText('제목'),{target:{value:'수정안'}});
   fireEvent.click(screen.getByRole('button',{name:'저장 전 검토'}));
   fireEvent.click(await screen.findByRole('checkbox'));
   fireEvent.click(screen.getByRole('button',{name:'승인하고 수정'}));
-  expect(await screen.findByRole('alert')).toHaveTextContent('대조를 마치지 못했습니다');
+  expect(await screen.findByRole('alert',{}, {timeout:3500})).toHaveTextContent('대조를 마치지 못했습니다');
   expect(screen.queryByRole('button',{name:'승인하고 수정'})).toBeNull();
   expect(screen.queryByText(/수정 완료/)).toBeNull();
 });
@@ -150,6 +153,24 @@ test('원본 양식 열기는 모델과 URL로 실행되지 않고 사용자 확
   await waitFor(()=>expect(open).toHaveBeenCalledTimes(1));
   expect(showSource).toHaveBeenCalledTimes(1);
   expect(api.mock.calls.map(r=>r[0])).toEqual(['menuCheck','menuCheck']);
+});
+test.each([false,true])('대화상자 제거가 끝난 뒤에만 원본을 한 번 실행한다. 다른 대화상자 %s',async other=>{
+  mockLayout();
+  api.mockResolvedValue({...job,allowed:true});
+  const press=jest.fn(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  window.history.replaceState(null,'',sourceURL(job));
+  function Panel(){
+    const [open,show]=React.useState(true);
+    return <><main id="main-content"><button onClick={press}>회사 등록</button></main>
+      {open?<dialog open><SourceActions pick={job} screen={{path:job.path,showSource:()=>show(false)}} canInspect={false}/></dialog>:
+        other?<dialog open>다른 대화상자</dialog>:null}</>;
+  }
+  render(<Panel/>);
+  const panel=within(screen.getByRole('region',{name:'원본 등록'}));
+  fireEvent.click(await panel.findByRole('button',{name:'회사 등록'}));
+  fireEvent.click(panel.getByRole('button',{name:'회사 등록 열기'}));
+  await waitFor(()=>expect(screen.queryByRole('region',{name:'원본 등록'})).toBeNull());
+  expect(press).toHaveBeenCalledTimes(other?0:1);
 });
 test('증명서 대상을 선택하기 전에는 출력 없이 원본으로 이동할 수 있다',async()=>{
   mockLayout();

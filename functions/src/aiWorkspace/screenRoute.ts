@@ -38,7 +38,7 @@ const option=(items:string[])=>({type:'string',enum:items});
 export function routeRequest(text:unknown,current:unknown,links:Link[],now:number){
   if(typeof text!=='string'||!text.trim()||text.length>480||!links.length)return bad();
   const raw=text.trim().normalize('NFKC');
-  if(/값칸\d|[\p{Cc}\p{Cf}<>@\x60{}]|https?:|www\.|(?:\d[. ()/-]*){9}|비밀번호|계좌번호|주민(등록)?번호|카드번호|인증번호|전화번호|연락처|송금|전송|발송|삭제|결재|일괄|자동\s*승인|승인\s*없이|javascript/i.test(raw)||stopBeforeModel(raw))return bad('개인정보·삭제·발송·결재가 포함된 요청은 화면 입력에 사용할 수 없습니다.');
+  if(/값칸\d|[\p{Cc}\p{Cf}<>@\x60{}]|https?:|www\.|(?:\d[. ()/-]*){9}|비밀번호|계좌번호|주민(등록)?번호|카드번호|인증번호|전화번호|연락처|송금|전송|발송|삭제|결재|일괄|자동\s*승인|승인\s*없이|javascript/iu.test(raw)||stopBeforeModel(raw))return bad('개인정보·삭제·발송·결재가 포함된 요청은 화면 입력에 사용할 수 없습니다.');
   const slots:string[]=[];
   const q=raw.replace(/["“‘'「『]([^"“”‘’'「」『』]+)["”’'」』]/gu,(_,v:string)=>' 값칸'+slots.push(v.trim())+' ').trim();
   if(/["“”‘’'「」『』]/.test(q)||slots.length>4||slots.some(v=>!v))return bad();

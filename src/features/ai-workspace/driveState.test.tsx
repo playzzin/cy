@@ -28,7 +28,7 @@ beforeEach(()=>{
     close:{configurable:true,value:function(this:HTMLDialogElement){this.open=false;}}
   });
   api.mockImplementation(async (action,p)=>action==='driveReview'?{review:'review',fields:p.fields,before:null}:
-    {verified:true,record:'saved'});
+    {verified:true,record:'saved',state:'saved'});
 });
 afterEach(()=>{window.removeEventListener('cy-agent-visible-menu',visible);jest.restoreAllMocks();});
 const editor=async (afterSave=jest.fn())=>{
@@ -68,9 +68,9 @@ test('저장 전 검토에서는 쓰지 않고 직접 수정 후 마지막 검�
   press('저장 전 검토');
   const confirm=await screen.findByRole('button',{name:'승인하고 저장'});
   fireEvent.click(confirm);fireEvent.click(confirm);
-  await screen.findByText(/원본에서 입력값이 일치/);
-  expect(api.mock.calls.map(c=>c[0])).toEqual(['driveReview','driveReview','driveCommit']);
-  expect(api).toHaveBeenLastCalledWith('driveCommit',{ticket:'draft',path:'/todo',
+  await screen.findByText(/원본에서 입력값이 일치/,{}, {timeout:3500});
+  expect(api.mock.calls.map(c=>c[0])).toEqual(['driveReview','driveReview','driveCommit','driveInspect','driveInspect']);
+  expect(api).toHaveBeenNthCalledWith(3,'driveCommit',{ticket:'draft',path:'/todo',
     fields:{...fields,title:'수정 내용'},review:'review',confirmed:true});
   expect(refresh).toHaveBeenCalledTimes(1);
 });
@@ -78,6 +78,19 @@ test('취소는 서식을 닫고 검토와 승인을 실행하지 않는다',asy
   await editor();press('취소');
   expect(api.mock.calls.map(c=>c[0])).toEqual(['driveCancel']);
   expect(finishDrive).toHaveBeenCalledWith(mockTrip,false);
+});
+test('탭을 떠나기 전 시작한 검토의 응답이 복귀 뒤 도착해도 승인 버튼을 띄우지 않는다',async()=>{
+  let finish!:(value:unknown)=>void;
+  api.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+  await editor();press('저장 전 검토');
+  const hidden=jest.spyOn(document,'hidden','get').mockReturnValue(true);
+  fireEvent(document,new Event('visibilitychange'));
+  hidden.mockReturnValue(false);fireEvent(document,new Event('visibilitychange'));
+  finish({review:'late',fields,before:null});
+  await waitFor(()=>expect(screen.getByText('저장 전 검토')).toBeEnabled());
+  expect(screen.queryByText('승인하고 저장')).toBeNull();
+  press('저장 전 검토');
+  expect(await screen.findByText('승인하고 저장')).toBeEnabled();
 });
 test('검토 후 다른 탭으로 넘어가면 승인 상태를 해제한다',async()=>{
   await editor();press('저장 전 검토');
@@ -100,12 +113,25 @@ test('검토 응답이 다르면 거부하고 권한이 바뀌면 저장 호출�
   expect(await screen.findByRole('alert')).toHaveTextContent('메뉴 권한 변경');
   expect(api).toHaveBeenCalledTimes(2);
 });
+test('연결이 끊긴 등록을 결과만 재확인하면 같은 승인 건을 두 번 읽고 저장은 한 번만 한다',async()=>{
+  const refresh=jest.fn();
+  await editor(refresh);press('저장 전 검토');await screen.findByText('승인하고 저장');
+  api.mockRejectedValueOnce(Object.assign(Error('연결 끊김'),{code:'functions/unavailable'}))
+    .mockRejectedValueOnce(Object.assign(Error('응답 지연'),{code:'functions/unknown'}));
+  press('승인하고 저장');
+  await screen.findByRole('heading',{name:'할 일 결과 확인 필요'});
+  expect(screen.queryByText('승인하고 저장')).toBeNull();
+  press('결과만 재확인');
+  await screen.findByRole('heading',{name:'할 일 저장 완료'},{timeout:3500});
+  expect(api.mock.calls.map(c=>c[0])).toEqual(['driveReview','driveCommit','driveInspect','driveInspect','driveInspect']);
+  expect(refresh).toHaveBeenCalledTimes(1);
+});
 test('서버가 저장 결과를 대조하지 못하면 완료 처리나 재저장을 하지 않는다',async()=>{
   const refresh=jest.fn();
   await editor(refresh);press('저장 전 검토');await screen.findByText('승인하고 저장');
   api.mockResolvedValueOnce({verified:false,record:'saved'});
   press('승인하고 저장');
-  expect(await screen.findByRole('alert')).toHaveTextContent('원본을 확인');
+  expect(await screen.findByRole('alert')).toHaveTextContent('원본에서 다시 확인');
   expect(refresh).not.toHaveBeenCalled();
   expect(screen.queryByText('승인하고 저장')).toBeNull();
 });

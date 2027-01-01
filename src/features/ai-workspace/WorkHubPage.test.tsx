@@ -355,6 +355,15 @@ describe('Gemini 실행 계획',()=>{
     ]);
     expect(analyze).not.toHaveBeenCalled();
   });
+  test('계획 이후 통신 오류는 같은 조회만 재시도하며 Gemini 계획을 다시 만들지 않는다',async()=>{
+    queuePlan(view).mockRejectedValueOnce(Object.assign(Error('연결 끊김'),{code:'functions/unavailable'}))
+      .mockResolvedValueOnce(view);
+    setup();
+    const question='지난달 지원 나간 곳 엑셀';
+    send(question);
+    await screen.findByText('출력 확인 필요');
+    expect(calls()).toEqual([{action:'plan',staged:true,question},readCall(question),readCall(question)]);
+  });
   test('새 대화와 권한 회수에는 이전 보고서와 참조를 폐기한다',async()=>{
     queueRead(view).mockRejectedValueOnce(Object.assign(Error('직책 변경'),{code:'functions/aborted'}))
       .mockResolvedValueOnce(gap).mockResolvedValueOnce(gap);
@@ -452,6 +461,22 @@ describe('Gemini 실행 계획',()=>{
     await screen.findByText('검토 종료');
     expect(analyze).not.toHaveBeenCalled();
     expect(api).toHaveBeenCalledTimes(8);
+  });
+  test('두 번째 업무 조회와 파일 대조가 각각 끊겨도 마친 업무와 파일 생성을 반복하지 않는다',async()=>{
+    const second={...fileJob,text:'그중 A현장만 엑셀',follow:true};
+    const lost=Object.assign(Error('일시 단절'),{code:'functions/unavailable'});
+    api.mockResolvedValueOnce(batch([fileJob,second,receiptJob]));
+    queueRead(checked).mockResolvedValueOnce(report);
+    queuePlan(checked).mockRejectedValueOnce(lost).mockResolvedValueOnce({...checked,token:'two'})
+      .mockRejectedValueOnce(lost).mockResolvedValueOnce(report).mockResolvedValueOnce(receiptWait);
+    setup();send('외부지원 엑셀, 그중 A현장만 엑셀, 영수증 경비 등록');
+    await screen.findByText('3개 중 2개 완료',{},{timeout:3500});
+    const proof={action:'delivery',token:'two',proof:'p1'};
+    expect(calls().slice(1)).toEqual([partCall(0,fileJob.text),readCall(fileJob.text),{...proof,token:'next'},
+      partCall(1,second.text),readCall(second.text),readCall(second.text),proof,proof,partCall(2,receiptJob.text)]);
+    expect(buildMonthly).toHaveBeenCalledTimes(2);
+    expect(saveAs).not.toHaveBeenCalled();
+    expect(screen.getByRole('button',{name:/경비 검토.*직접 검토/})).toBeEnabled();
   });
   test('복합 업무의 첫 조회가 중단되면 늦은 응답과 나머지 작업을 차단한다',async()=>{
     let resolve!:(value:unknown)=>void;
@@ -561,7 +586,7 @@ describe('Gemini 실행 계획',()=>{
     await screen.findByText('현재 열 수 없는 업무입니다.');
     expect(calls()).toHaveLength(2);
   });
-  test('대화의 변경안은 토큰으로만 재검토하고 별도 승인과 영수증을 대화에 연결한다',async()=>{
+  const prepareTransferPlan=()=>{
     window.history.replaceState({},'','/reports/ai-workspace');
     const totals=['2026-11','2026-12','2027-01'].map((month,i)=>({month,amount:100,count:1,afterCount:1,moved:i?100:0,
       changed:i?1:0,fixed:i?0:1,held:0,teams:[{team:'1팀',before:100,after:i?0:100},{team:'2팀',before:0,after:i?100:0}]}));
@@ -570,8 +595,30 @@ describe('Gemini 실행 계획',()=>{
         month:t.month,amount:100,label:'월세',reason:'변경',state:t.moved?'move':'fixed',from:'1팀',moved:t.moved,
         parts:[{team:t.moved?'2팀':'1팀',amount:100,start:t.month+'-01',end:t.month+'-28'}]}))}]};
     const question='12월 1일부터 숙소 청구팀을 1팀에서 2팀으로 바꾸는 변경안 보여줘';
-    queueRead({title:'가상 변경안',message:'미리보기',steps:[],status:'ready',operation:'lookup',task:'A41',
-      feature:'billingTransfer',transferReview:true,token:'one',workflow:{kind:'transfer',plan}})
+    const queue=queueRead({title:'가상 변경안',message:'미리보기',steps:[],status:'ready',operation:'lookup',task:'A41',
+      feature:'billingTransfer',transferReview:true,token:'one',workflow:{kind:'transfer',plan}});
+    return {queue,question,plan};
+  };
+  test('청구팀 검토 요청을 중지하면 실행 시간과 검토 화면이 늦은 응답으로 바뀌지 않는다',async()=>{
+    const {queue,question,plan}=prepareTransferPlan();
+    let finish!:(v:unknown)=>void;
+    queue.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+    render(<AiWorkspace client={props.client} features={['workHub','read','cardCheck','save','lodging','billingTransfer']}/>);
+    send(question);
+    await screen.findByRole('button',{name:'청구팀 변경 승인 검토'});
+    click('청구팀 변경 승인 검토');
+    await screen.findByRole('button',{name:'응답 표시 중지'});
+    click('응답 표시 중지');
+    const trace=screen.getByLabelText('실행 기록');
+    expect(trace).toHaveAttribute('data-state','stopped');
+    const last=trace.textContent;
+    await act(async()=>{finish({id:'late',plan,expires:Date.now()+600000});await new Promise(resolve=>setTimeout(resolve,360));});
+    expect(trace.textContent).toBe(last);
+    expect(calls()).toHaveLength(3);
+  });
+  test('대화의 변경안은 토큰으로만 재검토하고 별도 승인과 영수증을 대화에 연결한다',async()=>{
+    const {queue,question,plan}=prepareTransferPlan();
+    queue
       .mockResolvedValueOnce({id:'approval',plan,expires:Date.now()+600000})
       .mockResolvedValueOnce({id:'approval',plan,savedAt:Date.now(),verified:true});
     render(<AiWorkspace client={props.client} features={['workHub','read','cardCheck','save','lodging','billingTransfer']}/>);

@@ -13,6 +13,14 @@ const mock=(extra:Record<string,string>)=>async()=>({model:'test',proposal:{...b
 const invalid={code:'invalid-argument'};
 const q='할 일에 “가상 점검”을 내일까지 긴급으로 등록해줘';
 
+test('영문 제목과 건물 동 표기는 허용하고 제어 문자는 모델 호출 전에 거절한다',()=>{
+  for(const title of ['PC 6','C동','F동','ERP']) {
+    const plan=routeRequest('할 일 “'+title+'”을 “'+title+' 수정”으로 변경해줘','',links,now);
+    assert.deepEqual(plan.slots,[title,title+' 수정']);
+  }
+  for(const value of ['\u0001','\u202e','\u200b','\n'])assert.throws(()=>routeRequest(q+value+'끝','',links,now),invalid);
+});
+
 test('실제 입력, 경로, 숨긴 메뉴가 계획 요청에 섞이지 않고 연말 마감을 한국 시간으로 계산한다',async()=>{
   const routes=visibleRoutes([...links,todo,{hidden:true,sub:[{text:'비공개',path:'/admin'}]},
     {text:'외부',path:'//other.app'},{roles:['admin'],...todo,path:'/secret'},{...memo,path:'/todo?redirect=evil'}]);

@@ -47,6 +47,8 @@ module.exports=async function testMenuActions({db,ctx,now,handleWorkHub}){
     const preview=await call('menuPreview',path,'add',{draft});
     assert.equal((await call('menuRows',path,'read')).proof,initial.proof);
     const payload={draft,confirmed:true,ticket:preview.ticket};
+    const inspect=()=>call('menuInspect',path,'add',{draft,ticket:preview.ticket});
+    assert.equal((await inspect()).state,'pending');
     const send=(over={},at=now)=>call('menuCommit',path,'add',{...payload,...over},ctx,at);
     await assert.rejects(send({confirmed:false}));
     await assert.rejects(send({draft:{...draft,title:'변조'}}));
@@ -55,6 +57,7 @@ module.exports=async function testMenuActions({db,ctx,now,handleWorkHub}){
     await assert.rejects(send());
     await menu.update({'pos_dev.menu':list});
     const pair=await Promise.all([send(),send()]);
+    assert.deepEqual(await inspect(),{record:pair[0].record,state:'saved'});
     assert.equal(pair.filter(r=>!r.repeated).length,1);
     const after=await call('menuRows',path,'output');
     assert.notEqual(initial.proof,after.proof);
@@ -69,6 +72,7 @@ module.exports=async function testMenuActions({db,ctx,now,handleWorkHub}){
     await save(a.ticket);
     await assert.rejects(save(b.ticket),{code:'aborted'});
     const doc=await db.collection(source).doc(target.id).get();
+    await assert.rejects(inspect(),{code:'aborted'});
     assert.equal(doc.get('title'),edit.title);
     assert.equal(doc.get(todo?'createdById':'userId'),ctx.auth.uid);
     assert.equal(doc.get(todo?'automation.autoRun':'scope'),todo?false:'private');

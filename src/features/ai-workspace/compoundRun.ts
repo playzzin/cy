@@ -12,6 +12,7 @@ import {checkWork,checkedRead} from './checkedRead';
 import {ActionResult,handleAgentAction} from './agentActions';
 import {checkMonthlySource,Delivery,prepareMonthlyDelivery,prepareAnalysisDelivery,Run,requestFile,wantsDownload} from './agentDelivery';
 import {isReviewTool} from './WorkspaceTools';
+import {retryRead} from './recovery';
 
 export type Outcome={
   plan:ChatPlan; files:Delivery[]; summary:string; state:'done'|'attention'|'review'|'clarify'|'closed';
@@ -35,7 +36,8 @@ async function compare(job:BatchJob,plan:ChatPlan,ctx:Context):Promise<Outcome|u
   const kind=job.feature;
   if((kind!=='cardCheck'&&kind!=='estimateDiff')||!autoCompare(kind,job.text))return;
   const invoke=<T,>(action:'options'|'details'|'check',data:Values)=>
-    ctx.run.step(()=>callAgent<T>({kind,action,data},'aiAgentOperations'));
+    retryRead(()=>ctx.run.step(()=>callAgent<T>({kind,action,data},'aiAgentOperations')),
+      ctx.run.check,note=>ctx.log.stage(note));
   ctx.log.stage('허용된 비교 대상 확인');
   const params={date:'',tenant:'',site:'',report:'',estimate:'',plan:''};
   const options=await invoke<Choices>('options',params);
@@ -149,8 +151,10 @@ export async function runBatch(batch:Batch,ctx:Context,completed:Outcome[]=[]):P
     if(wantsDownload(jobs[index].text,jobs.map(job=>job.text).join(' '))){
       log.stage('다운로드 직전 원본 재확인');
       try{
-        if(item.plan.monthly)await run.step(()=>checkMonthlySource(item.plan));
-        else if(!item.result||(await run.step(()=>ctx.client.verifyDelivery(item.result!.id))).verifiedId!==item.result.id)
+        const notice=(note:string)=>log.stage(note);
+        if(item.plan.monthly)await retryRead(()=>run.step(()=>checkMonthlySource(item.plan)),run.check,notice);
+        else if(!item.result||(await retryRead(()=>run.step(()=>ctx.client.verifyDelivery(item.result!.id)),
+          run.check,notice)).verifiedId!==item.result.id)
           return mismatch();
         run.check();
       }catch(e){

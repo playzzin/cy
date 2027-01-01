@@ -29,6 +29,7 @@ import {currentMenu} from './menuCommands';
 import './drive.css';
 import { hubRequest } from './workHubModel';
 import {checkMonthlySource,createRun,Delivery,prepareAnalysisDelivery,prepareMonthlyDelivery,requestFile,Run,wantsDownload} from './agentDelivery';
+import {retryRead} from './recovery';
 import { Batch, ChatPlan, ExecutionPlan } from './ExecutionPlan';
 import { MenuDesk } from './MenuDesk';
 import { contextualRequest, ScreenContext } from './menuWork';
@@ -87,6 +88,7 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
   const [managing, setManaging] = useState(false);
   const isBusy = Boolean(busy) || managing || reportLock;
   const driveOnly=driveAvailable&&driving&&!active&&!batch&&!selected;
+  const recoveryDemo=driveOnly&&new URLSearchParams(window.location.search).get('recovery')==='1';
   const [error, setError] = useState('');
   const [view, setView] = useState<'table' | 'chart' | 'sources' | 'report'>('table');
   const [files, setFiles] = useState<PreparedFile[]>([]);
@@ -172,9 +174,10 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
     const log=activity.current;
     const refresh=async()=>{
       log?.stage('원본과 출력 권한 재확인');
-      if(execution.monthly)await run.step(()=>checkMonthlySource(execution));
+      const notice=(note:string)=>log?.stage(note);
+      if(execution.monthly)await retryRead(()=>run.step(()=>checkMonthlySource(execution)),run.check,notice);
       else if(result){
-        const receipt=await run.step(()=>client.verifyDelivery(result.id));
+        const receipt=await retryRead(()=>run.step(()=>client.verifyDelivery(result.id)),run.check,notice);
         if(receipt.verifiedId!==result.id)throw new Error('분석 결과가 바뀌었습니다. 다시 조회해 주세요.');
       }
       else throw new Error('다시 조회해 주세요.');
@@ -539,6 +542,8 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
       if(batch?.running!==undefined)setBatch({...batch,failed:batch.running,running:undefined,selected:-1});
       return;
     }
+    activity.current?.finish('stopped','응답 표시 중지 · 후속 실행 중단');
+    activity.current?.close();
     sequence.current++;inFlight.current=false;setExecution(null);setBusy('');
     setError('응답 표시를 중지했습니다. 서버에서 진행 중인 분석은 잠시 후 종료됩니다.');
   };
@@ -578,7 +583,8 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
           <button type="button" aria-pressed={driving} disabled={isBusy} onClick={()=>{setDriving(!driving);setError('');setShowSaved(false);}}>
             <span>화면 직접 조작</span><strong>{driving?'일반 대화로':'체험하기'}</strong></button>
           {driving&&<>
-            <p>예시를 고르거나 직접 요청하세요. Gemini가 원본 화면에 입력하면 검토 후 승인하세요.</p>
+            {recoveryDemo?<p><b>자동 복구 실습</b> · 할 일 등록을 요청하고, 원본에서 ‘저장 후 응답 누락’을 선택하세요. 승인 후 한 건만 남는지 확인합니다.</p>:
+              <p>예시를 고르거나 직접 요청하세요. Gemini가 원본 화면에 입력하면 검토 후 승인하세요.</p>}
             <div>{agentOptions.map(([label,text])=><button type="button" disabled={isBusy} key={label} title={text} onClick={()=>{
               changeText(text);document.getElementById('ai-workspace-question')?.focus();
             }}>{label}</button>)}</div>

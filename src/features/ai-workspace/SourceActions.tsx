@@ -1,4 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
+import {flushSync} from 'react-dom';
 import {ArrowUpRight,CircleCheck,LocateFixed,RefreshCw} from 'lucide-react';
 import {inspectScreen} from './screenInspection';
 import {canInvoke,controlsFor,currentMenu,hasLookup,MenuPick,sameControl,SourceControl,sourceURL,verifyMenu} from './menuCommands';
@@ -78,13 +79,11 @@ export function SourceActions({pick,screen,canInspect}:{pick:MenuPick;screen?:Sc
       if(!canInvoke(pick,row)){
         screen.showSource(row.button);return;
       }
-      // A native modal dialog makes its backdrop inert. Restore focus first,
-      // then recheck the exact original element before opening a form.
-      screen.showSource(row.button);
-      requestAnimationFrame(()=>{
-        if(!document.hidden&&sameControl(pick,row,root)&&!document.querySelector('dialog[open], [aria-modal="true"]'))
-          row.button.click();
-      });
+      // Commit panel removal before handing control to the native button.
+      // A single animation frame can run before React unmounts the dialog.
+      flushSync(()=>screen.showSource(row.button));
+      if(!document.hidden&&root===document.getElementById('main-content')&&sameControl(pick,row,root)&&
+        canInvoke(pick,row)&&!document.querySelector('dialog[open], [aria-modal="true"]'))row.button.click();
     }catch(e){if(id===mounted.current){setMessage(describeError(e));setSelected(undefined);}}
     finally{if(id===mounted.current)setChecking(false);}
   };

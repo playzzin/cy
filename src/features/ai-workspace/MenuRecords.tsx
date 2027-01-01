@@ -3,6 +3,7 @@ import {CheckCircle2,FileDown,RefreshCw,ShieldCheck} from 'lucide-react';
 import {saveAs} from 'file-saver';
 import {MenuPick,checkVisible,personal} from './menuCommands';
 import {describeError,hubRequest} from './workHubModel';
+import {explainFailure,Receipt,retryRead,settleWrite} from './recovery';
 import {MenuDraft,MenuPreview,MenuRow,MenuSheet,formDraft,matchSheet,menuWorkbook,priorityText,readSheet,sheetName} from './menuSheet';
 
 export function MenuRecords({pick,summary}:{pick:MenuPick;summary?:(value:string)=>void}){
@@ -18,13 +19,23 @@ export function MenuRecords({pick,summary}:{pick:MenuPick;summary?:(value:string
   const [search,setSearch]=useState('');
   const [refresh,setRefresh]=useState(0);
   const [saved,setSaved]=useState('');
-  const serial=useRef(0),lock=useRef(false);
+  const serial=useRef(0),lock=useRef(false),epoch=useRef(0);
+  useEffect(()=>{
+    const leave=()=>{
+      if(!document.hidden)return;
+      epoch.current++;setConfirm(false);setPreview(undefined);
+    };
+    document.addEventListener('visibilitychange',leave);
+    return ()=>document.removeEventListener('visibilitychange',leave);
+  },[]);
   useEffect(()=>{
     const id=++serial.current;
     setSheet(undefined);setPreview(undefined);setConfirm(false);setDraft(formDraft(path==='/todo'));
     setNotice('');setError('');setSaved('');setSearch('');setBusy('원본 확인 중…');
-    void readSheet({path,mode}).then(data=>{if(id===serial.current)setSheet(data);})
-      .catch(e=>{if(id===serial.current)setError(describeError(e));})
+    void retryRead(()=>readSheet({path,mode}),()=>{
+      if(id!==serial.current||document.hidden)throw new Error('화면에서 다시 조회해 주세요.');
+    },setBusy).then(data=>{if(id===serial.current)setSheet(data);})
+      .catch(e=>{if(id===serial.current)setError(explainFailure(e));})
       .finally(()=>{if(id===serial.current)setBusy('');});
     return ()=>{serial.current++;};
   },[mode,path,refresh]);
@@ -37,7 +48,12 @@ export function MenuRecords({pick,summary}:{pick:MenuPick;summary?:(value:string
     if(!sheet||busy||lock.current||document.hidden)return;
     if(action==='save'&&(!preview||!confirm))return;
     const n=++serial.current;
-    const live=()=>n===serial.current&&!document.hidden;
+    const start=epoch.current;
+    const live=()=>n===serial.current&&!document.hidden&&start===epoch.current;
+    const guard=()=>{
+      if(!live())throw new Error('화면이 전환됐습니다. 원본을 다시 조회하세요.');
+      checkVisible(pick);
+    };
     setBusy(action==='preview'?'변경 전후 확인 중…':action==='download'?'파일과 원본 대조 중…':'저장 후 원본 재조회 중…');
     lock.current=true;
     setError('');setNotice('');
@@ -54,21 +70,25 @@ export function MenuRecords({pick,summary}:{pick:MenuPick;summary?:(value:string
           throw new Error('변경 내용이 일치하지 않습니다.');
         setPreview(check);setConfirm(false);
       }else if(action==='save'&&preview){
-        const {record}=await hubRequest<{record:string}>('menuCommit',{...pick,draft,ticket:preview.ticket,confirmed:true});
+        const values={...pick,draft,ticket:preview.ticket};
+        const {record,recovered}=await settleWrite({
+          send:()=>hubRequest<{record:string}>('menuCommit',{...values,confirmed:true}),
+          inspect:()=>hubRequest<Receipt>('menuInspect',values),check:guard,notice:setBusy
+        });
         committed=true;
         if(n!==serial.current)return;
-        const current=await readSheet(pick);
+        const current=await retryRead(()=>readSheet(pick),guard,setBusy);
         if(!live())return;
         const verified=current.rows.find(r=>r.id===record);
         if(!verified||(edit&&verified.id!==draft.id)||verified.title!==preview.after.title||verified.priority!==preview.after.priority||
           (todo&&verified.detail!==draft.date)||verified.version===draft.version)throw new Error('재조회 불일치');
-        const message=sheetName(path)+' '+(add?'등록':'수정')+' 완료 · 원본 재조회 일치';
+        const message=sheetName(path)+' '+(add?'등록':'수정')+' 완료 · 원본 재조회 일치 · 1.2초 뒤 확인'+(recovered?' · 연결 복구':'');
         setSheet(current);setPreview(undefined);setDraft(formDraft(todo));setConfirm(false);setSearch('');
         setSaved(record);summary?.(message);setNotice(message);
       }else if(action==='download'){
         const blob=await menuWorkbook(sheet);
         if(!live())return;
-        matchSheet(sheet,await readSheet(pick));
+        matchSheet(sheet,await retryRead(()=>readSheet(pick),guard,setBusy));
         if(!live())return;
         saveAs(blob,'가상_'+sheetName(path)+'.xlsx');
         const message='엑셀 '+sheet.rows.length+'건 · 원본 일치 · 다운로드 요청됨';
@@ -77,7 +97,8 @@ export function MenuRecords({pick,summary}:{pick:MenuPick;summary?:(value:string
     }catch(e){
       if(n!==serial.current)return;
       setConfirm(false);
-      const message=committed?'저장 후 대조를 마치지 못했습니다. 원본을 확인해 주세요.':describeError(e);
+      const message=committed?'저장 후 대조를 마치지 못했습니다. 원본을 확인해 주세요.':
+        action==='save'?explainFailure(e)+' 다시 저장하기 전에 원본을 조회하세요.':describeError(e);
       if(action!=='preview'||/permission-denied|aborted/.test((e as {code?:string})?.code||'')){
         setSheet(undefined);setPreview(undefined);setDraft(formDraft(todo));
       }
@@ -86,7 +107,7 @@ export function MenuRecords({pick,summary}:{pick:MenuPick;summary?:(value:string
       lock.current=false;
       if(n===serial.current){
         setBusy('');
-        if(document.hidden){
+        if(!live()){
           setConfirm(false);setPreview(undefined);setSheet(undefined);
           setError(action==='save'?'저장 결과는 원본에서 확인한 뒤 다시 조회하세요.':'화면을 벗어났습니다. 다시 조회해 주세요.');
         }

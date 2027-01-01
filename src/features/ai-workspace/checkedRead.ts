@@ -1,4 +1,5 @@
 import {ChatPoint,findHistory,memoryIntent,pointRequest,Recall,resolveMemory,resumeText} from './conversation';
+import {retryRead} from './recovery';
 import type {Workflow} from './ChatWork';
 import type {ChatPlan} from './ExecutionPlan';
 import type {Run} from './agentDelivery';
@@ -110,7 +111,7 @@ type Options={remember?:boolean;recall?:Recall;current?:ChatPoint;part?:{id:stri
 export async function checkedRead(question:string,previous:string|undefined,features:Feature[],run:Run,log:Activity,options:Options={}){
   let recall=options.recall;
   if(!options.part&&!recall&&features.includes('save')&&memoryIntent(question)){
-    const {items}=await run.step(findHistory);
+    const {items}=await retryRead(()=>run.step(findHistory),run.check,note=>log.stage(note));
     recall=resolveMemory(question,items,options.current);
     log.stage(recall.edit?'저장한 조건과 후속 지시 확인':'이전 대화와 현재 권한 대조');
   }
@@ -146,7 +147,8 @@ export async function checkedRead(question:string,previous:string|undefined,feat
   ensure(task&&feature&&sources[task]&&plan.status==='ready'&&!plan.token&&!plan.workflow&&!plan.monthly&&!plan.inlineTool&&!plan.intake);
   const [title,kind]=sources[task];
   log.stage(title);
-  const data=await run.step(()=>hubRequest<ReadResult>('plannedRead',{ticket:readTicket,question}));
+  const data=await retryRead(()=>run.step(()=>hubRequest<ReadResult>('plannedRead',{ticket:readTicket,question})),
+    run.check,note=>log.stage(note));
   ensure(data.task===task&&data.feature===feature&&data.token&&data.token!==readTicket);
   if(plan.point)ensure(data.point?.id===plan.point.id&&data.point?.version===plan.point.version);
   const status=data.status||plan.status;

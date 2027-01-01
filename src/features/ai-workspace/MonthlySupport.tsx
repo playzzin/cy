@@ -156,7 +156,7 @@ export function MonthlySupport({command='',close,onSend,prepared,automaticFile,s
             </details>)}
             {automaticFile?<div className="cy-monthly-export">
               <p>자동 출력은 계좌·주민번호·연락처를 제외합니다.</p>
-              {desk.canBank&&desk.canExport&&<button type="button" disabled={disabled} onClick={startManual}>가상 계좌 포함 여부 직접 선택</button>}
+              {desk.canBank&&desk.canExport&&<button type="button" className="cy-account-options" disabled={disabled} onClick={startManual}>가상 계좌 포함 여부 직접 선택</button>}
             </div>:<>
             {desk.canBank&&desk.canExport&&<label className="cy-monthly-check"><input type="checkbox" checked={filter.accounts} disabled={disabled}
               onChange={e=>changeAccounts(e.target.checked)}/>엑셀에 가상 계좌 포함</label>}

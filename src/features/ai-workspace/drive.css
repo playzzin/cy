@@ -32,6 +32,12 @@
 .cy-drive-editor button:disabled{opacity:.5;cursor:wait}
 .cy-drive-editor :is(button,input,select,textarea):focus-visible,.cy-drive-ask button:focus-visible{outline:3px solid #1ab599;outline-offset:2px}
 .cy-drive-done{display:grid;justify-items:center;gap:8px;color:#00705c;margin:8px 0}
+.cy-drive-editor .cy-recovery-test{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px;padding:8px;background:#f1f6fc;border-radius:10px;margin:0 0 12px;color:#21476b;font-weight:700;font-size:13px}
+.cy-recovery-test select{background:white;border:1px solid #bdd2e3;border-radius:8px;min-width:0;min-height:40px;color:#12334f;font-size:14px;padding:5px}
+.cy-drive-editor .cy-recover-events{padding:10px 12px 10px 30px;background:#e6f6f2;color:#15544b;border-radius:12px;line-height:1.55;font-size:14px;margin:0 0 12px;list-style:disc}
+.cy-drive-editor .cy-drive-done strong{max-width:100%;overflow-wrap:anywhere}
+.cy-drive-editor .cy-drive-done p{margin:0;text-align:center}
+.cy-drive-editor .cy-drive-done small{color:#385268;font-size:13px}
 .cy-drive-hint{z-index:99990;position:fixed;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));width:360px;padding:16px;max-height:50dvh;overflow:auto}
 .cy-drive-hint button{font-size:13px;margin-right:6px;margin-bottom:5px}
 @media(max-width:600px){

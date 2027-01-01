@@ -48,6 +48,12 @@
 .cy-monthly-output summary span { margin-left:auto; color:var(--sub); font-size:14px; }
 .cy-monthly-line { background:#f7f9fb; gap:2px; padding:12px; margin-bottom:6px; border-radius:10px; font-size:14px; }
 .cy-monthly-export { margin-top:18px; }
+.ai-workspace .cy-monthly-lab .cy-monthly-export button.cy-account-options {
+  background:#e6faf4; color:#084b42; border:1px solid #67b7a8; font-weight:700; min-height:44px;
+}
+.ai-workspace .cy-monthly-lab .cy-monthly-export button.cy-account-options:hover:not(:disabled) {
+  background:#c1f2e3; color:#043f38;
+}
 .cy-monthly-export p.cy-monthly-done { color:#066253; overflow-wrap:anywhere; padding:12px; background:#eaf9f2; border-radius:12px; }
 @container (max-width:760px) {
   .cy-monthly-output { padding:14px; }

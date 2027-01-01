@@ -11,8 +11,11 @@ import {changes,creation,findTarget,invalid,owns,selected,store,validId,validate
 // version, the user, the exact fields and the latest review for this job.
 export const driveKeys={
   drivePlan:['question','current'],driveReview:['ticket','path','fields'],
+  driveInspect:['ticket','path','fields','review','before'],
+  driveUndo:['ticket','path','fields','review','before','confirmed'],
   driveCommit:['ticket','path','fields','review','confirmed'],driveCancel:['ticket','path']
 };
+const fingerprintFields=(values:Record<string,string>)=>digest(JSON.stringify(Object.keys(values).sort().map(k=>[k,values[k]])));
 type Session=Awaited<ReturnType<typeof currentAgent>>;
 const deny=():never=>reject('permission-denied','계정 또는 원본 메뉴의 접근 권한을 확인해 주세요.');
 const stale=():never=>reject('aborted','입력 대상이나 검토 상태가 바뀌었습니다. 다시 요청해 주세요.');
@@ -70,6 +73,10 @@ export async function driveCommand(s:Session,i:Record<string,any>,clock=Date.now
       const expires=clock()+10*60000;
       tx.create(keyFor(uid,ticket),{expires,expireAt:admin.firestore.Timestamp.fromMillis(expires),
         actor:fingerprint(s),path,edit,record:original?.id||'cy-screen-'+ticket,revision:original?version(original):'',
+        // Never store the original field text in a recovery ticket. Only offer
+        // rollback if the display values map losslessly back to the record.
+        undoProof:original&&before&&Object.entries(changes(page,before,true)).every(([k,v])=>original.get(k)===v)
+          ?fingerprintFields(before):'',
         state:'draft'});
       return {...base,ticket,before,fields:validateFields(page,edit,fields),expires};
     });
@@ -79,18 +86,48 @@ export async function driveCommand(s:Session,i:Record<string,any>,clock=Date.now
   const session=keyFor(uid,ticket);
   const outcome=await db.runTransaction(async tx=>{
     const fresh=await refresh(tx,s,path,true);
-    const job=(await tx.get(session)).data();
+    const receipt=await tx.get(session);
+    const job=receipt.data();
     if(!job||job.actor!==fingerprint(fresh)||job.path!==path||job.expires<=clock()||
       job.state==='cancelled'||!validId(job.record))return stale();
     const edit=job.edit===true;
     if(i.action==='driveCancel'){
-      if(job.state==='saved')return stale();
+      if(job.state!=='draft'&&job.state!=='review')return stale();
       tx.update(session,{state:'cancelled'});return {cancelled:true};
     }
     const fields=validateFields(p,edit,i.fields);
     const binding=digest(JSON.stringify([ticket,path,fields]));
     const ref=db.collection(store[p]).doc(job.record);
     const old=await tx.get(ref);
+    if(i.action==='driveInspect'||i.action==='driveUndo'){
+      if(!validId(i.review)||i.review!==job.review||binding!==job.binding)return stale();
+      const undo=i.action==='driveUndo';
+      if(job.state==='review'){
+        if(undo||job.approveUntil<=clock())return stale();
+        if(edit?(!owns(old,p,uid)||version(old)!==job.revision):old.exists)return stale();
+        return {state:'pending' as const};
+      }
+      if(!['saved','undone'].includes(job.state)||!owns(old,p,uid))return stale();
+      const restored=job.state==='undone';
+      // The source and receipt are written in the same Firestore commit. A
+      // later writer, even one who writes identical values, invalidates undo.
+      if(!old.updateTime?.isEqual(receipt.updateTime!))return stale();
+      const before=edit&&job.undoProof&&i.before?validateFields(p,true,i.before):undefined;
+      if(before&&fingerprintFields(before)!==job.undoProof)return stale();
+      if((undo||restored)&&!before)return stale();
+      const expected=changes(p,restored?before!:fields,edit);
+      if(!Object.entries(expected).every(([k,v])=>old.get(k)===v))return stale();
+      if(!undo)return {state:restored?'undone' as const:'saved' as const,record:ref.id,canUndo:!!before&&!restored};
+      if(i.confirmed!==true)return invalid();
+      if(restored)return {state:'undone' as const,record:ref.id,repeated:true};
+      const peers=await findTarget(tx,p,before!.title,uid);
+      if(peers.some(d=>d.id!==ref.id))return stale();
+      const now=clock();
+      tx.update(ref,{...changes(p,before!,true),updatedAt:p==='todo'?new Date(now).toISOString():admin.firestore.Timestamp.fromMillis(now)});
+      tx.update(session,{state:'undone',undoneAt:now});
+      return {state:'undone' as const,record:ref.id,repeated:false};
+    }
+    if(job.state==='undone')return stale();
     if(i.action==='driveCommit'){
       if(i.confirmed!==true||!validId(i.review)||i.review!==job.review||binding!==job.binding||job.approveUntil<=clock())return stale();
       if(job.state==='saved'){
@@ -117,7 +154,7 @@ export async function driveCommand(s:Session,i:Record<string,any>,clock=Date.now
     tx.update(session,{state:'saved',savedAt:now});
     return {record:ref.id,repeated:false,edit};
   });
-  if(!('record' in outcome)||!outcome.record)return outcome;
+  if('state' in outcome||!('record' in outcome)||!outcome.record)return outcome;
   const written=outcome.record;
   const verified=await db.runTransaction(async tx=>{
     await refresh(tx,s,path,true);
