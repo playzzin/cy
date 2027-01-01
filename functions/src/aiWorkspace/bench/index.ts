@@ -11,8 +11,9 @@ import {operations} from './operations';
 import {accounting} from './accounting';
 import {payroll} from './payroll';
 import {desk} from './desk';
-const tasks:Tasks={...registry,...desk,...payroll,...accounting,...operations};
-export const sourceName=(job:string)=>tasks[job]?.space||(Object.hasOwn(registry,job)?'registry':Object.hasOwn(operations,job)?'operations':Object.hasOwn(accounting,job)?'accounting':Object.hasOwn(payroll,job)?'payroll':Object.hasOwn(desk,job)?'desk':job);
+import {sales} from './sales';
+const tasks:Tasks={...registry,...sales,...desk,...payroll,...accounting,...operations};
+export const sourceName=(job:string)=>tasks[job]?.space||(Object.hasOwn(registry,job)?'registry':Object.hasOwn(operations,job)?'operations':Object.hasOwn(accounting,job)?'accounting':Object.hasOwn(payroll,job)?'payroll':Object.hasOwn(desk,job)?'desk':Object.hasOwn(sales,job)?'sales':job);
 type Tx=FirebaseFirestore.Transaction;
 type Request=Record<string,unknown>;
 const token=(id:unknown):id is string=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id);
@@ -39,7 +40,7 @@ function writePlan(data:Data,change:NonNullable<Plan['change']>){
   if(rows.some(r=>!!replace!==current.some(c=>r.id===c.id)))return changed();
   return {...data,[table]:replace?current.map(r=>rows.find(n=>n.id===r.id)||r):current.concat(rows)};
 }
-const view=(plan:Plan)=>{const {change,...visible}=plan;return {...visible,...(change?{approval:change.description}:{})};};
+const view=(plan:Plan)=>{const {change,pages,...visible}=plan;return {...visible,...(change?{approval:change.description}:{})};};
 export async function bench(tx:Tx,uid:string,g:Grant,q:Request,now:number){
   if(!inLab()||uid!=='cy-agent-demo-dev')return denied();
   const {job,previous,action}=q;
@@ -67,6 +68,7 @@ export async function bench(tx:Tx,uid:string,g:Grant,q:Request,now:number){
   if(prior?.receipt){
     if(action!=='agentBenchRead'&&!(action==='agentBenchApprove'&&q.confirmed===true))return changed();
     const r=prior.receipt;
+    if(r.related&&r.related!==hash(canon(data.links)))return changed();
     if(!r.rows.every((row:{id:string})=>data[r.table]?.some(x=>x.id===row.id&&same(row,x))))return changed();
     return {job,id:previous,day,revision:sourceRev,fields:prior.fields,plan:JSON.parse(prior.review),receipt:r.code,
       evidence:r.rows.map((r:{id:string})=>r.id),verified:action==='agentBenchRead'};
@@ -78,14 +80,15 @@ export async function bench(tx:Tx,uid:string,g:Grant,q:Request,now:number){
     if(!prior||!g.output)return denied();
     const plan=run(prior.fields,prior.narrow);
     if(!plan.file||!plan.rows.length)return invalid();
-    return {job,id:previous,day,revision:sourceRev,fields:prior.fields,plan:view(plan)};
+    return {job,id:previous,day,revision:sourceRev,fields:prior.fields,plan};
   }
   if(action==='agentBenchApprove'){
     if(!prior||!old||!task.write||!g.save||q.confirmed!==true)return denied();
     const plan=run(prior.fields,prior.narrow);
     if(!plan.change)return invalid();
     const next=writePlan(data,plan.change);
-    const receipt={code:randomUUID(),rows:plan.change.rows,table:plan.change.table};
+    const receipt={code:randomUUID(),rows:plan.change.rows,table:plan.change.table,
+      ...(job==='S063'?{related:hash(canon(next.links))}:{})};
     const review={title:plan.title,columns:plan.columns,rows:plan.rows,note:plan.change.description};
     tx.update(src,{revision:sourceRev+1,data:next});
     tx.update(old,{receipt,review:JSON.stringify(review)});
@@ -105,6 +108,8 @@ export async function bench(tx:Tx,uid:string,g:Grant,q:Request,now:number){
     if(!prior||typeof q.field!=='string'||typeof q.value!=='string'||!run(fields,narrow).controls?.some(c=>c.key===q.field))return invalid();
     if(['source','company'].includes(q.field))for(const key of Object.keys(fields))delete fields[key];
     if(q.field==='settlement')delete fields.memo;
+    if(q.field==='slips')delete fields.sites;
+    if(q.field==='line')delete fields.qty;
     if(q.value.trim())fields[q.field]=q.value.trim();else delete fields[q.field];
   }
   const plan=run(fields,narrow);

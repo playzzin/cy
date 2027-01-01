@@ -216,4 +216,46 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
     assert.deepEqual((await refine(await open('S072'))).plan.rows.map(r=>r[4]),[-2]);
   }
   console.log('PASS 12 desk jobs, approved todo, background weekly inbox / stop / revoked / double claim');
+  const pdfText=async p=>{
+    const file=await call('agentBenchFile',p);
+    assert.equal(file.contentType,'application/pdf');
+    const {PDFParse}=require('../functions/node_modules/pdf-parse');
+    const parser=new PDFParse({data:new Uint8Array(Buffer.from(file.base64,'base64'))});
+    try{return (await parser.getText()).pages.map(p=>p.text.replace(/\s/g,''));}
+    finally{await parser.destroy();}
+  };
+  {
+    const stock=await refine(await open('S037'));
+    assert.deepEqual(stock.plan.rows.map(r=>r.slice(0,5)),[['A현장','P1',16,4,4]]);
+    const selected=await field(await open('S040'),'slips','O0,O1,O2,O3');
+    const bySite=await field(await refine(selected),'sites','a,b');
+    assert.deepEqual(bySite.plan.rows.map(r=>r[3]),['O0, O1','O2']);
+    await assert.rejects(field(bySite,'slips','O1,O1'));
+    const e=await field(await open('S065'),'source','E0');
+    const copy=await field(await refine(await field(e,'line','i1')),'qty','4');
+    assert.deepEqual(copy.plan.rows.at(-1).slice(-2),[38500,67100]);
+    assert.equal((await data(copy)).lines[0].qty,2);
+    const supplier=await refine(await field(await field(await open('S067'),'source','E0'),'vendor','가상 변경회사'));
+    const before=await data(supplier);
+    await save(supplier);
+    assert.deepEqual(await data(supplier),{...before,estimates:before.estimates.map(x=>x.id==='E0'?{...x,vendor:'가상 변경회사'}:x)});
+    const pack=await open('S068');
+    const pages=await pdfText(pack);
+    assert.equal(pages.length,4);
+    for(const [i,id] of ['E0','T1','E1','T2'].entries())assert(pages[i].includes(id));
+    assert(pages[0].includes('35,000')&&pages[0].includes('가상변경회사'));
+    const pagesB=await pdfText(await field(await refine(pack),'source','b'));
+    assert.equal(pagesB.length,2);
+    assert(pagesB.every(p=>p.includes('B현장')&&!p.includes('A현장')&&p.includes('4,600')));
+    await assert.rejects(call('agentBenchFile',pack));
+    assert.deepEqual((await refine(await open('S066'))).plan.rows.map(r=>r[5]),[30000]);
+    assert.deepEqual((await refine(await open('S062'))).plan.rows.map(r=>r.slice(0,2)),[['N1','p1']]);
+    const m=await refine(await field(await field(await open('S063'),'source','X1'),'memo','실습 메모'));
+    const old=await data(m);
+    assert.deepEqual(m.plan.rows[2],['잔액',16000,16000]);
+    const verified=await save(m);
+    assert.deepEqual(verified.plan.rows,m.plan.rows);
+    assert.deepEqual(await data(m),{...old,sales:old.sales.map(x=>x.id==='X1'?{...x,memo:'실습 메모'}:x)});
+  }
+  console.log('PASS 8 sales and materials flows, PDF page order and actual amounts, sales links and supplier fields');
 };
