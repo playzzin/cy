@@ -1,7 +1,7 @@
 import {canSaveHere} from './localDelivery';
 import type {Workflow} from './ChatWork';
 import React from 'react';
-import { ArrowRight, Check, CircleDashed, Download, FileCheck2, Loader2, Sparkles } from 'lucide-react';
+import { ArrowRight, CircleDashed, Download, FileCheck2, Loader2, Sparkles } from 'lucide-react';
 import type {Delivery} from './agentDelivery';
 import type { Feature } from './AgentAccess';
 import type { Desk, Report } from './monthlySupportModel';
@@ -68,17 +68,10 @@ export function ExecutionPlan({plan,loading,busy,pending,error,onReview,exported
       <strong>{plan.title}</strong>
       <span className="cy-plan__state" role="status">{state}</span>
     </div>
-    {plan.steps.length>0&&<ol>{plan.steps.map((step,i)=>{
-      const output=['excel','pdf'].includes(step.id);
-      const done=!needsReview&&!error&&!waiting&&plan.status==='ready'&&
-        (output?exported||deliveries.some(f=>f.format===(step.id==='excel'?'xlsx':'pdf')):!busy||!!plan.monthly);
-      return <li key={step.id} data-done={done}>
-        {done?<Check size={14} aria-hidden="true"/>:<span>{i+1}</span>}{step.label}
-      </li>;
-    })}{(automatic&&!empty)&&['원본 대조','파일 전달'].map((label,index)=><li key={label} data-done={ready}>
-      {ready?<Check size={14} aria-hidden="true"/>:<span>{plan.steps.length+index+1}</span>}{label}
-    </li>)}</ol>}
-    {plan.model&&<small>{plan.model} · 실행 계획</small>}
+    {plan.steps.length>0&&<details className="cy-plan-outline">
+      <summary>{plan.model||'Gemini'} · 계획한 순서 보기</summary>
+      <ol>{plan.steps.map((step,i)=><li key={step.id}><span>{i+1}</span>{step.label}</li>)}</ol>
+    </details>}
     {progress&&<div className="cy-plan__next cy-plan--busy" role="status"><Loader2 size={16} aria-hidden="true"/>{progress}</div>}
     {incomplete&&<p className="cy-plan__next">누락된 자료가 있어 확인한 범위만 표시합니다. 파일은 만들지 않았습니다.</p>}
     {empty&&<p className="cy-plan__next">조회된 자료가 없어 파일은 만들지 않았습니다.</p>}

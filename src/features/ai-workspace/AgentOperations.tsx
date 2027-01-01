@@ -1,3 +1,4 @@
+import type {Activity} from './executionTrace';
 import React, {useEffect, useRef, useState} from 'react';
 import {ArrowLeft,ArrowUpRight,Boxes,CalendarRange,ClipboardCheck,FileDiff,FileSearch,Landmark,Layers3,ShieldCheck,WalletCards,Warehouse} from 'lucide-react';
 import {callAgent,featureLabels,Feature} from './AgentAccess';
@@ -14,6 +15,7 @@ const api=<T,>(kind:Operation,action:string,data:Values,extra:object={})=>callAg
 const problem=(err:unknown)=>err instanceof Error?err.message:'요청을 처리하지 못했습니다. 다시 확인해 주세요.';
 export type WorkContinuation={
   command?:string;
+  activity?:Activity;
   onSummary?:(summary:string)=>void;
   initial?:Values;
   stamp?:string;
@@ -35,6 +37,7 @@ export function AgentOperations({page,features,onOpen,continuation}:Props){
 
 function OperationPanel({kind,continuation,lockNavigation}:{kind:Operation;continuation?:WorkContinuation;lockNavigation:(v:boolean)=>void}){
   const [held,setHeld]=useState(false);
+  const activity=continuation?.activity;
   const expected=useRef(continuation?.stamp);
   const form=forms[kind],material=kind==='material',estimate=kind==='estimateDiff',daily=kind==='dailyEdit',plan=kind==='planReview';
   const pendingCommand=useRef(continuation?.initial?undefined:continuation?.command);
@@ -77,9 +80,12 @@ function OperationPanel({kind,continuation,lockNavigation}:{kind:Operation;conti
       if(command)setValues(v=>chatValues(kind,command,resolved,v));
     }
     if(daily&&!/^20\d\d-\d{2}-\d{2}$/.test(date)){setLoading(false);return;}
-    load().catch(err=>{if(live)setError(problem(err));}).finally(()=>{if(live)setLoading(false);});
+    activity?.stage(parent?'선택한 원본의 상세 항목 확인':'현재 권한으로 선택할 수 있는 자료 조회');
+    load().then(()=>{if(live)activity?.finish('waiting','조회 조건 확인');}).catch(err=>{
+      if(live){activity?.finish('failed','선택지 조회 실패');setError(problem(err));}
+    }).finally(()=>{if(live)setLoading(false);});
     return ()=>{live=false;};
-  },[kind,nonce,parent,date,tenant,site,daily]);
+  },[kind,nonce,parent,date,tenant,site,daily,activity]);
 
   const reset=()=>{
     pendingCommand.current=undefined;
@@ -121,11 +127,14 @@ function OperationPanel({kind,continuation,lockNavigation}:{kind:Operation;conti
     if(pending.current||loading||(!ready&&mode!=='capture')||(mode==='approve'&&(!confirmed||!report?.receipt)))return;
     pending.current=true;lockNavigation(true);setBusy(true);setError('');setConfirmed(false);
     if(mode!=='approve')setReport(undefined);
+    activity?.stage(mode==='approve'?'승인한 거래 등록':estimate?'기준 견적 확인':material?'재고와 기존 입출고 대조':'원장 조회와 대조');
     try{
       if(estimate){
         const read=(snapshot:string)=>api<Snapshot>(kind,'check',{...values,snapshot});
-        if(mode==='capture'){setBase(await read(values.base));return;}
-        const left=base||await read(values.base), right=await read(values.snapshot);
+        if(mode==='capture'){setBase(await read(values.base));activity?.finish('done','기준본 조회');return;}
+        const left=base||await read(values.base);
+        activity?.stage('비교 견적 조회와 항목별 차이 계산');
+        const right=await read(values.snapshot);
         if(!base)setBase(left);
         setReport(compareEstimates(left,right));
       }else if(kind==='receivable'){
@@ -133,9 +142,12 @@ function OperationPanel({kind,continuation,lockNavigation}:{kind:Operation;conti
         setReport(await receivableReport(ledger,values.tenant==='dawon'?'dawon':'cheongyeon'));
       }else{
         const response=await api<Report>(kind,mode,{...values,version},mode==='approve'?{confirmed,token:report?.receipt}:{});
+        if(mode==='approve'&&!response.saved)throw new Error('등록 결과를 확인하지 못했습니다. 거래 ID로 먼저 조회해 주세요.');
         setReport(response);
+        if(material)activity?.finish(response.saved?'done':'waiting',response.saved?'입출고 등록 응답 확인':'재고 검토 · 등록 전');
       }
-    }catch(e){setError(problem(e));}
+      activity?.finish('done',form.preview?'변경 전 미리보기':'비교 결과 표시');
+    }catch(e){activity?.finish('failed',mode==='approve'?'거래 내역 확인 필요':'자료 확인 실패');setError(problem(e));}
     finally{pending.current=false;lockNavigation(false);setBusy(false);}
   };
   useEffect(()=>{

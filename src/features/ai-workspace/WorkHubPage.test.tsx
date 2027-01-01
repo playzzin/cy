@@ -197,17 +197,32 @@ describe('Gemini 실행 계획',()=>{
   };
   const type=(value:string)=>fireEvent.change(screen.getByLabelText('업무 요청'),{target:{value}});
   const send=(value:string)=>{type(value);click('요청하기');};
+  function queuePlan({task,feature,status,operation,title,steps}:{task:string;feature:string;status:string;operation:string;title:string;steps:unknown[]}){
+    return api.mockResolvedValueOnce({task,feature,status,operation,title,steps,readTicket:'one-use',message:'조회 대기'});
+  }
+  function queueRead<T extends Parameters<typeof queuePlan>[0]>(result:T){
+    return queuePlan(result).mockResolvedValueOnce(result);
+  }
+  const readCall=(question:string)=>({action:'plannedRead',ticket:'one-use',question});
   const gap={status:'clarify',model:'fixture',title:'지원 조건',message:'지원 방향을 확인해 주세요.',token:'short-lived',steps:[]};
   const view={
     status:'ready',operation:'report',task:'A44',title:'노무 보고서',feature:'monthlySupport',token:'next',
     steps:[{id:'read',label:'원본 조회'},{id:'excel',label:'엑셀 준비'}],
     monthly:{
       desk:{company:'가상',months:['2026-12'],anchor:'2027-01',revision:'v1',teams:[{id:'t1',name:'1팀'}],
-        sites:[],canExport:true,canBank:false,canVoice:false},
-      report:{count:2,days:3,amount:690000,extra:0,workers:1,sheets:[{id:'s',name:'A현장',days:3,amount:690000,extra:0,rows:[]}],
+        sites:[{id:'s',name:'A현장'}],canExport:true,canBank:false,canVoice:false},
+      report:{count:2,days:3,amount:690000,extra:0,workers:1,sheets:[{id:'s',name:'A현장',days:3,amount:690000,extra:0,rows:[1,2].map(n=>({id:'r'+n,workerId:'w',workerName:'가상',teamName:'1팀',target:'외부팀',site:'s',date:'2026-12-0'+n,manDay:1.5,billingUnitPrice:230000,billingAmount:345000,expense:0}))}],
         filter:{direction:'external',month:'2026-12',team:'t1',sites:[],accounts:false}}
     }
   };
+  test('외부지원 엑셀 검증 예시는 권한이 있을 때 실행 전 문구만 채운다',()=>{
+    window.history.replaceState({},'','/reports/ai-workspace');
+    render(<AiWorkspace client={props.client} features={['workHub','read','monthlySupport','support','export']}/>);
+    fireEvent.click(screen.getByText(/가상 업무 예시/));
+    click('외부지원 엑셀 검증');
+    expect(screen.getByLabelText('업무 요청')).toHaveValue('지난달 외부지원간 노무내역서를 엑셀로 정리해줘');
+    expect(api).not.toHaveBeenCalled();
+  });
   test('업무 예시는 입력만 하고 팀별 문구는 수정·복사 후에도 발송하거나 다음 질문으로 전송하지 않는다',async()=>{
     window.history.replaceState({},'','/reports/ai-workspace');
     const clipboard=Object.getOwnPropertyDescriptor(navigator,'clipboard');
@@ -217,6 +232,7 @@ describe('Gemini 실행 계획',()=>{
       render(<AiWorkspace client={props.client} features={['workHub','read','notice']}/>);
       fireEvent.click(screen.getByText(/가상 업무 예시/));
       expect(screen.queryByRole('button',{name:'청구팀 변경안'})).toBeNull();
+      expect(screen.queryByRole('button',{name:'외부지원 엑셀 검증'})).toBeNull();
       click('일보 누락과 안내문');
       const box=screen.getByLabelText('업무 요청');
       const question=(box as HTMLTextAreaElement).value;
@@ -225,7 +241,7 @@ describe('Gemini 실행 계획',()=>{
       const plan={title:'팀별 안내문',status:'ready',message:'팀별 안내문 준비 완료',task:'A15',feature:'notice',
         steps:[{id:'draft',label:'초안 작성'}],operation:'lookup',token:'daily',workflow:{kind:'daily',subject:'2팀',
           checked:3,missing:1,uncertain:0,notice:true,rows:[{team:'2팀',sites:['B현장'],draft:'제출 부탁드립니다.'}]}};
-      api.mockResolvedValueOnce(plan).mockResolvedValueOnce(gap);
+      queueRead(plan).mockResolvedValueOnce(gap);
       click('요청하기');
       const draft=await screen.findByLabelText('2팀 안내문');
       fireEvent.change(draft,{target:{value:'직접 고친 안내문'}});
@@ -237,7 +253,7 @@ describe('Gemini 실행 계획',()=>{
       send('2026-12-29 1팀만');
       await screen.findByText(gap.message);
       expect(screen.queryByLabelText('2팀 안내문')).toBeNull();
-      expect(calls()).toEqual([{action:'plan',question},{action:'plan',previous:'daily',question:'2026-12-29 1팀만'}]);
+      expect(calls()).toEqual([{action:'plan',staged:true,question},readCall(question),{action:'plan',staged:true,previous:'daily',question:'2026-12-29 1팀만'}]);
     }finally{
       if(clipboard)Object.defineProperty(navigator,'clipboard',clipboard);
       else Reflect.deleteProperty(navigator,'clipboard');
@@ -245,7 +261,7 @@ describe('Gemini 실행 계획',()=>{
   });
   test('정산 근거가 없을 때는 금액 0원으로 단정하지 않는다',async()=>{
     setup();
-    api.mockResolvedValueOnce({status:'ready',operation:'lookup',title:'정산',task:'A07',feature:'read',
+    queueRead({status:'ready',operation:'lookup',title:'정산',task:'A07',feature:'read',
       message:'확정 근거가 없습니다.',steps:[],token:'settle',workflow:{kind:'settlement',subject:'1팀',
         settlement:{totals:{documents:0}},evidence:{counts:{matched:0,difference:0},rows:[],absoluteDifference:0}}});
     send('지난달 1팀 정산 근거 대조');
@@ -254,7 +270,7 @@ describe('Gemini 실행 계획',()=>{
     expect(analyze).not.toHaveBeenCalled();
   });
   test('한 요청란에서 추가 질문에 답하면 참조만 전달하고 결과 중복 조회와 이전 승인 재사용을 막는다',async()=>{
-    api.mockResolvedValueOnce(gap).mockResolvedValueOnce(view).mockResolvedValueOnce(view);
+    api.mockResolvedValueOnce(gap);queueRead(view);queueRead(view);
     setup();
     send('지난달 외부지원 엑셀');
     await screen.findByText(gap.message);
@@ -274,14 +290,14 @@ describe('Gemini 실행 계획',()=>{
     await screen.findByText('출력 확인 필요');
     expect(confirm()).not.toBeChecked();
     expect(calls()).toEqual([
-      {action:'plan',question:'지난달 외부지원 엑셀'},
-      {action:'plan',question:'나간 곳 1팀',previous:'short-lived'},
-      {action:'plan',question:'그중 A현장만',previous:'next'}
+      {action:'plan',staged:true,question:'지난달 외부지원 엑셀'},
+      {action:'plan',staged:true,question:'나간 곳 1팀',previous:'short-lived'},readCall('나간 곳 1팀'),
+      {action:'plan',staged:true,question:'그중 A현장만',previous:'next'},readCall('그중 A현장만')
     ]);
     expect(analyze).not.toHaveBeenCalled();
   });
   test('새 대화와 권한 회수에는 이전 보고서와 참조를 폐기한다',async()=>{
-    api.mockResolvedValueOnce(view).mockRejectedValueOnce(Object.assign(Error('직책 변경'),{code:'functions/aborted'}))
+    queueRead(view).mockRejectedValueOnce(Object.assign(Error('직책 변경'),{code:'functions/aborted'}))
       .mockResolvedValueOnce(gap).mockResolvedValueOnce(gap);
     setup();
     send('지난달 지원 나간 곳 엑셀');
@@ -294,7 +310,7 @@ describe('Gemini 실행 계획',()=>{
     click('새 대화');
     send('지금 조회');
     await screen.findByText(gap.message);
-    expect(calls().slice(-2)).toEqual([{action:'plan',question:'다시 조회'},{action:'plan',question:'지금 조회'}]);
+    expect(calls().slice(-2)).toEqual([{action:'plan',staged:true,question:'다시 조회'},{action:'plan',staged:true,question:'지금 조회'}]);
   });
   test('문서 계획은 채팅 안에서 첨부를 기다리며 닫은 뒤 이전 조회 조건을 버린다',async()=>{
     api.mockResolvedValueOnce({status:'review',operation:'prepare',task:'A10',feature:'receipt',intake:'receipt',token:'new',
@@ -308,7 +324,7 @@ describe('Gemini 실행 계획',()=>{
     await screen.findByText('결과 확인');
     send('다음 업무');
     await screen.findByText(gap.message);
-    expect(calls()[1]).toEqual({action:'plan',question:'다음 업무'});
+    expect(calls()[1]).toEqual({action:'plan',staged:true,question:'다음 업무'});
   });
   test('영수증 등록은 별도 검토로 멈추고 버튼을 누를 때 직책과 원본 접근을 다시 확인한다',async()=>{
     api.mockResolvedValueOnce({status:'review',task:'A10',feature:'receipt',message:'검토 전입니다.',title:'경비',
@@ -384,61 +400,63 @@ describe('Gemini 실행 계획',()=>{
   test('대화의 변경안은 토큰으로만 재검토하고 별도 승인과 영수증을 대화에 연결한다',async()=>{
     window.history.replaceState({},'','/reports/ai-workspace');
     const totals=['2026-11','2026-12','2027-01'].map((month,i)=>({month,amount:100,count:1,afterCount:1,moved:i?100:0,
-      changed:i?1:0,fixed:i?0:1,held:0,teams:[]}));
+      changed:i?1:0,fixed:i?0:1,held:0,teams:[{team:'1팀',before:100,after:i?0:100},{team:'2팀',before:0,after:i?100:0}]}));
     const plan={day:'2026-12-01',from:'1팀',to:'2팀',reverse:false,views:[{
-      id:'room',name:'가상 숙소',kind:'room',hold:'',limit:'2027-01-31',totals,before:[],after:[],entries:[]}]};
+      id:'room',name:'가상 숙소',kind:'room',hold:'',limit:'2027-01-31',totals,before:[],after:[],entries:totals.map(t=>({
+        month:t.month,amount:100,label:'월세',reason:'변경',state:t.moved?'move':'fixed',from:'1팀',moved:t.moved,
+        parts:[{team:t.moved?'2팀':'1팀',amount:100,start:t.month+'-01',end:t.month+'-28'}]}))}]};
     const question='12월 1일부터 숙소 청구팀을 1팀에서 2팀으로 바꾸는 변경안 보여줘';
-    api.mockResolvedValueOnce({title:'가상 변경안',message:'미리보기',steps:[],status:'ready',operation:'lookup',task:'A41',
+    queueRead({title:'가상 변경안',message:'미리보기',steps:[],status:'ready',operation:'lookup',task:'A41',
       feature:'billingTransfer',transferReview:true,token:'one',workflow:{kind:'transfer',plan}})
       .mockResolvedValueOnce({id:'approval',plan,expires:Date.now()+600000})
       .mockResolvedValueOnce({id:'approval',plan,savedAt:Date.now(),verified:true});
     render(<AiWorkspace client={props.client} features={['workHub','read','cardCheck','save','lodging','billingTransfer']}/>);
     send(question);
     await screen.findByRole('button',{name:'청구팀 변경 승인 검토'});
-    expect(calls()).toEqual([{action:'plan',question}]);
+    expect(calls()).toEqual([{action:'plan',staged:true,question},readCall(question)]);
     click('청구팀 변경 승인 검토');
     const approve=await screen.findByRole('button',{name:'승인 후 가상 원장 반영'});
     expect(approve).toBeDisabled();
-    expect(calls()[1]).toEqual({action:'transferReview',token:'one'});
+    expect(calls()[2]).toEqual({action:'transferReview',token:'one'});
     fireEvent.click(screen.getByRole('checkbox',{name:/금액을 확인/}));
     expect(approve).toBeEnabled();
-    expect(calls()).toHaveLength(2);
+    expect(calls()).toHaveLength(3);
     fireEvent.click(approve);
     await screen.findByText(/변경 저장 완료/);
-    expect(calls()[2]).toEqual({action:'confirm',id:'approval',confirmed:true});
+    expect(calls()[3]).toEqual({action:'confirm',id:'approval',confirmed:true});
     click('대화에서 결과 보기');
     expect(await screen.findByText(/결과 대조 완료 · 처리 번호 approval/)).toBeVisible();
-    expect(calls()).toHaveLength(3);
+    expect(calls()).toHaveLength(4);
   });
   test('파일 확인에도 원본을 다시 대조하며 사용자 파일과 파일명은 서버로 보내지 않는다',async()=>{
     setup();
-    api.mockResolvedValueOnce(checked).mockResolvedValueOnce(report).mockResolvedValueOnce(report);
+    queueRead(checked).mockResolvedValueOnce(report).mockResolvedValueOnce(report);
     send('지난달 외부지원간 노무내역서를 엑셀로 정리해 줘');
     const picker=await screen.findByLabelText(/저장 파일 확인/);
     fireEvent.change(picker,{target:{files:[new File(['wrong'],'my-copy.xlsx')]}});
     expect(await screen.findByText(/선택한 파일이 결과와 다릅니다/)).toBeVisible();
     expect(screen.getByText('저장 파일 불일치')).toBeVisible();
-    expect(calls()[2]).toEqual({action:'delivery',token:'next',proof:'p1'});
+    expect(calls()[3]).toEqual({action:'delivery',token:'next',proof:'p1'});
     expect(saveAs).not.toHaveBeenCalled();
   });
   test('가상 엑셀 저장은 동의 값을 만들어 내지 않고 원장 재조회 뒤 한 번만 요청한다',async()=>{
     setup();
-    api.mockResolvedValueOnce(checked).mockResolvedValueOnce(report);
+    queueRead(checked).mockResolvedValueOnce(report);
     send('지난달 외부지원간 노무내역서 엑셀로 저장해 줘');
     await screen.findByText('다운로드 요청됨');
     expect(screen.getByText('가상_1팀.xlsx')).toBeVisible();
     expect(buildMonthly).toHaveBeenCalledTimes(1);
     expect(saveAs).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('checkbox',{name:/지원 방향과 출력/})).toBeNull();
-    expect(calls()[1]).toEqual({action:'delivery',token:'next',proof:'p1'});
-    expect(calls()).toHaveLength(2);
+    expect(calls()[2]).toEqual({action:'delivery',token:'next',proof:'p1'});
+    expect(calls()).toHaveLength(3);
     expect(screen.getByText(/기기 저장 여부/)).toBeVisible();
     type('그중 3팀만');
     expect(screen.queryByText('가상_1팀.xlsx')).toBeNull();
   });
   test('링크만 받고 다시 요청할 때 원본이 바뀌면 직전 엑셀을 폐기한다',async()=>{
     setup();
-    api.mockResolvedValueOnce(checked).mockResolvedValueOnce(report)
+    queueRead(checked).mockResolvedValueOnce(report)
       .mockRejectedValueOnce(Object.assign(Error('권한이 회수되었습니다.'),{code:'functions/permission-denied'}));
     send('지난달 외부지원간 노무내역서 엑셀로 정리해 줘');
     await screen.findByText('파일 준비 완료');
@@ -451,7 +469,7 @@ describe('Gemini 실행 계획',()=>{
   });
   test('원본 대조 전에 결과 금액이 달라지면 다운로드도 파일 전달도 하지 않는다',async()=>{
     setup();
-    api.mockResolvedValueOnce(checked).mockResolvedValueOnce({...report,amount:9000});
+    queueRead(checked).mockResolvedValueOnce({...report,amount:9000});
     send('지난달 외부지원간 엑셀 저장해줘');
     await screen.findByText(/대조한 원본이 달라/);
     expect(saveAs).not.toHaveBeenCalled();
@@ -460,18 +478,54 @@ describe('Gemini 실행 계획',()=>{
   test('확인 중 작업 중단 후 늦게 돌아온 응답은 저장을 유발하지 않는다',async()=>{
     setup();
     let done!:(v:unknown)=>void;
-    api.mockResolvedValueOnce(checked).mockReturnValueOnce(new Promise(resolve=>{done=resolve;}));
+    queueRead(checked).mockReturnValueOnce(new Promise(resolve=>{done=resolve;}));
     send('지난달 외부지원간 엑셀 저장해줘');
-    await waitFor(()=>expect(calls()).toHaveLength(2));
+    await waitFor(()=>expect(calls()).toHaveLength(3));
     click('작업 중단');
     await act(async()=>{done(report);});
     expect(screen.getByRole('alert')).toHaveTextContent(/중단/);
     expect(saveAs).not.toHaveBeenCalled();
     expect(screen.queryByText('가상_1팀.xlsx')).toBeNull();
   });
+  test('실제 응답 전에 다음 단계를 완료하지 않고 새 대화나 중단 뒤 도착한 원장을 무시한다',async()=>{
+    setup();
+    let respond!:(v:unknown)=>void;
+    queuePlan(checked).mockReturnValueOnce(new Promise(resolve=>{respond=resolve;}));
+    send('지난달 외부지원간 엑셀 저장해줘');
+    await waitFor(()=>expect(calls()).toHaveLength(2));
+    const track=screen.getByRole('region',{name:'실행 기록'});
+    expect(track).toHaveTextContent('월별 일보 조회와 현장별 집계');
+    expect(track).not.toHaveTextContent('상세 내역과 합계 검증');
+    expect(screen.queryByText('가상_1팀.xlsx')).toBeNull();
+    click('작업 중단');
+    await act(async()=>{respond(checked);});
+    expect(track).toHaveTextContent('중단');
+    expect(buildMonthly).not.toHaveBeenCalled();
+    expect(saveAs).not.toHaveBeenCalled();
+    click('새 대화');
+    expect(screen.queryByRole('region',{name:'실행 기록'})).toBeNull();
+  });
+  test('상세와 전체가 다르면 파일, 승인 및 요약 전달을 모두 차단한다',async()=>{
+    setup();
+    queueRead({...checked,monthly:{...checked.monthly,report:{...report,amount:700000}}});
+    send('지난달 외부지원간 엑셀 저장해줘');
+    await screen.findByText(/상세 합계가 일치하지 않아/);
+    expect(screen.getByRole('region',{name:'실행 기록'})).toHaveTextContent('실패');
+    expect(calls()).toHaveLength(2);
+    expect(screen.queryByText(/700,000/)).toBeNull();
+    expect(buildMonthly).not.toHaveBeenCalled();
+    expect(saveAs).not.toHaveBeenCalled();
+  });
+  test('계획에 다른 업무 응답이 섞이면 확인이나 전달을 허용하지 않는다',async()=>{
+    setup();
+    queuePlan(checked).mockResolvedValueOnce({...checked,task:'A41'});
+    send('지난달 지원 내역');
+    await screen.findByText(/상세 합계가 일치하지 않아/);
+    expect(buildMonthly).not.toHaveBeenCalled();
+  });
   test('빈 결과는 파일 생성을 생략하고 다음 요청에서 남은 데이터가 없다',async()=>{
     setup();
-    api.mockResolvedValueOnce({...view,monthly:{...view.monthly,report:{...report,count:0,sheets:[]}}});
+    queueRead({...view,monthly:{...view.monthly,report:{...report,count:0,workers:0,days:0,amount:0,sheets:[]}}});
     send('지난달 3팀 외부지원간 엑셀 저장해줘');
     await screen.findByText('조회 0건');
     expect(buildMonthly).not.toHaveBeenCalled();

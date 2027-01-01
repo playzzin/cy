@@ -28,7 +28,7 @@ async function run(){
   ]);
   const steps={A19:['read','compare','review'],A20:['read','compare','draft','review'],A04:['read','compare','show'],A07:['read','compare','show'],A15:['read','compare','draft','review'],
     A17:['read','compare','review'],A38:['read','compare','review'],A41:['read','compare','draft','review']};
-  const plan=(task,question,prior,context=ctx)=>handleWorkHub({action:'plan',question,...(prior?{previous:prior.token}:{})},
+  const plan=(task,question,prior,context=ctx,staged=false)=>handleWorkHub({action:'plan',question,...(staged?{staged}:{}),...(prior?{previous:prior.token}:{})},
     context,async args=>{
       assert(args.ids.includes(task),'task unavailable '+task);
       const payload=requestBody(args,'gemini-3.8-flash').contents[0].parts[0].text;
@@ -165,6 +165,64 @@ async function run(){
     await assert.rejects(requestReview(tool),stale);
   }
   console.log('PASS existing task tools routed without write access or approval');
+  now+=61000;
+  const query=day+' 일보 누락 확인';
+  const read=(ticket,text=query,user=ctx,extra={})=>handleWorkHub({action:'plannedRead',ticket,question:text,...extra},user,undefined,()=>now);
+  const begin=(task='A04',question=query,prior)=>plan(task,question,prior,ctx,true);
+  const staged=await begin();
+  assert(staged.readTicket&&!staged.workflow&&!staged.token&&!staged.transferReview);
+  const history=await root.collection('agent_plan_contexts').get();
+  assert(!history.docs.some(d=>JSON.stringify(d.data()).includes(query)));
+  await assert.rejects(read(staged.readTicket,query+' 1팀만'),stale);
+  await assert.rejects(read(staged.readTicket,query,ctx,{confirmed:true}),{code:'invalid-argument'});
+  await assert.rejects(read(staged.readTicket,query,{auth:{uid:'cy-agent-demo-leader',token:{}}}));
+  await assert.rejects(plan('A04',query,{token:staged.readTicket}),stale);
+  const raceRead=await Promise.allSettled([read(staged.readTicket),read(staged.readTicket)]);
+  assert.equal(raceRead.filter(r=>r.status==='fulfilled').length,1);
+  const finished=raceRead.find(r=>r.status==='fulfilled').value;
+  assert.equal(finished.workflow.missing,2);
+  assert(finished.token&&finished.token!==staged.readTicket);
+  await assert.rejects(read(finished.token),stale);
+  const follow='그중 2팀만 안내문도 작성해줘';
+  const followPlan=await begin('A15',follow,finished);
+  assert.equal((await read(followPlan.readTicket,follow)).workflow.rows.length,1);
+  const delayed=await begin();now+=90001;
+  await assert.rejects(read(delayed.readTicket),stale);
+  const old=await beforeBilling();
+  const transferPlan=await begin('A41',question);
+  await assert.rejects(requestReview({token:transferPlan.readTicket}),stale);
+  const readTransfer=await read(transferPlan.readTicket,question);
+  assert.equal(readTransfer.transferReview,true);
+  assert.deepEqual(await beforeBilling(),old);
+  console.log('PASS plan first, one scoped read, follow-up, forged inputs, race, expiry, no implicit transfer action');
+  const monthly=require('../functions/lib/aiWorkspace/monthlySupport/access');
+  await monthly.seed(now);
+  const monthlyQuestion='지난달 외부지원간 노무내역서를 엑셀로 정리해줘';
+  const askMonthly=(question=monthlyQuestion,previous)=>handleWorkHub({action:'plan',staged:true,question,...(previous?{previous}:{})},
+    ctx,async()=>({model:'fixture',proposal:{task:'A44',steps:['read','group','sum','show','excel'],follow:!!previous,
+      area:previous?'':'external',flow:previous?'':'out',month:previous?'':'2026-12',team:previous?'1팀':'',sites:[],missing:''}}),()=>now);
+  const startMonthly=await askMonthly();
+  assert(startMonthly.readTicket&&!startMonthly.monthly&&!startMonthly.delivery);
+  const results=await read(startMonthly.readTicket,monthlyQuestion);
+  const checkFile=(token)=>handleWorkHub({action:'delivery',proof:results.monthly.report.proof,token},ctx,undefined,()=>now);
+  await assert.rejects(checkFile(startMonthly.readTicket),stale);
+  assert(results.delivery);
+  assert.equal(results.monthly.report.days,4);
+  const copy=await checkFile(results.token);
+  assert.equal(copy.amount+copy.extra,935000);
+  const narrowed='그중 1팀만';
+  const nextMonthly=await askMonthly(narrowed,results.token);
+  await assert.rejects(checkFile(results.token),stale);
+  const teams=await read(nextMonthly.readTicket,narrowed);
+  assert.equal(teams.monthly.report.amount,690000);
+  const last=await askMonthly(narrowed,teams.token);
+  await monthly.lab().collection('months').doc('2026-12').update({fixtureRevision:now});
+  await assert.rejects(read(last.readTicket,narrowed),stale);
+  now=Date.parse('2027-01-31T23:59:58+09:00');
+  const beforeMonthChange=await askMonthly();
+  now+=3000;
+  await assert.rejects(read(beforeMonthChange.readTicket,monthlyQuestion),stale);
+  console.log('PASS phased monthly support 935000 to 690000, file proof, source revision and month rollover');
 }
 if(!process.argv.includes('--inside'))require('./run-agent-document-test.cjs')(projectId);
 else run().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{if(admin.apps.length)await admin.app().delete();});

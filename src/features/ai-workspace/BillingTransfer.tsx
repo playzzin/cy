@@ -1,3 +1,4 @@
+import type {Activity} from './executionTrace';
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {ArrowLeft,ArrowRight,CheckCircle2,History,ShieldCheck,Sparkles,Undo2} from 'lucide-react';
 import {Conditions,Desk,group,initial,issue,labels,Receipt,request,Review,stamp,Tips} from './billingTransferModel';
@@ -44,8 +45,8 @@ export function TransferPicker({desk,c,update,preview,disabled,consult}:FormProp
   </>;
 }
 export type FollowUp={source?:'chat';draft?:Review;saved?:Receipt;notice:string};
-type Props={onReceipt?:(receipt:Receipt)=>void;close:()=>void;command?:string;ask?:(review:Review)=>void;followUp?:FollowUp};
-export function BillingTransfer({close,command='',ask,followUp,onReceipt}:Props){
+type Props={activity?:Activity;onReceipt?:(receipt:Receipt)=>void;close:()=>void;command?:string;ask?:(review:Review)=>void;followUp?:FollowUp};
+export function BillingTransfer({close,command='',ask,followUp,onReceipt,activity}:Props){
   const [desk,setDesk]=useState<Desk>(),[cond,setCond]=useState<Conditions>();
   const [draft,setDraft]=useState<Review>(),[saved,setSaved]=useState<Receipt>();
   const [tips,setTips]=useState<Tips>(),[checked,setChecked]=useState(false),[retry,setRetry]=useState(false);
@@ -59,10 +60,12 @@ export function BillingTransfer({close,command='',ask,followUp,onReceipt}:Props)
   const run=useCallback(async(text:string,work:(alive:()=>boolean)=>Promise<void>,saving=false)=>{
     if(lock.current)return;
     const serial=++seq.current,alive=()=>seq.current===serial;
-    lock.current=true;setBusy(text);setStatus('');setError('');
-    try{await work(alive);}
+    lock.current=true;setBusy(text+' 중');setStatus('');setError('');
+    activity?.stage(text);
+    try{await work(alive);if(alive())activity?.finish();}
     catch(e){
       if(!alive())return;
+      activity?.finish(saving?'attention':'failed',saving?'처리 번호로 결과 확인 필요':'변경안 검토 중단');
       const msg=e instanceof Error?e.message:'연결 상태를 확인하세요.',code=(e as {code?:string})?.code||'';
       if(/permission-denied|unauthenticated|aborted/.test(code)||/권한|소속|로그인|다시 조회|기한/.test(msg)||
         (code.includes('failed-precondition')&&!msg.includes('Gemini'))){
@@ -70,8 +73,8 @@ export function BillingTransfer({close,command='',ask,followUp,onReceipt}:Props)
       }else if(saving){setChecked(false);setRetry(true);}
       setError(msg);focus();
     }finally{if(alive()){setBusy('');lock.current=false;}}
-  },[reset]);
-  const load=useCallback((question='',showHistory=false)=>run('청구 이력을 읽고 있습니다',async alive=>{
+  },[reset,activity]);
+  const load=useCallback((question='',showHistory=false)=>run('청구 이력 조회',async alive=>{
     reset();setDesk(undefined);setCond(undefined);
     let data:Desk;
     try{data=await request<Desk>('list',question?{question}:{});}
@@ -98,22 +101,26 @@ export function BillingTransfer({close,command='',ask,followUp,onReceipt}:Props)
     },Math.max(0,draft.expires-Date.now()));
     return ()=>window.clearTimeout(id);
   },[draft,busy,retry,reset]);
-  const preview=(undo=false)=>run('세 달의 청구와 마감 여부를 대조하고 있습니다',async alive=>{
+  const preview=(undo=false)=>run('3개월 청구와 마감 대조',async alive=>{
     const data=undo?await request<Review>('undo',{id:saved?.id}):await request<Review>('preview',{conditions:cond});
-    if(alive()){reset();setDraft(data);focus();}
+    if(alive()){activity?.finish('waiting','적용 내용과 금액 확인 필요');reset();setDraft(data);focus();}
   });
-  const cancel=()=>run('변경안을 취소하고 있습니다',async alive=>{
+  const cancel=()=>run('변경안 취소',async alive=>{
     await request('cancel',{id:draft?.id});
-    if(alive()&&followUp){close();return;}
+    if(alive()&&followUp){activity?.finish('stopped','변경안 취소');close();return;}
     if(alive()){reset();setStatus('변경안을 취소했습니다. 원장은 그대로입니다.');focus();}
   });
-  const guide=()=>run('Gemini가 검토 순서를 정리하고 있습니다',async alive=>{
+  const guide=()=>run('Gemini 검토 순서 추천',async alive=>{
     const data=await request<Tips>('guide',{id:draft?.id});
     if(alive())setTips(data);
   });
-  const result=(id:string,save=false)=>run(save?'저장한 이력과 청구를 대조하고 있습니다':'승인 결과를 다시 읽고 있습니다',async alive=>{
+  const result=(id:string,save=false)=>run(save?'저장 이력과 청구 대조':'승인 결과 재조회',async alive=>{
     const data=save?await request<Receipt>('confirm',{id,confirmed:true}):await request<Receipt>('receipt',{id});
-    if(alive()){reset();setSaved(data);onReceipt?.(data);focus();}
+    if(alive()){
+      if(data.id!==id)throw new Error('처리 번호를 다시 확인하세요.');
+      activity?.finish(data.verified?'done':'attention',data.verified?'청구와 저장 이력 일치':'청구 원장 재확인 필요');
+      reset();setSaved(data);onReceipt?.(data);focus();
+    }
   },save);
   const outcome=draft||saved,disabled=!!busy;
   const counts=outcome?group(outcome.plan):undefined;

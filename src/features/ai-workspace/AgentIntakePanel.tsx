@@ -1,3 +1,4 @@
+import type {Activity} from './executionTrace';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, FileText } from 'lucide-react';
 import { callAgent } from './AgentAccess';
@@ -34,7 +35,7 @@ function Original({ upload, file, title }: { upload?: Upload; file?: File; title
   </button>;
 }
 
-export function AgentIntakePanel({ kind, onClose, command }: { kind: IntakeKind; onClose: (message?:string, ticket?:IntakeTicket) => void; command?:string }) {
+export function AgentIntakePanel({ kind, onClose, command, activity }: { activity?:Activity; kind: IntakeKind; onClose: (message?:string, ticket?:IntakeTicket) => void; command?:string }) {
   const embedded=command!==undefined;
   const receipt = kind === 'receipt';
   const [options, setOptions] = useState<Options>();
@@ -70,9 +71,9 @@ export function AgentIntakePanel({ kind, onClose, command }: { kind: IntakeKind;
   const run = async (label: string, action: () => Promise<void>) => {
     if (lock.current) return;
     lock.current = true;
-    setError(''); setBusy(label);
-    try { await action(); }
-    catch (e) { setError(errorMessage(e)); }
+    setError(''); setBusy(label+' 중'); activity?.stage(label);
+    try { await action(); activity?.finish(); }
+    catch (e) { activity?.finish('failed','내용과 접수 상태 확인 필요'); setError(errorMessage(e)); }
     finally { lock.current = false; setBusy(''); }
   };
   const fileKey = useRef(0);
@@ -97,29 +98,31 @@ export function AgentIntakePanel({ kind, onClose, command }: { kind: IntakeKind;
     if(isBank)setBank(file);
     else {setSelected(file);if(example)setBank(undefined);}
   };
-  const sample = () => run('가상 자료 준비 중',async()=>{
+  const sample = () => run('가상 자료 준비',async()=>{
     setConfirmedFile(false);
     const files=await send<Files>(kind,{action:'sample'});
     setSource(files);setSelected(undefined);setBank(undefined);setExample(true);
     fileKey.current++;
   });
-  const analyze = () => run('Gemini가 문서를 읽고 있습니다', async () => {
+  const analyze = () => run('Gemini 문서 판독', async () => {
     if ((!selected && !source) || !confirmedFile) throw new Error('파일과 전송 동의를 확인해 주세요.');
     if ((selected?.size||0) + (bank?.size || 0) > 6 * 1024 * 1024) throw new Error('첨부파일 합계는 6MB 이하여야 합니다.');
     const files: Files = source || { file: await documentUpload(selected!), ...(bank ? { bank: await documentUpload(bank) } : {}) };
     setSource(files);
     const result = await send<Draft>(kind, { action: 'analyze', consent:true, ...files });
+    activity?.finish('waiting','판독 초안 검토 필요');
     setDraft(result); setReview(undefined); setApproved(false); setExpired(false);
     setValues({ ...result.values, ...hints });
   });
   const identity = { draftId: draft?.draftId, revision: draft?.revision };
-  const preview = () => run('등록 값과 중복 여부 확인 중', async () => {
+  const preview = () => run('등록 값과 중복 여부 확인', async () => {
     if (!draft || missing.length || expired) return;
     const result = await send<Review>(kind, { ...identity, action: 'review', values });
     setDraft({ ...draft, revision: result.revision });
+    activity?.finish('waiting','직접 승인 전 · 미등록');
     setReview(result); setApproved(false); setSimilar(false);
   });
-  const edit = () => run('이전 확인 번호 해제 중',async()=>{
+  const edit = () => run('이전 확인 번호 해제',async()=>{
     if(!draft||!review||uncertain)return;
     setApproved(false); setSimilar(false);
     const {revision}=await send<{revision:number}>(kind,{...identity,action:'edit'});
@@ -131,6 +134,8 @@ export function AgentIntakePanel({ kind, onClose, command }: { kind: IntakeKind;
     setExpired(false);setExample(false);setUncertain(false);setFailedCheck(false);
   };
   const verify = async (ref:{draftId:string;revision:number}, failure?:unknown) => {
+    if(failure)activity?.finish('attention','응답 확인 불가 · 재등록 없이 대조');
+    activity?.stage('접수 번호와 원장 재대조');
     setBusy('접수 번호로 원장 대조 중');
     setFailedCheck(false);
     let result:ReceiptCheck;
@@ -138,6 +143,7 @@ export function AgentIntakePanel({ kind, onClose, command }: { kind: IntakeKind;
       result=await send<ReceiptCheck>(kind,{...ref,action:'status'});
       if(result.id!=='agent-'+ref.draftId||typeof result.registered!=='boolean')throw new Error();
     }catch{
+      activity?.finish('attention','처리 상태 재확인 필요');
       setFailedCheck(true);
       throw new Error('등록 결과를 아직 확인할 수 없습니다. 새로 등록하지 말고 같은 번호로 상태를 다시 확인해 주세요.');
     }
@@ -145,9 +151,10 @@ export function AgentIntakePanel({ kind, onClose, command }: { kind: IntakeKind;
       setUncertain(false);setApproved(false);setSimilar(false);
       throw new Error(failure ? errorMessage(failure) : '현재 원장에 등록되지 않았습니다. 내용을 다시 확인해 주세요.');
     }
+    activity?.finish(result.matches?'done':'attention',result.matches?'등록 번호와 원장 일치':'등록 내역 재확인 필요');
     setTicket(ref);setRegistered(result.id);setReadback(result);reset();
   };
-  const confirm = () => run('승인한 내용을 등록하고 있습니다', async () => {
+  const confirm = () => run('승인 내용 등록 요청', async () => {
     if (!draft || !review || !approved || !source || (review.similar&&!similar) || expired || uncertain) return;
     const ref={draftId:draft.draftId,revision:draft.revision};
     setUncertain(true);
@@ -161,7 +168,7 @@ export function AgentIntakePanel({ kind, onClose, command }: { kind: IntakeKind;
     // A lost response does not mean the transaction failed. Never retry a write here.
     await verify(ref,failure);
   });
-  const cancel = (exit = false) => run('초안 취소 중', async () => {
+  const cancel = (exit = false) => run('초안 취소', async () => {
     if(uncertain)return;
     if (draft&&!expired) await send(kind, { ...identity, action: 'cancel' });
     reset(); setLeaving(false);
@@ -172,7 +179,7 @@ export function AgentIntakePanel({ kind, onClose, command }: { kind: IntakeKind;
     onClose(registered?destination+' 등록 번호 '+registered+
     (readback?.matches&&!failedCheck?' · 원장 일치':' · 원장 재확인 필요'):uncertain&&draft?'등록 여부 확인 필요 · 접수 번호 agent-'+draft.draftId:'',reference?{kind,...reference}:undefined);
   };
-  const status=()=>run('원장 재조회 중',async()=>{
+  const status=()=>run('원장 재조회',async()=>{
     if(ticket)await verify(ticket);
     else if(draft)await verify({draftId:draft.draftId,revision:draft.revision});
   });

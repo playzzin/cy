@@ -19,6 +19,7 @@ export type Workflow=
   | {kind:'transfer';plan:Transfer};
 
 const examples=[
+  {title:'외부지원 엑셀 검증',icon:FileText,needs:['read','monthlySupport','support','export'],text:'지난달 외부지원간 노무내역서를 엑셀로 정리해줘'},
   {title:'일보 누락과 안내문',icon:FileText,needs:['notice'],text:'2026년 12월 29일 일보 누락 확인하고 팀별 안내문 작성해줘'},
   {title:'정산 근거 대조',icon:FileSearch,needs:['read'],text:'2026년 12월 1팀 확정 정산 근거 대조해줘'},
   {title:'미수금 추적',icon:ReceiptText,needs:['receivable','balanceWatch','schedule','save'],text:'2026-10-15 저장본과 2026-11-11 기준 미수금 재등장 원인 추적해줘'},

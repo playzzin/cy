@@ -13,7 +13,7 @@ import {supportPreview} from './monthlySupport/preview';
 
 export type Access={scope:string;ids:TaskId[];canExport:boolean};
 type Authorize=(tx:FirebaseFirestore.Transaction)=>Promise<Access>;
-type Turn={key:string;expires:number;scope:string;revision:string;memory:Memory;transferProof?:string;fileProof?:string;checks?:number};
+type Turn={key:string;expires:number;scope:string;revision:string;memory:Memory;pending?:{anchor:string;binding:string};transferProof?:string;fileProof?:string;checks?:number};
 type History={minute:number;requests:number;turns:Turn[]};
 const expired=():never=>reject('aborted','대화가 만료됐거나 권한·원본이 바뀌었습니다. 새로 요청해 주세요.');
 const ttl=10*60*1000;
@@ -25,9 +25,10 @@ function authorizedCatalog(access:Access){
   // The sandbox has one report source; never substitute the legacy external-support link.
   return access.ids.filter(id=>id!=='A05'&&id!=='A06');
 }
-export async function planTurn(uid:string, input:{question:unknown;previous?:unknown}, authorize:Authorize,
+export async function planTurn(uid:string, input:{question:unknown;previous?:unknown;staged?:unknown}, authorize:Authorize,
     generate=askGemini, clock=Date.now,context?:https.CallableContext){
   if(!inLab())return reject('permission-denied','대화형 실행 계획은 검증 환경에서만 사용할 수 있습니다.');
+  if(input.staged!==undefined&&input.staged!==true)return reject('invalid-argument','요청 단계를 확인해 주세요.');
   const question=checkQuestion(input.question);
   const token=input.previous;
   if(token!==undefined&&(typeof token!=='string'||!/^[a-f0-9-]{36}$/.test(token)))return expired();
@@ -39,7 +40,7 @@ export async function planTurn(uid:string, input:{question:unknown;previous?:unk
     const now=clock(),turns=state.turns.filter(t=>t.expires>now);
     const prior=turns.find(t=>t.key===token);
     const scope=revisionOf(access);
-    if(token&&(!prior||prior.scope!==scope))return expired();
+    if(token&&(!prior||prior.pending||prior.scope!==scope))return expired();
     return {access,scope,now,prior,turns,state};
   };
   if(stopBeforeModel(question))return stopped();
@@ -67,31 +68,68 @@ export async function planTurn(uid:string, input:{question:unknown;previous?:unk
     }
     const task=memory.task;
     if(!args.ids.includes(task))return expired();
-    let revision='';
-    let monthly;
-    if(task==='A44'){
-      const a=await monthlyAccess(tx,uid,now);
-      const {months,company,anchor,canExport,canVoice,canBank}=a;
-      revision=a.revision;
-      if(prior?.revision&&prior.revision!==revision)return expired();
-      if(decision.status==='ready'){
-        const filter=monthlyFilter(memory,months);
-        monthly={desk:{months,company,anchor,revision,canExport,canVoice,canBank,teams,sites},
-          report:supportPreview(a,filter)};
-      }
+    if(input.staged&&decision.status==='ready'&&(task==='A44'||memory.work)){
+      // This is not a result or a conversation continuation. A one-use read ticket binds
+      // the exact question, account, month and permitted plan, never raw model output.
+      const next=turns.filter(t=>t.key!==token).slice(-5);
+      next.push({key,scope,revision:prior?.revision||'',memory,expires:now+90000,
+        pending:{anchor:args.anchor,binding:digest(key+question)}});
+      tx.set(ref,{...state,turns:next});
+      return {...base,task,feature:tasks[task][0],readTicket:key};
     }
-    const work=memory.work&&await readWork(tx,uid,now,question,memory.work,context);
-    const stored=work?{...memory,work:work.state,gap:work.messageOnly?'scope' as const:'' as const}:memory;
-    const expires=now+ttl;
-    // One-use, per-user references. Retain no chat text, amounts, ERP rows, document images or approvals.
-    const next=turns.filter(t=>t.key!==token).slice(-5);
-    const fileProof=memory.excel&&monthly?.report.count&&monthly.desk.canExport?monthly.report.proof:'';
-    const transferProof=work&&'transferProof' in work&&work.transferProof;
-    next.push({key,scope,revision,expires,memory:stored,...(transferProof?{transferProof}:{}),...(fileProof?{fileProof,checks:0}:{})});
-    tx.set(ref,{...state,turns:next});
-    return {...base,task,feature:tasks[task][0],output:toolFor(task).output,token:key,
-      validForMs:ttl,...(transferProof?{transferReview:true}:{}),...(work?{message:work.message,status:work.messageOnly?'clarify':'ready',
-        ...('workflow' in work?{workflow:work.workflow}:{})}:{}),...(monthly?{monthly}:{}),...(fileProof?{delivery:true}:{})};
+    const result=await readAndRemember(tx,{uid,now,state,scope,question,prior,memory,context,ready:decision.status==='ready'});
+    return {...base,...result};
+  });
+}
+
+type ReadInput={uid:string;now:number;state:History;scope:string;question:string;prior?:Turn;memory:Memory;
+  context?:https.CallableContext;ready:boolean};
+async function readAndRemember(tx:FirebaseFirestore.Transaction,
+    {uid,now,state,scope,question,prior,memory,context,ready}:ReadInput){
+  const task=memory.task,key=randomUUID();
+  let revision='';
+  let monthly;
+  if(task==='A44'){
+    const a=await monthlyAccess(tx,uid,now);
+    const {months,company,anchor,canExport,canVoice,canBank}=a;
+    revision=a.revision;
+    if(prior?.revision&&prior.revision!==revision)return expired();
+    if(ready){
+      const filter=monthlyFilter(memory,months);
+      monthly={desk:{months,company,anchor,revision,canExport,canVoice,canBank,teams,sites},
+        report:supportPreview(a,filter)};
+    }
+  }
+  const work=memory.work&&await readWork(tx,uid,now,question,memory.work,context);
+  const stored=work?{...memory,work:work.state,gap:work.messageOnly?'scope' as const:'' as const}:memory;
+  const expires=now+ttl;
+  // One-use, per-user references. Retain no chat text, amounts, ERP rows, document images or approvals.
+  const next=state.turns.filter(t=>t.key!==prior?.key&&t.expires>now).slice(-5);
+  const fileProof=memory.excel&&monthly?.report.count&&monthly.desk.canExport?monthly.report.proof:'';
+  const transferProof=work&&'transferProof' in work&&work.transferProof;
+  next.push({key,scope,revision,expires,memory:stored,...(transferProof?{transferProof}:{}),...(fileProof?{fileProof,checks:0}:{})});
+  tx.set(historyRef(uid),{...state,turns:next});
+  return {task,feature:tasks[task][0],output:toolFor(task).output,token:key,
+    validForMs:ttl,...(transferProof?{transferReview:true}:{}),...(work?{message:work.message,status:work.messageOnly?'clarify':'ready',
+      ...('workflow' in work?{workflow:work.workflow}:{})}:{}),...(monthly?{monthly}:{}),...(fileProof?{delivery:true}:{})};
+
+}
+
+// Read only when the browser is still waiting. A second caller, changed scope or expired
+// request cannot replay a read, obtain an approval or synthesize a new follow-up token.
+export async function runPlannedRead(uid:string,input:{question:unknown;ticket:unknown},authorize:Authorize,
+    clock=Date.now,context?:https.CallableContext){
+  const {ticket}=input;
+  if(!inLab()||typeof ticket!=='string'||!/^[a-f0-9-]{36}$/.test(ticket))return expired();
+  const question=checkQuestion(input.question);
+  return admin.firestore().runTransaction(async tx=>{
+    const access=await authorize(tx);
+    const state=(await tx.get(historyRef(uid))).data() as History|undefined;
+    const prior=state?.turns.find(t=>t.key===ticket);
+    const now=clock(),scope=revisionOf(access);
+    if(!state||!prior?.pending||prior.scope!==scope||prior.expires<=now||prior.pending.anchor!==monthAt(now)||
+      !access.ids.includes(prior.memory.task)||prior.pending.binding!==digest(ticket+question))return expired();
+    return readAndRemember(tx,{uid,now,state,scope,question,prior,memory:prior.memory,context,ready:true});
   });
 }
 
@@ -105,7 +143,7 @@ export async function prepareTransferReview(uid:string,token:unknown,authorize:A
     const history=(await tx.get(ref)).data() as History|undefined;
     const turn=history?.turns.find(t=>t.key===token);
     const now=clock();
-    if(!access.ids.includes('A41')||!history||!turn||turn.expires<=now||turn.scope!==revisionOf(access)||
+    if(!access.ids.includes('A41')||!history||!turn||turn.pending||turn.expires<=now||turn.scope!==revisionOf(access)||
       !turn.transferProof||turn.memory.task!=='A41'||turn.memory.work?.kind!=='transfer')return expired();
     const {day,from,to,ids}=turn.memory.work;
     const review=await reviewFromChat(await billingOwner(tx,uid),{day,from,to,ids},now,turn.transferProof);
@@ -134,7 +172,7 @@ export async function verifyDelivery(uid:string,input:{token?:unknown;proof?:unk
     const history=(await tx.get(ref)).data() as History|undefined;
     const now=clock();
     const turn=history?.turns.find(t=>t.key===token);
-    if(!history||!turn||turn.expires<=now||turn.scope!==revisionOf(access)||turn.memory.task!=='A44'||
+    if(!history||!turn||turn.pending||turn.expires<=now||turn.scope!==revisionOf(access)||turn.memory.task!=='A44'||
         !turn.memory.excel||turn.memory.gap||turn.fileProof!==proof)return expired();
     if((turn.checks??0)>=5)return reject('resource-exhausted','파일 확인 횟수를 초과했습니다. 원본을 다시 조회해 주세요.');
     const a=await monthlyAccess(tx,uid,now);

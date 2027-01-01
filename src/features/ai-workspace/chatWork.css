@@ -22,7 +22,7 @@
   .ai-workspace .cw-examples button{flex:1 1 145px;justify-content:space-between;padding:9px;font-size:13px;gap:4px}
 }
 /* The two shared ledger widgets have a light palette, including their unboxed headings. */
-.ai-workspace .cw-result.pc-lab{background:#f3f7fa;color:var(--pc-ink);border-radius:12px;padding:clamp(10px,2vw,20px)}
+.ai-workspace .cw-result.pc-lab{container-type:inline-size;background:#f3f7fa;color:var(--pc-ink);border-radius:12px;padding:clamp(10px,2vw,20px)}
 .ai-workspace .cw-result.pc-lab>h2{font-size:19px;color:var(--pc-ink)}
 .ai-workspace .cw-result.pc-lab>p:not(.bt-warn){color:#42596d;margin:8px 0 14px}
 .cw-result.pc-lab button:not([aria-pressed=true]):not(:hover){color:var(--pc-ink);background:#fff;border-color:var(--pc-border)}

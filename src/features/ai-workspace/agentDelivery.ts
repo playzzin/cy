@@ -82,11 +82,11 @@ export async function prepareMonthlyDelivery(plan:ChatPlan,run:Run,progress:Prog
   const {desk,report}=plan.monthly;
   if(!desk.canExport||report.filter.accounts||!report.count)
     throw new Error('계좌를 제외한 조회 결과만 자동 출력할 수 있습니다.');
-  progress('현장별 엑셀 생성 · 시트와 수식 검사 중');
+  progress('현장별 엑셀 생성과 시트·수식 검사');
   const writer=await run.step(()=>import('./monthlySupportFile'));
   const file=await run.step(()=>writer.buildMonthly(desk,report,async()=>{
     run.check();
-    progress('엑셀 검사 완료 · 최신 원장과 다시 대조 중');
+    progress('엑셀과 최신 원장 재대조');
     await run.step(()=>checkMonthlySource(plan));
   },run.active));
   return {...file,format:'xlsx',note:report.sheets.length+'개 시트 · '+report.count+'건 · '+report.days+'공수 · 계좌 제외'};
