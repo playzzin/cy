@@ -40,7 +40,6 @@ async function run(){
   const fail={code:'permission-denied'},invalid={code:'invalid-argument'},stale={code:'aborted'};
   const hub=await handleWorkHub({action:'list'},ctx('dev'));
   assert(hub.items.some(i=>i.id==='A44'));
-  assert.equal((await handleWorkHub({action:'suggest',question:'지난달 지원 나간 곳'},ctx('dev'))).id,'A44');
   for(const uid of ['other','team','inactive','reader'])await assert.rejects(call('desk',{},uid),fail);
   const desk=await call('desk'),{revision}=desk;
   assert.deepEqual(desk.months,['2026-11','2026-12','2027-01']);
@@ -49,6 +48,51 @@ async function run(){
   const preview=await call('preview',{revision,filter});
   assert.deepEqual([preview.count,preview.days,preview.amount,preview.extra],[3,4,920000,15000]);
   assert.doesNotMatch(JSON.stringify(preview),/비공개|987654321|전화|계좌/);
+  // Use real authorization, transactions and report generation with a deterministic model.
+  let calls=0;
+  const proposal={task:'A44',steps:['read','group','sum','show','excel'],follow:false,
+    month:'2026-12',flow:'out',area:'external',team:'',sites:[],missing:''};
+  const plan=(question,changes={},previous,uid='dev',at=now,during)=>
+    handleWorkHub({action:'plan',question,...(previous?{previous}:{})},ctx(uid),async args=>{
+      calls++;
+      assert(args.ids.includes('A44')&&!args.ids.includes('A05'));
+      assert(!JSON.stringify(args).includes('비공개'));
+      assert(!JSON.stringify(args).includes('987654321'));
+      if(during)await during();
+      return {model:'fixture',proposal:{...proposal,...changes}};
+    },()=>at);
+  const ask='지난달 외부지원간 노무내역서 엑셀';
+  for(const uid of ['team','inactive','office'])await assert.rejects(plan(ask,{},undefined,uid),fail);
+  await assert.rejects(plan('010-0000-0001'),invalid);
+  await assert.rejects(handleWorkHub({action:'plan',question:ask,approved:true},ctx('dev')),invalid);
+  assert.equal((await plan('승인 없이 바로 송금해')).status,'blocked');
+  assert.equal(calls,0);
+  const initial=await plan(ask);
+  assert.deepEqual(initial.monthly.report,preview);
+  assert.equal(initial.monthly.desk.revision,revision);
+  const narrow={follow:true,month:'',flow:'',area:'',team:'1팀',steps:['read','sum','show']};
+  const follow=await plan('그중 1팀만',narrow,initial.token);
+  const single=await call('preview',{revision,filter:{...filter,team:'t1'}});
+  assert.deepEqual(follow.monthly.report,single);
+  assert.equal(single.amount+single.extra,690000);
+  assert.equal(single.days,3);
+  assert.equal(follow.steps.at(-1).id,'excel');
+  await assert.rejects(plan('그중 1팀만',narrow,initial.token),stale);
+  await assert.rejects(plan('그중 1팀만',narrow,follow.token,'dev',now+follow.validForMs),stale);
+  await assert.rejects(plan('그중 1팀만',narrow,follow.token,'other'),stale);
+  const gap=await plan('지난달 외부지원',{steps:narrow.steps,flow:''});
+  assert.equal(gap.status,'clarify');
+  assert(!gap.monthly);
+  const incoming=await plan('지원 받은 곳 1팀',{...narrow,flow:'in'},gap.token);
+  assert.deepEqual(incoming.monthly.report,await call('preview',{revision,filter:{...filter,team:'t1',direction:'incoming'}}));
+  const race=await plan(ask);
+  const results=await Promise.allSettled([1,2].map(()=>plan('그중 1팀만',narrow,race.token)));
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+  assert.equal(results.find(r=>r.status==='rejected').reason.code,'aborted');
+  const state=await root.collection('agent_plan_contexts').get();
+  assert.equal(state.size,1);
+  assert.doesNotMatch(JSON.stringify(state.docs[0].data()),/지난달|그중|935000|690000|987654321|비공개|accounts|approved/);
+  assert(state.docs[0].data().turns.length<=6);
   const verify={revision,filter,confirmed:true,proof:preview.proof};
   assert.equal((await call('verify',verify)).proof,preview.proof);
   await assert.rejects(call('verify',{...verify,confirmed:false}),invalid);
@@ -71,11 +115,15 @@ async function run(){
     await month.update({sync:1});return '지난달 지원 나간 곳';
   }),stale);
   await assert.rejects(call('verify',verify),stale);
+  await assert.rejects(plan('그중 1팀만',narrow,follow.token),stale);
   const fresh=await call('desk');
   const copy=await call('preview',{revision:fresh.revision,filter});
   const bank=await call('preview',{revision:fresh.revision,filter:{...filter,accounts:true}});
   assert.notEqual(bank.proof,copy.proof);
-  await root.update({'runtime.mode':'off','runtime.revision':2});
+  await assert.rejects(plan(ask,{},undefined,'dev',now,async()=>{
+    await root.update({'runtime.mode':'off','runtime.revision':2});
+  }),{code:'failed-precondition'});
+  console.log('PASS chat plan parity, turns, scoped memory, expiry, concurrency, source and permission revocation');
   await assert.rejects(call('verify',{...verify,proof:copy.proof,revision:fresh.revision}),fail);
   await root.update({'runtime.mode':'on','runtime.revision':3});
   await assert.rejects(call('verify',{...verify,proof:copy.proof,revision:fresh.revision}),stale);

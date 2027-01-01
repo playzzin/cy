@@ -1,0 +1,90 @@
+import * as admin from 'firebase-admin';
+import {randomUUID} from 'node:crypto';
+import {askGemini,checkProposal,checkQuestion,Memory,stopBeforeModel,stopped,toolFor} from './chatPlan';
+import {TaskId,tasks} from './workCatalog';
+import {digest,reject} from './intakeFields';
+import {context as monthlyAccess,inLab} from './monthlySupport/access';
+import {monthAt,sites,teams,criteria} from './monthlySupport/ledger';
+import {supportPreview} from './monthlySupport/preview';
+
+export type Access={scope:string;ids:TaskId[];canExport:boolean};
+type Authorize=(tx:FirebaseFirestore.Transaction)=>Promise<Access>;
+type Turn={key:string;expires:number;scope:string;revision:string;memory:Memory};
+type History={minute:number;requests:number;turns:Turn[]};
+const expired=():never=>reject('aborted','대화가 만료됐거나 권한·원본이 바뀌었습니다. 새로 요청해 주세요.');
+const ttl=10*60*1000;
+const empty={minute:0,requests:0,turns:[]};
+const revisionOf=(a:Access)=>digest(JSON.stringify([a.scope,a.ids,a.canExport]));
+
+function authorizedCatalog(access:Access){
+  // The sandbox has one report source; never substitute the legacy external-support link.
+  return access.ids.filter(id=>id!=='A05'&&id!=='A06');
+}
+export async function planTurn(uid:string, input:{question:unknown;previous?:unknown}, authorize:Authorize,
+    generate=askGemini, clock=Date.now){
+  if(!inLab())return reject('permission-denied','대화형 실행 계획은 검증 환경에서만 사용할 수 있습니다.');
+  const question=checkQuestion(input.question);
+  const token=input.previous;
+  if(token!==undefined&&(typeof token!=='string'||!/^[a-f0-9-]{36}$/.test(token)))return expired();
+  const db=admin.firestore();
+  const ref=db.doc('server_settings/ai_workspace').collection('agent_plan_contexts').doc(digest(uid));
+  const read=async(tx:FirebaseFirestore.Transaction)=>{
+    const access=await authorize(tx);
+    const state=((await tx.get(ref)).data()||empty) as History;
+    const now=clock(),turns=state.turns.filter(t=>t.expires>now);
+    const prior=turns.find(t=>t.key===token);
+    const scope=revisionOf(access);
+    if(token&&(!prior||prior.scope!==scope))return expired();
+    return {access,scope,now,prior,turns,state};
+  };
+  if(stopBeforeModel(question))return stopped();
+  const before=await db.runTransaction(async tx=>{
+    const {access,scope,now,prior,turns,state}=await read(tx);
+    const minute=Math.floor(now/60000);
+    const requests=state.minute===minute?state.requests+1:1;
+    if(requests>16)return reject('resource-exhausted','계획 요청이 많습니다. 잠시 후 다시 시도해 주세요.');
+    tx.set(ref,{minute,requests,turns});
+    return {access,scope,now,prior};
+  });
+  const args={question,ids:authorizedCatalog(before.access),canExport:before.access.canExport,
+    anchor:monthAt(before.now),previous:before.prior?.memory};
+  if(!args.ids.length)return reject('permission-denied','계획을 세울 수 있는 업무가 없습니다.');
+  const {model,proposal}=await generate(args);
+  const {memory,...decision}=checkProposal(args,proposal);
+  const key=randomUUID();
+  return db.runTransaction(async tx=>{
+    const {scope,prior,turns,now,state}=await read(tx);
+    if(before.scope!==scope||monthAt(now)!==args.anchor)return expired();
+    const base={...decision,model,follow:!!prior&&(proposal as {follow?:boolean}).follow===true};
+    if(!memory){
+      if(token)tx.set(ref,{...state,turns:turns.filter(t=>t.key!==token)});
+      return base;
+    }
+    const task=memory.task;
+    if(!args.ids.includes(task))return expired();
+    let revision='';
+    let monthly;
+    if(task==='A44'){
+      const a=await monthlyAccess(tx,uid,now);
+      const {months,company,anchor,canExport,canVoice,canBank}=a;
+      revision=a.revision;
+      if(prior?.revision&&prior.revision!==revision)return expired();
+      if(decision.status==='ready'){
+        const s=memory.scope;
+        if(!s?.flow||!s.month)return expired();
+        const direction=s.area==='internal'?(s.flow==='out'?'internalOut':'internalIn'):(s.flow==='out'?'external':'incoming');
+        const filter=criteria({month:s.month,team:s.team==='전체'?'all':teams.find(t=>t.name===s.team)?.id,
+          direction,sites:s.sites.map(name=>sites.find(site=>site.name===name)?.id),accounts:false},months);
+        monthly={desk:{months,company,anchor,revision,canExport,canVoice,canBank,teams,sites},
+          report:supportPreview(a,filter)};
+      }
+    }
+    const expires=now+ttl;
+    // One-use, per-user references. Retain no chat text, amounts, ERP rows, document images or approvals.
+    const next=turns.filter(t=>t.key!==token).slice(-5);
+    next.push({key,scope,revision,expires,memory});
+    tx.set(ref,{...state,turns:next});
+    return {...base,task,feature:tasks[task][0],output:toolFor(task).output,token:key,
+      validForMs:ttl,...(monthly?{monthly}:{})};
+  });
+}

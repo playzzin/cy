@@ -37,7 +37,7 @@ export const featureLabels = {
   materialSlip: '자재 입고 전표 대조 (가상 자료)',
 };
 export type Feature = keyof typeof featureLabels;
-type Access = { enabled: boolean; dev: boolean; manage: boolean; positionId: string; features: Feature[]; revision: number; runtimeRevision: number };
+type Access = { enabled: boolean; dev: boolean; manage: boolean; positionId: string; features: Feature[]; revision: number; runtimeRevision: number; scopeRevision?: string };
 const pending = new Map<string, Promise<Access>>();
 const event = 'cy-agent-role-change';
 export async function callAgent<T>(data: object, name = 'aiAgentPermissions'): Promise<T> {

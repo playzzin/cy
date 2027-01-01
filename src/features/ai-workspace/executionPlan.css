@@ -1,0 +1,34 @@
+.ai-workspace .cy-plan {
+  border:1px solid #365963;
+  background:linear-gradient(120deg,#172f3f,#14283a);
+  border-radius:14px;
+  margin:4px 0 18px;
+  padding:16px;
+  color:#effaf9;
+  overflow-wrap:anywhere;
+}
+.cy-plan__heading,.cy-plan--busy,.cy-plan__next,.cy-plan li,.ai-workspace .cy-plan button {
+  display:flex;align-items:center;gap:8px;
+}
+.cy-plan__heading {flex-wrap:wrap;font-size:16px}
+.cy-plan__heading svg,.cy-plan--busy svg,.cy-plan__next svg {flex:none;color:#80e7d2}
+.cy-plan__state {margin-left:auto;border-radius:16px;padding:3px 9px;background:#1e484b;color:#a9f4df;font-size:12px;font-weight:700}
+.cy-plan[data-attention="true"] .cy-plan__state {background:#4b402d;color:#ffdf9a}
+.cy-plan ol {display:flex;list-style:none;gap:6px 12px;padding:0;margin:14px 0 10px;flex-wrap:wrap}
+.cy-plan li {font-size:13px;color:#c9d7e4;min-height:26px}
+.cy-plan li>span,.cy-plan li>svg {width:19px;height:19px;border-radius:50%;display:grid;place-items:center;background:#2b4356;font-size:12px}
+.cy-plan li[data-done=true] {color:#b3f6e4}
+.cy-plan li>svg {padding:2px;background:#20534f}
+.cy-plan small {font-size:12px;color:#b6cbd6}
+.cy-plan__next {margin-top:10px;font-size:13px}
+.ai-workspace .cy-plan button {margin-top:12px;background:#176d61;border-color:#389b8b;font-weight:650}
+@media (prefers-reduced-motion:no-preference) {
+  .cy-plan--busy svg {animation:cy-plan-rotate 1.3s linear infinite}
+  @keyframes cy-plan-rotate {to{transform:rotate(360deg)}}
+}
+@media(max-width:520px){
+  .ai-workspace .cy-plan {padding:12px}
+  .cy-plan__heading {font-size:15px}
+  .cy-plan ol {display:grid;grid-template-columns:repeat(auto-fit,minmax(102px,1fr))}
+  .ai-workspace .cy-plan button {width:100%;min-height:44px;justify-content:center}
+}

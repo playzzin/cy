@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import * as admin from 'firebase-admin';
 import * as functions from 'firebase-functions/v1';
 import { isPreviewIdentity } from '../devPreviewPolicy';
@@ -46,7 +47,8 @@ export function resolveAgentPosition(uid: string, profile: any, menu: any, polic
   const positions = getPositions(menu);
   // Only a verified primary position ID counts. A role, nickname or selected menu is not a membership.
   const position = positions.find(x => validId(profile?.position) && key(x.id) === key(profile.position));
-  if (profile?.status !== 'active' || !position || !policy || !Number.isSafeInteger(policy.revision) || policy.revision < 1 ||
+  if (profile?.status !== 'active' || profile.isActive === false || profile.disabled ||
+      profile.deletedAt || profile.retiredAt || profile.resignedAt || !position || !policy || !Number.isSafeInteger(policy.revision) || policy.revision < 1 ||
       !positions.some(p => p.id === policy.devPositionId) || !Array.isArray(policy.grants)) return null;
   const dev = position.id === policy.devPositionId;
   const matches = policy.grants.filter(p => p?.positionId === position.id);
@@ -136,12 +138,15 @@ function explainOwnMenu(menu: any, positionId: string, input: unknown) {
 export async function handleAgentPermissions(input: any, context: Context) {
   const uid = await agentActor(context);
   if (input?.action === 'status') {
-    const { actor, runtime } = await readAgentPosition(uid);
+    const { actor, profile, runtime } = await readAgentPosition(uid);
     const enabled = actor && workspaceRuntimeAllows(runtime, uid) && actor.features.length > 0;
     return {
       enabled: !!enabled, dev: !!enabled && actor.dev, manage: !!actor?.manage,
       positionId: actor?.position.id || '', features: enabled ? actor.features : [],
       revision: actor?.accessRevision || 0, runtimeRevision: runtime.revision,
+      scopeRevision: enabled ? createHash('sha256').update(JSON.stringify([actor.revision,actor.features,profile?.companyId,
+        profile?.teamId,profile?.linkedCompanyIds,profile?.linkedWorkerIds,profile?.role,profile?.roles,profile?.systemRole,
+        profile?.additionalPositions])).digest('hex') : '',
     };
   }
   if (input?.action === 'usage') {

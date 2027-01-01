@@ -6,7 +6,8 @@ import {reject} from '../intakeFields';
 import {invalid} from '../routines/logic';
 import {guard,hash} from '../routines/storage';
 import {context,deny,inLab,lab} from './access';
-import {criteria,Month,report,sites,teams} from './ledger';
+import {supportPreview} from './preview';
+import {criteria,sites,teams} from './ledger';
 import {transcribe,transcript,validateVoice} from './voice';
 
 const fields:Record<string,string[]>={
@@ -46,9 +47,8 @@ export async function handleMonthlySupport(input:any,ctx:functions.https.Callabl
   return run(async a=>{
     const filter=criteria(input.filter,a.months);
     if(filter.accounts&&!a.canBank)return deny();
-    const doc=a.docs.find(d=>d.id===filter.month)!;
-    const data=report(doc.data() as Month,filter);
-    const proof=hash([a.revision,filter,data]);
+    const data=supportPreview(a,filter);
+    const {proof}=data;
     if(action==='verify'){
       if(!a.canExport)return deny();
       if(input.confirmed!==true||!data.count)return invalid('출력 내용을 확인하세요.');
@@ -56,7 +56,7 @@ export async function handleMonthlySupport(input:any,ctx:functions.https.Callabl
       return {proof};
     }
     guard(action==='preview','미리보기 작업을 선택하세요.');
-    return {...data,filter,proof};
+    return data;
   });
 }
 export const aiAgentMonthlySupport=functions.runWith({timeoutSeconds:60,memory:'512MB',maxInstances:3})

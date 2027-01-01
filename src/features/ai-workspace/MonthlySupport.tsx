@@ -14,9 +14,18 @@ async function request<T>(action:string,params:object={}){
 const scopeText=(d:Desk,f:Filters)=>[f.month||'월 선택',directions[f.direction as Direction]||'방향 선택',nameOf(d,f.team),
   f.sites.length?d.sites.filter(s=>f.sites.includes(s.id)).map(s=>s.name).join(' · '):'전체 현장'].join(' / ');
 
-type Props = {command?:string; close:()=>void; onSend?:(value:string)=>void};
-export function MonthlySupport({command='',close,onSend}:Props){
-  const [desk,setDesk]=useState<Desk>(),[filter,setFilter]=useState<Filters>(blank),[report,setReport]=useState<Report>();
+type Props = {
+  command?:string;
+  close:()=>void;
+  onSend?:(value:string)=>void;
+  prepared?:{desk:Desk;report:Report};
+  onTranscript?:(value:string)=>void;
+  onExport?:(value:boolean)=>void;
+  onLock?:(locked:boolean)=>void;
+  onInvalid?:(message:string)=>void;
+};
+export function MonthlySupport({command='',close,onSend,prepared,onTranscript,onExport,onLock,onInvalid}:Props){
+  const [desk,setDesk]=useState<Desk|undefined>(prepared?.desk),[filter,setFilter]=useState<Filters>(prepared?.report.filter||blank),[report,setReport]=useState<Report|undefined>(prepared?.report);
   const [query,setQuery]=useState(''),[voice,setVoice]=useState(false);
   const [checked,setChecked]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
   const [busy,setBusy]=useState(''),[file,setFile]=useState('');
@@ -31,8 +40,9 @@ export function MonthlySupport({command='',close,onSend}:Props){
     if(!/aborted|permission-denied|unauthenticated/.test(code)&&!/소속|로그인 계정/.test(msg))return false;
     clearOutput();setDesk(undefined);setVoice(false);setQuery('');setFilter(blank());setNotice('');
     setError(msg||'이전 화면을 닫았습니다. 원본과 직책 권한을 확인하세요.');focus(form.current);
+    onInvalid?.(msg||'원본이나 권한이 변경되었습니다. 다시 요청해 주세요.');
     return true;
-  },[clearOutput]);
+  },[clearOutput,onInvalid]);
   const run=useCallback(async(label:string,task:(active:()=>boolean)=>Promise<void>)=>{
     if(lock.current)return;
     const id=++serial.current,active=()=>id===serial.current;
@@ -62,9 +72,9 @@ export function MonthlySupport({command='',close,onSend}:Props){
     await preview(d,filters,active);
   }),[clearOutput,preview,run]);
   useEffect(()=>{
-    void ask(command);
+    if(!prepared)void ask(command);
     return ()=>{serial.current++;lock.current=false;};
-  },[command,ask]);
+  },[command,ask,prepared]);
   useEffect(()=>{
     const hide=()=>{
       if(!document.hidden)return;
@@ -77,6 +87,8 @@ export function MonthlySupport({command='',close,onSend}:Props){
     return ()=>document.removeEventListener('visibilitychange',hide);
   },[]);
   const disabled=!!busy||voice;
+  useEffect(()=>{onLock?.(disabled);return ()=>onLock?.(false);},[disabled,onLock]);
+  useEffect(()=>{onExport?.(!!file);},[file,onExport]);
   const edit=(value:string)=>{
     setQuery(value);clearOutput();setError('');setNotice('');
   };
@@ -102,13 +114,13 @@ export function MonthlySupport({command='',close,onSend}:Props){
     if(active()){setFile(writer.fileName(desk,report));focus(result.current);}
   });
   return <>
-    <RequestComposer disabled={disabled} limit={120} value={query} onChange={edit}
+    {!prepared&&<RequestComposer disabled={disabled} limit={120} value={query} onChange={edit}
       placeholder="지난달 지원 나간 곳을 보여줘" onSend={value=>{
         onSend?.(value);
         void ask(value,desk,desk&&(filter.direction||filter.month||filter.team!=='all'||filter.sites.length)?filter:undefined);
       }}>
       <button type="button" disabled={disabled} onClick={close}>지원 내역 조회 끝내기</button>
-    </RequestComposer>
+    </RequestComposer>}
     <div className="cy-monthly-lab">
       <header><div><h2>월별 지원 노무내역서</h2>
         <p>가상 자료 전용{desk?' · '+desk.company+' · '+desk.anchor+' 기준':''}</p></div>
@@ -119,7 +131,7 @@ export function MonthlySupport({command='',close,onSend}:Props){
     </div>
     {desk&&<>
       {desk.canVoice&&<MonthlySupportVoice revision={desk.revision} disabled={!!busy} onPending={setVoice} blocked={blocked}
-        receive={v=>{edit(v);setNotice('인식한 문장을 확인한 뒤 요청하기를 누르세요.');}}/>}
+        receive={v=>{if(onTranscript){onTranscript(v);return;}edit(v);setNotice('인식한 문장을 확인한 뒤 요청하기를 누르세요.');}}/>}
       {report&&<>
         <section className="cy-monthly-output" aria-label="월별 보고 결과" ref={result} tabIndex={-1}>
           <div className="cy-monthly-cover">

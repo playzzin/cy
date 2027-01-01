@@ -19,7 +19,8 @@ test('직책 식별자로만 DEV를 판정하고 정책 관리자도 별도 확�
     const access = resolveAgentPosition('u1', { ...manager, position }, menu, policy);
     assert.ok(!access?.dev && !access?.manage && !access?.features.length);
   }
-  assert.equal(resolveAgentPosition('u1',{...profile,status:'blocked'},menu,policy),null);
+  for(const fields of [{status:'blocked'},{isActive:false},{disabled:true},{deletedAt:1},{retiredAt:1},{resignedAt:1}])
+    assert.equal(resolveAgentPosition('u1',{...profile,...fields},menu,policy),null);
   assert.equal(resolveAgentPosition('u1',profile,menu,undefined), null);
   assert.deepEqual(getPositions({admin:{positionConfig:[{id:'dev',name:'DEV'},{id:'pos_dev',name:'X'}]}}),[]);
 });

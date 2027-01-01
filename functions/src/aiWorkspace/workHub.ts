@@ -6,6 +6,7 @@ import {scopeFor as accountScope} from '../teamAccountApprovals';
 import {requireCurrentReviewer} from '../teamExpenseRequests';
 import {currentAgent,readAgentPosition,requireFeature} from './positionPolicy';
 import {workspaceRuntimeAllows} from './runtime';
+import {planTurn} from './planTurn';
 import {digest,reject} from './intakeFields';
 import {directAccess} from './office';
 import {originalAccess} from './operations';
@@ -34,7 +35,7 @@ type Desk={scope:string;pins:TaskId[];recent:TaskId[];drafts:Draft[]};
 const deny=():never=>reject('permission-denied','업무와 직책 권한을 다시 확인해 주세요.');
 const invalid=():never=>reject('invalid-argument','작업함 요청을 확인해 주세요.');
 const allowKeys: Record<string,string[]>={
-  list:[], suggest:['question'], open:['id'], pin:['id','pinned'], clear:[],
+  plan:['question','previous'], list:[], suggest:['question'], open:['id'], pin:['id','pinned'], clear:[],
   keep:['id','revision','values','stamp'],resume:['id','revision'],forget:['id','revision']
 };
 async function permits(check:()=>Promise<unknown>) {
@@ -147,19 +148,25 @@ async function transact(session:Session,input:Record<string,any>){
 }
 
 // An opaque action ID can select a card. No model-generated parameters or commands are executed.
-export async function handleWorkHub(input:any,context:functions.https.CallableContext) {
+export async function handleWorkHub(input:any,context:functions.https.CallableContext,
+    generate?:Parameters<typeof planTurn>[3],clock?:()=>number) {
   const action=input?.action;
   if(typeof action!=='string'||!Object.hasOwn(allowKeys,action)||
      Object.keys(input).some(k=>k!=='action'&&!allowKeys[action].includes(k)))return invalid();
   const session=await currentAgent(context);
+  if(action==='plan'){
+    return planTurn(session.uid,input,async tx=>{
+      const fresh=await currentAgent(context);
+      const grant=await available(new Source(admin.firestore(),tx),fresh);
+      return {ids:grant.ids,scope:digest(JSON.stringify([grant.scope,fresh.actor.revision,fresh.actor.features])),
+        canExport:fresh.actor.features.includes('export')};
+    },generate,clock);
+  }
   if(action!=='suggest')return transact(session,input);
   const {items}=await transact(session,{action:'list'});
   const labels=Object.fromEntries(items.map(t=>[t.id,t.title+' · '+t.detail])) as Record<TaskId,string>;
   // A typed memo belongs in the local editor, never in a model routing request.
   const note=typeof input.question==='string' ? input.question.replace(/\s/g,'') : '';
-  if(items.some(task=>task.id==='A44')&&/월별지원|지원(?:나간|받은|간곳|온곳)|내부지원|지원.*음성|외부지원.*노무/.test(note)){
-    return {id:'A44'};
-  }
   if(/청구팀/.test(note)&&/담당자|보완요청|회신|물어|두후보/.test(note)){
     need(items.some(task=>task.id==='A43'),'청구팀 확인 요청 권한과 가상 환경을 확인하세요.');
     return {id:'A43'};
