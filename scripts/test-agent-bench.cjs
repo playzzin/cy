@@ -121,4 +121,43 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
   await save(changedMemo);
   assert.deepEqual((await data(memo)).settlements,prev.map(r=>r.team==='t1'?{...r,memo:'가상 검수'}:r));
   console.log('PASS 10 accounting scenarios, fee start month, preserved status and amount');
+  const wageRows=await refine(await open('S053'));
+  assert.deepEqual(wageRows.plan.rows.map(r=>r[3]),[1.5,-0.5]);
+  const retired=await refine(await open('S054'));
+  assert.deepEqual(retired.plan.rows.map(r=>r[0]),['w2','w3']);
+  const fine=await open('S049');
+  assert.deepEqual(fine.plan.rows.map(r=>r[4]),['반영','누락','중복','금액 차이']);
+  assert.equal((await refine(fine)).plan.rows.length,1);
+  const deduct=await open('S055');
+  assert.equal(deduct.plan.rows.at(-1)[3],80000);
+  const excel=async p=>{
+    const received=await call('agentBenchFile',p);
+    assert.equal(received.verifiedId,p.id);
+    const book=new (require('../functions/node_modules/exceljs')).Workbook();
+    await book.xlsx.load(Buffer.from(received.base64,'base64'));
+    const sheet=book.getWorksheet('조회 결과');
+    assert.equal(book.worksheets.length,2);
+    assert.equal(sheet.rowCount,p.plan.rows.length+1);
+    for(const [i,row] of p.plan.rows.entries())assert.deepEqual(sheet.getRow(i+2).values.slice(1),row);
+    return sheet;
+  };
+  assert.equal((await excel(deduct)).getCell('D5').value,80000);
+  const sub=await field(await refine(deduct),'company','b1');
+  assert.equal(sub.plan.rows.at(-1)[3],50000);
+  await assert.rejects(call('agentBenchFile',deduct));
+  assert.equal((await excel(sub)).getCell('D4').value,50000);
+  await assert.rejects(call('agentBenchFile',wageRows));
+  const del=await refine(await open('S044'));
+  assert.deepEqual(del.plan.rows.map(r=>r[0]),['w1','w2']);
+  const letters=await refine(await open('S057'));
+  assert.equal(letters.plan.rows.reduce((n,r)=>n+r[1],0),2);
+  assert.deepEqual((await refine(await open('S058'))).plan.rows.map(r=>r[0]),['w2']);
+  for(const job of ['S024','S060','S091']){
+    const panel=await refine(await field(await open(job),'source','app2'));
+    assert.equal(panel.plan.rows.length,1);
+    assert.equal(panel.plan.rows[0][0],'app2');
+    assert.equal(panel.plan.approval,undefined);
+    await assert.rejects(approve(panel));
+  }
+  console.log('PASS 10 payroll scenarios, no payment or approval');
 };

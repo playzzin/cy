@@ -18,10 +18,12 @@ import {styleCommand,styleQuestion} from './style';
 import {watch} from './watch';
 import {inquiry} from './inquiry';
 import {bench} from '../bench';
+import {exportReview} from '../bench/export';
 import {emptyRange} from './range';
 import {Selection,sitePath,selectRows,fromSelection,checkRows} from './selection';
 
 export const agentKeys:Record<string,string[]>={
+  agentBenchFile:['job','previous'],
   agentBench:['job','previous','field','value','refine'],
   agentBenchApprove:['job','previous','confirmed'],agentBenchRead:['job','previous'],
   agentSheetAccess:['output'],
@@ -95,10 +97,18 @@ export async function agentCommand(session:Session,input:Record<string,any>,cloc
   if(!Object.hasOwn(agentKeys,action)||Object.keys(input).some(k=>k!=='action'&&!agentKeys[action].includes(k)))return invalid();
   if(!inLab()||session.uid!=='cy-agent-demo-dev'||!session.actor.dev)return denied();
   const db=admin.firestore();
-  if(action.startsWith('agentBench'))return db.runTransaction(async tx=>{
-    const now=clock();
-    return bench(tx,session.uid,await toolsFor(session,tx,now),input,now);
-  });
+  if(action.startsWith('agentBench')){
+    const current=()=>db.runTransaction(async tx=>{
+      const now=clock();
+      return bench(tx,session.uid,await toolsFor(session,tx,now),input,now);
+    });
+    const review=await current();
+    if(action!=='agentBenchFile')return review;
+    const file=await exportReview(review.job,review.day,review.revision,review.plan);
+    const latest=await current();
+    if(latest.id!==review.id||review.revision!==latest.revision)return changed();
+    return {...file,verifiedId:latest.id};
+  }
   if(action==='agentSheetAccess')return db.runTransaction(async tx=>{
     const grant=await toolsFor(session,tx,clock());
     if(!grant.routes.daily||typeof input.output!=='boolean'||input.output&&!grant.output)return denied();

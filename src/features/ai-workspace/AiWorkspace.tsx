@@ -297,6 +297,19 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
     if(!request.previous)setReview(undefined);
     setMessages(prev=>[...prev.slice(-18),{role:'user',text:value}]);
     try{
+      if(action==='agentBenchFile'){
+        const file=await hubRequest<WorkspaceFile>(action,request);
+        if(id!==sequence.current)return;
+        if(!review?.plan.file||file.verifiedId!==review.id||review.id!==request.previous||
+          !file.fileName.endsWith('.'+review.plan.file)||!file.base64.startsWith(review.plan.file==='pdf'?'JVBER':'UEsD'))
+          throw new Error('파일과 조회 조건을 다시 확인하세요.');
+        const a=document.createElement('a');
+        a.download=file.fileName;
+        a.href=fileUrl(file);
+        try{a.click();}finally{window.setTimeout(()=>URL.revokeObjectURL(a.href),30000);}
+        setMessages(prev=>[...prev,{role:'assistant',text:'조회한 원장을 다시 대조했습니다. '+file.fileName+' 다운로드를 요청했습니다.'}]);
+        return;
+      }
       let reply=await hubRequest<LabReview>(action,action==='agentBenchApprove'?{...request,confirmed:true}:request);
       if(id!==sequence.current)return;
       if(action==='agentBenchApprove'){
@@ -336,7 +349,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
     const planning=automatic&&!saved&&!plan;
     if(reportsAvailable&&planning&&!recall&&!selected&&!driveOnly){
       const job=benchRequest(value,fresh?undefined:review);
-      if(job?.job==='hold'){setError('이 요청에는 적용할 수 없는 대상이나 조건이 있습니다. 현재 소속과 조회 범위를 확인해 주세요.');return;}
+      if(job?.job==='hold'){setReview(undefined);clearFiles();setError('이 요청에는 적용할 수 없는 대상이나 조건이 있습니다. 현재 소속과 조회 범위를 확인해 주세요.');return;}
       if(job?.refine&&review?.receipt)return workbench(value,{job:review.job,previous:review.id},'agentBenchRead');
       if(job)return workbench(value,job);
       setReview(undefined);
@@ -783,6 +796,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
           onSend={value=>setMessages(prev=>[...prev.slice(-19),{role:'user',text:value}])}/> : <>
           {reportsAvailable&&review&&<BenchPanel key={review.id} value={review} busy={isBusy}
             close={()=>setReview(undefined)} change={(field,value)=>void workbench('검토 조건 변경',{job:review.job,previous:review.id,field,value})}
+            output={()=>void workbench('원장 대조 후 파일 받기',{job:review.job,previous:review.id},'agentBenchFile')}
             approve={()=>void workbench('가상 반영 승인',{job:review.job,previous:review.id},'agentBenchApprove')}
             read={()=>void workbench('접수 결과 재확인',{job:review.job,previous:review.id},'agentBenchRead')}/>}
           {reportsAvailable&&book&&<DailyWorkshop cmd={book} close={()=>setBook(undefined)}/>}

@@ -9,8 +9,9 @@ import {registry} from './registry';
 
 import {operations} from './operations';
 import {accounting} from './accounting';
-const tasks:Tasks={...registry,...accounting,...operations};
-export const sourceName=(job:string)=>tasks[job]?.space||(Object.hasOwn(registry,job)?'registry':Object.hasOwn(operations,job)?'operations':Object.hasOwn(accounting,job)?'accounting':job);
+import {payroll} from './payroll';
+const tasks:Tasks={...registry,...payroll,...accounting,...operations};
+export const sourceName=(job:string)=>tasks[job]?.space||(Object.hasOwn(registry,job)?'registry':Object.hasOwn(operations,job)?'operations':Object.hasOwn(accounting,job)?'accounting':Object.hasOwn(payroll,job)?'payroll':job);
 type Tx=FirebaseFirestore.Transaction;
 type Request=Record<string,unknown>;
 const token=(id:unknown):id is string=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id);
@@ -72,6 +73,12 @@ export async function bench(tx:Tx,uid:string,g:Grant,q:Request,now:number){
   if(prior){
     if(!snapshot.exists||sourceRev!==prior.revision||proof(data,prior.fields,prior.narrow,run(prior.fields,prior.narrow))!==prior.proof)return changed();
   }
+  if(action==='agentBenchFile'){
+    if(!prior||!g.output)return denied();
+    const plan=run(prior.fields,prior.narrow);
+    if(!plan.file||!plan.rows.length)return invalid();
+    return {job,id:previous,day,revision:sourceRev,fields:prior.fields,plan:view(plan)};
+  }
   if(action==='agentBenchApprove'){
     if(!prior||!old||!task.write||!g.save||q.confirmed!==true)return denied();
     const plan=run(prior.fields,prior.narrow);
@@ -96,6 +103,7 @@ export async function bench(tx:Tx,uid:string,g:Grant,q:Request,now:number){
   if(q.field!==undefined||q.value!==undefined){
     if(!prior||typeof q.field!=='string'||typeof q.value!=='string'||!run(fields,narrow).controls?.some(c=>c.key===q.field))return invalid();
     if(['source','company'].includes(q.field))for(const key of Object.keys(fields))delete fields[key];
+    if(q.field==='settlement')delete fields.memo;
     if(q.value.trim())fields[q.field]=q.value.trim();else delete fields[q.field];
   }
   const plan=run(fields,narrow);

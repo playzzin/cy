@@ -35,6 +35,15 @@ const seed=(day:string):Data=>{
 };
 const team=(d:Data,k:string)=>d.teams.find(r=>r.id===k)?.name||'확인 필요';
 const finance=['vehicle','room'];
+function settlement(d:Data,f:Record<string,string>,day:string,confirmed=false){
+  const period=monthOf(day);
+  const list=d.settlements.filter(r=>r.month===period&&(!confirmed||r.state==='확정'));
+  const items=list.filter(r=>r.team===f.source);
+  const s=items.length===1?items[0]:items.find(x=>x.id===f.settlement);
+  const controls=[pick('source',confirmed?'확정 팀':'팀',d.teams.filter(t=>list.some(r=>r.team===t.id)))];
+  if(items.length>1)controls.push(pick('settlement','정산 원본',items.map(r=>({id:r.id,name:period+' · '+r.id+' · '+r.amount+'원'}))));
+  return {s,controls,scope:period+' · '+(s?s.id:items.length?'정산 원본을 지정하세요.':'팀을 선택하세요.')};
+}
 export const accounting:Tasks={
   S029:build(['card'],seed,({data:d,narrow})=>{
     const lines=d.expenses.filter(x=>x.state==='대기'&&(!narrow||x.team==='t1'));
@@ -63,6 +72,9 @@ export const accounting:Tasks={
       const receipt=d.receipts.find(r=>r.id===c.receipt);
       return [c.id,c.paid,amt,left,left===0?'전액':amt>0&&left>0?'부분':'확인 필요',receipt?receipt.id+(receipt.amount===left?' 일치':' 차이'):'미연결',cancels.map(r=>r.id).join(', ')];
     });
+    for(const c of d.cancellations)if(!d.cards.some(k=>k.id===c.card)){
+      rows.push([c.card,'없음',c.amount,'확인 필요','원결제 미연결','대조 불가',c.id]);
+    }
     return table('법인카드 취소 대조','취소 후 잔액과 연결 영수증을 대조했습니다.','결제|결제액|취소액|잔액|취소|영수증|근거',rows.filter(r=>!narrow||r[4]==='부분'));
   }),
   S035:build(['vehicle'],seed,({data:d,f})=>{
@@ -95,17 +107,17 @@ export const accounting:Tasks={
     if(narrow)rows.sort((x,y)=>diff(y[3])-diff(x[3]));
     return table('확정 정산 비교',monthOf(day)+' · 사무실 '+sum(a,'amount').toLocaleString('ko-KR')+'원 / 팀 '+sum(b,'amount').toLocaleString('ko-KR')+'원','팀|사무실|팀 확정|차이|근거',rows);
   }),
-  S048:build(finance,seed,({data:d,f,narrow})=>{
-    const s=d.settlements.find(r=>r.team===f.source);
+  S048:build(finance,seed,({data:d,f,narrow,day})=>{
+    const {s,controls,scope}=settlement(d,f,day);
     const checks=d.checks.filter(c=>c.settlement===s?.id);
-    return table('마감 전 검증',s?'마지막 변경 '+s.edited+(checks.some(c=>c.at>s.edited)?'':' · 변경 후 검증 필요'):'팀을 선택하세요.',
-      '검증|시각|판정|유효성',s?checks.filter(c=>!narrow||c.at>s.edited).map(c=>[c.id,c.at,c.status,c.at>s.edited?'변경 후':'이전 기록']):[],[pick('source','팀',d.teams)]);
+    return table('마감 전 검증',scope+(s?' · 마지막 변경 '+s.edited+(checks.some(c=>c.at>s.edited)?'':' · 변경 후 검증 필요'):''),
+      '검증|시각|판정|유효성',s?checks.filter(c=>!narrow||c.at>s.edited).map(c=>[c.id,c.at,c.status,c.at>s.edited?'변경 후':'이전 기록']):[],controls);
   }),
-  S047:build(finance,seed,({data:d,f})=>{
-    const s=d.settlements.find(r=>r.team===f.source&&r.state==='확정');
-    const p=table('정산 메모 변경 검토','변경되는 필드는 메모 하나입니다.','항목|기존|변경안',s?[['금액',s.amount,s.amount],['상태',s.state,s.state],['메모',s.memo,f.memo||s.memo]]:[],
-      [pick('source','확정 팀',d.teams.filter(t=>d.settlements.some(r=>r.team===t.id&&r.state==='확정'))),entry('memo','새 메모','메모를 적어 주세요')]);
-    if(s&&f.memo&&f.memo!==s.memo)p.change={table:'settlements',replace:true,rows:[{...s,memo:f.memo}],description:team(d,f.source)+' · '+s.month+' 메모 한 건 변경'};
+  S047:build(finance,seed,({data:d,f,day})=>{
+    const {s,controls,scope}=settlement(d,f,day,true);
+    const p=table('정산 메모 변경 검토',scope+' · 변경되는 필드는 메모 하나입니다.','항목|기존|변경안',s?[['금액',s.amount,s.amount],['상태',s.state,s.state],['메모',s.memo,f.memo||s.memo]]:[],
+      s?[...controls,entry('memo','새 메모','메모를 적어 주세요')]:controls);
+    if(s&&f.memo&&f.memo!==s.memo)p.change={table:'settlements',replace:true,rows:[{...s,memo:f.memo}],description:team(d,f.source)+' · '+s.month+' '+s.id+' 메모 한 건 변경'};
     return p;
   },true)
 };

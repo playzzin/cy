@@ -3,8 +3,8 @@ import {Review} from './benchRequest';
 import './inquiry.css';
 import './labWork.css';
 
-type Props={value:Review;busy:boolean;change:(field:string,value:string)=>void;approve:()=>void;read:()=>void;close:()=>void};
-export function BenchPanel({value,busy,change,approve,read,close}:Props){
+type Props={value:Review;busy:boolean;change:(field:string,value:string)=>void;output:()=>void;approve:()=>void;read:()=>void;close:()=>void};
+export function BenchPanel({value,busy,change,approve,read,close,output}:Props){
   const {plan,fields,revision,day,receipt,evidence,verified}=value;
   const [draft,setDraft]=useState<Record<string,string>>({});
   const edited=Object.keys(draft).some(k=>draft[k]!==fields[k]);
@@ -33,6 +33,8 @@ export function BenchPanel({value,busy,change,approve,read,close}:Props){
       <table><thead><tr>{plan.columns.map((h,i)=><th key={i} scope="col">{h}</th>)}</tr></thead>
         <tbody>{plan.rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j} data-label={plan.columns[j]}>{typeof v==='number'?v.toLocaleString('ko-KR'):v}</td>)}</tr>)}</tbody>
       </table></div>:<p>현재 선택에 해당하는 행이 없습니다.</p>}
+    {plan.file&&<button type="button" disabled={busy||edited||!plan.rows.length} onClick={output}>
+      원장 대조 후 {plan.file==='xlsx'?'엑셀':'PDF'} 받기</button>}
     {plan.approval&&<div><strong>{plan.approval}</strong>
       <p>선택 대상을 확인한 뒤 승인하면 가상 원장에 한 번 반영합니다.</p>
       <button type="button" disabled={busy||edited} onClick={approve}>확인 후 가상 원장에 반영</button></div>}
