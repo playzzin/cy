@@ -25,6 +25,15 @@ test('개인 업무는 본인 현황 조회만 계획하며 다른 업무나 수
   assert.notEqual(checkProposal(req,{...choice,task:'A46'}).status,'ready');
   assert.throws(()=>checkProposal({...req,ids:['A46']},choice));
 });
+test('출처 문의를 재실행으로, 신분증 대조를 신규 등록으로 확대하지 않는다',()=>{
+  const req:Input={...input,ids:['A08','A11','A12'],question:'이 결과가 어느 원장에서 왔는지 보여줘'};
+  const choice={...next,follow:false,task:'A08',steps:['read','show']};
+  assert.equal(checkProposal(req,choice).status,'clarify');
+  const identity={...req,question:'신분증과 통장을 나눠서 한 사람씩 대조해줘'};
+  const read={...choice,task:'A11',steps:['attach','read','compare','review']};
+  assert.equal(checkProposal(identity,read).status,'review');
+  assert.equal(checkProposal(identity,{...read,task:'A12'}).status,'clarify');
+});
 const first=()=>checkProposal(input,excel);
 const scoped=(question:string)=>({...input,question,previous:first().memory});
 const plain={...input,question:'지난달 외부지원 간 곳 조회'};

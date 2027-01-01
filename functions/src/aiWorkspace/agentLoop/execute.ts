@@ -61,7 +61,7 @@ export function compareHours(reports:Report[]){
 // compare their source proofs instead of trusting model output or browser totals.
 export async function replay(tx:Tx,session:Session,grant:Grant,goal:Goal,history:Stamp[],next:string[],now:number){
   const status:Result[]=[];
-  const runReport=(key:string,scope:Scope)=>dataset(tx,session,{path:grant.routes[key],scope,crossFilter:true},now,goal.tools.some(isFile));
+  const runReport=(key:string,scope:Scope)=>dataset(tx,session,{path:grant.routes[key],scope,crossFilter:true,range:goal.range},now,goal.tools.some(isFile));
   const run=async(tool:string):Promise<Result>=>{
     const rows=status.filter(a=>a.report).map(a=>a.report!);
     const summary=(message:string,count=1,state:Observation['state']='ok'):Result=>({

@@ -1,3 +1,4 @@
+import { useSiteSelection } from '../../features/ai-workspace/screenSelection';
 import { deleteDatabaseRows, saveInline } from './databaseFeedback';
 import { notice } from '../../utils/toast';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
@@ -324,6 +325,25 @@ const SiteDatabase: React.FC<SiteDatabaseProps> = ({ hideHeader = false, highlig
         };
     }, []);
 
+    // Filter Logic
+    const filteredSites = sites.filter(site => {
+        // Status Filter
+        if (!showInactive && site.status === 'completed') return false;
+
+        // Search Filter
+        if (searchTerm) {
+            const searchLower = searchTerm.toLowerCase();
+            return (
+                site.name.toLowerCase().includes(searchLower) ||
+                site.address?.toLowerCase().includes(searchLower) ||
+                site.companyName?.toLowerCase().includes(searchLower)
+            );
+        }
+        return true;
+    });
+
+    useSiteSelection(isRestricted===false?selectedSiteIds:[], filteredSites.map(site => site.id), searchTerm, showInactive);
+
     if (isRestricted === true) {
         return (
             <div style={{ 
@@ -530,23 +550,6 @@ const SiteDatabase: React.FC<SiteDatabaseProps> = ({ hideHeader = false, highlig
             setHistoryLoading(false);
         }
     };
-
-    // Filter Logic
-    const filteredSites = sites.filter(site => {
-        // Status Filter
-        if (!showInactive && site.status === 'completed') return false;
-
-        // Search Filter
-        if (searchTerm) {
-            const searchLower = searchTerm.toLowerCase();
-            return (
-                site.name.toLowerCase().includes(searchLower) ||
-                site.address?.toLowerCase().includes(searchLower) ||
-                site.companyName?.toLowerCase().includes(searchLower)
-            );
-        }
-        return true;
-    });
 
     return (
         <div className="flex flex-col h-full bg-slate-50">

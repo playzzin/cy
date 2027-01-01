@@ -12,12 +12,40 @@ const grant:Grant={routes:Object.fromEntries(reads.map(k=>[k,'/'+k])),scope:'moc
 const fake=(tools:string[],observe?:(msg:string)=>void):Generate=>async make=>{
   const body=make('gemini-3.8-flash');
   observe?.(JSON.stringify(body));
-  return {model:'test',proposal:{tools}};
+  const intent=JSON.parse(JSON.parse(JSON.stringify(body)).contents[0].parts[0].text).limits;
+  return {model:'test',proposal:{tools,...(intent?{intent}:{})}};
 };
 const plan=async(q:string,keys:string[],g=grant,prior?:Goal)=>(await planGoal(q,g,now,prior,fake(keys))).goal;
+test('두 방향의 지원 요청은 소속과 두 원본이 모두 일치할 때만 처리한다',async()=>{
+  const both='지난달 외부지원 간 곳과 온 곳을 팀별로 분리해줘';
+  const expected=['external','incoming'];
+  assert.deepEqual((await plan(both,expected)).tools,expected);
+  await assert.rejects(plan(both,['external']));
+  await assert.rejects(plan(both,['internalOut','internalIn']));
+  await assert.rejects(plan('외부지원 간 곳만',expected));
+  await assert.rejects(plan('지난달 지원 현황 보여줘',['incoming']));
+});
 const team='지난달 팀별 공수와 현장별 공수를 대조하고 맞으면 엑셀로 정리해줘';
 const list=['team','site','hours','excel'];
 const status=(tool:string,state:Stamp['state']='ok'):Stamp=>({tool,state,count:2,proof:'mock'});
+
+test('제외 대상과 기존 선택 범위가 후속 파일 및 저장 계획에서 되살아나지 않는다',async()=>{
+  const access={...grant,save:true};
+  for(const [tool,first,omit,other,choice,restore,all] of [
+    ['team','지난달 팀별 공수를 보여줘','2팀은 빼고 보여줘','2팀','1팀과 3팀만','2팀 다시 포함','전체 팀'],
+    ['site','지난달 현장별 공수를 보여줘','B현장을 제외해줘','B현장','A현장과 C현장만','B현장 다시 포함','전체 현장']
+  ]){
+    const g=await plan(first,[tool],access);
+    const skip=await plan(omit,[tool],access,g);
+    const narrowed=await plan(choice,[tool],access,g);
+    for(const prefix of ['그중','이 중','그 결과 중']){
+      await assert.rejects(plan(prefix+other+'만 엑셀로 만들어줘',[tool,'excel'],access,skip));
+      await assert.rejects(plan(prefix+other+'만 메모에 남겨줘',[tool,'draftMemo'],access,narrowed));
+    }
+    assert.equal((await plan(restore,[tool],access,skip)).range,undefined);
+    assert.equal((await plan(all,[tool],access,skip)).range,undefined);
+  }
+});
 
 test('팀별 연결표는 ID로 모으고 한쪽에 없는 자료는 0과 구별한다',()=>{
   const {teamCosts}=require('./teamCosts');
@@ -140,4 +168,15 @@ test('합계 불일치, 조건 반전, 동점과 빈 결과는 실제 관찰에 
   assert.equal(peak(report(1)),undefined);
   assert.deepEqual(peak(report(1.5)),{label:'1팀',n:1.5});
   await assert.rejects(plan('지난달 공수가 가장 높은 팀 일보',['team','daily','peakTeam']));
+});
+test('표현이 달라도 범위·파일 조건을 유지하고 모델이 제외 조건을 풀면 보류한다',async()=>{
+  for(const t of ['2팀 말구','2팀 외에','2팀을 제회하고','B현장 말구','B현장 외의']){
+    await assert.rejects(plan('지난달 '+t+' 팀별 공수 엑셀로',['team','excel']),/범위/);
+  }
+  const q='저번 달 팀 단위로 공슈를 2팀은 빼구 엑쎌로 뽑아봐';
+  const goal=await plan(q,['team','excel']);
+  assert.deepEqual(goal.range?.omitTeams,['2팀']);
+  assert.equal(goal.filter.month,'2026-12');
+  await assert.rejects(planGoal(q,grant,now,undefined,async()=>({model:'test',proposal:{tools:['team','excel'],
+    intent:{teams:'all',sites:'all',period:'month',item:'all',output:'xlsx'}}})),/해석한 범위/);
 });

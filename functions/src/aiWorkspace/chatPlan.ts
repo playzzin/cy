@@ -88,9 +88,14 @@ export function requestBody(input:Input,model:string){
     'prepare는 편집기에서 사용자가 검토할 절차다. 영수증 경비입력·신분증 작업자 등록·입고전표 판독·엑셀 점검은 반드시 attach로 시작. 필요한 read/compare/draft를 선택하고 review로 끝낸다. 증빙 없이도 계획은 가능하다.',
     '등록·비교·검토·예약 화면이 필요한 prepare는 업무를 하나 고른 뒤 필요한 단계와 review까지만 계획한다. 필수 입력을 채울 때 사용자가 직접 고를 수 있으므로 명확한 업무는 기본 task를 유지한다. 자재 입출고와 입고전표 판독을 구분한다. 문서 첨부가 필요 없는 업무에는 attach를 쓰지 않는다.',
     '영수증 한 장으로 경비를 입력하거나 신분증으로 작업자를 등록하려면 허용된 사무실 직접 등록 검토 업무를 선택한다. 각 문서 업무는 attach,read,draft,compare,review 순이다. 팀장 대리신청·여러 장 묶음·사무실 결재 요청을 직접 등록으로 바꾸지 않는다. 사진이 아직 없어도 첨부 단계부터 준비한다.',
+    '증빙을 읽고 통장과 신분증을 대조하기만 하는 요청은 판독 초안이다. 입사나 등록을 사용자가 요청한 경우에만 신규 등록 검토를 선택한다. 경비 건별 선택 신청은 영수증 묶음 신청이며 attach로 시작해 review로 끝낸다.',
+    '결과의 출처나 원장 근거를 묻는 것은 저장한 분석 재실행이 아니다. 어떤 결과인지 알 수 없으면 clarify를 선택한다.',
     '지원 간 곳/받은 곳/외부지원 노무내역서는 허용된 report가 있으면 report만 선택. read,group,sum,show 및 엑셀 요청일 때 excel. 작업팀에서 다른 현장으로 파견/나감/간 곳은 out, 우리 현장으로 지원 받음/온 곳은 in. 방향을 모르면 빈 문자열.',
     'report일 때만 이번 문장에 명시한 월·내외부·방향·팀·현장을 기록한다. 모든 도구에서 언급이 없으면 빈 문자열과 빈 배열을 쓴다. 구체적인 팀이나 현장을 전체로 바꾸지 않는다. 명시한 전체만 전체로. 한국 기준 이번달 '+anchor+', 지난달 '+months[1]+', 지지난달 '+months[0]+'.',
     '이전 업무에 대한 변경·추가 답변이면 같은 task와 follow=true, 새 업무는 false. 이전 조건은 서버가 합친다. report에서 월·방향이 빠져도 그 task를 유지한다. 표 범위가 모호하면 missing에 빠진 조건을 적는다. 다른 업무의 조건은 원래 편집기에서 확인한다.',
+    ...(ids.includes('A42')&&/대납\s*출력부/.test(input.question)?[
+      '대납출력부의 청구메모를 남기거나 저장할 때는 A42를 선택한다. 팀, 월, 메모는 검토 화면에서 다시 확인한다. 조회·비교·초안·검토만 계획하고 임의로 확정하지 않는다.'
+    ]:[]),
     ...ids.filter(id=>chatHints[id]).map(id=>id+' '+chatHints[id]),
     ...(ids.includes('A47')?['기존 전용 업무가 있으면 그것부터 사용한다. 내 할 일 마감·미완료 메모 건수는 A45·A46. 할 일이나 스마트 메모의 목록 조회, 새로 작성, 등록, 수정, 엑셀 출력과 전용 도구가 없는 ERP 메뉴(증명서 인쇄, 견적서 작성, 거래명세표 등)는 A47, steps=["read","review"]. 파일 생성도 이 경우 review로 끝낸다.']:[]),
     '위 대조 업무는 한 번 실행이 기본이다. 날짜·팀·거래처·변경 대상 보충 답변은 이전 업무에 follow=true. 조건이 빠져도 업무가 명확하면 해당 task를 고른다. report 이외의 month, team, area, flow는 빈 문자열, sites는 []다.',
@@ -250,6 +255,8 @@ export function checkProposal(input:Input,raw:unknown):Decision{
     (order.includes('show')&&order.slice(order.indexOf('show')+1).some(s=>!['excel','pdf'].includes(s)))||
     order.some((s,i)=>['excel','pdf'].includes(s)&&i<order.indexOf('show')))return invalid();
   const q=plain(input.question);
+  if(task==='A08'&&/원장|출처|근거/.test(q)&&!/보관|저장한|다시실행/.test(q))return question('scope');
+  if(task==='A12'&&/대조|비교|나눠/.test(q)&&!/등록|입사|신규|신청/.test(q))return question('scope');
   const asksExcel=/엑셀|엑쎌|excel|xlsx/.test(q),asksPDF=/pdf|피디에프/.test(q);
   if((asksExcel||asksPDF)&&/(?:엑셀|엑쎌|xlsx|excel|pdf|피디에프|파일|다운로드|저장)(?:은|는|을|를)?(?:없이|취소|하지마|하지않|하지말|하지는마|필요없|빼고|안해|만들지|제외)|저장안|만들지마/.test(q))return question('scope');
   if((asksExcel||asksPDF||order.includes('excel')||order.includes('pdf'))&&!input.canExport&&task!=='A16')return forbidden();

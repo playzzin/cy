@@ -1,4 +1,5 @@
 import * as admin from 'firebase-admin';
+import {library} from './menuReports/catalog';
 import {randomUUID} from 'node:crypto';
 import {digest,reject} from './intakeFields';
 import {generatePlanJson} from './chatPlan';
@@ -54,8 +55,7 @@ export async function mapFields(input:Surface,labels:unknown,generate=generatePl
 }
 type Changes={label:string;value:string}[];
 const types:Record<string,{collection:string;key:string;props:Record<string,string>}>={
-  '/materials/master':{collection:'materials',key:'규격',props:{품명:'itemName',분류:'category',단위:'unit',규격:'spec'}},
-  '/jeonkuk/site-registration':{collection:'sites',key:'현장명',props:{현장명:'name',현장주소:'address'}},
+  ...Object.fromEntries(library.flatMap(d=>'editor' in d?d.paths.map(path=>[path,d.editor]):[])),
   '/support/vehicles':{collection:'vehicles',key:'차량번호',props:{차량번호:'licensePlate',차종:'model',관리메모:'memo'}},
   '/support/accommodation':{collection:'accommodations',key:'숙소명',props:{숙소명:'name',주소:'address'}},
   '/database/manpower-db?tab=offices':{collection:'office_staff',key:'이름',props:{이름:'name',부서:'department',주소:'address'}},

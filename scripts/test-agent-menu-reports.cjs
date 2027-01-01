@@ -28,13 +28,13 @@ module.exports=async({db,ctx,handleWorkHub})=>{
       all[def.key]=r;
     }
   }
-  assert.equal(Object.keys(all).length,20);
+  assert.equal(Object.keys(all).length,21);
   await assert.rejects(query('/admin/console'));
   await assert.rejects(call('menuReport',{...input('/materials'),collection:'workers'}));
   await assert.rejects(call('menuReport',input('/materials'),{auth:{uid:'cy-agent-demo-manager',token:{}}}));
   await assert.rejects(query('/hr/certificate',{month:'2026-12'}));
   await assert.rejects(query('/payroll/support-team',{month:'2020-12'}));
-  console.log('PASS menu reports 31 paths, 20 definitions, scoped role, no foreign collection and catalog parity');
+  console.log('PASS menu reports 32 paths, 21 definitions, scoped role, no foreign collection and catalog parity');
   // The preceding conversation test intentionally changes every unit price by 100.
   const entries=(await require('../functions/lib/aiWorkspace/monthlySupport/access').lab().collection('months').doc('2026-12').get()).get('entries');
   const total=team=>entries.filter(r=>r.from!=='outside'&&r.to==='outside'&&(!team||r.from===team))

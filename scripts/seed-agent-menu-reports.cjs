@@ -17,6 +17,16 @@ async function seed(now=Date.now()){
   const month=shift(monthAt(now),-1),stamp=admin.firestore.Timestamp.fromMillis(now);
   const records=[];
   const add=(path,v)=>records.push([db.doc(path),{practice,companyId:'home',createdAt:stamp,updatedAt:stamp,...v}]);
+  if(process.env.CY_AGENT_RANGE_DEMO==='1'){
+    const {lastWeek}=require('../functions/lib/aiWorkspace/agentLoop/range');
+    const week=lastWeek(now);
+    for(const [date,team,site,units] of [[month+'-17',3,3,1.5],[week.from,1,1,0.5],[week.to,2,2,0.5]]){
+      const id='cy-demo-range-'+team+'-'+date;
+      add('daily_reports/'+id,{id,date,teamId:'t'+team,teamName:team+'팀',siteId:'s'+site,
+        siteName:'ABC'[site-1]+'현장',status:'confirmed',workers:[{workerId:'cy-demo-range-worker-'+team,
+          name:'가상 현장인 '+team,manDay:units,teamId:'t'+team,teamName:team+'팀'}]});
+    }
+  }
   for(const [i,name] of ['가상 한가람','가상 이다온','가상 윤하늘'].entries()){
     const ended=i===2;
     add('workers/cy-demo-person-'+i,{name,teamId:i===1?'t2':'t1',teamName:i===1?'2팀':'1팀',role:'작업자',status:ended?'퇴사':'재직',

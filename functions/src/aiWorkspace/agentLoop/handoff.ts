@@ -4,6 +4,7 @@ import {changed,check,denied} from '../menuReports/table';
 import {hash} from '../routines/storage';
 import {Goal,Grant,calc,isDraft,isFile,reads,sourceKey} from './plan';
 import {mayExport,Result} from './execute';
+import {scopeLabel} from './range';
 
 type Tx=FirebaseFirestore.Transaction;
 type Destination='todo'|'memo';
@@ -20,7 +21,7 @@ export function propose(id:string,goal:Goal,grant:Grant,results:Result[]):Batch|
   const order=[...reads,...calc];
   const sources=results.filter(r=>!isDraft(r.tool)&&!isFile(r.tool)).sort((a,b)=>order.indexOf(a.tool)-order.indexOf(b.tool));
   const ranked=sources.find(r=>r.selectedTeam)?.selectedTeam;
-  const context=[goal.filter.month||sources[0].report?.day,goal.filter.team,goal.filter.site,
+  const context=[scopeLabel(goal)||sources[0].report?.day,
     ranked&&'최다 공수 '+ranked].filter(Boolean).join(' ');
   const labels=sources.filter(r=>r.report).map(r=>r.title);
   const purpose=[['hours','공수 대조'],['net','차액'],['charges','청구 합산']]

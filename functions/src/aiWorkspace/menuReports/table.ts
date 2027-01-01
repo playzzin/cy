@@ -6,7 +6,7 @@ export type Cell=string|number;
 export type Line={id:string;cells:Cell[];team?:string;teamId?:string;site?:string;parts?:Cell[][];created?:boolean};
 export type Column={label:string;sum?:string};
 export type Scope={month:string;team:string;site:string};
-export type Report={title:string;path:string;key:ReportKey;day:string;scope:Scope;note:string;proof:string;
+export type Report={title:string;path:string;key:ReportKey;day:string;scope:Scope;criteria?:string;note:string;proof:string;
   columns:Column[];rows:Line[];totals:Cell[];teams:string[];sites:string[];periods:string[];issuer:string};
 export const invalid=(s='원본과 조회 조건을 확인하세요.'):never=>reject('invalid-argument',s);
 export const denied=():never=>reject('permission-denied','가상 DEV 계정과 해당 메뉴의 권한을 확인하세요.');
@@ -24,7 +24,7 @@ export function number(x:unknown){
 }
 export const dayAt=(now:number)=>new Date(now+9*3600000).toISOString().slice(0,10);
 export function periods(key:ReportKey,now:number){
-  if(person(key)||key==='materials')return [];
+  if(person(key)||key==='materials'||key==='directory')return [];
   if(['room','card','vehicle'].includes(key))return ['2026-10','2026-11','2026-12','2027-01','2027-02'];
   return [-2,-1,0].map(v=>shift(monthAt(now),v));
 }

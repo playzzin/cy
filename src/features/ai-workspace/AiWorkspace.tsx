@@ -33,6 +33,7 @@ import {checkMonthlySource,createRun,Delivery,prepareAnalysisDelivery,prepareMon
 import {retryRead} from './recovery';
 import {pcQuestion} from './pcModel';
 import {FileText,Monitor,Workflow} from 'lucide-react';
+import {Dictation} from './Dictation';
 import {planRequest} from './agentPlan';
 import {reportCommand} from './reportCatalog';
 import { Batch, ChatPlan, ExecutionPlan } from './ExecutionPlan';
@@ -584,7 +585,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
   const showManualExport=can('export')&&(!automatic||!result||(result.completeness==='complete'&&!!reportCount(result)));
   const showAmount = result?.plan.report.includeAmount !== false;
   if(reportsAvailable&&pilot!==undefined&&features)return <React.Suspense fallback={<p role="status">사용 가능한 도구 확인 중…</p>}>
-    <AgentPilot initial={pilot} features={features} back={()=>{setPilot(undefined);setReportAsk(undefined);}}/>
+    <AgentPilot initial={pilot} features={features} intake={value=>{setPilot(undefined);void submit(value);}} back={()=>{setPilot(undefined);setReportAsk(undefined);}}/>
   </React.Suspense>;
   if(reportsAvailable&&reportAsk!==undefined&&features)return <React.Suspense fallback={<p role="status">원본 메뉴 확인 중…</p>}>
     <ReportDesk initial={reportAsk} features={features} back={()=>setReportAsk(undefined)}/>
@@ -675,6 +676,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
             setMessages(previous=>[...previous,{role:'assistant',text:outcome||'등록 검토를 닫았습니다.',ticket}]);
           }}/> : active ? <MonthlySupport command={active.command} close={back}
           onSend={value=>setMessages(prev=>[...prev.slice(-19),{role:'user',text:value}])}/> : <>
+          {!driveOnly&&reportsAvailable&&<Dictation receive={changeText} disabled={isBusy||reportLock}/>}
           {!driveOnly&&<RequestComposer disabled={isBusy} value={question} limit={automatic?480:1200} onChange={changeText} onSend={value=>void submit(value)}
             placeholder={screen&&!messages.length?'이 화면 표 집계해줘, 지난달 일보 분석해줘':automatic?(messages.length?'추가 조건이나 다음 업무를 입력하세요':'내 할 일 마감과 스마트 메모 미완료 항목을 함께 확인해줘'):messages.length ? '그중 A현장만, 팀별로 나눠줘' : '지난달 현장별 공수와 일보 금액을 보여줘'}>
             {busy && <button type="button" onClick={stop}>{running.current?'작업 중단':'응답 표시 중지'}</button>}

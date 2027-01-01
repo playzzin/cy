@@ -7,7 +7,7 @@ import {saveAs} from 'file-saver';
 export type Cell=number|string;
 export type ReportRow={id:string;cells:Cell[];team?:string;site?:string;parts?:Cell[][];created?:boolean};
 export type Filter={month:string;team:string;site:string};
-export type Report={key:string;title:string;path:string;day:string;scope:Filter;note:string;proof:string;
+export type Report={key:string;title:string;path:string;day:string;scope:Filter;criteria?:string;note:string;proof:string;
   columns:{label:string;sum?:string}[];rows:ReportRow[];totals:Cell[];teams:string[];sites:string[];periods:string[];issuer:string};
 export type Plan={report:Report;mode:'read'|'xlsx'|'pdf'|'both'|'convert';model:string};
 export type Draft={ticket:string;expires:number;number:string;day:string;source:string;title:string;client:string;supplier:string;

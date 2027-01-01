@@ -6,7 +6,7 @@ import {person} from './catalog';
 import {Report,Cell,check} from './table';
 
 const display=(v:Cell)=>typeof v==='number'?v.toLocaleString('ko-KR'):v;
-const scopeLine=(data:Report)=>[data.scope.month,data.scope.team,data.scope.site,data.rows.length+'건'].filter(Boolean).join('  /  ');
+const scopeLine=(data:Report)=>[...(data.criteria?[data.criteria]:[data.scope.month,data.scope.team,data.scope.site]),data.rows.length+'건'].filter(Boolean).join('  /  ');
 const navy='#152f46',green='#006d65',pale='#e1f4ef';
 const asTable=(data:Report)=>[data.columns.map(c=>c.label),...data.rows.map(r=>r.cells),data.totals];
 export function reportSheets(data:Report){

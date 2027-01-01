@@ -7,6 +7,8 @@ import {library} from './reportCatalog';
 import {Report,empty} from './reportModel';
 import {PlanRun,examples,flowExamples,planRequest,verifyPlan} from './agentPlan';
 import AgentPilot from './AgentPilot';
+import {ReportStyle} from './ReportStyle';
+import {AgentInbox} from './AgentInbox';
 
 jest.mock('./workHubModel',()=>({hubRequest:jest.fn(),describeError:(e:Error)=>e.message}));
 jest.mock('file-saver',()=>({saveAs:jest.fn()}));
@@ -20,6 +22,36 @@ beforeEach(()=>{
   window.HTMLElement.prototype.scrollIntoView=jest.fn();
 });
 afterEach(()=>window.removeEventListener('cy-agent-visible-menu',populate));
+test('출력 권한 회수 시 예전 보고 방식은 숨기고 사용 중지와 삭제는 가능하다',async()=>{
+  const state={enabled:true,revision:'v1',restricted:true};
+  api.mockResolvedValueOnce(state).mockResolvedValueOnce({}).mockResolvedValueOnce({...state,revision:'v2',enabled:false})
+    .mockResolvedValueOnce({}).mockResolvedValueOnce({enabled:false,revision:'v3'});
+  render(<ReportStyle play={jest.fn()}/>);
+  fireEvent.click(screen.getByText('내 설정 다시 확인'));
+  const off=await screen.findByText('끄기');
+  expect(screen.queryByText('지난번처럼 조회')).toBeNull();
+  expect(screen.queryByText('카드 청구')).toBeNull();
+  fireEvent.click(off);
+  await screen.findByText('사용을 중지했습니다.');
+  expect(api).toHaveBeenCalledWith('agentStyleOff',{confirmed:true,revision:'v1'});
+  fireEvent.click(screen.getByText('저장 조건 삭제'));
+  await screen.findByText('삭제했습니다.');
+  expect(api).toHaveBeenCalledWith('agentStyleDelete',{confirmed:true,revision:'v2'});
+});
+test('알림 원본 접근이 철회되면 이전 조건 없이 알림 중지만 제공한다',async()=>{
+  api.mockResolvedValueOnce({enabled:true,revision:'x',restricted:true,items:[]})
+    .mockResolvedValueOnce({}).mockResolvedValueOnce({enabled:false,revision:'y',items:[]});
+  render(<AgentInbox/>);
+  const off=await screen.findByText('알림 중지');
+  expect(screen.queryByText('조건 변경')).toBeNull();
+  expect(screen.queryByText('이달 카드 중복 청구')).toBeNull();
+  fireEvent.click(off);
+  await screen.findByText('알림 신청');
+  expect(api).toHaveBeenCalledWith('agentWatchOff',{revision:'x',confirmed:true});
+});
+test('지원 방향이 두 개면 복합 조회로 전달한다',()=>{
+  expect(planRequest('지난달 외부지원 간 곳과 온 곳을 팀별로 분리해줘')).toBe(true);
+});
 const summary=(key:string):Report=>{
   const d=library.find(item=>item.key===key)!;
   return {key,title:d.title,path:d.paths[0],day:'2027-01-12',issuer:'가상',note:'가상 원본',proof:'stamp',
@@ -153,4 +185,53 @@ test('후속 목적지나 원본이 다르면 승인을 닫고, 취소해도 저
   expect(api).toHaveBeenCalledWith('agentStop',{id:'run'});
   expect(api.mock.calls.some(([k])=>k==='agentCommit')).toBe(false);
   expect(screen.queryByText('가상 공수 확인')).not.toBeInTheDocument();
+});
+
+test('선택·해제·재선택 뒤 이전 파일 차단, 축약한 PDF 요청도 선택한 ID로만 처리',async()=>{
+  api.mockImplementation(mockSteps);
+  renderPilot(examples[0][1]);
+  await screen.findByText('실행 완료');
+  const box=screen.getByRole('checkbox',{name:/1팀 1행 선택/,hidden:true});
+  fireEvent.click(box);
+  expect(screen.queryByText('엑셀 받기')).toBeNull();
+  expect(screen.queryByText('일시정지')).toBeNull();
+  fireEvent.change(screen.getByRole('textbox'),{target:{value:'잠깐 멈춰'}});
+  click('실행');
+  expect(api.mock.calls.filter(([k])=>k==='agentPause')).toHaveLength(0);
+  fireEvent.click(box);
+  expect(screen.queryByText('엑셀 받기')).toBeNull();
+  fireEvent.click(box);
+  fireEvent.change(screen.getByRole('textbox'),{target:{value:'PDF로 만들어줘'}});
+  click('실행');
+  await waitFor(()=>expect(api).toHaveBeenCalledWith('agentStart',{previous:'run',question:'선택한 1개 행만 PDF로 만들어줘',selection:{key:'team',ids:['1']}}));
+  expect(saveAs).not.toHaveBeenCalled();
+});
+test.each(['2팀도 다시 포함해줘','B현장도 다시 포함해줘'])('조사 포함 후속 지시 %s',async question=>{
+  api.mockImplementation(mockSteps);renderPilot(examples[0][1]);
+  await screen.findByText('실행 완료');
+  fireEvent.change(screen.getByRole('textbox'),{target:{value:question}});
+  click('실행');
+  await waitFor(()=>expect(api).toHaveBeenCalledWith('agentStart',{previous:'run',question}));
+});
+test.each(['unavailable','deadline-exceeded'])('연속 실패 후 재개 시 완료한 조회 생략 %s',async code=>{
+  let failed=0;
+  api.mockImplementation(async(k,arg)=>{
+    if(k==='agentStep'&&arg.turn===2&&++failed<=2)throw Object.assign(Error(),{code});
+    if(k==='agentCheck')return at(2);
+    return mockSteps(k,arg);
+  });
+  renderPilot(examples[0][1]);
+  fireEvent.click(await screen.findByText('중단된 단계부터 재개'));
+  await screen.findByText('실행 완료');
+  expect(api.mock.calls.filter(([k])=>k==='agentStep').map(([,a])=>a.turn)).toEqual([0,1,2,2,2,3]);
+  expect(api.mock.calls.some(([k])=>k==='agentCommit')).toBe(false);
+});
+test('공개 정보 요청에는 이전 ERP 결과와 파일을 남기지 않고 한 번 더 동의를 기다린다',async()=>{
+  api.mockImplementation(mockSteps);renderPilot(examples[0][1]);await screen.findByText('실행 완료');
+  fireEvent.change(screen.getByRole('textbox'),{target:{value:'노드 최신 버전 알려줘'}});
+  click('실행');
+  expect(await screen.findByText('공개 조회')).toBeVisible();
+  expect(screen.queryByText('엑셀 받기')).toBeNull();
+  expect(screen.queryByText('실행 완료')).toBeNull();
+  expect(api.mock.calls.some(([k])=>k==='agentPublicRelease')).toBe(false);
 });

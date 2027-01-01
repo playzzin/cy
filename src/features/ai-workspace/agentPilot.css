@@ -70,3 +70,16 @@
   .cy-pilot .ap-layout .ap-btn{min-height:44px}
   .cy-pilot .ap-data.rp-embed{padding:0}
 }
+.cy-pilot .ap-progress-count{display:flex;gap:12px;align-items:center;color:var(--ap-sub);font-size:13px}
+.cy-pilot progress{flex:1;accent-color:var(--ap-accent);height:10px}
+.cy-pilot .ap-evidence{font-weight:700;color:var(--ap-accent);min-height:40px;background:none;text-decoration:underline;text-underline-offset:4px}
+.cy-pilot .ap-data details:focus-within{outline:2px solid var(--ap-accent);outline-offset:2px}
+.cy-pilot .ap-input form>div{flex-wrap:wrap}
+.cy-pilot .ap-input textarea{scroll-margin-block:15vh}
+.cy-pilot .ap-prefs label{display:grid;gap:4px;font-size:13px}
+.cy-pilot .ap-prefs select{width:100%;font-size:16px;min-height:44px;background:white;border:1px solid var(--ap-line);border-radius:8px}
+@keyframes cyAgentComplete{from{opacity:.5;transform:translateY(3px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:no-preference){
+  .cy-pilot li[data-state=done],.cy-pilot .ap-data details[open]{animation:cyAgentComplete .23s ease-out both}
+}
+@media (prefers-reduced-motion:reduce){.cy-pilot *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

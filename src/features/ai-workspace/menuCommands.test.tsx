@@ -39,8 +39,9 @@ test('등록 경로에만 원본 기능을 연결하고 공통 화면 보기는 
   const paths=Object.keys(sourceMap);
   expect(paths).toHaveLength(221);
   expect(paths.filter(p=>hasSheet(p,'read'))).toHaveLength(13);
-  expect(paths.filter(p=>hasSheet(p,'read',true))).toHaveLength(44);
-  expect(paths.filter(p=>hasSheet(p,'output',true)&&modeName(p,'output',true).includes('엑셀'))).toHaveLength(42);
+  expect(paths.filter(p=>hasSheet(p,'read',true))).toHaveLength(45);
+  expect(paths.filter(p=>hasSheet(p,'output',true)&&modeName(p,'output',true).includes('엑셀'))).toHaveLength(43);
+  expect(hasSheet('/jeonkuk/site-registration','read',true)).toBe(true);
   expect(hasSheet('/site/management/closed','read')).toBe(true);
   expect(paths.filter(p=>hasSheet(p,'edit')).sort()).toEqual(['/memos','/todo']);
   expect(paths.filter(p=>!availableModes(p,perms).length)).toEqual([]);

@@ -7,6 +7,13 @@ type Guard=()=>void;
 const wait=(ms:number)=>new Promise<void>(resolve=>window.setTimeout(resolve,ms));
 const codeOf=(e:unknown)=>String((e as {code?:string})?.code||'').split('/').pop();
 const interrupted=(e:unknown)=>['unavailable','deadline-exceeded','network-request-failed'].includes(codeOf(e)||'');
+export function recoveryReason(e:unknown){
+  const code=codeOf(e);
+  if(code==='deadline-exceeded')return '응답 지연';
+  if(code==='network-request-failed'||code==='unavailable')return '연결 끊김';
+  if(code==='internal'||code==='unknown')return '응답 미확인';
+  return '';
+}
 const uncertain=(e:unknown)=>interrupted(e)||['internal','unknown','cancelled'].includes(codeOf(e)||'');
 const conflict=()=>Object.assign(new Error('저장한 값과 최신 원본이 다릅니다. 원본을 다시 열어 변경 이력을 확인하세요.'),{code:'aborted'});
 const unconfirmed=()=>Object.assign(new Error('저장 내역을 찾지 못했습니다. 추가 저장을 멈췄습니다.'),{code:'unknown'});

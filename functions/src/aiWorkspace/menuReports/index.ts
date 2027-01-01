@@ -11,6 +11,7 @@ import {definition,documentId,person,practice} from './catalog';
 import {changed,check,dayAt,denied,invalid,periods,readScope,Report,sums,text} from './table';
 import {documentRow,readSource,version} from './source';
 import {recognize,confirmIntent} from './plan';
+import {scopeLabel} from '../agentLoop/range';
 
 const readKeys=['path','scope'];
 const fromRead=[...readKeys,'proof','choice'];
@@ -49,16 +50,22 @@ export async function dataset(tx:Tx,session:Session,input:Request,now:number,out
   const {path}=input;
   const access=await authorize(session,path,tx,output,write);
   const {key,title}=access.def,scope=readScope(input.scope,key,now),day=dayAt(now);
-  const data=await readSource(tx,session.uid,key,scope.month,now,input.crossFilter?scope:undefined);
+  const range=input.crossFilter?input.range:undefined;
+  const data=await readSource(tx,session.uid,key,scope.month,now,input.crossFilter?scope:undefined,range);
   const distinct=(k:'team'|'site')=>[...new Set(data.rows.map(r=>r[k]).filter((v):v is string=>!!v))].sort((a,b)=>a.localeCompare(b,'ko',{numeric:true}));
   const teams=distinct('team'),sites=distinct('site');
   if(scope.team&&!teams.includes(scope.team)||scope.site&&!sites.includes(scope.site))
     return invalid('요청한 팀·현장의 자료가 없습니다. 조회 월과 조건을 확인하세요.');
   const rows=data.rows.filter(r=>(!scope.team||r.team===scope.team)&&(!scope.site||r.site===scope.site))
     .sort((a,b)=>String(a.cells[0]).localeCompare(String(b.cells[0]),'ko',{numeric:true})||a.id.localeCompare(b.id));
+  if(range?.byAmount){
+    check(!!data.columns.at(-1)?.sum,'정렬 기준이 없는 표입니다.');
+    rows.sort((a,b)=>Number(b.cells.at(-1))-Number(a.cells.at(-1)));
+  }
   const totals=sums(data.columns,rows);
-  const proof=hash([access.scope,scope,key,day,data.revision,rows,totals]);
-  return {key,title,path,day,scope,note:data.note,proof,rows,totals,teams,sites,columns:data.columns,
+  const criteria=range?scopeLabel({filter:scope,range}):'';
+  const proof=hash([access.scope,scope,key,day,data.revision,rows,totals,...(criteria?[criteria]:[])]);
+  return {key,title,path,day,scope,...(criteria?{criteria}:{}),note:data.note,proof,rows,totals,teams,sites,columns:data.columns,
     periods:periods(key,now),issuer:access.issuer};
 }
 

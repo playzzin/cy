@@ -2,13 +2,14 @@ import * as admin from 'firebase-admin';
 import {validDate,catalog as assets} from '../billingTransfer/model';
 import {owner,read} from '../billingTransfer/store';
 import {context} from '../monthlySupport/access';
-import {criteria,Direction} from '../monthlySupport/ledger';
+import {criteria,Direction,teams as supportTeams,sites as supportSites} from '../monthlySupport/ledger';
 import {supportPreview} from '../monthlySupport/preview';
 import {practice as slipPractice} from '../materialSlips/samples';
 import {labName as payrollPractice} from '../payrollClose/store';
-import {ReportKey,person,practice,documents,documentId} from './catalog';
+import {ReportKey,person,practice,documents,documentId,library} from './catalog';
 import {columns,table,check,number,text,Line,dayAt} from './table';
 import {hash} from '../routines/storage';
+import {accepts,identityGuard,checkCoverage,Range} from '../agentLoop/range';
 
 // Only the separate billing-transfer lab uses BT-T* ids. This explicit fixture
 // crosswalk is confined to that lab. Unknown keys must not match by name.
@@ -42,11 +43,13 @@ export function documentRow(d:Data,id:string){
   return {id,parts,cells:[d.issueDate,text(d.estimateNo),text(d.projectName||d.title),text(d.clientCompany),status[d.status],d.subtotal,d.tax,d.total]};
 }
 
-export async function readSource(tx:FirebaseFirestore.Transaction,uid:string,key:ReportKey,month:string,now:number,cross?:{team:string;site:string}){
+export async function readSource(tx:FirebaseFirestore.Transaction,uid:string,key:ReportKey,month:string,now:number,cross?:{team:string;site:string},range?:Range){
   const versions:unknown[]=[];
+  const start=range?.from||month+'-01',end=range?.to||month+'-31';
+  const inPeriod=(date:unknown)=>typeof date==='string'&&date>=start&&date<=end;
   const load=async(name:string,fields:string[],scope:'demo'|'day'|'material'='demo')=>{
     const ref=db().collection(name);
-    let q:FirebaseFirestore.Query=scope==='day'?ref.where('date','>=',month+'-01').where('date','<=',month+'-31'):
+    let q:FirebaseFirestore.Query=scope==='day'?ref.where('date','>=',start).where('date','<=',end):
       ref.where('practice','in',scope==='material'?[practice,slipPractice]:[practice]);
     const snapshot=await tx.get(q.select(...new Set([...fields,'practice','companyId','isDeleted','deletedAt','status'])).limit(501));
     check(snapshot.size<=500,'한 번에 원본 500건까지 조회합니다. 원본 화면에서 범위를 좁혀 주세요.');
@@ -62,9 +65,24 @@ export async function readSource(tx:FirebaseFirestore.Transaction,uid:string,key
     }).map(d=>({id:d.id,data:d.data()}));
   };
   const rows:Line[]=[];
-  const done=(data:ReturnType<typeof table>)=>({...data,revision:hash(versions)});
+  const teams=new Set<string>(),sites=new Set<string>();
+  const daily=['daily','site','team'].includes(key);
+  const allowTeam=identityGuard([cross?.team||'',...range?.teams||[],...range?.omitTeams||[]],range?.teamPins);
+  const allowSite=identityGuard([cross?.site||'',...range?.sites||[],...range?.omitSites||[]],range?.sitePins);
+  const done=(data:ReturnType<typeof table>)=>{
+    if(range&&!daily){
+      data.rows=data.rows.filter(r=>{
+        if(r.team)teams.add(r.team);
+        if(r.site)sites.add(r.site);
+        return accepts(range,r.team,r.site)&&(!range.item||key==='card'&&String(r.cells[2]).includes(range.item));
+      });
+    }
+    checkCoverage(range,teams,sites);
+    return {...data,revision:hash(versions)};
+  };
   if(['daily','site','team'].includes(key)){
     const docs=await load('daily_reports',['date','siteId','siteName','teamId','teamName','workers'],'day');
+    const matched=new Set<string>();
     const groups=new Map<string,{title:string;reports:Set<string>;people:Set<string>;units:number}>();
     for(const {data:d,id} of docs){
       if(d.status!=='confirmed')continue;
@@ -74,6 +92,11 @@ export async function readSource(tx:FirebaseFirestore.Transaction,uid:string,key
         if(!active(w))continue;
         const team=text(w.teamName||(!w.teamId||w.teamId===d.teamId?d.teamName:w.teamId==='t1'?'1팀':w.teamId==='t2'?'2팀':''));
         const units=number(w.manDay),worker=text(w.workerId);
+        const okTeam=allowTeam(team,w.teamId||d.teamId),okSite=allowSite(site,d.siteId);
+        if(!okTeam||!okSite)continue;
+        teams.add(team);sites.add(site);
+        if(!accepts(range,team,site)||cross?.team&&cross.team!==team||cross?.site&&cross.site!==site)continue;
+        matched.add('team/'+(w.teamId||d.teamId));matched.add('site/'+d.siteId);
         if(key==='daily'){
           rows.push({id:id+'-'+i,team,site,cells:[d.date,site,team,text(w.name),units]});
         }else{
@@ -89,6 +112,8 @@ export async function readSource(tx:FirebaseFirestore.Transaction,uid:string,key
         }
       }
     }
+    check(!range?.teamPins?.some(p=>!matched.has('team/'+p.id))&&!range?.sitePins?.some(p=>!matched.has('site/'+p.id)),
+      '선택한 원본 중 해당 기간과 필터에 맞는 일보가 없는 행이 있습니다.');
     for(const [id,g] of groups)rows.push({id,...(key==='site'&&cross?.team?{team:cross.team}:{}),
       ...(key==='team'&&cross?.site?{site:cross.site}:{}),[key]:g.title,cells:[g.title,g.reports.size,g.people.size,labor(g.units)]});
     return done(key==='daily'?table('확정 일보의 작업자별 기록입니다. 미확정·취소 자료와 급여 마감용 모의 일보는 제외합니다.',
@@ -104,6 +129,7 @@ export async function readSource(tx:FirebaseFirestore.Transaction,uid:string,key
       d.assignments.forEach((a:Data,i:number)=>{
         if(!active(a))return;
         const site=text(a.siteName),team=text(a.teamName);
+        allowTeam(team,a.teamId);allowSite(site,a.siteId);
         const names=(a.supportTeams||[]).map((t:Data)=>text(t.name));
         rows.push({id:id+'-'+i,site,team,cells:[d.date,site,team,names.join(', ')||(a.supportTeamIds?.length?'원본 확인':'없음')]});
       });
@@ -111,6 +137,8 @@ export async function readSource(tx:FirebaseFirestore.Transaction,uid:string,key
     return done(table('일정 확정판의 현장·팀별 배정입니다. 같은 지원팀도 현장별로 따로 표시합니다.',columns('일자','현장','배정팀','지원팀'),rows));
   }
   if(['external','incoming','internalOut','internalIn'].includes(key)){
+    for(const t of supportTeams)allowTeam(t.name,t.id);
+    for(const s of supportSites)allowSite(s.name,s.id);
     const a=await context(tx,uid,now);
     const data=supportPreview(a,criteria({month,team:'all',sites:[],accounts:false,direction:key as Direction},a.months));
     versions.push(data.proof);
@@ -118,6 +146,7 @@ export async function readSource(tx:FirebaseFirestore.Transaction,uid:string,key
       const team=key==='external'||key==='internalOut'?r.teamName:r.target;
       rows.push({id:r.id,site:sheet.name,team,cells:[r.date,sheet.name,r.teamName,r.target,r.workerName,r.manDay,r.billingAmount,r.expense,r.billingAmount+r.expense]});
     }
+    rows.sort((a,b)=>(a.team||'').localeCompare(b.team||'','ko',{numeric:true})||String(a.cells[0]).localeCompare(String(b.cells[0])));
     return done(table('월별 지원 원장의 한 방향만 집계합니다. 전체 금액은 노무비와 경비를 합한 값입니다.',
       columns('일자','현장','보낸 팀','받은 팀','작업자','공수|공수','노무비|원','경비|원','합계|원'),rows));
   }
@@ -132,6 +161,7 @@ export async function readSource(tx:FirebaseFirestore.Transaction,uid:string,key
       const lines=b.lineItems.filter(x=>!x.cancelled);
       check(lines.reduce((n,x)=>n+number(x.amount),0)===b.totalAmount,'청구서 합계와 세부 항목이 다릅니다. 원본에서 대조하세요.');
       const teamId=billingLabTeams.get(b.teamId);
+      allowTeam(team!,b.teamId);
       if(cross)check(teamId,'실습용 청구팀의 일보 연결 정보를 확인해 주세요.');
       for(const line of lines)rows.push({id:b.id+'_'+line.id,team,...(cross?{teamId}:{}),cells:[a.name,team,text(line.label),
         b.status==='CONFIRMED'?'확정':'초안',line.sourceStartDate||'일자 확인 필요',line.amount]});
@@ -157,7 +187,7 @@ export async function readSource(tx:FirebaseFirestore.Transaction,uid:string,key
     const docs=await load('estimates',['issueDate','estimateNo','title','projectName','clientCompany','subtotal','tax','total','items','documentType','templateType',
       'estimateMode','discount','optionalSubtotal','vatRate','includeVat']);
     for(const {data:d,id} of docs){
-      if(!d.issueDate?.startsWith(month+'-')||(key==='transaction'?d.documentType!=='transaction':
+      if(!inPeriod(d.issueDate)||(key==='transaction'?d.documentType!=='transaction':
         d.documentType!=='estimate'||d.templateType!==(key==='detail'?'detailed':'standard')))continue;
       const line:Line=documentRow(d,id);
       if(key!=='transaction'){
@@ -169,17 +199,30 @@ export async function readSource(tx:FirebaseFirestore.Transaction,uid:string,key
     return done(table('가상 문서의 저장된 공급가액·세액·합계를 품목과 대조했습니다. 행을 선택하면 품목을 확인할 수 있습니다.',
       columns('일자','번호','공사명','거래처','상태','공급가액|원','세액|원','합계|원'),rows));
   }
+  if(key==='directory'){
+    const schema=library.find((d):d is Extract<typeof library[number],{key:'directory'}>=>d.key==='directory')!.editor;
+    const snapshot=await tx.get(db().collection(schema.collection).select(schema.props.현장명,'status','companyId','isDeleted','deletedAt').limit(501));
+    check(snapshot.size<=500);
+    for(const doc of snapshot.docs){
+      const value=doc.data();
+      if(!active(value)||value.companyId&&value.companyId!=='home'||!value.companyId&&!/^s[123]$/.test(doc.id)&&!/^가상/.test(value.name))continue;
+      versions.push(version(doc));
+      rows.push({id:doc.id,cells:[text(value.name),value.status==='completed'?'종료':value.status==='active'?'진행':'상태 확인']});
+    }
+    return done(table('가상 현장 등록 원본 기준입니다. 주소와 담당자 정보는 포함하지 않습니다.',columns(...schema.columns),rows));
+  }
   if(key==='materials'){
-    for(const {id,data:d} of await load('materials',['itemName','spec','unit','category','isActive'],'material')){
+    const schema=library.find((d):d is Extract<typeof library[number],{key:'materials'}>=>d.key==='materials')!.editor;
+    for(const {id,data:d} of await load(schema.collection,[...Object.values(schema.props),'isActive'],'material')){
       if(d.isActive!==false)rows.push({id,cells:[text(d.itemName),text(d.spec),text(d.unit),text(d.category)]});
     }
-    return done(table('활성 상태인 가상 자재의 규격과 단위입니다.',columns('품명','규격','단위','구분'),rows));
+    return done(table('활성 상태인 가상 자재의 규격과 단위입니다.',columns(...schema.columns),rows));
   }
   for(const [kind,collection] of [['inbound','materialInbounds'],['outbound','materialOutbounds']]){
     if(key!==kind&&key!=='trades')continue;
     const docs=await load(collection,['itemName','spec','quantity','unit','unitPrice','siteName','transactionDate','amount'],'material');
     for(const {id,data:d} of docs){
-      if(!d.transactionDate?.startsWith(month+'-'))continue;
+      if(!inPeriod(d.transactionDate))continue;
       check(validDate(d.transactionDate)&&number(d.amount)===Math.round(number(d.quantity)*number(d.unitPrice)));
       const site=text(d.siteName);
       rows.push({id:kind+'-'+id,site,cells:[d.transactionDate,kind==='inbound'?'입고':'출고',site,text(d.itemName),text(d.unit),d.quantity,d.unitPrice,

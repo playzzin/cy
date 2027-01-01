@@ -15,7 +15,8 @@ module.exports=async({db,ctx,handleWorkHub})=>{
   const call=(action,data,tools=[])=>agentCommand(session,{action,...data},clock,async make=>{
     const req=make('gemini-3.8-flash');
     messages.push(JSON.parse(req.contents[0].parts[0].text));
-    return {model:'test',proposal:{tools}};
+    const intent=messages.at(-1).limits;
+    return {model:'test',proposal:{tools,...(intent?{intent}:{})}};
   });
   const start=(question,tools,previous='')=>call('agentStart',{question,previous},tools);
   const step=({id,turn},...next)=>call('agentStep',{id,turn},next);
@@ -194,6 +195,7 @@ module.exports=async({db,ctx,handleWorkHub})=>{
   await assert.rejects(start('그중 9팀만 다시 보여줘',plan.slice(0,3),complete.id));
   await stop(late);
   await assert.rejects(step(late,'site'));
+  await require('./test-agent-six.cjs')({db,call,start,step,file,inspect,messages});
   now+=300001;
   await assert.rejects(waiting.commit());
   await assert.rejects(file(report,'pdf'));

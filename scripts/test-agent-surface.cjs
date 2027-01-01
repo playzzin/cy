@@ -90,5 +90,21 @@ module.exports=async function testSurface({db,ctx,now,handleWorkHub}){
   await row.update({payerTeamId:'t1'});
   assert.equal((await call('surfaceCheck',charge)).state,'matched');
   console.log('PASS original expense scope, different team, formatted currency and same-team receipt');
+  const sitePath='/jeonkuk/site-registration',siteTitle='가상 현장 등록 대조';
+  const site=await driveCommand(session,{action:'drivePlan',question:'현장 등록 화면에 현장명 “'+siteTitle+'”을 추가해줘',
+    current:sitePath},()=>now,model({menu:'m0',mode:'add',title:'',target:'',priority:'',day:'',detail:'',query:'',category:''}));
+  assert.equal(site.path,sitePath);
+  const sitePair=await driveCommand(session,{action:'surfaceMatch',path:site.path,ticket:site.ticket,surface:site.surface,
+    labels:['현장명','현장주소']},()=>now,model({assignments:[{label:'현장명',slot:'값칸1'}]}));
+  const siteCandidate=await prepare({path:sitePath,ticket:site.ticket,proof,...sitePair});
+  const doc=db.doc('sites/qa-six-site');
+  assert.equal((await doc.get()).exists,false);
+  assert.equal((await approve(siteCandidate)).verify,true);
+  await doc.create({name:siteTitle,companyId:'home',status:'active',address:'비공개 주소'});
+  assert.equal((await call('surfaceCheck',siteCandidate)).state,'matched');
+  const directory=await call('menuReport',{path:sitePath,scope:{month:'',team:'',site:''}});
+  assert.ok(directory.rows.some(r=>r.cells[0]===siteTitle));
+  assert.doesNotMatch(JSON.stringify(directory),/비공개 주소/);
+  console.log('PASS 4. site form, review, approval, original record evidence and directory');
   console.log('PASS native screen planning, matching, edit revision, approval race, no pre-write, expiry, revocation, cancellation and original readback');
 };
