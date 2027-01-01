@@ -77,6 +77,16 @@ export async function handleAiWorkspace(input: any, context: functions.https.Cal
   }
   let savedItem = action === 'saved-run'
     ? findSavedAnalysis(readSavedAnalyses((await savedRef(access.uid).get()).data()), input.id, input.revision) : null;
+  if(input.thisMonth!==undefined){
+    if(!savedItem||input.thisMonth!==true||!inLab()||access.uid!=='cy-agent-demo-dev'||!access.canReadAmounts||
+      savedItem.plan.dataset!=='dailyReports'||savedItem.plan.operation!=='aggregate')
+      throw new WorkspaceError('failed-precondition','직접 선택한 일보 분석 형식을 확인해 주세요.');
+    if(savedItem.plan.report.format!=='none')requireFeature(access,'export');
+    const activeMonth=new Date(Date.now()+9*3600000).toISOString().slice(0,7);
+    const {plan}=savedItem;
+    savedItem={...savedItem,period:'thisMonth',plan:{...plan,report:{...plan.report,
+      title:activeMonth+' 일보 공수'+(plan.report.includeAmount?' 및 산출액':'')+' 보고서'}}};
+  }
   if (action === 'export'||action==='verify-delivery') {
     const saved = (await ref.get()).data();
     const result = requireCurrentResult(saved, access, input.resultId);
@@ -137,7 +147,8 @@ export async function handleAiWorkspace(input: any, context: functions.https.Cal
       : input.plan ? { plan: validatePlan(input.plan), inputTokens: 0, outputTokens: 0 }
       : await planQuestion(input.question.trim(), contextPlan || previous?.plan || null, await getServerGeminiSettings());
     let plan = planned.plan;
-    if(!savedItem&&!isSavedCommand(plan)&&inLab()&&access.uid.startsWith('cy-agent-demo-')){
+    const labAnalysis=inLab()&&access.uid.startsWith('cy-agent-demo-');
+    if(!savedItem&&!input.plan&&!isSavedCommand(plan)&&labAnalysis){
       plan=checkDailyAnalysis(input.question,plan,previous?.plan,!!access.canReadAmounts);
     }
     if (isSavedCommand(plan)) {
@@ -178,7 +189,7 @@ export async function handleAiWorkspace(input: any, context: functions.https.Cal
       requireFeature(access, 'export');
       result = applyExportPlan(previous, plan);
     } else {
-      const response = await executeWorkspacePlan(plan, access, context, Boolean(savedItem));
+      const response = await executeWorkspacePlan(plan, access, context, Boolean(savedItem),labAnalysis&&plan.dataset==='dailyReports');
       if (!response.result) return response;
       result = response.result;
     }

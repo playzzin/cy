@@ -9,13 +9,13 @@ import { buildSettlementEvidence } from './settlementEvidence';
 import { buildMissingBillingResult, missingTeams } from './missingBilling';
 
 // Shared deterministic executor: no model call, session mutation or source-data writes.
-export async function executeWorkspacePlan(plan: AiPlan, access: WorkspaceAccess, context: functions.https.CallableContext, saved = false): Promise<AiResponse> {
+export async function executeWorkspacePlan(plan: AiPlan, access: WorkspaceAccess, context: functions.https.CallableContext, saved = false, exactOnly=false): Promise<AiResponse> {
   const verifyAccess = async () => {
     if ((await authorizeWorkspace(context)).hash !== access.hash)
       throw new functions.https.HttpsError('permission-denied', '조회 중 권한이 변경되었습니다. 다시 로그인해 주세요.');
   };
   const catalog = await loadCatalog(access, plan, context);
-  const resolution = resolveFilters(plan, catalog);
+  const resolution = resolveFilters(plan, catalog,exactOnly);
   if (saved && resolution.message) throw new WorkspaceError('failed-precondition', '저장한 조회 대상에 접근할 수 없거나 대상이 변경되었습니다. 새로 조회한 뒤 저장 조건을 바꿔 주세요.');
   if (resolution.message) {
     // Candidate names and IDs are protected data, even when no result was calculated.

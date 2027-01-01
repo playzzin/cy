@@ -23,7 +23,7 @@ export interface WorkspaceClient {
   listSaved(): Promise<{ items: AiSavedAnalysis[] }>;
   saveAnalysis(input: AiSaveAnalysisInput): Promise<{ items: AiSavedAnalysis[] }>;
   deleteSaved(id: string, revision: number): Promise<{ items: AiSavedAnalysis[] }>;
-  runSaved(id: string, revision: number): Promise<AiResponse>;
+  runSaved(id: string, revision: number, thisMonth?: boolean): Promise<AiResponse>;
 }
 export const workspaceError = (error: unknown): string => {
   const { code = '', message = '' } = (error || {}) as { code?: string; message?: string };
@@ -63,5 +63,5 @@ export const workspaceClient: WorkspaceClient = {
   listSaved: () => call({ action: 'saved-list' }),
   saveAnalysis: input => call({ action: 'saved-save', ...input }),
   deleteSaved: (id, revision) => call({ action: 'saved-delete', id, revision }),
-  runSaved: (id, revision) => call({ action: 'saved-run', id, revision }),
+  runSaved: (id, revision, thisMonth) => call({ action: 'saved-run', id, revision, ...(thisMonth?{thisMonth:true}:{}) }),
 };

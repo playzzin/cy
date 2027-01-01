@@ -1,0 +1,17 @@
+.cy-inquiry{border:1px solid #bdcfda;border-radius:14px;padding:16px;margin-block:12px;background:#fff;color:#18344b;min-width:0;container-type:inline-size}
+.cy-inquiry header{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
+.cy-inquiry p{font-size:14px;line-height:1.65;color:#465f70;margin:8px 0}
+.cy-inquiry button{background:#eef6ff;border:1px solid #a5c4e3;border-radius:10px;min-height:44px;color:#0a4c88;margin:4px;padding:9px 12px;font-weight:650;max-width:96%;overflow-wrap:anywhere}
+.cy-inquiry button:hover{background:#daeaff}
+.cy-inquiry button:focus-visible{outline:3px solid #255ab7}
+.cy-inquiry-scroll{max-height:50dvh;overflow:auto}
+.cy-inquiry-scroll table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px}
+.cy-inquiry-scroll th,.cy-inquiry-scroll td{padding:9px 7px;text-align:left;border-bottom:1px solid #e3eaf2;overflow-wrap:anywhere}
+.cy-inquiry-scroll th{position:sticky;top:0;background:#f1f6fc}
+@container (max-width:560px){
+  .cy-inquiry-scroll thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .cy-inquiry-scroll table,.cy-inquiry-scroll tbody,.cy-inquiry-scroll tr{display:block;width:100%;min-width:0}
+  .cy-inquiry-scroll tr+tr{margin-top:12px;border-top:2px solid #93b5d5}
+  .cy-inquiry-scroll td{display:flex;justify-content:space-between;gap:12px;text-align:right;white-space:normal}
+  .cy-inquiry-scroll td:before{content:attr(data-label);color:#45657b;text-align:left;flex:0 0 35%}
+}

@@ -463,6 +463,7 @@ async function run(){
   await require('./test-agent-drive.cjs')({db,ctx,now,handleWorkHub});
   await require('./test-agent-surface.cjs')({db,ctx,now,handleWorkHub});
   await require('./test-agent-menu-reports.cjs')({db,ctx,handleWorkHub});
+  await require('./test-agent-inquiry.cjs')({db,ctx,handleWorkHub});
   await require('./test-agent-loop.cjs')({db,ctx,handleWorkHub});
 }
 if(!process.argv.includes('--inside'))require('./run-agent-document-test.cjs')(projectId);

@@ -34,16 +34,21 @@ test('금액 열이 없거나 대상이 특정인인 집계는 파일과 원장 
   await assert.rejects(plan('지난달 현장별 공수와 일보 노무비를 비교해줘',['team','site','hours']));
   await assert.rejects(plan('지난달 현장별 공수와 일보 금액을 보여줘',['site']));
   await assert.rejects(plan('지난달 현장별 공수와 노무비를 엑셀로 만들어줘',['site','excel']));
-  await assert.rejects(plan('지난달 가상철수의 공수만 보여줘',['team']));
+  for(const query of ['지난달 가상철수의 공수만 보여줘','지난달 공수 중 가상철수만 보여줘','지난달 공수 가상철수만']){
+    await assert.rejects(plan(query,['team']));
+    await assert.rejects(plan(query+' 엑셀로',['site','excel']));
+  }
 });
 test('몇 명 질문은 인원을 집계하고 특정인의 공수는 조회나 엑셀 준비 전에 멈춘다',async()=>{
   const headcount=await plan('지난달 1팀에 몇 명이 출역했어?',['team']);
   assert.equal(headcount.filter.team,'1팀');
   await assert.rejects(plan('지난달 1팀에 몇 명이 출역했어?',['site']));
   await assert.rejects(plan('지난달 A현장에 몇 명이 일했어?',['team']));
+  assert.deepEqual((await plan('지난달 현장별 공수 자료로 뽑아줘 엑셀',['site','excel'])).tools,['site','excel']);
   const picked=await plan('지난달 A현장에 몇 명이 일했어?',['site']);
   assert.equal(picked.filter.site,'A현장');
   assert.equal((await plan('지난달 1팀 전체 공수',['team'])).filter.team,'1팀');
+  assert.deepEqual((await plan('지난달 팀별 공수와 현장별 공수를 대조해서 맞으면 엑셀로 정리해줘',['team','site','hours','excel'])).tools,['team','site','hours','excel']);
   assert.equal((await plan('지난달 A현장 전체 공수',['site'])).filter.site,'A현장');
   assert.deepEqual((await plan('이번 달 현장별로 몇 명이 일했는지 보여줘',['site'])).tools,['site']);
   for(const q of ['지난달 내 공수만 엑셀로','가상철수 씨의 지난달 공수 보여줘','내가 일한 지난달 공수 보여줘','한 사람의 공수만 조회']){

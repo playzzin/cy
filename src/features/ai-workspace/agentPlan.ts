@@ -2,6 +2,7 @@ import {hubRequest} from './workHubModel';
 import {validate,Report,Filter,FileKind,downloadFile} from './reportModel';
 import {visibleMenus} from './menuWork';
 import {retryRead} from './recovery';
+import {inquiryRequest} from './inquiry';
 import {reportCommand} from './reportCatalog';
 
 export type Outcome='ok'|'empty'|'skip'|'tie'|'match'|'different';
@@ -37,6 +38,7 @@ export const publicRequest=(s:string)=>/^(?:깃허브|github)?(?:에서)?(?:노�
 // the unit-price ledger. The generic menu tables cannot replace these outputs.
 export function conversationTask(value:string){
   const q=value.normalize('NFKC').replace(/\s/g,'').toLowerCase();
+  if(inquiryRequest(value))return 'inquiry';
   if(/영수증|신분증/.test(q))return 'intake';
   if(/노무내역서|노무비내역서/.test(q))return 'statement';
   if(/(?:공수|출역|출력일보|일보|현장별|팀별|소속팀)/.test(q)&&
@@ -45,7 +47,10 @@ export function conversationTask(value:string){
   return undefined;
 }
 export function planRequest(value:string){
-  if(conversationTask(value))return false;
+  const conversation=conversationTask(value);
+  // The original two-source planner is still available as a fallback for
+  // callers without the interactive worksheet. The workspace handles it first.
+  if(conversation&&conversation!=='inquiry')return false;
   if(publicRequest(value))return true;
   if(/^지난번처럼/.test(value.replace(/\s/g,'')))return true;
   if(selectionRequest(value)||(/현장\s*(명단|목록|일람|리스트|대장)/.test(value)&&!/수정|삭제|전송|발송|변경|등록/.test(value)))return true;

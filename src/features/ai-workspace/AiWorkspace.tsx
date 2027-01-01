@@ -34,6 +34,8 @@ import {retryRead} from './recovery';
 import {pcQuestion} from './pcModel';
 import {FileText,Monitor,Workflow} from 'lucide-react';
 import {Dictation} from './Dictation';
+import {InquiryPanel} from './InquiryPanel';
+import {Ask,Inquiry,Waiting,inquiryRequest} from './inquiry';
 import {conversationTask,planRequest} from './agentPlan';
 import {reportCommand} from './reportCatalog';
 import { Batch, ChatPlan, ExecutionPlan } from './ExecutionPlan';
@@ -97,6 +99,8 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
   const [result, setResult] = useState<AiResult | null>(null);
   const [pending, setPending] = useState<AiResponse | null>(null);
   const [busy, setBusy] = useState('');
+  const [answer,setAnswer]=useState<Inquiry>();
+  const [waiting,setWaiting]=useState<Waiting>();
   const [showSaved,setShowSaved] = useState(false);
   const [menuVersion,setMenuVersion] = useState(0);
   const [managing, setManaging] = useState(false);
@@ -121,6 +125,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
   useEffect(() => () => { activity.current?.close();halt(); sequence.current++; urls.current.forEach(url => URL.revokeObjectURL(url)); }, [halt]);
   const clearFiles = () => { setDeliveries([]);urls.current.forEach(url => URL.revokeObjectURL(url)); urls.current = []; setFiles([]); };
   const invalidate = useCallback((message:string)=>{
+    setAnswer(undefined);setWaiting(undefined);
     if(!message)clearTrace();
     else {
       activity.current?.finish('stopped','요청 종료 · 후속 실행 중단');
@@ -276,9 +281,39 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
       return {...prev,items:prev.items.map((item,i)=>i===prev.selected?{...item,state:'closed',summary}:item)};
     });
   };
-  const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis, recall?:Recall, fresh=false) => {
+  const inquire=async(value:string,query:Ask)=>{
+    if(inFlight.current||reportLock)return;
+    const id=++sequence.current;
+    inFlight.current=true;
+    clearPause();clearTrace();clearFiles();setPending(null);setExecution(null);setBatch(undefined);setAction(null);
+    setResult(null);setSelected(undefined);setShowSaved(false);setAnswer(undefined);setWaiting(undefined);setEditing(false);
+    setBusy('현재 권한과 원장 근거를 대조하고 있습니다.');setError('');setQuestion('');
+    setMessages(prev=>[...prev.slice(-18),{role:'user',text:value}]);
+    try{
+      const next=await hubRequest<Inquiry>('agentInquiry',query);
+      if(id!==sequence.current)return;
+      if(next.kind!==query.kind||!next.id||!next.sheet)throw new Error('조회 조건을 다시 확인해 주세요.');
+      setAnswer(next);
+      setMessages(prev=>[...prev,{role:'assistant',text:next.sheet.title+' · '+next.sheet.note}]);
+    }catch(e){if(id===sequence.current)setError(e instanceof Error?e.message:'원본을 확인하지 못했습니다.');}
+    finally{if(id===sequence.current){inFlight.current=false;setBusy('');}}
+  };
+  const submit = async (value: string, plan?: AiPlan, saved?: Pick<AiSavedAnalysis,'id'|'revision'>&{thisMonth?:boolean}, recall?:Recall, fresh=false) => {
     if (!value.trim() || inFlight.current || reportLock) return;
     const planning=automatic&&!saved&&!plan;
+    if(reportsAvailable&&planning&&!recall&&!selected&&!driveOnly){
+      const query=inquiryRequest(value,fresh?undefined:answer,fresh?undefined:waiting);
+      if(query){
+        if('error' in query){setError(query.error);return;}
+        if('askMonth' in query){
+          clearFiles();clearTrace();setExecution(null);setAction(null);setBatch(undefined);setShowSaved(false);setResult(null);setPending(null);
+          setQuestion('');setError('');setAnswer(undefined);setWaiting(query);
+          setMessages(prev=>[...prev.slice(-18),{role:'user',text:value},{role:'assistant',text:'조회할 월을 선택해 주세요.'}]);return;
+        }
+        return inquire(value,query);
+      }
+    }
+    setAnswer(undefined);setWaiting(undefined);
     const compact=value.normalize('NFKC').replace(/\s/g,'');
     if(planning&&!recall&&!fresh&&/^(?:이|지금|현재|이대로|같은|현재이)?(?:형식|방식|보고서형식|분석조건|양식)(?:을|으로)?(?:저장|저장해줘|저장해|저장해주세요)[.!]?$/i.test(compact)){
       if(!can('save')||!result||result.completeness!=='complete'||!execution||execution.operation!=='analysis'){
@@ -308,7 +343,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
     if(!specialist&&!followAnalysis&&reportsAvailable&&planning&&!recall&&!selected&&!driveOnly&&reportCommand(value)){
       setReportAsk(value.trim());setQuestion('');return;
     }
-    if((driveOnly||!specialist&&!followAnalysis)&&driveAvailable&&features&&planning&&!recall&&!selected&&shouldDrive(value,driveOnly)){
+    if((driveOnly||(!specialist&&!followAnalysis))&&driveAvailable&&features&&planning&&!recall&&!selected&&shouldDrive(value,driveOnly)){
       const request=++sequence.current;
       inFlight.current=true;
       setError('');setBusy('Gemini가 사용 가능한 메뉴와 입력 항목을 찾고 있습니다.');
@@ -454,7 +489,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
       if(nextPlan&&nextPlan.operation!=='analysis')throw new Error('지원 범위를 확인해 주세요.');
       const continuing=!nextPlan||(!fresh&&!recall&&!intent&&nextPlan.follow);
       const resumeAnalysis=nextPlan?.resumedAnalysis;
-      const analyze=()=>saved ? client.runSaved(saved.id, saved.revision)
+      const analyze=()=>saved ? (saved.thisMonth?client.runSaved(saved.id,saved.revision,true):client.runSaved(saved.id,saved.revision))
         : client.analyze({ question: value.trim(), previousId: continuing ? result?.id : undefined,
           ...(nextPlan?.point?{conversationToken:nextPlan.token}:{}),
           ...(resumeAnalysis?{plan:resumeAnalysis}:plan?{plan}:{}), ...(continuing&&pending ? { contextPlan: pending.plan } : {}), ...(continuing&&pending?.savedMatches ? { savedContextId: pending.savedMatches.contextId } : {}) });
@@ -475,8 +510,8 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
         setPending(null); setResult(next);
         setMessages(prev => [...prev, { role: 'assistant', text: next.summary }]);
         const format=next.plan.report.format;
-        if(nextPlan){
-          const outputs=nextPlan.steps.flatMap(step=>step.id==='excel'?['xlsx' as const]:step.id==='pdf'?['pdf' as const]:[]);
+        if(nextPlan||saved?.thisMonth){
+          const outputs=nextPlan?nextPlan.steps.flatMap(step=>step.id==='excel'?['xlsx' as const]:step.id==='pdf'?['pdf' as const]:[]):(['xlsx','pdf'] as const).filter(k=>format===k||format==='both');
           if(next.completeness!=='complete'){log?.finish('attention','일부 자료 미포함 · 자동 출력 생략');return;}
           if(!reportCount(next)){log?.finish('done','조회 0건 · 파일 생성 생략');return;}
           if(!outputs.length){log?.finish('done','분석 결과 표시');return;}
@@ -487,7 +522,10 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
             setBusy((kind==='xlsx'?'엑셀':'PDF')+' 생성 · 파일 재검사와 원본 대조 중');
             prepared.push(await prepareAnalysisDelivery(client,next,kind,run));
           }
-          if(request===sequence.current)deliver(prepared,initialRequest.current,run);
+          if(request===sequence.current){if(saved?.thisMonth){
+            setFiles([]);setExecution({operation:'analysis',status:'ready',task:'A03',title:'저장한 형식으로 이번 달 조회',message:next.summary,
+              steps:outputs.map(k=>({id:k==='xlsx'?'excel':'pdf',label:k==='xlsx'?'엑셀':'PDF'}))});
+          }deliver(prepared,saved?.thisMonth?'':initialRequest.current,run);}
           return;
         }
         const pdf=['pdf','both'].includes(format);
@@ -696,6 +734,15 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
             setMessages(previous=>[...previous,{role:'assistant',text:outcome||'등록 검토를 닫았습니다.',ticket}]);
           }}/> : active ? <MonthlySupport command={active.command} close={back}
           onSend={value=>setMessages(prev=>[...prev.slice(-19),{role:'user',text:value}])}/> : <>
+          {reportsAvailable&&(answer||waiting)&&<InquiryPanel answer={answer} waiting={waiting} busy={isBusy}
+            ask={q=>void submit(q)} pick={(value,label)=>{
+              if(!answer||isBusy)return;
+              if(answer.kind==='savedMonth'){
+                const [id,revision]=value.split('@');
+                void submit(label,undefined,{id,revision:Number(revision),thisMonth:true});return;
+              }
+              void inquire(label,{kind:answer.kind,previous:answer.id,pick:value});
+            }}/>}
           {!driveOnly&&reportsAvailable&&<Dictation receive={changeText} disabled={isBusy||reportLock}/>}
           {!driveOnly&&<RequestComposer disabled={isBusy} value={question} limit={automatic?480:1200} onChange={changeText} onSend={value=>void submit(value)}
             placeholder={screen&&!messages.length?'이 화면 표 집계해줘, 지난달 일보 분석해줘':automatic?(messages.length?'추가 조건이나 다음 업무를 입력하세요':'내 할 일 마감과 스마트 메모 미완료 항목을 함께 확인해줘'):messages.length ? '그중 A현장만, 팀별로 나눠줘' : '지난달 현장별 공수와 일보 금액을 보여줘'}>

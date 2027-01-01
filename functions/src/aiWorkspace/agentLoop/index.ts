@@ -16,10 +16,12 @@ import {scopeLabel} from './range';
 import {publicRelease} from './publicRead';
 import {styleCommand,styleQuestion} from './style';
 import {watch} from './watch';
+import {inquiry} from './inquiry';
 import {emptyRange} from './range';
 import {Selection,sitePath,selectRows,fromSelection,checkRows} from './selection';
 
 export const agentKeys:Record<string,string[]>={
+  agentInquiry:['kind','month','pick','part','previous'],
   agentPublicRelease:['target','confirmed'],
   agentWatch:[],agentWatchSet:['rule','confirmed','revision'],agentWatchOff:['confirmed','revision'],agentWatchRead:['revision','id'],
   agentStyleRead:[],agentStyleSave:['style','confirmed','revision'],agentStyleOff:['confirmed','revision'],agentStyleDelete:['confirmed','revision'],
@@ -89,6 +91,10 @@ export async function agentCommand(session:Session,input:Record<string,any>,cloc
   if(!Object.hasOwn(agentKeys,action)||Object.keys(input).some(k=>k!=='action'&&!agentKeys[action].includes(k)))return invalid();
   if(!inLab()||session.uid!=='cy-agent-demo-dev'||!session.actor.dev)return denied();
   const db=admin.firestore();
+  if(action==='agentInquiry')return db.runTransaction(async tx=>{
+    const now=clock();
+    return inquiry(tx,session.uid,await toolsFor(session,tx,now),input,now);
+  });
   if(action.startsWith('agentWatch'))return db.runTransaction(async tx=>
     watch(tx,session.uid,session.actor.position.id,await toolsFor(session,tx,clock()),input,clock()));
   if(action.startsWith('agentStyle'))return db.runTransaction(async tx=>
