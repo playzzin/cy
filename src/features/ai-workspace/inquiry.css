@@ -1,3 +1,10 @@
+.ai-workspace .cy-inquiry{--aw-panel:#eef6ff;--aw-text:#18344b;--aw-muted:#435a71;--aw-line:#a5c4e3;--aw-accent:#0657a1;color-scheme:light}
+.ai-workspace .cy-inquiry button{color:#0a4376;background:#e7f2ff;border-color:#a5c4e3}
+.ai-workspace .cy-inquiry button:enabled:hover{background:#d4e8ff;color:#083866}
+.ai-workspace .cy-inquiry button:disabled{background:#eff2f6;color:#536477;opacity:1}
+.ai-workspace .cy-inquiry button.cy-approve{color:#fff;background:#14569b}
+.ai-workspace .cy-inquiry a{color:#085599;text-decoration:underline}
+.ai-workspace .cy-inquiry :is(select,input,textarea){color:#18344b;background:#fff;min-width:0}
 .cy-inquiry{border:1px solid #bdcfda;border-radius:14px;padding:16px;margin-block:12px;background:#fff;color:#18344b;min-width:0;container-type:inline-size}
 .cy-inquiry header{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
 .cy-inquiry p{font-size:14px;line-height:1.65;color:#465f70;margin:8px 0}

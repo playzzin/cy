@@ -80,7 +80,7 @@ export const registry:Tasks={
       const ok=list.length===2&&a===c&&list.every(r=>r.verified)&&a!=='없음';
       return [b,a,c,list.map(r=>r.id).join(', '),ok?'표시 이름 일치':'검토 필요'];
     });
-    return table('신분증과 통장 대조','가상 판독값을 자료 묶음별로 비교합니다. 원본 사진 자동 연결 없음.','묶음|신분증|통장|근거|결과',
+    return table('신분증과 통장 대조','가상 서류의 묶음별 이름을 대조합니다. 실제 서류 접수는 하지 않습니다.','묶음|신분증|통장|근거|결과',
       rows.filter(r=>!narrow||r[4]==='검토 필요'));
   }),
   S023:build(staff,source,({data:d,f,narrow})=>{

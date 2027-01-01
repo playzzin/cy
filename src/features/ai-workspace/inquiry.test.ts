@@ -41,3 +41,18 @@ test('직접 조회는 원본이 다른 표로 넘기지 않고 월을 먼저 �
 test.each(['지난달 8일 내부지원 간 곳의 공수와 상대팀 공수를 대조해줘',...['30만원 이상만','김민수만','대구만'].map(what=>'지난달 외부지원 간 곳과 온 곳을 팀별로 '+what+' 분리해줘')])('미지원 조건을 지운 채 월 전체를 조회하지 않는다 %s',value=>{
   expect(inquiryRequest(value)).toHaveProperty('error');
 });
+
+test.each([
+  ['지난달 외부지원 간 곳과 온 곳 중 간 곳만 팀별로 분리해줘','outgoing'],
+  ['지난달 외부지원 간 곳과 온 곳 중 받은 곳만 팀별로 분리해 주세요','incoming'],
+  ['팀장과 매니저 메뉴 차이 중 팀장만 보여 주세요','leaderOnly'],
+  ['지난달 내부지원 간 곳의 공수와 상대팀 공수 차이만 보여 주세요','differences']
+])('첫 질문의 한정 조건도 실행 명령에 담는다 %s',(q,part)=>{
+  expect(inquiryRequest(q)).toMatchObject({part});
+});
+test('월을 나중에 물어도 방향은 유지하고 모순되는 조건은 묻는다',()=>{
+  const waiting=inquiryRequest('1팀만 외부지원 간 곳과 온 곳 중 간 곳만 팀별로 분리해줘');
+  if(!waiting||!('askMonth' in waiting))throw Error('월 선택 누락');
+  expect(inquiryRequest('지난달',undefined,waiting)).toMatchObject({pick:'1팀',part:'outgoing'});
+  expect(inquiryRequest('지난달 외부지원 간 곳만 온 곳만 팀별로 분리해줘')).toHaveProperty('error');
+});

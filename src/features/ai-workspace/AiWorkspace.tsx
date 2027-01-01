@@ -355,6 +355,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
     if(reportsAvailable&&planning&&!recall&&!selected&&!driveOnly){
       const job=benchRequest(value,fresh?undefined:review);
       if(job?.job==='hold'){
+        setBook(prev=>prev?{...prev,blocked:true}:prev);
         clearFiles();
         setQuestion(value);
         setError('요청한 대상이나 조건을 모두 확인할 수 없어 실행하지 않았습니다. 조건을 바꾸거나 검토를 닫고 새로 요청하세요.');
@@ -362,7 +363,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
       if(job?.refine&&review?.receipt)return workbench(value,{job:review.job,previous:review.id},'agentBenchRead');
       if(job)return workbench(value,job);
       const workbook=workbookCommand(value,!fresh&&!!book);
-      if(!workbook&&unsupportedBook(value)){
+      if(!workbook&&(unsupportedBook(value)||(!fresh&&book&&!conversationTask(value)))){
         setBook(prev=>prev?{...prev,blocked:true}:prev);
         setQuestion(value);setError('열과 행에 적용할 조건을 확인할 수 없어 전체 파일 처리를 멈췄습니다.');return;
       }

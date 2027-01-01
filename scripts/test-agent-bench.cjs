@@ -52,6 +52,24 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
   const evidence=await open('S022');
   assert.equal(evidence.plan.rows.length,3);
   assert.equal((await refine(evidence)).plan.rows.length,2);
+  for(const job of ['S026','S022']){
+    const initial=await open(job);
+    assert.equal(initial.scans.length,2);
+    const [a,b]=initial.scans;
+    assert.match(a.png,/^iVBOR/);
+    assert.equal(require('node:crypto').createHash('sha256').update(Buffer.from(a.png,'base64')).digest('hex'),a.id);
+    await assert.rejects(field(initial,'attachment','unknown'));
+    const attached=await field(initial,'attachment',a.id);
+    assert.equal(attached.fields.attachment,a.id);
+    const first=await refine(attached);
+    assert.equal(first.plan.rows.length,2);
+    const checked=job==='S026'?await field(first,'address','registration'):first;
+    const other=await field(checked,'attachment',b.id);
+    assert.equal(other.fields.address,undefined);
+    assert.equal(other.plan.rows.length,1);
+    assert.equal(other.plan.rows[0][0],job==='S026'?'연락처':'B3');
+    assert(!other.plan.approval);
+  }
   const original=await open('S023');
   const duplicate=await field(original,'person','can1');
   await assert.rejects(approve(duplicate));
@@ -94,6 +112,14 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
   assert.deepEqual((await refine(cost)).plan.rows.map(r=>r[2]),[30000,15000]);
   const reviews=await refine(await open('S032'));
   assert.deepEqual(new Set(reviews.plan.rows.map(r=>r[4])),new Set(['금액 차이','경비 누락','전표 누락']));
+  await assert.rejects(field(reviews,'source','v1'));
+  const v2=await field(reviews,'source','v2');
+  assert.equal(v2.plan.inspector.id,'v2');
+  assert.equal(Object.fromEntries(v2.plan.inspector.facts)['선택한 전표액'],29000);
+  assert.equal(Object.fromEntries(v2.plan.inspector.facts)['경비액'],30000);
+  await assert.rejects(approve(v2));
+  const missingSlip=await field(v2,'source','missing-e3');
+  assert.equal(Object.fromEntries(missingSlip.plan.inspector.facts)['선택한 전표'],'미연결');
   const overlap=await refine(await open('S033'));
   assert.deepEqual(overlap.plan.rows.map(r=>r[3]),['20~21일']);
   const cancel=await refine(await open('S036'));
@@ -171,6 +197,13 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
     const panel=await refine(await field(await open(job),'source',selected));
     assert.equal(panel.plan.rows.length,1);
     assert.equal(panel.plan.rows[0][0],selected);
+    if(job!=='S060'){
+      assert.equal(panel.plan.inspector.id,selected);
+      const facts=Object.fromEntries(panel.plan.inspector.facts);
+      assert.equal(facts['증빙'],job==='S091'?'link-proof2':'proofB');
+      if(job==='S024')assert.equal(facts['증빙 대조값'],'자료 E');
+      await assert.rejects(approve(panel));
+    }
     assert.equal(panel.plan.approval,undefined);
     await assert.rejects(approve(panel));
   }
@@ -290,13 +323,31 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
     assert.deepEqual(after.photos,original);
     assert.deepEqual(after.records.map(r=>[r.source,r.phase]),[['P3','정리']]);
     assert.deepEqual((await open('S078')).plan.rows.map(r=>r[0]).sort(),['P1','P2']);
+    const {seedIssuedDocument,practiceOriginal}=require('../functions/lib/aiWorkspace/bench/issued');
+    await seedIssuedDocument();
+    const issuedRef=practiceOriginal(),issued=(await issuedRef.get()).data();
     const bundle=await refine(await open('S079'));
     await assert.rejects(field(bundle,'source','D2'));
     const report=await field(bundle,'source','D1');
     const pages=await pdfText(report);
-    assert.equal(pages.length,2);
-    assert(pages[0].includes('P1-A')&&pages[0].includes('출입구남측'));
-    assert(pages[1].includes('RV1')&&!pages.some(r=>r.includes('RV2')||r.includes('RV3')||r.includes('비공개')));
+    assert.equal(pages.length,3);
+    const {PDFParse}=require('../functions/node_modules/pdf-parse');
+    const sourcePdf=new PDFParse({data:new Uint8Array(issued.bytes)});
+    try{
+      const texts=(await sourcePdf.getText()).pages.map(p=>p.text.replace(/\s/g,''));
+      assert.deepEqual(pages.slice(0,2),texts);
+    }finally{await sourcePdf.destroy();}
+    assert(pages[0].includes('P1-A')&&pages[0].includes('출입구남측')&&pages[1].includes('P1-B'));
+    assert(pages[2].includes('RV1')&&!pages.some(r=>r.includes('RV2')||r.includes('RV3')||r.includes('비공개')));
+    assert(!JSON.stringify(report).includes('JVBER'));
+    for(const invalid of [{allowed:false},{uid:'unrelated'},{company:'other'},{version:'V2'},{bytes:Buffer.from('missing')} ]){
+      await issuedRef.set({...issued,...invalid});
+      await assert.rejects(call('agentBenchFile',report));
+    }
+    await issuedRef.delete();
+    await assert.rejects(call('agentBenchFile',report));
+    await assert.rejects(open('S079'));
+    await issuedRef.create(issued);
     const changes=await refine(await open('S085'));
     assert.deepEqual(changes.plan.rows.map(r=>r[6]),['E2']);
     const edited=await refine(await open('S086'));

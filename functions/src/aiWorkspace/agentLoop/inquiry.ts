@@ -166,9 +166,13 @@ export async function inquiry(tx:Tx,uid:string,g:Grant,input:Record<string,unkno
     ![anchor,shift(anchor,-1),shift(anchor,-2)].includes(month)||input.month&&input.month!==month)return invalid();
   if(prior){
     const fresh=await read(tx,uid,g,prior.query,now);
-    const switchSide=kind==='externalSides'&&!!prior.query.pick&&pick===prior.query.pick&&
-      ['outgoing','incoming'].includes(prior.query.part)&&['outgoing','incoming'].includes(part);
-    if(hash(fresh)!==prior.proof||prior.query.pick&&pick!==prior.query.pick||prior.query.part&&part!==prior.query.part&&!switchSide)return changed();
+    if(hash(fresh)!==prior.proof)return changed();
+    // Both original directions are independently rechecked below. A ticket
+    // for all teams can narrow to one member of that same verified set.
+    if(prior.query.pick&&pick!==prior.query.pick)return invalid('이미 선택한 대상을 바꾸려면 새로 조회하세요.');
+    const switchSide=kind==='externalSides'&&['outgoing','incoming'].includes(prior.query.part)&&
+      ['outgoing','incoming'].includes(part)&&(!pick||fresh.rows.some(row=>row[0]===pick));
+    if(prior.query.part&&part!==prior.query.part&&!switchSide)return invalid('기존 조건을 넓히려면 새로 조회하세요.');
     if(kind==='externalSides'&&prior.query.part&&hash(await read(tx,uid,g,{...prior.query,part:''},now))!==prior.bothProof)return changed();
     if(pick&&kind==='workerDays'&&!prior.query.pick&&!fresh.choices?.some(v=>v.value===pick))return invalid();
   }else if(pick&&kind==='workerDays')return invalid();

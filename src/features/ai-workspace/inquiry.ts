@@ -5,7 +5,7 @@ export type Kind='workerDays'|'externalSides'|'internalMatch'|'savedList'|'saved
 export type Sheet={title:string;columns:string[];rows:(string|number)[][];note:string;choices?:{value:string;label:string}[]};
 export interface Inquiry {id:string;kind:Kind;month:string;sheet:Sheet}
 export type Ask={kind:Kind;month?:string;pick?:string;part?:string;previous?:string};
-export type Waiting={kind:Kind;askMonth:true;pick?:string};
+export type Waiting={kind:Kind;askMonth:true;pick?:string;part?:string};
 export type Request=Ask|{error:string}|Waiting;
 
 export const monthFor=(delta:number)=>{
@@ -30,6 +30,23 @@ const refinements:Partial<Record<Kind,[RegExp,string]>>={
   weekUsage:[/^(?:실패한|실패)(?:요청|기록|내역|유형|건|한것|한거|것|거)?(?:만|을|를)?(?:유형별로|유형별|원인별로|유형으로)?$/,'failures'],
   roleMenu:[/^팀장만(?:볼수있는|보이는|사용하는)?(?:것|거|항목|메뉴)?(?:만|을|를)?$/,'leaderOnly']
 };
+// Each "only" modifier must map to an actual server predicate, including
+// requests where the period comes in a second turn.
+function firstPart(kind:Kind,question:string){
+  const q=kind==='externalSides'?question.replace(/\d+팀만/,''):question;
+  const filters:Partial<Record<Kind,[RegExp,string][]>>={
+    externalSides:[[/(?:보낸곳|나간곳|간곳)만/,'outgoing'],[/(?:온곳|받은곳)만/,'incoming']],
+    roleMenu:[[/팀장만/,'leaderOnly']],
+    internalMatch:[[/차이만/,'differences']],
+    savedList:[[/마지막(?:조건)?만/,'latest']],
+    workerDays:[[/중복(?:일자|날짜)?만/,'duplicates']],
+    weekUsage:[[/(?:실패|오류)(?:유형|내역|요청)?만/,'failures']]
+  };
+  for(const [pattern,part] of filters[kind]||[]){
+    if(pattern.test(q))return /만(?!들)/.test(q.replace(pattern,''))?null:part;
+  }
+  return /만(?!들)/.test(q)?null:undefined;
+}
 export function inquiryRequest(value:string,last?:Inquiry,waiting?:Waiting):Request|undefined{
   const q=practiceText(value);
   if(!q||/메일|카톡|보내|발송|송금|승인|권한변경|등록|취소|삭제|화면열|직접입력|전체계정|모든계정/.test(q))return;
@@ -86,7 +103,9 @@ export function inquiryRequest(value:string,last?:Inquiry,waiting?:Waiting):Requ
   if(/현장|사업장|소속회사|지점|사무소/.test(q)||(kind==='externalSides'&&/팀/.test(q.replace(/\d+팀|팀별|전체팀|팀마다|각팀/g,''))))
     return {error:'이 표는 현장별 조건을 적용할 수 없습니다. 현장 조건 없이 요청하거나 노무내역서에서 현장을 지정해 주세요.'};
   const pick=reply?waiting?.pick:teams[0];
-  const scope={kind,...(pick?{pick}:{})};
+  const part=reply?waiting?.part:firstPart(kind,q);
+  if(part===null)return {error:'이 조회에 적용할 수 없는 한정 조건입니다. 범위를 하나씩 확인해 주세요.'};
+  const scope={kind,...(pick?{pick}:{}),...(part?{part}:{})};
   if(!month&&!['weekUsage','roleMenu'].includes(kind))return {...scope,askMonth:true};
   return {...scope,month:month||monthFor(0)};
 }

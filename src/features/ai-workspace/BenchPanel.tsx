@@ -1,6 +1,8 @@
 import React,{useState} from 'react';
 import {practiceExamples} from './practiceExamples';
 import {Review} from './benchRequest';
+import {ReviewInspector} from './ReviewInspector';
+import {ScanAttachment} from './ScanAttachment';
 import './inquiry.css';
 import './labWork.css';
 
@@ -16,7 +18,8 @@ export function BenchPanel({value,busy:working,change,approve,read,close,output,
     <p>DEV 실습 원장 · {day} · 버전 {revision}</p>
     <p>{plan.note}</p>
     {pending&&<p role="status">현재 결과는 이전 조건입니다. 새 조건을 확인한 뒤 다시 조회하세요.</p>}
-    {(plan.controls||[]).map(({key,title,options,multi,hint})=>{
+    {value.scans?.length&&<ScanAttachment samples={value.scans} selected={fields.attachment} disabled={busy} attach={id=>change('attachment',id)}/>}
+    {(plan.controls||[]).filter(c=>c.key!=='attachment').map(({key,title,options,multi,hint})=>{
       const current=fields[key]||'';
       if(options&&multi){
         const picked=current.split(',').filter(Boolean);
@@ -33,6 +36,7 @@ export function BenchPanel({value,busy:working,change,approve,read,close,output,
             <button type="button" disabled={busy||draft[key]===undefined} onClick={()=>change(key,draft[key])}>조건 적용</button></span>}
       </label>;
     })}
+    {plan.inspector&&!busy&&<ReviewInspector item={plan.inspector}/>}
     {plan.rows.length>0?<div className="cy-inquiry-scroll" role="region" tabIndex={0} aria-label="가상 원장 대조 결과">
       <table><thead><tr>{plan.columns.map((h,i)=><th key={i} scope="col">{h}</th>)}</tr></thead>
         <tbody>{plan.rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j} data-label={plan.columns[j]}>{typeof v==='number'?v.toLocaleString('ko-KR'):v}</td>)}</tr>)}</tbody>

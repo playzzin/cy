@@ -57,7 +57,7 @@ export const records:Tasks={
   },true),
   S079:build(drawing,seed,({data:d,f,narrow})=>{
     const docs=d.drawings.filter(r=>r.allowed&&r.issued),picked=docs.filter(r=>f.source?r.id===f.source:!narrow);
-    const p=table('발행본과 검토 이력','열람 가능한 실습용 구획 기록을 판본별 문서로 만듭니다.','도면|발행본|구역|검토 근거',[],[pick('source','발행 도면',docs)]);
+    const p=table('발행본과 검토 이력','실습 원본 PDF를 페이지 순서대로 보존하고 같은 발행 판본의 검토 이력만 뒤에 붙입니다.','도면|발행본|구역|검토 근거',[],[pick('source','발행 도면',docs)]);
     const pages=[];
     for(const doc of picked){
       const match=(key:string)=>d[key].filter(r=>r.file===doc.id&&r.rev===doc.issued);
@@ -65,8 +65,7 @@ export const records:Tasks={
       if(!areas.length||!log.length)return table('근거 부족','발행본이나 일치하는 검토 이력이 없어 파일 생성을 보류합니다.','도면',[[doc.id]],p.controls);
       const label=doc.id+' '+doc.issued;
       p.rows.push([doc.id,doc.issued,areas.length,log.map(r=>r.id).join(', ')]);
-      pages.push({title:'발행본 '+label,note:String(doc.title),columns:['원본','구역','내용'],rows:areas.map(r=>[r.id,r.ref,r.value]),total:['구역',areas.length,'']},
-        {title:'검토 이력 '+label,note:String(doc.title),columns:['근거','날짜','의견'],rows:log.map(r=>[r.id,r.at,r.comment]),total:['검토',log.length,'']});
+      pages.push({issued:{file:doc.id,version:String(doc.issued)},title:'검토 이력 '+label,note:String(doc.title),columns:['근거','날짜','의견'],rows:log.map(r=>[r.id,r.at,r.comment]),total:['검토',log.length,'']});
     }
     if(pages.length){p.file='pdf';p.pages=pages;}
     return p;

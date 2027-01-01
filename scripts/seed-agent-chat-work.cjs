@@ -8,6 +8,7 @@ async function seed(){
   const users=await admin.auth().listUsers(1000);
   assert(!users.pageToken&&users.users.some(u=>u.uid==='cy-agent-demo-dev')&&
     users.users.every(u=>/^cy-agent-demo-(dev|manager|leader|reviewer)$/.test(u.uid)&&/@example\.test$/.test(u.email)));
+  await require('../functions/lib/aiWorkspace/bench/issued').seedIssuedDocument();
   const {seedBalance}=require('../functions/lib/aiWorkspace/balance/fixtures');
   const {seedTransfer}=require('../functions/lib/aiWorkspace/billingTransfer/fixtures');
   const {evidenceDocuments}=require('../functions/lib/aiWorkspace/settlementEvidenceFixtures');

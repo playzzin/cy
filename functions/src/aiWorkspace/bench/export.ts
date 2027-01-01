@@ -16,6 +16,13 @@ export async function exportReview(job:string,day:string,revision:number,plan:Pl
     check(file==='pdf'&&plan.pages&&plan.pages.length>0&&plan.pages.length<=30);
     const output=await PDFDocument.create();
     for(const page of plan.pages){
+      if(job==='S079'){
+        const issued=page.issued;
+        check(issued?.bytes&&issued.pages&&issued.digest,'원본 PDF가 확인되지 않았습니다.');
+        const source=await PDFDocument.load(issued.bytes);
+        check(source.getPageCount()===issued.pages,'발행본 쪽수가 달라졌습니다.');
+        for(const sheet of await output.copyPages(source,source.getPageIndices()))output.addPage(sheet);
+      }
       check(page.rows.length&&page.total.length===page.columns.length&&page.rows.every(r=>r.length===page.columns.length));
       const original=await PDFDocument.load(await render(page.title,page.note,page.columns,[...page.rows,page.total]));
       for(const sheet of await output.copyPages(original,original.getPageIndices()))output.addPage(sheet);

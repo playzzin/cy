@@ -22,3 +22,18 @@ test('영수증과 원결제 미연결은 따로 확인한다',()=>{
   assert(p.rows.some(r=>r[4]==='원결제 미연결'&&r[2]===12340&&r[6]==='c4'));
   assert(p.rows.some(r=>r[5]==='미연결'&&r[0]==='k3'));
 });
+test('전표 ID 중복은 합산 전에 보류하고 별도 분할 전표는 한 번씩만 더한다',()=>{
+  const task=accounting.S032,data=task.init(day,uid);
+  const run=()=>task.run({day,uid,data,f:{source:'v2'},narrow:false});
+  const slip=data.journal.find(j=>j.id==='v2')!;
+  data.journal.push({...slip});
+  assert.equal(run().rows.length,0);
+  assert.equal(run().inspector,undefined);
+  data.journal.pop();
+  data.journal.push({...slip,id:'v5',amount:1000});
+  const result=run();
+  assert.deepEqual(result.rows.find(r=>r[0]==='e2')?.slice(2),[30000,30000,'일치']);
+  assert.equal(Object.fromEntries(result.inspector!.facts)['선택한 전표액'],29000);
+  data.expenses.push({...data.expenses[0]});
+  assert.equal(run().rows.length,0);
+});

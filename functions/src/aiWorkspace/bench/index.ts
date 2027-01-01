@@ -6,6 +6,8 @@ import {hash} from '../routines/storage';
 import type {Grant} from '../agentLoop/plan';
 import {Data,Fields,ids,Plan,Tasks,plus} from './model';
 import {registry} from './registry';
+import {practiceScans} from './practiceScans';
+import {checkedOriginal,practiceOriginal} from './issued';
 
 import {operations} from './operations';
 import {accounting} from './accounting';
@@ -61,9 +63,24 @@ export async function bench(tx:Tx,uid:string,g:Grant,q:Request,now:number){
   const data:Data=snapshot.exists?snapshot.get('data'):task.init(day,uid);
   const sourceRev=snapshot.exists?snapshot.get('revision'):1;
   if(snapshot.exists&&(snapshot.get('uid')!==uid||snapshot.get('company')!=='home'))return denied();
+  const scans=await practiceScans(job);
+  const original=job==='S079'&&data.drawings.some(d=>d.id==='D1'&&d.issued==='V1'&&d.allowed===1)
+    ?checkedOriginal(await tx.get(practiceOriginal()),uid):undefined;
   const run=(f:Fields,narrow:boolean)=>{
     const asOf=new Date(now+32400000).toISOString().slice(0,16).replace('T',' ');
-    const plan=task.run({day,uid,data,f,narrow,asOf});
+    const attached=scans.find(item=>item.id===f.attachment);
+    const plan=task.run({day,uid,data:attached?{...data,...attached.read}:data,f,narrow,asOf});
+    if(scans.length){
+      plan.controls=[{key:'attachment',title:'가상 원본',options:scans.map(s=>[s.id,s.label])},...plan.controls||[]];
+      plan.note=(attached?attached.label+' · 고정 양식의 문자 모양 대조. ':'기본 예시 판독값 · 원본을 첨부해 다시 비교할 수 있습니다. ')+plan.note;
+    }
+    if(job==='S079'&&plan.file){
+      check(plan.pages?.length===1&&original,'허용된 발행본을 한 건 선택하세요.');
+      const issued=plan.pages[0].issued;
+      check(issued&&issued.file===original.file&&issued.version===original.version,'발행 판본을 다시 확인하세요.');
+      issued.digest=original.digest;
+      issued.pages=original.pages;
+    }
     checkForm(plan,f);
     if(plan.file&&!g.output)return denied();
     if(plan.change&&!task.write)return denied();
@@ -86,6 +103,8 @@ export async function bench(tx:Tx,uid:string,g:Grant,q:Request,now:number){
     if(!prior||!g.output)return denied();
     const plan=run(prior.fields,prior.narrow);
     if(!plan.file||!plan.rows.length)return invalid();
+    // Raw bytes are attached only inside the file generator, never to a review or proof.
+    if(plan.pages?.[0]?.issued&&original)plan.pages[0].issued.bytes=original.bytes;
     return {job,id:previous,day,revision:sourceRev,fields:prior.fields,plan};
   }
   if(action==='agentBenchApprove'){
@@ -104,6 +123,7 @@ export async function bench(tx:Tx,uid:string,g:Grant,q:Request,now:number){
   const fields:Fields={...prior?.fields};
   const narrow=!!prior?.narrow||q.refine===true;
   if(q.refine!==undefined&&(!old||q.refine!==true))return invalid();
+  if(q.refine&&job==='S032'&&fields.source&&!run({},true).controls?.[0].options?.some(([k])=>k===fields.source))delete fields.source;
   if(q.refine&&job==='S035')fields.month=plus(day.slice(0,7)+'-01',32).slice(0,7);
   if(q.refine&&job==='S023'){
     const choice=data.candidates[1];
@@ -112,7 +132,10 @@ export async function bench(tx:Tx,uid:string,g:Grant,q:Request,now:number){
   }
   if(q.field!==undefined||q.value!==undefined){
     if(!prior||typeof q.field!=='string'||typeof q.value!=='string'||!run(fields,narrow).controls?.some(c=>c.key===q.field))return invalid();
-    if(['source','company'].includes(q.field))for(const key of Object.keys(fields))delete fields[key];
+    if(['source','company','attachment'].includes(q.field))for(const key of Object.keys(fields)){
+      if(key!=='attachment'||q.field==='attachment')delete fields[key];
+    }
+    if(q.field==='attachment'&&job==='S026'&&q.value.trim())fields.source='card1';
     if(q.field==='settlement')delete fields.memo;
     if(q.field==='slips')delete fields.sites;
     if(q.field==='line')delete fields.qty;
@@ -125,5 +148,5 @@ export async function bench(tx:Tx,uid:string,g:Grant,q:Request,now:number){
   if(old)tx.update(old,{expires:0});
   tx.create(ticket,{uid,day,job,scope:g.scope,revision:sourceRev,fields,narrow,proof:proof(data,fields,narrow,plan),
     expires,expireAt:admin.firestore.Timestamp.fromMillis(expires)});
-  return {job,id:ticket.id,day,revision:sourceRev,fields,plan:view(plan)};
+  return {job,id:ticket.id,day,revision:sourceRev,fields,plan:view(plan),...(scans.length?{scans:scans.map(({id,label,png})=>({id,label,png}))}:{})};
 }

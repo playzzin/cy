@@ -1,5 +1,5 @@
 import {understood} from './practiceScope';
-import {practiceText,prohibitedRevision,revisionCue} from './practiceText';
+import {practiceText,prohibitedRevision,revisionCue,refinement} from './practiceText';
 
 type Rule=[RegExp[],RegExp];
 const rules:Record<string,Rule>={
@@ -74,21 +74,35 @@ const rules:Record<string,Rule>={
   S023:[[/동명이인/,/신규|새/,/작업자|근로자/,/접수|등록/],/^(?:두번째|2번)후보로접수내용을다시보여줘$/]
 };
 export type JobRequest={job:string;refine?:boolean;previous?:string;field?:string;value?:string};
-export type Review={id:string;job:string;day:string;revision:number;fields:Record<string,string>;
-  plan:{title:string;note:string;columns:string[];rows:(number|string)[][];approval?:string;
+export type PracticeScan={id:string;label:string;png:string};
+export type Review={scans?:PracticeScan[];id:string;job:string;day:string;revision:number;fields:Record<string,string>;
+  plan:{inspector?:{id:string;title:string;facts:[string,string|number][]};title:string;note:string;columns:string[];rows:(number|string)[][];approval?:string;
     controls?:{key:string;title:string;options?:[string,string][];multi?:boolean;hint?:string}[];file?:'xlsx'|'pdf'};
   receipt?:string;verified?:boolean;evidence?:string[]};
 export function benchRequest(value:string,last?:Pick<Review,'id'|'job'>):JobRequest|undefined{
   const q=practiceText(value);
   if(!q)return;
   if(/승인해|삭제해|실제로|송금|보내줘|발송해/.test(q))return last?{job:'hold'}:undefined;
+  const follow=refinement(q);
   if(last&&rules[last.job]?.[1].test(q))return {job:last.job,previous:last.id,refine:true};
+  if(q!==follow){
+    if(last&&rules[last.job]?.[1].test(follow))return {job:last.job,previous:last.id,refine:true};
+    if(last||Object.values(rules).some(([,regex])=>regex.test(follow)||regex.test(q)))return {job:'hold'};
+    return;
+  }
   if(/운영에서/.test(q))return;
   const matches=Object.keys(rules).filter(k=>rules[k][0].every(r=>r.test(q)));
   if(matches.length!==1)return last&&revisionCue(q)?{job:'hold'}:undefined;
   if(prohibitedRevision(q))return {job:'hold'};
   const job=matches[0];
   if(!understood(job,q))return {job:'hold'};
+  // The remaining tasks have no implemented "only" predicate on the first turn.
+  const limited:Record<string,RegExp>={
+    S027:/중복(?:이)?아닌현장만/,S035:/선택한차량만/,S047:/메모만/,S053:/차이만/,
+    S044:/변경인원만/,S008:/승인할수있는신청만/,S063:/메모만/,S080:/반영한항목만/
+  };
+  const qualifier=limited[job];
+  if(/만(?!들)/.test(qualifier?q.replace(qualifier,''):q))return {job:'hold'};
   if(job==='S021'&&!/^(?:우리팀|내팀|소속팀)(?:의)?(?:작업자|근로자)(?:들)?(?:중|중에서|의)?(?:서류|증빙)(?:가|이)?(?:빠진|누락된|미제출|누락)(?:사람|작업자|현황|목록)?(?:을|를)?(?:보여줘|확인해줘|찾아줘|알려줘)?$/.test(q))return {job:'hold'};
   if(job==='S016'&&!/^(?:내|본인|제)?(?:다음주|차주)금요일(?:에)?(?:내|본인|제)?휴무(?:를)?신청(?:해줘|해주세요|할래)?$/.test(q))return {job:'hold'};
   if(job==='S013'&&!/내일/.test(q))return {job:'hold'};

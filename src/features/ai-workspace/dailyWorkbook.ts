@@ -1,12 +1,23 @@
 import {normalizeDailyReportStatus, normalizeSiteTypeValue, normalizePaymentMethodValue} from '../../utils/integratedDailyValues';
 import {understood} from './practiceScope';
-import {practiceText,prohibitedRevision} from './practiceText';
+import {practiceText,prohibitedRevision,refinement} from './practiceText';
 import {dailyFields} from '../../utils/dailyImportFields';
 export type Stage='template'|'mapping'|'errors'|'draft';
 export type Command={stage:Stage;blocked?:boolean;integrated?:boolean;only?:'missing'|'required'|'uncertain'|'valid'};
 export function workbookCommand(value:string,active=false):Command|undefined{
-  const q=practiceText(value);
-  const gated=(req:Command):Command|undefined=>!prohibitedRevision(q)&&understood(req.stage,q)?req:undefined;
+  const q=active?refinement(practiceText(value)):practiceText(value);
+  const gated=(req:Command):Command|undefined=>{
+    if(prohibitedRevision(q)||!understood(req.stage,q))return;
+    const predicates:Record<Stage,[RegExp,Command['only']]>={
+      draft:[/(?:오류없는|정상|유효한)행(?:으로)?만/,'valid'],
+      errors:[/누락(?:된)?행만/,'missing'],
+      mapping:[/(?:확실하지않은|애매한|불확실한|미결)열만/,'uncertain'],
+      template:[/(?:필수|꼭채울|꼭입력할)열만/,'required']
+    };
+    const [term,only]=predicates[req.stage];
+    if(/만(?!들)/.test(q.replace(term,'')))return;
+    return term.test(q)?{...req,only}:req;
+  };
   if(/실제등록|결재|발송|저장해|승인|바로등록|급여|계좌|보내|전송|수정해/.test(q))return;
   if(/일보|출역표/.test(q)&&/양식|템플릿/.test(q)&&/엑셀|작성법|샘플/.test(q))return gated({stage:'template'});
   if(/엑셀/.test(q)&&/열|헤더|컬럼/.test(q)&&/필드|통합db|연결|대응/.test(q))return gated({stage:'mapping',integrated:/통합db/.test(q)});
@@ -20,7 +31,7 @@ export function workbookCommand(value:string,active=false):Command|undefined{
 }
 export function unsupportedBook(text:string){
   const q=practiceText(text);
-  return /출역표|출근표|일보기본양식|엑셀열|누락(?:된)?행|오류없는행|중복행|그양식|확실하지않은열/.test(q);
+  return /출역표|출근표|일보기본양식|엑셀열|누락(?:된)?행|오류없는행|중복행|그양식|(?:확실하지않은|불확실한|애매한|미결|필수)열|(?:정상|유효한|오류|중복|누락)행|열연결|필드연결/.test(q);
 }
 type Line={sheet:string;row:number;values:string[]};
 export type InputSheet={name:string;integrated:boolean;labels:string[];keys:string[];lines:Line[]};

@@ -28,6 +28,10 @@ const init=(day:string):Data=>{
 const hr=['working','daily'];
 const review=(mode:'worker'|'proof'|'login')=>build(hr,init,({data:d,f,narrow})=>{
   const login=mode==='login';
+  const sources=login?[d.links,d.identities]:[d.applications,d.proofs];
+  if(sources.some(rows=>new Set(rows.map(r=>r.id)).size!==rows.length||rows.some(r=>!r.id))){
+    return table('신청 근거 확인 필요','신청 또는 증빙 ID가 누락되거나 중복되어 판정과 검토를 보류했습니다.','근거',[]);
+  }
   const apps=(login?d.links:d.applications).filter(r=>d.pays.some(p=>p.worker===r.worker)&&
     (login?d.identities.some(i=>i.applicant===r.applicant&&i.worker===r.worker&&i.id===r.proof):r.worker===r.applicant));
   const rows=apps.filter(a=>!f.source?(!narrow||mode==='proof'):a.id===f.source).map(a=>{
@@ -35,9 +39,18 @@ const review=(mode:'worker'|'proof'|'login')=>build(hr,init,({data:d,f,narrow})=
     const proof=d.proofs.find(r=>r.id===a.proof&&r.worker===a.worker);
     return [a.id,a.name,a.from,a.to,proof?.id||'없음',proof?.value===a.to?'일치':'불일치'];
   });
-  return table(mode==='login'?'계정 연결 승인센터 · 검토 전용':'계좌 변경 검토함',narrow&&!f.source&&mode!=='proof'?'신청 한 건을 선택해 주세요.':'가상 식별자만 표시합니다. 신청 절차와 계좌를 변경하지 않습니다.',
-    mode==='login'?'신청|신청인|작업자|사용자 연결 근거|증빙|처리':'신청|작업자|변경 전|변경 후|증빙|대조',
+  const plan=table(mode==='login'?'계정 연결 승인센터 · 검토 전용':'계좌 변경 검토함',narrow&&!f.source&&mode!=='proof'?'신청 한 건을 선택해 주세요.':'가상 식별자만 표시합니다. 신청 절차와 계좌를 변경하지 않습니다.',
+    mode==='login'?'신청 번호|신청명|작업자 ID|사용자 ID|증빙|처리':'신청|작업자|변경 전|변경 후|증빙|대조',
     rows.filter(r=>mode!=='proof'||!narrow||r[5]==='불일치'),[pick('source','신청 선택',apps)]);
+  const candidates=apps.filter(r=>r.id===f.source);
+  if(mode!=='proof'&&candidates.length===1&&plan.rows.length===1){
+    const a=candidates[0];
+    const proof=d.proofs.filter(r=>r.id===a.proof&&r.worker===a.worker);
+    plan.inspector={id:a.id,title:login?'계정 연결 승인센터':'계좌 변경 검토함',
+      facts:plan.columns.map((k,i):[string,string|number]=>[k,plan.rows[0][i]])};
+    if(!login)plan.inspector.facts.push(['작업자 ID',a.worker],['증빙 대조값',proof.length===1?proof[0].value:'확인 필요']);
+  }
+  return plan;
 });
 export const payroll:Tasks={
   S053:build(hr,init,({day,data:d,narrow})=>{

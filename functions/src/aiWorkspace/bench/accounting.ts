@@ -51,14 +51,31 @@ export const accounting:Tasks={
       group(lines,'team').map(b=>[team(d,b.id),b.items.length,sum(b.items,'amount'),b.items.map(r=>r.id).join(', ')]);
     return table('미승인 경비',lines.length+'건 · '+sum(lines,'amount').toLocaleString('ko-KR')+'원 · 현장 배정과 별개로 청구팀 기준','청구팀|건수|금액|경비 ID',rows);
   }),
-  S032:build(['card'],seed,({data:d,narrow})=>{
+  S032:build(['card'],seed,({data:d,narrow,f})=>{
+    if([d.journal,d.expenses].some(rows=>new Set(rows.map(r=>r.id)).size!==rows.length||rows.some(r=>!r.id))){
+      return table('전표 근거 확인 필요','전표 또는 경비 ID가 누락되거나 중복되어 합계와 검토를 보류했습니다.','근거',[]);
+    }
     const keys=[...new Set([...d.journal.map(r=>r.expense),...d.expenses.map(r=>r.id)])];
     const rows=keys.map(id=>{
       const e=d.expenses.find(r=>r.id===id),v=d.journal.filter(r=>r.expense===id);
       const amt=sum(v,'amount');
       return [id,v.map(r=>r.id).join(', ')||'미연결',e?.amount??'없음',amt,!e?'경비 누락':!v.length?'전표 누락':amt===e.amount?'일치':'금액 차이'];
     });
-    return table('후청구 전표 검토','연결 ID 단위로 비교한 검토 목록입니다.','경비|사무실 전표|경비액|전표액|판정',rows.filter(r=>!narrow||r[4]!=='일치'));
+    const visible=rows.filter(r=>!narrow||r[4]!=='일치');
+    const targets=visible.flatMap(row=>{
+      const slips=d.journal.filter(s=>s.expense===row[0]);
+      return slips.length?slips.map(s=>({id:s.id,name:'전표 '+s.id+' · '+row[4],amount:s.amount,row})):
+        [{id:'missing-'+row[0],name:'경비 '+row[0]+' · 전표 미연결',amount:'미연결',row}];
+    });
+    const plan=table('후청구 전표 검토','전표를 선택하면 실습 검토함에서 해당 원본과 연결 근거를 확인할 수 있습니다.',
+      '경비|사무실 전표|경비액|전표액|판정',visible,[pick('source','검토함에서 열 전표',targets.map(({id,name})=>({id,name})))]);
+    const chosen=targets.find(s=>s.id===f.source);
+    if(chosen&&targets.filter(s=>s.id===chosen.id).length===1){
+      const {row,id,amount}=chosen;
+      plan.inspector={id,title:'후청구 전표 검토함',facts:[['경비 근거',row[0]],['경비액',row[2]],['선택한 전표',amount==='미연결'?amount:id],
+        ['선택한 전표액',amount],['연결 전표 합계',row[3]],['판정',row[4]]]};
+    }
+    return plan;
   }),
   S033:build(finance,seed,({data:d,narrow,day})=>{
     const bills=d.charges.filter(r=>r.month===monthOf(day));

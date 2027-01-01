@@ -11,7 +11,7 @@ test('9개 분야 80개 최초 요청과 후속 질문은 서로 다른 ID를 �
   expect(practiceExamples).toHaveLength(80);
   expect(new Set(practiceExamples.map(x=>x.id)).size).toBe(80);
 });
-const variations=[(s:string)=>s,variant,(s:string)=>s.replace(/줘$/,' 주세요.')];
+const variations=[(s:string)=>s,variant,(s:string)=>s.replace(/줘$/,' 주세요.'),(s:string)=>s.replace(/줘$/,' 줄래?')];
 test.each(practiceExamples.filter(x=>inquiries[x.id]))('$id preserves its inquiry with polite phrasing',({id,ask,next})=>{
   const kind=inquiries[id],prior:Inquiry={id:'abc',month:'',kind,sheet:{rows:[],title:'',note:'',columns:[]}};
   for(const transform of variations){
@@ -50,4 +50,24 @@ test('사람, 지역, 반대 조건이나 중단을 요구하면 전체 조회�
     '회사소개에서 최근 바뀐 자료를 보여주지 마세요','선택한 메모에서 내 할 일을 오후에 만들어 주세요',
     '전체 인수인계할 미결 목록을 삭제하지 말아 주세요'
   ])expect(benchRequest(q)).toEqual({job:'hold'});
+});
+test('독립된 좀은 동작 앞에서만 무시하고 범위는 보존한다',()=>{
+  expect(benchRequest('내일 현장별 부족 인원 좀 계산해 줘')).toEqual({job:'S013'});
+  expect(workbookCommand('미결 열만 좀 보여 줘',true)?.only).toBe('uncertain');
+  expect(benchRequest('내일 제주도 현장만 부족 인원 좀 계산해 줘')).toEqual({job:'hold'});
+});
+test('같은 검토에서만 그중을 적용하고 미해석 수식은 보류한다',()=>{
+  for(const {id:job,next} of practiceExamples.filter(x=>!sheets[x.id]&&!inquiries[x.id]&&x.next.includes('만')&&!x.next.startsWith('그중'))){
+    const prior={job,id:'ticket'};
+    expect(benchRequest('그중 '+next,prior)).toEqual({job,previous:'ticket',refine:true});
+    expect(benchRequest('그중 '+next)).toEqual({job:'hold'});
+    expect(benchRequest('그중 2팀 제외하고 '+next,prior)).toEqual({job:'hold'});
+  }
+  const review={job:'S024',id:'q'};
+  expect(benchRequest('그중 선택한 사람의 신청만 검토함에 좀 열어 줄래?',review)).toEqual({job:'S024',previous:'q',refine:true});
+  expect(benchRequest('그중 제3자의 신청만 검토함에 열어줘',review)).toEqual({job:'hold'});
+});
+test('지원하지 않는 분류는 전체로 확대하지 않고 일보의 정상 행만 요청하면 오류 행은 숨긴다',()=>{
+  expect(benchRequest('이번 달 숙소와 차량 청구 중 숙소만 이중 청구가 있는지 확인해줘')).toEqual({job:'hold'});
+  expect(workbookCommand('이 출역표에서 오류 없는 행만 일보 초안으로 만들어 주세요')).toEqual({stage:'draft',only:'valid'});
 });

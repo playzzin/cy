@@ -37,6 +37,15 @@ module.exports=async({db,ctx,handleWorkHub})=>{
     const switched=await run('externalSides',{pick:'1팀',previous:dir.id,part:opposite});
     assert.deepEqual(switched.sheet.rows,one.sheet.rows.filter(r=>r[1]!==side));
     await assert.rejects(run('externalSides',{pick:'2팀',previous:switched.id,part}));
+    for(const pick of ['', '1팀']){
+      const all=await run('externalSides',{part});
+      assert.deepEqual(all.sheet.rows,ext.sheet.rows.filter(r=>r[1]===side));
+      await assert.rejects(run('externalSides',{previous:all.id,part:''}));
+      await assert.rejects(run('externalSides',{previous:all.id,part:opposite,pick:'99팀'}));
+      const result=await run('externalSides',{previous:all.id,part:opposite,pick});
+      assert.deepEqual(result.sheet.rows,ext.sheet.rows.filter(r=>r[1]!==side&&(!pick||r[0]===pick)));
+      if(pick)await assert.rejects(run('externalSides',{previous:result.id,part,pick:'2팀'}));
+    }
   }
   assert.deepEqual(one.sheet.rows.map(r=>r.slice(0,2)),[['1팀','간 곳'],['1팀','온 곳']]);
   const sides=await run('internalMatch');
