@@ -1,4 +1,4 @@
-// A loopback-only static server. It never receives ERP credentials, questions or reports.
+// A loopback-only static server. The browser contacts the authenticated ERP services directly.
 const http = require('node:http');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -17,7 +17,8 @@ const policy = [
   // Firestore web SDK listeners only. No Write channel, Commit, Storage or arbitrary callables.
   'connect-src https://identitytoolkit.googleapis.com https://securetoken.googleapis.com' +
     ' https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel' +
-    ' https://asia-northeast3-' + project + '.cloudfunctions.net/getTeamScopedData',
+    ' https://asia-northeast3-' + project + '.cloudfunctions.net/getTeamScopedData' +
+    ' https://asia-northeast3-' + project + '.cloudfunctions.net/geminiGateway',
 ].join('; ');
 
 async function build(settings) {

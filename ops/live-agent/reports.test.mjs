@@ -90,6 +90,7 @@ test('loopback server never accepts credentials, mutation endpoints or demo quer
   assert.equal(ok.statusCode, 200);
   const csp = ok.headers['content-security-policy'];
   assert.match(csp, /Firestore\/Listen\/channel/);
+  assert.deepEqual(csp.match(/cloudfunctions\.net\/[^ ;]+/g), ['cloudfunctions.net/getTeamScopedData', 'cloudfunctions.net/geminiGateway']);
   assert.doesNotMatch(csp, /Write|Commit|generativelanguage|aiAgentWorkHub/);
   assert.equal((await get('/reports/ai-workspace?agentDemo=dev')).statusCode, 404);
   assert.equal((await get('/app.js', 'GET', 'bad.example')).statusCode, 403);

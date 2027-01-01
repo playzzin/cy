@@ -128,7 +128,7 @@ export function summarize(rows, query) {
   }
   const total = empty(), groups = new Map();
   for (const r of rows) {
-    if ((confirmed && !r.confirmed) || (teams.length && !teams.includes(r.team)) ||
+    if ((confirmed && !r.confirmed) || (query.days?.length && !query.days.includes(r.date)) || (teams.length && !teams.includes(r.team)) ||
         (sites.length && !sites.includes(r.site))) continue;
     const key = view === 'daily' ? JSON.stringify([r.id, r.team]) : view === 'day' ? r.date : r[view];
     const label = view === 'team' ? teamNames.get(r.team) : view === 'site' ? siteNames.get(r.site) : r.date;
@@ -147,7 +147,7 @@ export function summarize(rows, query) {
 export const initial = (view, base) => ({ ...period('지난달', base), view, confirmed: false, teams: [], sites: [], bills: [] });
 
 export function monthlyTeamView(q) {
-  return q.view === 'team' && !q.sites.length && q.from.endsWith('-01') && q.to === monthRange(q.from.slice(0, 7)).to;
+  return q.view === 'team' && !q.sites.length && !q.days?.length && q.from.endsWith('-01') && q.to === monthRange(q.from.slice(0, 7)).to;
 }
 
 // Only match the immutable team ID. Two similarly named teams must never share amounts.
@@ -222,7 +222,7 @@ export function interpret(text, previous, views, rows, base = today(), permissio
   if (!views.includes(query.view)) throw Error('해당 조회 메뉴 권한을 확인해 주세요.');
   if (s.includes('확정')) { query.confirmed = true; s = s.replace(/확정된|확정만|확정/, ''); }
   if (/전체|모든/.test(s)) {
-    query.teams = []; query.sites = [];
+    query.teams = []; query.sites = []; if (query.days) query.days = [];
     if (s.includes('전체')) query.confirmed = false;
     s = s.replace(/전체|모든/g, '');
   }
@@ -252,6 +252,7 @@ export function interpret(text, previous, views, rows, base = today(), permissio
     narrowed = true;
     s = '';
   }
+  if (query.from !== previous.from || query.to !== previous.to) delete query.days;
   if (kinds.length && !monthlyTeamView(query)) throw Error('청구액은 현장 선택을 해제하고 한 달 단위로 조회해 주세요.');
   if (!monthlyTeamView(query)) query.bills = [];
   if (s || (!periods.length && !axes.length && !narrowed && !subject && !kinds.length))

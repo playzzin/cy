@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ArrowRight, ArrowUp, ArrowUpRight, CalendarDays, ChartNoAxesColumn, Check,
   ChevronDown, Database, Eye, EyeOff, KeyRound, LoaderCircle, LogOut, RefreshCw,
-  ShieldCheck, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
-import { login, logout, watchAccess, watchBill, watchReports } from './live.mjs';
+  ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { askGemini, login, logout, watchAccess, watchBill, watchReports } from './live.mjs';
+import { executePlan, prepare, validatePlan } from './agent.mjs';
 import { initial, interpret, labels, billKinds, monthRange, monthlyTeamView, period, summarize, today } from './reports.mjs';
 
 const n = value => value.toLocaleString('ko-KR', { maximumFractionDigits: 4 });
@@ -46,8 +47,8 @@ function Login({ enter }) {
       <div className="intro">
         <Brand/>
         <div className="caption"><ShieldCheck size={17}/> 운영 자료 조회 전용</div>
-        <h1>현장의 기록을<br/>한눈에 확인하세요.</h1>
-        <p>팀별 공수부터 현장별 출역일보까지<br/>내 계정으로 볼 수 있는 자료만 조회합니다.</p>
+        <h1>Gemini에게<br/>현장 업무를 물어보세요.</h1>
+        <p>내 권한으로 출역일보와 팀 청구액을 조회합니다.<br/>로그인 후 직접 조회도 선택할 수 있습니다.</p>
         <svg viewBox="0 0 460 135" fill="none" stroke="currentColor" aria-hidden="true">
           <path d="M0 129h460M24 129V92l61-17v54m-48-3V99l36-10v37m27 3V49l64-22 38 15v87m-38-102v102M107 58l50-16M107 73l50-16M107 88l50-16M107 103l50-16M107 118l50-16M174 43l20 8m-20 8 20 8m-20 8 20 8m-20 8 20 8m-20 8 20 8m36 14V14h12v115m-12-6 12-12-12-12 12-12-12-12 12-12-12-12 12-12-12-12 12-12m-63 4h207l-12-8H179zm14-8 43-10 93 10m25 8v35m-7 5h14m-87 69V88l27-7 73 18v30m-73-48v48m87 0V68l46-9v70m-36-51 27-5m-27 18 27-5m-27 18 27-5m-27 18 27-5" />
         </svg>
@@ -73,16 +74,26 @@ function Login({ enter }) {
   </main>;
 }
 
-function TeamCharges({ access, table, filters }) {
-  const [sources, set] = useState({});
+function useCharges(access, filters, request, enabled) {
+  const [data, set] = useState(null);
+  const month = filters.from.slice(0, 7), confirmed = filters.confirmed;
+  const kinds = enabled ? filters.bills.join(',') : '';
+  const key = [request, month, confirmed, kinds].join('/');
   useEffect(() => {
-    const stops = filters.bills.map(kind => watchBill(access, kind, filters.from.slice(0, 7), filters.confirmed,
-      value => set(previous => ({ ...previous, [kind]: value }))));
+    if (!kinds) return;
+    const stops = kinds.split(',').map(kind => watchBill(access, kind, month, confirmed,
+      value => set(last => ({ key, ...(last?.key === key ? last : {}), [kind]: value }))));
     return () => stops.forEach(stop => stop());
-  }, [access, filters.bills, filters.from, filters.confirmed]);
+  }, [access, key, kinds, month, confirmed]);
+  if (!kinds) return {};
+  const sources = data?.key === key ? data : {};
   if (filters.bills.some(k => sources[k]?.error))
-    return <Notice>청구서 일부를 조회할 수 없어 대조표를 닫았습니다. 권한과 연결을 확인해 주세요.</Notice>;
-  if (filters.bills.some(k => !sources[k])) return <Waiting>월별 청구서를 대조하고 있습니다.</Waiting>;
+    return { error: '청구서 일부를 조회할 수 없어 대조표를 닫았습니다. 권한과 연결을 확인해 주세요.' };
+  if (filters.bills.some(k => !sources[k])) return { waiting: true };
+  return { sources };
+}
+
+function TeamCharges({ sources, table, filters }) {
   const teams = new Map(table.list.map(g => [g.key, g]));
   for (const kind of filters.bills) {
     for (const id of sources[kind].sums.keys()) {
@@ -137,47 +148,169 @@ function Table({ table, filters, change }) {
   </>;
 }
 
+function Answer({ answer, data, sources }) {
+  const { query, table, ranked } = data;
+  const { plan } = answer;
+  const { total } = table;
+  const billing = query.bills.map(k => {
+    const amounts = [...sources[k].sums].filter(([id]) => !query.teams.length || query.teams.includes(id)).map(([,v]) => v);
+    const amount = amounts.reduce((sum, v) => sum + v.amount, 0);
+    return billKinds[k].label + ' ' + (!amounts.length ? '청구서 없음' :
+      amounts.some(v => v.unknown) || !Number.isSafeInteger(amount) ? '원본 확인 필요' : n(amount) + '원');
+  });
+  const top = ranked?.length && plan.limit ? ranked.slice(0, 3).map(r => r.label).join(', ') +
+    (ranked.length > 3 ? ' 외 ' + n(ranked.length - 3) + '개' : '') : '';
+  const criterion = { people: '실인원', reports: '일보 수', units: '공수' }[plan.metric];
+  return <article className="answer" aria-live="polite">
+    <div><Check size={17}/> Gemini 조회 완료 <span>{answer.text}</span></div>
+    <p>{plan.rank !== 'none' && <>{criterion} {plan.order === 'low' ? '오름차순' : '내림차순'}
+      {top && <> · <b>{top}</b>{ranked.length > plan.limit && ' (동점 포함)'}</>}<br/></>}
+      {!table.list.length ? '이 조건에 해당하는 출역일보가 없습니다.' :
+        <>출역일보 <b>{n(total.reports.size)}건</b>에서 {total.partial ? '실인원 확인 필요' : '실인원 ' + n(total.people.size) + '명'} ·
+          <b> {total.unknown ? '공수 확인 필요' : '총 ' + n(total.units / 10000) + '공수'}</b></>}
+      {billing.length > 0 && <><br/>{billing.join(' · ')}</>}
+    </p>
+    <small>{plan.rank !== 'none' && labels[plan.rank] + ' 순위 → '}{labels[query.view]}
+      {billing.length > 0 && ' → 월 청구 대조'} · 운영 원장 기준</small>
+  </article>;
+}
+
 function Reports({ access, saved }) {
-  const [filters, choose] = useState(() => saved.current?.scope === access.scope
+  const [base, choose] = useState(() => saved.current?.scope === access.scope
     ? saved.current.filters : initial(access.views[0]));
-  useEffect(() => { saved.current = { scope: access.scope, filters }; }, [saved, access.scope, filters]);
   const [question, write] = useState('');
   const [warning, explain] = useState('');
   const [response, receive] = useState(null);
   const [reload, retry] = useState(0);
   const [expanded, expand] = useState(false);
-  const { from, to, view } = filters;
+  const [assistant, toggle] = useState(true);
+  const [answer, finish] = useState(null);
+  const [job, pending] = useState(null);
+  const active = useRef(null);
+  useEffect(() => () => active.current?.abort(), []);
+  const plan = job?.plan || answer?.plan;
+  const requested = plan?.query || base;
+  const { from, to, view } = requested;
   const request = [from, to, reload].join('/');
   useEffect(() => watchReports(access, { from, to }, value => receive({ request, value })),
     [access, from, to, request]);
   const result = response?.request === request ? response.value : null;
   const rows = result?.rows;
-  const table = useMemo(() => rows && summarize(rows, filters), [rows, filters]);
-  const change = next => { explain(''); choose(monthlyTeamView(next) ? next : { ...next, bills: [] }); };
-  const run = q => {
+  const data = useMemo(() => {
+    if (!rows) return {};
     try {
-      const next = interpret(q, filters, access.views, rows || [], today(), access.bills);
-      change(next); write('');
-      if (from === next.from && to === next.to && !rows) retry(i => i + 1);
-    } catch (e) { explain(e.message); }
+      return plan ? executePlan(plan, rows) : { query: requested, table: summarize(rows, requested) };
+    } catch (e) { return { error: e.message }; }
+  }, [rows, requested, plan]);
+  const filters = data.query || requested;
+  const table = data.table;
+  const charges = useCharges(access, filters, request, !!table);
+  useEffect(() => {
+    if (!job && data.query) saved.current = { scope: access.scope, filters: data.query };
+  }, [job, saved, access.scope, data.query]);
+
+  function stop(message) {
+    active.current?.abort();
+    active.current = null;
+    pending(null);
+    explain(message);
+  }
+  const problem = result?.error || data.error || charges.error;
+  useEffect(() => {
+    if (!job?.plan || job.controller.signal.aborted) return;
+    if (problem) { stop(problem); return; }
+    if (!table || charges.waiting) return;
+    active.current = null;
+    finish({ plan: job.plan, text: job.text });
+    choose(job.plan.query);
+    pending(null);
+    write('');
+  }, [job, problem, table, charges.waiting]);
+  useEffect(() => {
+    if (!job?.plan) return;
+    const timer = setTimeout(() => {
+      if (active.current === job.controller) stop('원장 응답이 늦어 조회를 중지했습니다. 다시 시도해 주세요.');
+    }, 65000);
+    return () => clearTimeout(timer);
+  }, [job]);
+  const change = next => {
+    if (active.current) return;
+    if (from !== next.from || to !== next.to) next = { ...next, days: [] };
+    explain(''); finish(null);
+    choose(monthlyTeamView(next) ? next : { ...next, bills: [] });
   };
+  async function run(text) {
+    if (!text.trim() || active.current) return;
+    explain('');
+    if (!assistant) {
+      try {
+        const next = interpret(text, filters, access.views, rows || [], today(), access.bills);
+        change(next); write('');
+        if (from === next.from && to === next.to && !rows) retry(i => i + 1);
+      } catch (e) { explain(e.message); }
+      return;
+    }
+    write(text);
+    const controller = new AbortController();
+    active.current = controller;
+    try {
+      const prepared = prepare(text, filters, access, rows || []);
+      pending({ text, controller });
+      const raw = await askGemini(access.uid, prepared.body, controller.signal);
+      if (controller.signal.aborted) return;
+      const plan = validatePlan(prepared, raw, access);
+      pending({ text, plan, controller });
+      retry(i => i + 1);
+    } catch (e) { if (!controller.signal.aborted) stop(e.message); }
+  }
   const total = table?.total;
-  const selected = filters.teams.length + filters.sites.length;
+  const selected = filters.teams.length + filters.sites.length + (filters.days?.length || 0);
   const time = result?.time && new Date(result.time).toLocaleTimeString('ko-KR', { hour12: false });
-  const clear = () => change({ ...filters, teams: [], sites: [] });
+  const clear = () => change({ ...filters, teams: [], sites: [], days: [] });
+  const team = access.views.includes('team');
+  const axis = team ? '팀' : '현장';
+  const suggestions = [
+    '지난달 ' + axis + '별 공수 보여줘',
+    access.views.includes('daily') ? (answer ? '그중 확정된 출역일보만 보여줘' : '공수가 가장 많은 팀의 출역일보 보여줘') :
+      '공수 상위 3' + (team ? '팀' : '개 현장') + ' 보여줘',
+    team && access.bills.length ? '지난달 팀별 공수와 ' + access.bills.slice(0, 2).map(k => billKinds[k].label).join('·') + ' 청구액 비교해줘' :
+      access.views.includes('site') ? '지난주 가장 바쁜 현장 알려줘' : '이번 달 팀별 실인원 알려줘',
+  ];
 
   return <main className="report">
     <div className="heading">
-      <div><h1>운영 자료 조회</h1><p>조회 조건은 이 브라우저에서 처리합니다. 운영 자료를 AI에 전송하지 않습니다.</p></div>
+      <div><h1>운영 자료 조회</h1><p>내 계정으로 출역일보{team && access.bills.length > 0 && '와 월 청구서'}를 확인합니다.</p></div>
       <span className="tag"><ShieldCheck size={16}/> 조회 전용</span>
     </div>
     <section className="panel search">
-      <form onSubmit={e => { e.preventDefault(); run(question); }}>
-        <ChartNoAxesColumn size={23}/>
-        <input value={question} maxLength={130} onChange={e => write(e.target.value)}
-          aria-label="조회할 내용" placeholder={'지난달 ' + labels[access.views[0]] + ' 보여줘'} autoComplete="off" />
-        <button className="primary" aria-label="조회" disabled={!question.trim()}><ArrowUp size={21}/></button>
+      <div className="mode">
+        <button type="button" aria-pressed={assistant} disabled={!!job} onClick={() => { toggle(true); explain(''); }}>
+          <Sparkles size={17}/>Gemini 업무 도우미</button>
+        <button type="button" aria-pressed={!assistant} disabled={!!job} onClick={() => { toggle(false); change(filters); }}>
+          직접 조회</button>
+      </div>
+      <p className="privacy">{assistant ?
+        'Gemini에는 이름을 가린 조회 문구와 조건만 보냅니다. 원장 집계는 이 화면에서 하며 ERP에 AI 사용량이 기록됩니다.' :
+        '질문을 이 브라우저에서만 해석합니다. 아래에서 기간과 조회 조건을 직접 고를 수 있습니다.'}</p>
+      <form onSubmit={e => { e.preventDefault(); void run(question); }}>
+        {assistant ? <Sparkles size={21}/> : <ChartNoAxesColumn size={23}/>}
+        <input value={question} maxLength={130} disabled={!!job} onChange={e => write(e.target.value)}
+          aria-label="조회할 내용" placeholder={answer ? '이 결과에서 더 물어보세요' : '지난달 ' + labels[access.views[0]] + ' 보여줘'} autoComplete="off" />
+        <button className="primary" aria-label="조회" disabled={!!job || !question.trim()}><ArrowUp size={21}/></button>
       </form>
+      {job ? <div className="progress" role="status">
+        <LoaderCircle className="spin" size={17}/>
+        <strong>{!job.plan ? 'Gemini가 조회 조건을 확인하고 있습니다.' : charges.waiting ?
+          '월 청구서와 대조하고 있습니다.' : labels[job.plan.rank === 'none' ? job.plan.query.view : job.plan.rank] + ' 자료를 읽고 있습니다.'}</strong>
+        <button onClick={() => stop('조회를 중지했습니다. 이미 보낸 질문은 사용량에 포함될 수 있습니다.')}>중지</button>
+      </div> : assistant && <div className="suggestions">
+        {suggestions.map(q => <button type="button" key={q} onClick={() => run(q)}>{q}<ArrowUpRight size={14}/></button>)}
+      </div>}
+      {warning && <Notice>{warning} 아래 표는 이전 조회 조건입니다.</Notice>}
+    </section>
+    {!job && <section aria-label="조회 결과" className="panel output">
+      {answer && !warning && table && !charges.waiting && !charges.error &&
+        <Answer answer={answer} data={data} sources={charges.sources}/>}
       <div className="chips">
         {['지난달', '이번달', '지난주', '이번주', '어제', '오늘'].map(word => {
           const dates = period(word);
@@ -190,9 +323,7 @@ function Reports({ access, saved }) {
           }}/>
         </label>
       </div>
-      {warning && <Notice>{warning}</Notice>}
-    </section>
-    <section aria-label="조회 결과" className="panel output">
+      {data.error && <Notice>{data.error} <button onClick={clear}>선택 해제</button></Notice>}
       <div className="toolbar">
         <nav>{access.views.map(key => <button key={key} aria-pressed={view === key}
           onClick={() => change({ ...filters, view: key })}>{labels[key]}</button>)}</nav>
@@ -223,6 +354,8 @@ function Reports({ access, saved }) {
         {['team', 'site'].flatMap(key => filters[key + 's'].map(id =>
           <button key={key + id} onClick={() => change({ ...filters, [key + 's']: filters[key + 's'].filter(v => v !== id) })}>
             {table?.[key+'Names'].get(id) || '해당 기간에 없는 선택'}<X size={14}/></button>))}
+        {filters.days?.map(day => <button key={day} onClick={() => change({ ...filters, days: filters.days.filter(d => d !== day) })}>
+          {dateText(day)}<X size={14}/></button>)}
         {filters.confirmed && <button onClick={() => change({ ...filters, confirmed: false })}>확정 일보만<X size={14}/></button>}
         {selected > 0 && <button onClick={clear}>선택 해제</button>}
       </div>}
@@ -232,10 +365,11 @@ function Reports({ access, saved }) {
           <button aria-label="새로고침" onClick={() => retry(i => i + 1)}><RefreshCw size={16}/></button>
         </div>
       </div>
-      {table && filters.bills.length > 0 && <TeamCharges
-        key={[request, filters.confirmed, ...filters.bills].join('/')} access={access} filters={filters} table={table}/>}
+      {charges.error && <Notice>{charges.error}</Notice>}
+      {charges.waiting && <Waiting>월별 청구서를 대조하고 있습니다.</Waiting>}
+      {table && charges.sources && <TeamCharges sources={charges.sources} filters={filters} table={table}/>}
       {!result ? <Waiting>운영 원장에서 확인 중입니다.</Waiting> : result.error ? <Notice>{result.error}</Notice> :
-        !table.list.length ? <div className="waiting">이 조건에 맞는 출역일보가 없습니다.</div> : <>
+        !table ? null : !table.list.length ? <div className="waiting">이 조건에 맞는 출역일보가 없습니다.</div> : <>
           <div className="numbers">
             <div>총 공수<strong>{total.unknown ? '확인 필요' : n(total.units / 10000)}</strong></div>
             <div>일보 수<strong>{n(total.reports.size)}<small>건</small></strong></div>
@@ -249,7 +383,7 @@ function Reports({ access, saved }) {
             {total.partial && ' 작업자 식별 정보가 없는 경우 실인원은 —로 표시합니다.'}
           </div></footer>
         </>}
-    </section>
+    </section>}
   </main>;
 }
 

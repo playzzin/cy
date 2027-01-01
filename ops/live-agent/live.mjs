@@ -11,6 +11,30 @@ const app = initializeApp(CY_READ_CONFIG, 'cy-personal-report-read');
 const auth = initializeAuth(app, { persistence: inMemoryPersistence });
 const db = initializeFirestore(app, { localCache: memoryLocalCache(), experimentalAutoDetectLongPolling: true });
 const teamRead = httpsCallable(getFunctions(app, 'asia-northeast3'), 'getTeamScopedData', { timeout: 30000 });
+const gateway = httpsCallable(getFunctions(app, 'asia-northeast3'), 'geminiGateway', { timeout: 45000 });
+
+export async function askGemini(uid, body, signal) {
+  const current = () => !signal.aborted && !document.hidden && uid === auth.currentUser?.uid;
+  if (!current()) throw Error('로그인 상태를 다시 확인해 주세요.');
+  let response;
+  try {
+    response = await gateway({ feature: 'agent-orchestrator', body });
+  } catch (e) {
+    const code = e.code?.split('/').pop();
+    if (code === 'permission-denied' || code === 'unauthenticated')
+      throw Error('이 계정의 ERP AI 권한을 확인해 주세요. 직접 조회는 기존 권한으로 사용할 수 있습니다.');
+    if (code === 'resource-exhausted') throw Error('Gemini 사용 한도에 도달했습니다. 잠시 후 다시 시도해 주세요.');
+    if (code === 'deadline-exceeded') throw Error('Gemini 응답이 늦어 조회를 중지했습니다. 다시 요청해 주세요.');
+    throw Error('ERP의 Gemini 연결을 확인할 수 없습니다. 직접 조회로 전환하거나 다시 시도해 주세요.');
+  }
+  if (!current()) throw Error('로그인 상태가 변경되어 조회를 중지했습니다.');
+  const candidate = response.data?.candidates?.[0];
+  if (candidate?.finishReason === 'STOP' && Array.isArray(candidate.content?.parts)) {
+    const answer = candidate.content.parts.filter(p => !p.thought).map(p => p.text || '').join('');
+    try { if (answer.length < 1500) return JSON.parse(answer); } catch { /* reject incomplete plans */ }
+  }
+  throw Error('Gemini가 조회 조건을 확정하지 못했습니다. 기간과 대상을 다시 알려 주세요.');
+}
 export async function login(email, password) {
   const { user } = email
     ? await signInWithEmailAndPassword(auth, email, password)
