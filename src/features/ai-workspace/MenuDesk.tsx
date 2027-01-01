@@ -5,6 +5,10 @@ import {canOpen,isReviewTool,Selection} from './WorkspaceTools';
 import {describeError,examples,HubItem,hubRequest} from './workHubModel';
 import {extentLabel,findCurrent,menuMatches,MenuLink,relatedIds,requestFor,ScreenContext,visibleMenus,workspacePath} from './menuWork';
 import {isLab} from './operations';
+import {availableModes,hasLookup,hasSheet,menuIntentHash,menuNames,modeName,normalizeMenu} from './menuCommands';
+import {MenuMode,modes,verbs} from './menuSourceMap';
+import {MenuAbility} from './MenuAbility';
+import {landmarks} from './menuLandmarks';
 import './menuDesk.css';
 
 type Props={
@@ -14,10 +18,11 @@ type Props={
 const summary=(item:HubItem)=>item.extent?extentLabel[item.extent]:item.mode;
 const opensTool=(t:HubItem,features:Feature[])=>isReviewTool(t.feature,features)&&
   (!isLab||!['A15','A17','A44'].includes(t.id));
-type Filter='all'|'approval'|'undo'|'screen';
-const scopes:Record<Filter,string>={all:'모두',approval:'직접 승인',undo:'복구 가능',screen:'공통 점검만'};
+type Filter='all'|'approval'|'undo'|'screen'|'guide'|'record'|MenuMode;
+const scopes:Record<Filter,string>={all:'모두',...verbs,record:'도우미 원본 조회',approval:'직접 승인',undo:'복구 가능',guide:'화면 안내',screen:'공통 점검만'};
 export function MenuDesk({screen,features,busy,started,choose,fill,inspect}:Props){
-  const [opened,setOpened]=useState(()=>screen?window.innerWidth>620&&window.innerHeight>760:
+  const [intent]=useState(()=>isLab&&screen?menuIntentHash():undefined);
+  const [opened,setOpened]=useState(()=>screen?!!intent||(window.innerWidth>620&&window.innerHeight>760):
     new URLSearchParams(window.location.search).get('hub')==='menus');
   const [directory,setDirectory]=useState(!screen);
   const [search,setSearch]=useState('');
@@ -30,6 +35,12 @@ export function MenuDesk({screen,features,busy,started,choose,fill,inspect}:Prop
   const [reload,setReload]=useState(0);
   const serial=useRef(0);
   const unlocked=features.includes('screenCheck');
+  const linked=isLab&&features.includes('menuActions')&&tasks.some(t=>t.id==='A47'&&t.feature==='menuActions');
+  const actionsFor=(link:MenuLink)=>linked?availableModes(link.path,features):[];
+  const provides=(m:MenuMode,path:string)=>m!=='read'||hasLookup(path);
+  const guide=(path:string,actions:MenuMode[])=>actions.includes('read')&&Object.hasOwn(landmarks,path);
+  const screenOnly=(path:string,actions:MenuMode[])=>!guide(path,actions)&&!actions.some(a=>provides(a,path));
+  const mode=modes.find(m=>m===filter);
   const [expanded,setExpanded]=useState(false);
   useEffect(()=>{
     if(started||busy)setOpened(false);
@@ -59,8 +70,11 @@ export function MenuDesk({screen,features,busy,started,choose,fill,inspect}:Prop
   const current=screen&&findCurrent(menu,screen.path,window.location.search);
   const picked=directory?menu.find(m=>m.path===selected):current;
   const isHere=screen&&(!directory||(picked&&picked.path===current?.path));
-  const matches=directory&&!picked?menu.map(link=>({link,tools:menuTasks(link)}))
-    .filter(({link,tools})=>menuMatches(link,search,tools)&&(filter==='all'||(filter==='screen'?!tools.length:tools.some(filtered))))
+  const matches=directory&&!picked?menu.map(link=>({link,tools:menuTasks(link),actions:actionsFor(link)}))
+    .filter(({link,tools,actions})=>(menuMatches(link,search,tools)||menuNames(link).some(n=>n.includes(normalizeMenu(search))))&&
+      (mode?actions.includes(mode)&&provides(mode,link.path):filter==='record'?actions.includes('read')&&hasSheet(link.path,'read'):
+        filter==='all'||(filter==='screen'?!tools.length&&screenOnly(link.path,actions):
+          filter==='guide'?guide(link.path,actions):tools.some(filtered))))
     .sort((a,b)=>Number(menuMatches(b.link,search,[]))-Number(menuMatches(a.link,search,[]))):[];
   const recommended=picked?menuTasks(picked).filter(t=>!directory||filtered(t)):[];
   const disabled=busy||(loading&&opened);
@@ -107,15 +121,21 @@ export function MenuDesk({screen,features,busy,started,choose,fill,inspect}:Prop
           <span>{matches.length}개</span>
         </div>
         <div className="cy-menu-filters" role="group" aria-label="업무 범위">
-          {(Object.keys(scopes) as Filter[]).filter(key=>key!=='screen'||unlocked).map(key=>
+          {(Object.keys(scopes) as Filter[]).filter(key=>key==='screen'?unlocked&&menu.some(m=>!menuTasks(m).length&&screenOnly(m.path,actionsFor(m))):
+            key==='guide'?linked&&menu.some(m=>guide(m.path,actionsFor(m))):
+            key==='record'||modes.some(m=>key===m)?linked&&menu.some(m=>key==='record'?actionsFor(m).length&&hasSheet(m.path,'read'):
+              actionsFor(m).some(v=>v===key&&provides(v,m.path))):true).map(key=>
             <button type="button" key={key} disabled={disabled} aria-pressed={filter===key} onClick={()=>setFilter(key)}>{scopes[key]}</button>)}
         </div>
+        {linked&&<p className="cy-op-legend"><b>민트색</b> 기능은 도우미에서 처리합니다. 나머지는 원본 화면에서 이어서 진행하세요.</p>}
         <div className="cy-menu-grid">
-          {matches.map(({link,tools})=>{
+          {matches.map(({link,tools,actions})=>{
             const count=tools.filter(filtered).length;
             return <button type="button" key={link.path} disabled={disabled} onClick={()=>{setSelected(link.path);setExpanded(false);}}>
               {link.group&&<small>{link.group}</small>}
-              <strong>{link.text}</strong><span>{loading?'확인 중':count?'관련 업무 '+count+'개':unlocked?'화면 점검':'원본에서 처리'}</span>
+              <strong>{link.text}</strong>
+              {actions.length>0&&<span className="cy-op-tags">{actions.map(a=><span key={a} data-agent={hasSheet(link.path,a)}>{modeName(link.path,a)}</span>)}</span>}
+              <span>{loading?'확인 중':actions.length&&hasSheet(link.path,'read')?'도우미에서 원본 조회':count?'관련 업무 '+count+'개':actions.length?'원본 연결':unlocked?'화면 점검':'원본에서 처리'}</span>
             </button>;
           })}
         </div>
@@ -125,7 +145,10 @@ export function MenuDesk({screen,features,busy,started,choose,fill,inspect}:Prop
       {picked&&<div className="cy-menu-heading"><strong>{picked.text}</strong>
         {!isHere&&<a href={picked.path} target="_blank" rel="noopener noreferrer">원본 화면 열기 <ArrowUpRight size={14} aria-hidden/></a>}
       </div>}
+      {picked&&linked&&<MenuAbility key={picked.path} link={picked} features={features} screen={screen}
+        initial={directory?(filter==='record'||filter==='guide'?'read':mode):!started?intent:undefined}/>}
       {!!recommended.length&&<>
+        {linked&&<strong className="cy-op-related">관련 도우미 업무</strong>}
         <div className="cy-menu-cards">
           {(expanded?recommended:recommended.slice(0,3)).map(t=><button type="button" key={t.id} onClick={()=>void selectTool(t)}
             disabled={disabled} title={t.detail}>
@@ -143,7 +166,7 @@ export function MenuDesk({screen,features,busy,started,choose,fill,inspect}:Prop
         <p>표와 입력칸은 이 기기에서만 점검합니다. “이 화면에서 ‘조회’ 찾아줘”로 위치도 확인할 수 있어요.</p>
       </div>}
       {picked&&!isHere&&unlocked&&<p>원본 화면의 AI 버튼에서 표 집계와 필수 입력을 점검할 수 있습니다.</p>}
-      {(picked||isHere)&&!loading&&!error&&!recommended.length&&<p>전용 도구가 연결되지 않은 메뉴입니다. 변경·승인·복구는 원본 화면에서 확인해 주세요.</p>}
+      {(picked||isHere)&&!loading&&!error&&!recommended.length&&(!picked||!actionsFor(picked).length)&&<p>전용 도구가 연결되지 않은 메뉴입니다. 변경·승인·복구는 원본 화면에서 확인해 주세요.</p>}
       {loading&&<p role="status">업무 권한을 확인하고 있습니다.</p>}
       {error&&<p role="alert">{error} <button type="button" onClick={()=>setReload(reload+1)}>새로 확인</button></p>}
     </div>}

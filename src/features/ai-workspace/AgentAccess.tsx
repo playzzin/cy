@@ -23,6 +23,7 @@ export const featureLabels = {
   messageDraft: '거래처 안내문 준비',
   workHub: '업무 선택·추천 및 내 작업함',
   screenCheck: '현재 화면의 표·필수 입력 점검',
+  menuActions: '메뉴별 원본 업무 · 개인 자료 편집 및 출력 (가상 환경)',
   myRequests: '내가 요청한 할 일 진행 점검',
   myChecklist: '내 스마트 메모 체크리스트 점검',
   receiptBatch: '영수증 묶음 신청',

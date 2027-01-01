@@ -28,7 +28,11 @@ export function findCurrent(links:MenuLink[],path:string,search:string){
   return links.filter(link=>link.path.split('?')[0]===path.replace(/\/$/,''))
     .filter(link=>Array.from(new URLSearchParams(link.path.split('?')[1]).entries())
       .every(([key,value])=>key==='newTab'||params.get(key)===value))
-    .sort((a,b)=>Number(b.path.includes('?'))-Number(a.path.includes('?')))[0];
+    .sort((a,b)=>{
+      const rank=(m:MenuLink)=>!m.path.includes('?')?0:
+        m.path.endsWith('?newTab=1')&&params.get('newTab')!=='1'?-1:1;
+      return rank(b)-rank(a);
+    })[0];
 }
 
 // Associations only rank already-authorized server tools. They can neither grant access nor

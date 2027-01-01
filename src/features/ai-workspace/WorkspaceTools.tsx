@@ -30,6 +30,8 @@ import {reviewKinds, ReviewPage} from './reviews';
 import type {WorkspaceClient} from './service';
 import {featureLabels} from './AgentAccess';
 import {describeError,examples,HubState,hubRequest} from './workHubModel';
+import {MenuActionReview} from './MenuAbility';
+import type {ScreenContext} from './menuWork';
 
 const routines:Record<string,Feature>={
   consult:'billingConsult',transfer:'billingTransfer',statement:'statementMemo',daily:'dailyRoutine',
@@ -37,12 +39,13 @@ const routines:Record<string,Feature>={
   'monthly-support':'monthlySupport'
 };
 const checks:Partial<Record<Feature,(features:Feature[])=>boolean>>={
+  menuActions:f=>isLab&&f.includes('read')&&f.includes('workHub'),
   preclose:allowPreclose,balanceWatch:allowBalance,payrollClose:allowPayroll,dailyCorrection:allowCorrection,
   billingConsult:allowConsult,monthlySupport:allowedMonthly,billingTransfer:allowTransfer,statementMemo:allowStatementMemo,
   materialSlip:allowSlips,dailyRoutine:allowedRoutine,workerRequest:()=>isLab,schedule:f=>f.includes('save')
 };
 const panels=new Set<Feature>([...operationKinds,...reviewKinds,...officeKinds,...Object.values(routines),
-  'receipt','worker','receiptBatch','workerRequest','materialSlip']);
+  'receipt','worker','receiptBatch','workerRequest','materialSlip','menuActions']);
 export const canOpen=(feature:Feature,features:Feature[])=>features.includes(feature)&&(checks[feature]?.(features)??true);
 export const isReviewTool=(feature:Feature,features:Feature[])=>panels.has(feature)&&canOpen(feature,features);
 export type Selection={title?:string;comparison?:boolean;chatRef?:{id:string;version:string};fromChat?:boolean;feature:Feature; command?:string; id?:string; data?:HubState};
@@ -153,8 +156,8 @@ export function TaskMenu({features,question,disabled,choose,fill}:MenuProps){
   </>;
 }
 
-type Props={features:Feature[];client:WorkspaceClient;active:Selection;activity?:Activity;onSummary?:(summary:string)=>void;back:()=>void};
-export function TaskReview({features,client,active,back,onSummary,activity}:Props){
+type Props={features:Feature[];client:WorkspaceClient;active:Selection;activity?:Activity;onSummary?:(summary:string)=>void;back:()=>void;screen?:ScreenContext};
+export function TaskReview({features,client,active,back,onSummary,activity,screen}:Props){
   const {feature,id,command='',data}=active;
   const [draft,setDraft]=useState(()=>data?.drafts.find(d=>d.id===id));
   const keep=async(values:Values,stamp:string)=>{
@@ -162,6 +165,7 @@ export function TaskReview({features,client,active,back,onSummary,activity}:Prop
     setDraft(next.drafts.find(d=>d.id===id));
   };
   if(!canOpen(feature,features))return <p role="alert">현재 직책과 사용 환경에서 열 수 없는 업무입니다. <button onClick={back}>돌아가기</button></p>;
+  if(feature==='menuActions')return <MenuActionReview command={command} features={features} screen={screen} back={back} summary={onSummary}/>;
   if(operationKinds.some(k=>k===feature))return <AgentOperations page={feature as Operation}
     features={features} onOpen={back} continuation={{activity,onSummary,
       compareAgain:active.comparison,

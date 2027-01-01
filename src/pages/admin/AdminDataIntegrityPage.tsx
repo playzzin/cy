@@ -290,6 +290,7 @@ const AdminDataIntegrityPage: React.FC = () => {
                 <div className="flex items-center gap-4">
                     <button
                         onClick={scanData}
+                        aria-label="데이터 검사 시작"
                         disabled={loading}
                         className={`px-5 py-2.5 rounded-xl font-medium flex items-center gap-2 transition-all shadow-sm
                             ${loading

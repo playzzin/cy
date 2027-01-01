@@ -50,6 +50,10 @@ export function ScreenTasks({pathname,enabledInPlace=false}:{pathname:string;ena
   const page=pathname.replace(/\/$/,'');
   const enabled=!!slot&&page!=='/reports/ai-workspace';
   useEffect(()=>{
+    if(enabled&&enabledInPlace&&process.env.NODE_ENV==='development'&&process.env.REACT_APP_AGENT_LAB==='true'&&
+      /^#cy-menu-(read|add|edit|output)$/.test(window.location.hash))setOpen(true);
+  },[enabled,enabledInPlace]);
+  useEffect(()=>{
     if(!enabled)return;
     const shortcut=(event:KeyboardEvent)=>{
       if(!event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.code!=='KeyJ'||

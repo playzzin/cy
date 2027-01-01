@@ -5,7 +5,7 @@ import { isPreviewIdentity } from '../devPreviewPolicy';
 import { parseWorkspaceRuntime, workspaceRuntimeAllows, WorkspaceUnavailableError } from './runtime';
 
 export const FEATURES = ['read', 'export', 'save', 'schedule', 'support', 'usage', 'receipt', 'worker', 'advance', 'memo', 'notice', 'preflight',
-  'screenCheck','myRequests','myChecklist',
+  'screenCheck','myRequests','myChecklist','menuActions',
   'receivable', 'lodging', 'cardCheck', 'material', 'dispatch', 'dailyEdit', 'estimateDiff', 'planReview', 'declaration', 'wageSource', 'bankCheck', 'accountReview', 'invoiceCheck', 'messageDraft', 'workHub', 'receiptBatch', 'workerRequest', 'dailyRoutine', 'materialSlip', 'preclose', 'balanceWatch', 'payrollClose', 'dailyCorrection', 'billingTransfer', 'statementMemo', 'billingConsult', 'monthlySupport', 'supportVoice'] as const;
 export type Feature = typeof FEATURES[number];
 type Position = { id: string; name: string };
@@ -31,7 +31,7 @@ export const getPositions = (menu: any): Position[] => {
 export function validFeatures(input: unknown): input is Feature[] {
   return Array.isArray(input) && input.includes('read') && new Set(input).size === input.length &&
     input.every(x => FEATURES.includes(x)) && (!input.includes('schedule') || input.includes('save')) &&
-    (!input.some(k=>['screenCheck','myRequests','myChecklist'].includes(k))||input.includes('workHub')) &&
+    (!input.some(k=>['screenCheck','myRequests','myChecklist','menuActions'].includes(k))||input.includes('workHub')) &&
     (!input.includes('preclose') || input.includes('schedule')) &&
     (!input.includes('balanceWatch') || (input.includes('receivable') && input.includes('schedule'))) &&
     (!input.includes('payrollClose') || (input.includes('wageSource') && input.includes('declaration'))) &&

@@ -6,7 +6,7 @@ if(!admin.apps.length)admin.initializeApp({projectId:'demo-cy-agent-personal'});
 const {countRequests,countChecklist}:typeof import('./personalQueue')=require('./personalQueue');
 
 test('개인 업무와 현재 화면 점검은 전체 업무 접근 권한이 별도로 있어야 한다',()=>{
-  for(const key of ['myRequests','myChecklist','screenCheck']){
+  for(const key of ['myRequests','myChecklist','screenCheck','menuActions']){
     assert(!validFeatures(['read',key]));
     assert(validFeatures(['read','workHub',key]));
   }

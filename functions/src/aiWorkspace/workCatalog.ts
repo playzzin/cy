@@ -52,6 +52,7 @@ export const tasks = {
   A44: ['monthlySupport','월별 지원 노무내역서','급여·정산','조회','말하거나 입력한 조건으로 월·팀·현장별 지원 방향을 검토하고 엑셀을 대조합니다.','월별 지원 보고 외부지원간곳 외부지원온곳 내부지원 지원 나간 곳 음성 엑셀 후속 지시'],
   A45: ['myRequests','내가 요청한 할 일 점검','개인 업무','조회','내 계정으로 만든 요청의 진행 상태와 기한 초과, 오늘 마감 건수를 확인합니다.','할일 할 일 내 요청 마감 기한 긴급'],
   A46: ['myChecklist','내 스마트 메모 체크리스트 점검','개인 업무','조회','내 계정의 스마트 메모에서 미완료 체크 항목과 중요 메모 건수를 집계합니다.','메모장 체크리스트 미완료 미체크'],
+  A47: ['menuActions','메뉴별 원본 업무','일반','인계','ERP 메뉴의 조회·등록·수정·출력을 찾고 검토합니다. 할 일과 스마트 메모의 목록·등록·수정·엑셀, 재직·해촉증명서, 견적서 등 원본 기능을 연결합니다.','메뉴별 기능 조회 새 요청 작성 자료 편집 PDF 인쇄 개인 자료'],
 } satisfies Record<string, Entry>;
 
 export type TaskId = keyof typeof tasks;
@@ -63,7 +64,7 @@ const capabilities = {
   A17:'read', A18:'preview', A19:'read', A20:'approve', A21:'preview', A22:'preview', A23:'read', A24:'read',
   A25:'read', A26:'read', A27:'handoff', A28:'handoff', A29:'handoff', A30:'handoff', A31:'read', A32:'schedule',
   A33:'apply', A34:'apply', A35:'schedule', A36:'approve', A37:'schedule', A38:'schedule', A39:'read',
-  A40:'reversible', A41:'reversible', A42:'reversible', A43:'apply', A44:'read', A45:'read', A46:'read',
+  A40:'reversible', A41:'reversible', A42:'reversible', A43:'apply', A44:'read', A45:'read', A46:'read', A47:'handoff',
 } satisfies Record<TaskId,'read'|'draft'|'preview'|'apply'|'approve'|'confirm'|'handoff'|'schedule'|'reversible'>;
 export const taskIds = Object.keys(tasks) as TaskId[];
 export const isTask = (value:unknown): value is TaskId => typeof value==='string' && Object.hasOwn(tasks,value);

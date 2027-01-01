@@ -544,11 +544,11 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
       </header>
       <ExecutionTrace rows={trace}/>
       {billing&&canOpen('billingTransfer',features)?<BillingTransfer activity={activity.current} followUp={billing} close={back} onReceipt={data=>{receipt.current=data;}}/>
-        :active?<TaskReview activity={activity.current} onSummary={rememberSummary} active={active} client={client} features={features} back={back}/>:<button type="button" onClick={back}>대화로 돌아가기</button>}
+        :active?<TaskReview screen={screen} activity={activity.current} onSummary={rememberSummary} active={active} client={client} features={features} back={back}/>:<button type="button" onClick={back}>대화로 돌아가기</button>}
     </section>;
   }
   if (active && features && (active.feature !== 'monthlySupport' || !canOpen(active.feature,features))) {
-    return <TaskReview active={active} client={client} features={features} back={back}/>;
+    return <TaskReview screen={screen} active={active} client={client} features={features} back={back}/>;
   }
   return <section className="ai-workspace" aria-label="AI 업무 도우미">
     <header className="ai-workspace__header"><div><h1>AI 업무 도우미</h1>

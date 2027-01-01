@@ -1,13 +1,17 @@
 import { MENU_PATHS } from '../../constants/menuPaths';
 import {contextualRequest,findCurrent,relatedIds,safeMenuPath,visibleMenus} from './menuWork';
 import {inspectionMode,inspectScreen} from './screenInspection';
+import {sourceMap} from './menuSourceMap';
 
-test('통합메뉴 경로는 등록된 탭을 보존하고 모든 업무에 연결 경로가 있다',()=>{
+test('통합메뉴 경로는 등록된 탭을 보존하고 46개 전용 업무와 공통 메뉴 기능을 구분한다',()=>{
   const paths=Array.from(new Set(Object.values(MENU_PATHS)));
   expect(paths.length).toBeGreaterThan(200);
   expect(paths.filter(path=>!safeMenuPath(path))).toEqual([]);
   const tasks=new Set([...paths,'/reports/ai-workspace','/manpower/team-account-approvals','/support/expense-claim-input']
     .flatMap(path=>relatedIds(path)));
+  // A47 is rendered as the menu controls themselves, not a duplicate suggestion card.
+  expect(Object.keys(sourceMap)).toHaveLength(221);
+  expect(tasks.has('A47')).toBe(false);
   expect(Array.from(tasks).sort()).toEqual(Array.from({length:46},(_,i)=>'A'+String(i+1).padStart(2,'0')));
   expect(relatedIds('/custom/new')).toEqual([]);
 });

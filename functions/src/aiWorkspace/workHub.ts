@@ -28,6 +28,7 @@ import {reviewAccess} from './reviews';
 import {describes,featureAllowed,isTask,taskIds,tasks,TaskId} from './workCatalog';
 import {validateConditions} from './workConditions';
 import {isPersonal,personalMenu,readPersonal} from './personalQueue';
+import {menuCommand,menuKeys,menuLab} from './menuCommands';
 
 const hour=3600000;
 type Session=Awaited<ReturnType<typeof currentAgent>>;
@@ -36,6 +37,7 @@ type Desk={scope:string;pins:TaskId[];recent:TaskId[];drafts:Draft[]};
 const deny=():never=>reject('permission-denied','업무와 직책 권한을 다시 확인해 주세요.');
 const invalid=():never=>reject('invalid-argument','작업함 요청을 확인해 주세요.');
 const allowKeys: Record<string,string[]>={
+  ...menuKeys,
   screenCheck:[],personal:['id'],
   history:[], keepComparison:['id','version','values'], resumeChat:['id','version'],pauseChat:['id','version'],forgetChat:['id','version'],clearChats:['snapshot'],
   plan:['question','previous','staged','remember','reference','version','part'], plannedRead:['question','ticket'], delivery:['token','proof'], transferReview:['token'], list:[], suggest:['question'], open:['id'], pin:['id','pinned'], clear:[],
@@ -70,6 +72,7 @@ async function available(src:Source,session:Session){
   ]);
   const ids=permitted.filter(id=>{
     const key=tasks[id][0];
+    if(id==='A47')return menuLab(uid,active.dev);
     if(isPersonal(id))return personalMenu(id,fresh.menu,active.position.id);
     if(isOperation(key))return originalAccess(key,profile);
     if(key==='receiptBatch')return submitter;
@@ -158,6 +161,7 @@ export async function handleWorkHub(input:any,context:functions.https.CallableCo
   if(typeof action!=='string'||!Object.hasOwn(allowKeys,action)||
      Object.keys(input).some(k=>k!=='action'&&!allowKeys[action].includes(k)))return invalid();
   const session=await currentAgent(context);
+  if(Object.hasOwn(menuKeys,action))return menuCommand(session,input,clock);
   if(action==='screenCheck'){
     requireFeature(session.actor,'workHub');
     requireFeature(session.actor,'screenCheck');

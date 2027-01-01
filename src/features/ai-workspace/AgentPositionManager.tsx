@@ -55,7 +55,7 @@ function PermissionsDialog({ onClose }: { onClose: () => void }) {
     const next = new Set(features);
     if (next.has(field)) {
       next.delete(field);
-      if (field === 'workHub') { next.delete('screenCheck'); next.delete('myRequests'); next.delete('myChecklist'); }
+      if (field === 'workHub') { next.delete('screenCheck'); next.delete('myRequests'); next.delete('myChecklist'); next.delete('menuActions'); }
       if (field === 'save') next.delete('schedule');
       if (['save','schedule','notice'].includes(field)) next.delete('dailyRoutine');
       if (field === 'save'||field === 'schedule') next.delete('preclose');
@@ -71,7 +71,7 @@ function PermissionsDialog({ onClose }: { onClose: () => void }) {
       if (field === 'read') next.clear();
     } else {
       next.add('read'); next.add(field);
-      if (['screenCheck','myRequests','myChecklist'].includes(field)) next.add('workHub');
+      if (['screenCheck','myRequests','myChecklist','menuActions'].includes(field)) next.add('workHub');
       if (field === 'schedule') next.add('save');
       if (field === 'preclose') { next.add('schedule'); next.add('save'); }
       if (field === 'balanceWatch') { next.add('receivable'); next.add('schedule'); next.add('save'); }
