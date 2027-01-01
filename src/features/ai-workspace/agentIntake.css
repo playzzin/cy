@@ -42,3 +42,35 @@
 .cy-intake .ai-workspace__error{color:#ffd1d6;margin-top:14px}
 @media(max-width:900px){.intake-grid{grid-template-columns:minmax(0,1fr)}.intake-box{padding:16px}.intake-top{margin-bottom:10px}.cy-intake .intake-progress{margin:8px 0 14px}.cy-intake h1{font-size:22px}}
 @media(max-width:540px){.intake-fields{grid-template-columns:minmax(0,1fr);gap:6px}.intake-progress li{font-size:12px;gap:3px}.cy-intake .intake-primary{width:100%}.intake-box{padding:13px}.intake-top span{font-size:12px}.intake-grid{gap:10px}.intake-box dl>div{grid-template-columns:5em 1fr}}
+.cy-intake--chat{border-top:1px solid var(--aw-line);padding-top:16px;margin-top:16px;min-width:0}
+.cy-intake--chat .intake-top{margin:0}
+.cy-intake--chat .intake-top h2{margin:0;color:var(--aw-text);font-size:19px;outline:none}
+.cy-intake--chat .intake-grid{gap:12px}
+.cy-intake--chat .intake-box{background:var(--aw-bg);padding:16px}
+.cy-intake--chat .intake-box h2{font-size:17px;margin:0 0 14px}
+.cy-intake--chat .intake-box p{margin:9px 0}
+.cy-intake--chat .intake-box input,.cy-intake--chat .intake-box select{box-sizing:border-box;max-width:100%}
+.cy-intake .intake-box .intake-ok,.cy-intake .intake-box .intake-missing{display:flex;gap:5px;align-items:center;color:#8defd3}
+.cy-intake .intake-box .intake-missing{color:#ffdfad}
+.cy-intake .intake-box .intake-note{line-height:1.6;overflow-wrap:anywhere}
+.cy-intake button.intake-sample{width:100%;justify-content:center;min-height:46px;color:#a6dfff;border-color:#497c9d;margin-bottom:14px}
+.cy-intake .intake-receipt summary{cursor:pointer;min-height:42px;line-height:42px}
+.cy-intake .intake-box dd{margin:0;min-width:0}
+.cy-intake .intake-box button{min-height:42px}
+.cy-intake .intake-box .intake-check input{flex-shrink:0;width:20px}
+.cy-intake .intake-fields{align-items:end}
+.cy-intake .intake-preview{display:flex;align-items:center;gap:8px;color:#a6dfff;padding:10px 0}
+.intake-lookup{margin:10px 0}
+.intake-lookup .intake-box{margin-top:8px;background:var(--aw-bg)}
+.intake-lookup .intake-box dl{margin-bottom:0}
+.intake-lookup .intake-box dl>div{grid-template-columns:5em minmax(0,1fr)}
+@media(max-width:900px){
+  .cy-intake--chat .intake-grid{display:flex;flex-direction:column}
+  .cy-intake--chat .intake-grid[hidden]{display:none}
+  .cy-intake--chat .intake-box{width:100%;box-sizing:border-box;padding:12px}
+  .cy-intake--chat .intake-grid aside p{font-size:13px;line-height:1.5}
+  .cy-intake--chat .intake-box button{min-height:44px}
+  .cy-intake--chat .intake-progress li{font-size:12px;gap:3px;display:grid;text-align:center;justify-items:center}
+  .cy-intake--chat .intake-progress{margin-bottom:12px}
+  .cy-intake--chat .intake-fields{grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr))}
+}

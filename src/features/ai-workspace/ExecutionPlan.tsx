@@ -7,6 +7,7 @@ import './executionPlan.css';
 
 export type ChatPlan = {
   status:'blocked'|'clarify'|'ready'|'review';
+  intake?:'receipt'|'worker';
   operation?:'analysis'|'lookup'|'report'|'prepare';
   title:string;
   message:string;
@@ -42,6 +43,7 @@ export function ExecutionPlan({plan,loading,busy,pending,error,onReview,exported
     <Loader2 aria-hidden="true" size={18}/>Gemini가 요청을 읽고 실행 순서를 정하고 있습니다.
   </div>;
   if (!plan) return null;
+  if(plan.intake)return null;
   const needsReview=plan.status==='review';
   const waiting=pending||plan.status==='clarify';
   const empty=emptyResult||(!!plan.monthly&&!plan.monthly.report.count);

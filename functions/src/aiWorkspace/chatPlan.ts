@@ -84,6 +84,7 @@ export function requestBody(input:Input,model:string){
     '조회 lookup은 read,(compare),show. 분석 analysis는 read,필요한 compare/group/sum,show,요청된 형식에 맞춰 excel, pdf 또는 둘 다 사용한다. 같은 공수 분석을 엑셀과 PDF 두 형식으로 요청하면 하나의 analysis 업무로 계획한다. 월별 지원 report는 excel만 지원한다.',
     '월별 지원 엑셀에는 계좌를 넣지 않는다. 계좌 제외 요청은 그대로 진행한다. 원본 조회만 요청하면 이전에 요청한 파일 단계는 제거한다.',
     'prepare는 편집기에서 사용자가 검토할 절차다. 영수증 경비입력·신분증 작업자 등록·입고전표 판독·엑셀 점검은 반드시 attach로 시작. 필요한 read/compare/draft를 선택하고 review로 끝낸다. 증빙 없이도 계획은 가능하다.',
+    '영수증 한 장으로 경비를 입력하거나 신분증으로 작업자를 등록하려면 허용된 사무실 직접 등록 검토 업무를 선택한다. 각 문서 업무는 attach,read,draft,compare,review 순이다. 팀장 대리신청·여러 장 묶음·사무실 결재 요청을 직접 등록으로 바꾸지 않는다. 사진이 아직 없어도 첨부 단계부터 준비한다.',
     '지원 간 곳/받은 곳/외부지원 노무내역서는 허용된 report가 있으면 report만 선택. read,group,sum,show 및 엑셀 요청일 때 excel. 작업팀에서 다른 현장으로 파견/나감/간 곳은 out, 우리 현장으로 지원 받음/온 곳은 in. 방향을 모르면 빈 문자열.',
     'report일 때만 이번 문장에 명시한 월·내외부·방향·팀·현장을 기록한다. 모든 도구에서 언급이 없으면 빈 문자열과 빈 배열을 쓴다. 구체적인 팀이나 현장을 전체로 바꾸지 않는다. 명시한 전체만 전체로. 한국 기준 이번달 '+anchor+', 지난달 '+months[1]+', 지지난달 '+months[0]+'.',
     '이전 업무에 대한 변경·추가 답변이면 같은 task와 follow=true, 새 업무는 false. 이전 조건은 서버가 합친다. report에서 월·방향이 빠져도 그 task를 유지한다. 표 범위가 모호하면 missing에 빠진 조건을 적는다. 다른 업무의 조건은 원래 편집기에서 확인한다.',
@@ -122,7 +123,7 @@ export async function askGemini(input:Input,settings:Promise<{apiKey?:string;mod
 export type Sequence={id:Step;label:string}[];
 export type Decision={
   status:'blocked'|'clarify'|'ready'|'review'; title:string; message:string; steps:Sequence;
-  operation?:Operation; memory?:Memory;
+  operation?:Operation; memory?:Memory; intake?:'receipt'|'worker';
 };
 export function stopped():Decision{
   return {status:'blocked',title:'요청 확인',message:prompts.unsupported,steps:[]};
@@ -248,6 +249,19 @@ export function checkProposal(input:Input,raw:unknown):Decision{
     return groundedSupport(input,p,steps);
   }
   if(p.missing)return question(p.missing);
+  const kind=tasks[task][0];
+  if(kind==='receipt'||kind==='worker'){
+    const receipt=/영수증|경비|식대|주차비|영수중/.test(q);
+    const worker=/신분증|작업자|근로자|신규자|신입|인력/.test(q);
+    if((kind==='receipt'?!receipt:!worker)||receipt&&worker||
+      /여러장|묶음|신청|취소|등록하지|철회|삭제|송금|승인해줘|등록내역|목록조회/.test(q))return question('scope');
+    // A proposal may omit optional checks. The approval boundary is always server-defined.
+    return {status:'review',operation:'prepare',intake:kind,title:tasks[task][1],
+      steps:[{id:'attach',label:'첨부 동의'},{id:'read',label:'판독'},{id:'draft',label:'초안 수정'},
+        {id:'compare',label:'중복 대조'},{id:'review',label:'직접 승인'}],
+      memory:{task,excel:false,gap:''},
+      message:'증빙을 선택해 주세요. 동의한 자료로 초안을 만들고 직접 승인하신 후에만 등록합니다.'};
+  }
   if(spec.operation==='analysis'){
     if(asksExcel&&!order.includes('excel'))steps.push({id:'excel',label:names.excel});
     if(asksPDF&&!order.includes('pdf'))steps.push({id:'pdf',label:names.pdf});

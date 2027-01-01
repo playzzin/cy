@@ -9,6 +9,8 @@ import { analyzeWorkerDocument, cleanWorkerText } from '../workerDocumentAnalysi
 import { agentReceiptBucket, categoriesFor, requireCurrentReviewer } from '../teamExpenseRequests';
 import { checkNewWorker, registrationCompany } from '../teamWorkerRequests';
 import { currentAgent, readAgentPosition, requireFeature } from './positionPolicy';
+import { intakeLab, practiceIntake } from './intakePractice';
+import { matches, registeredStatus, scopeOf, stamp } from './intakeCheck';
 import { directAccess } from './office';
 import { requireWorkspaceRuntime } from './runtime';
 import { assertReview, checkedId, digest, expenseFields, intakeFile, IntakeKind, newWorkerFields, reject } from './intakeFields';
@@ -34,7 +36,7 @@ async function authorize(session: Session, kind: IntakeKind, tx: Tx) {
   requireFeature(fresh.actor, kind);
   await requireWorkspaceRuntime(uid, false, tx, runtime.revision);
   await requireCurrentReviewer(tx, uid);
-  if (!directAccess(fresh.profile, 'office')) reject('permission-denied', '직접 등록 권한이 필요합니다. 팀장 메뉴의 신청을 이용해 주세요.');
+  if (scopeOf(fresh.profile) !== scopeOf(session.profile) || !directAccess(fresh.profile, 'office')) reject('permission-denied', '직접 등록 권한이 필요합니다. 팀장 메뉴의 신청을 이용해 주세요.');
 }
 export async function takeQuota(session: Session, kind: IntakeKind, hash: string, count: number,
   check: (tx: Tx) => Promise<void> = tx => authorize(session, kind, tx)) {
@@ -52,6 +54,8 @@ export async function takeQuota(session: Session, kind: IntakeKind, hash: string
 }
 
 async function analyze(session: Session, kind: IntakeKind, input: any) {
+  if (input.consent !== true) reject('failed-precondition','선택한 자료를 Gemini로 보낼지 확인해 주세요.');
+  if (kind !== 'worker' && input.bank) reject('invalid-argument','등록할 증빙을 확인해 주세요.');
   const original = intakeFile(input.file);
   const bank = kind === 'worker' && input.bank ? intakeFile(input.bank) : null;
   if (original.bytes.length + (bank?.bytes.length || 0) > 6 * 1024 * 1024) reject('invalid-argument', '첨부파일은 합계 6MB 이하로 올려 주세요.');
@@ -67,16 +71,19 @@ async function analyze(session: Session, kind: IntakeKind, input: any) {
     Object.assign(values, { date: read.date, amount: read.amount, paymentMethod: read.paymentMethod, category: read.category, description });
     warnings.push(...read.warnings);
   } else {
-    const identity = await analyzeWorkerDocument(original.file, 'identity', settings);
+    const identity = await analyzeWorkerDocument(original.file, 'identity', settings, fetch, intakeLab());
     if (!identity.fields.name && !identity.fields.address) reject('failed-precondition', '신분증의 이름이나 주소를 읽을 수 없습니다. 원본을 확인해 주세요.');
     Object.assign(values, identity.fields);
     warnings.push(...identity.warnings);
     if (bank) {
-      const account = await analyzeWorkerDocument(bank.file, 'bank', settings);
+      const account = await analyzeWorkerDocument(bank.file, 'bank', settings, fetch, intakeLab());
       Object.assign(values, account.fields);
       warnings.push(...account.warnings);
       if (values.accountHolder && values.name !== values.accountHolder) warnings.push('성명과 예금주가 다릅니다. 위임 여부를 확인해 주세요.');
     }
+  }
+  for (const [field,value] of Object.entries(values)) {
+    if(value==null||typeof value==='string'&&/\d{6}[-\s]?[1-8]\d{6}/.test(value)) delete values[field];
   }
   const draftId = nonce(), expiresMs = Date.now() + 30 * 60000;
   const { actor, runtime, uid } = session;
@@ -84,11 +91,12 @@ async function analyze(session: Session, kind: IntakeKind, input: any) {
   await admin.firestore().runTransaction(async tx => {
     await authorize(session, kind, tx);
     tx.create(privateStore().collection('intake_drafts').doc(draftId), {
-      uid, kind, sourceHash: original.hash, positionId: actor.position.id, accessRevision: actor.accessRevision,
+      uid, kind, sourceHash: original.hash, bankHash: bank?.hash || '', scope:scopeOf(session.profile), positionId: actor.position.id, accessRevision: actor.accessRevision,
       runtimeRevision: runtime.revision, stage: 'draft', revision: 1, expiresMs, expiresAt: Timestamp.fromMillis(expiresMs),
     });
   });
-  return { draftId, revision: 1, expiresMs, values, warnings, model: settings.documentModel };
+  return { draftId, revision: 1, expiresMs, values,
+    warnings: warnings.filter(w=>!/(?:\d[\s-]*){8}|https?:|주민등록번호\s*[:：]/.test(w)), model: settings.documentModel };
 }
 
 async function prepareExpense(tx: Tx, session: Session, id: string, v: any) {
@@ -100,7 +108,11 @@ async function prepareExpense(tx: Tx, session: Session, id: string, v: any) {
   const category = (await categoriesFor(db, tx)).find(c => c.id === fields.category);
   if (!category) reject('failed-precondition', '경비 구분이 변경되었습니다.');
   const values = { ...fields, teamName: teamOption(team).name, chargeToTeamName: teamOption(charge).name, categoryLabel: category.label };
-  return { values, write: (attachment?: Attachment) => {
+  // Category IDs come from the active catalog and may contain Korean characters.
+  const categoryDoc=await tx.get(db.collection('team_expense_categories').doc(category.id));
+  const version=[stamp(team),stamp(charge),stamp(categoryDoc)];
+  const ledgerHash=digest(JSON.stringify({...fields,teamName:values.teamName,chargeToTeamName:values.chargeToTeamName}));
+  return { values, version, ledgerHash, categoryLabel:category.label, write: (attachment?: Attachment) => {
     if (!attachment) reject('failed-precondition', '영수증 원본을 확인해 주세요.');
     const now = Timestamp.now();
     tx.create(db.collection('team_expense_claims').doc(id), {
@@ -122,11 +134,11 @@ async function prepareWorker(tx: Tx, session: Session, id: string, v: any) {
   const fields = newWorkerFields(v);
   const company = await registrationCompany(db, tx);
   const workerRef = db.collection('workers').doc(id);
-  const { team, duplicateRef, accountRef } = await checkNewWorker(tx, db, workerRef,
+  const { team, company:companyDoc, duplicateRef, accountRef } = await checkNewWorker(tx, db, workerRef,
     { teamId: fields.teamId, companyId: company.id }, fields, fields);
   if (!active(team)) reject('failed-precondition', '소속팀을 확인해 주세요.');
   const values = { ...fields, teamName: teamOption(team).name, teamType: teamOption(team).type || '미배정', companyId: company.id, companyName: company.name };
-  return { values, write: () => {
+  return { values, version:[stamp(team),stamp(companyDoc)], ledgerHash:digest(JSON.stringify(values)), categoryLabel:'', write: () => {
     const now = Timestamp.now();
     tx.create(workerRef, { ...values, role: '작업자', status: '재직', isActive: true, needsApproval: false, totalManDay: 0,
       sourceType: 'agent_intake', registeredBy: session.uid, createdAt: now, updatedAt: now });
@@ -148,6 +160,10 @@ export async function handleIntake(input: any, context: functions.https.Callable
   requireFeature(actor, kind);
   const action = input.action;
   const db = admin.firestore();
+  if (action === 'sample') {
+    await db.runTransaction(tx => authorize(session, kind, tx));
+    return practiceIntake(kind);
+  }
   if (action === 'options') {
     await db.runTransaction(tx => authorize(session, kind, tx));
     const teams = await db.collection('teams').select('name','type','isActive','status').get();
@@ -155,7 +171,7 @@ export async function handleIntake(input: any, context: functions.https.Callable
       categories: kind === 'receipt' ? await categoriesFor() : [], company: kind === 'worker' ? await registrationCompany() : null };
   }
   if (action === 'analyze') return analyze(session, kind, input);
-  if (!['review','approve','cancel'].includes(action)) reject('invalid-argument', '지원하지 않는 요청입니다.');
+  if (!['review','approve','cancel','edit','status'].includes(action)) reject('invalid-argument', '지원하지 않는 요청입니다.');
   const ref = privateStore().collection('intake_drafts').doc(checkedId(input.draftId));
   const id = 'agent-' + ref.id;
   const file = kind === 'receipt' && action === 'approve' ? intakeFile(input.file) : null;
@@ -163,9 +179,17 @@ export async function handleIntake(input: any, context: functions.https.Callable
     await authorize(session, kind, tx);
     const row = (await tx.get(ref)).data();
     if (!row || row.kind !== kind || row.uid !== uid || row.positionId !== actor.position.id || row.accessRevision !== actor.accessRevision ||
-        row.runtimeRevision !== runtime.revision) reject('permission-denied', '이 초안을 처리할 권한이 없습니다.');
+        row.runtimeRevision !== runtime.revision || row.scope !== scopeOf(session.profile)) reject('permission-denied', '이 초안을 처리할 권한이 없습니다.');
+    if (action === 'status' && row.stage === 'registered') return registeredStatus(tx,kind,id,row);
     if (row.revision !== input.revision || row.stage === 'cancelled' || row.expiresMs <= Date.now())
       reject('aborted', '초안이 변경되었거나 만료되었습니다. 다시 시작해 주세요.');
+    if (action === 'status') return {registered:false,id,stage:row.stage};
+    if (action === 'edit' && row.stage === 'review') {
+      const revision=row.revision+1;
+      tx.update(ref,{stage:'draft',revision,confirmation:null,reviewHash:null,inputHash:null});
+      return {revision};
+    }
+    if (action === 'edit') reject('aborted','초안 상태가 달라졌습니다. 다시 확인해 주세요.');
     if (action === 'cancel' && row.stage !== 'registered') {
       tx.update(ref, { stage: 'cancelled', confirmation: null, reviewHash: null });
       return { cancelled: true };
@@ -181,28 +205,32 @@ export async function handleIntake(input: any, context: functions.https.Callable
     const lock = key(kind, row.sourceHash);
     if ((await tx.get(lock)).exists) reject('already-exists', '같은 원본으로 이미 등록했습니다.');
     const task = kind === 'receipt' ? await prepareExpense(tx, session, id, submitted) : await prepareWorker(tx, session, id, submitted);
-    const reviewHash = digest(JSON.stringify(task.values));
+    const candidates=await matches(tx,kind,task.values);
+    const reviewHash = digest(JSON.stringify([uid,kind,id,row.scope,row.sourceHash,row.bankHash,row.expiresMs,
+      task.values,task.version,candidates]));
     if (action === 'review') {
       const confirmation = nonce(), revision = row.revision + 1;
       tx.update(ref, { stage: 'review', reviewHash, inputHash, confirmation, revision });
-      return { confirmation, revision, values: task.values };
+      return { confirmation, revision, values: task.values, similar:candidates.length, requestId:id };
     }
     assertReview(row, input, reviewHash);
+    if(candidates.length && input.similarConfirmed!==true)
+      reject('failed-precondition','비슷한 원장 내역과 다른 건인지 확인해 주세요.');
     if (file && !attachment) return { upload: true };
     task.write(attachment);
     tx.create(lock, { id, uid, approvedAt: Timestamp.now() });
-    tx.update(ref, { stage: 'registered', registeredAt: Timestamp.now(), id });
+    tx.update(ref, { stage: 'registered', registeredAt: Timestamp.now(), id, ledgerHash:task.ledgerHash, categoryLabel:task.categoryLabel });
     return { id, registered: true };
   });
   const check = await processDraft();
-  if (!file || !check.upload) return check;
+  if (!file || !('upload' in check) || !check.upload) return check;
   // Unique per attempt. Never remove another client's winning attachment on an ambiguous retry.
   const receiptId = nonce();
   const fullPath = ['team-expense-receipts', uid, id, receiptId].join('/');
   const target = agentReceiptBucket().file(fullPath);
   const contentType = file.file.contentType;
-  await target.save(file.bytes, { resumable: false, contentType, metadata: { cacheControl: 'private, no-store' } });
   try {
+    await target.save(file.bytes, { resumable: false, contentType, metadata: { cacheControl: 'private, no-store' } });
     return await processDraft({ id: receiptId, fullPath, name: '영수증.' + contentType.split('/')[1],
       size: file.bytes.length, contentType, uploadedAt: new Date().toISOString(), url: '' });
   } finally {

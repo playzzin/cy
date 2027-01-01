@@ -8,6 +8,8 @@ import { SavedMatches } from './SavedMatches';
 import { MissingBillingMetrics, MissingBillingResults } from './MissingBillingResults';
 import { EvidenceMetrics, EvidenceResults } from './EvidenceResults';
 import type { Feature } from './AgentAccess';
+import type { IntakeTicket } from './intake';
+import { AgentIntakePanel, IntakeResult } from './AgentIntakePanel';
 import { MonthlySupport } from './MonthlySupport';
 import { RequestComposer } from './RequestComposer';
 import { canOpen, clearTaskUrl, requestedTask, TaskMenu, TaskReview, Selection } from './WorkspaceTools';
@@ -18,7 +20,7 @@ import {checkMonthlySource,createRun,Delivery,prepareAnalysisDelivery,prepareMon
 import { ChatPlan, ExecutionPlan } from './ExecutionPlan';
 import './aiWorkspace.css';
 
-type Message = { role: 'user' | 'assistant'; text: string };
+type Message = { role: 'user' | 'assistant'; text: string; ticket?: IntakeTicket };
 type PreparedFile = { url: string; name: string; format: 'pdf' | 'xlsx' };
 const formatNumber = (value: number) => value.toLocaleString('ko-KR', { maximumFractionDigits: 1 });
 const percentage = (value: number | null) => value === null ? '기준값 0' : `${value > 0 ? '+' : ''}${value}%`;
@@ -75,7 +77,7 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
     return ()=>document.removeEventListener('visibilitychange',leave);
   },[invalidate]);
   useEffect(()=>{
-    if(!execution?.validForMs)return;
+    if(!execution?.validForMs||execution.intake)return; // Intake has its own expiry and verification state.
     const timer=window.setTimeout(()=>invalidate('대화가 만료됐습니다. 업무를 다시 요청해 주세요.'),execution.validForMs);
     return ()=>window.clearTimeout(timer);
   },[execution,invalidate]);
@@ -147,6 +149,10 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
         nextPlan=await run.step(()=>hubRequest<ChatPlan>('plan',{question:value.trim(),...(execution?.token?{previous:execution.token}:{})}));
         if(request!==sequence.current)return;
         if(nextPlan.feature&&!features.includes(nextPlan.feature))throw new Error('현재 직책으로 사용할 수 없는 업무입니다.');
+        if(nextPlan.intake&&(!can(nextPlan.intake)||nextPlan.feature!==nextPlan.intake||
+          nextPlan.status!=='review'||nextPlan.operation!=='prepare'||!nextPlan.token||
+          !(nextPlan.intake==='receipt'?['A09','A10']:['A11','A12']).includes(nextPlan.task||'')))
+          throw new Error('등록 업무와 권한을 다시 확인해 주세요.');
         setExecution(nextPlan);
         if(nextPlan.status!=='ready'||nextPlan.operation==='report'){
           const monthly=nextPlan.monthly;
@@ -264,6 +270,7 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
   };
   const stop = () => { if(running.current){invalidate('작업을 중단했습니다. 남은 조회와 파일 전달은 실행하지 않습니다.');return;} sequence.current++; inFlight.current = false; setExecution(null);setBusy(''); setError('응답 표시를 중지했습니다. 서버에서 진행 중인 분석은 잠시 후 종료됩니다.'); };
   const shownPlan=editing?null:execution;
+  const intake=automatic&&!busy&&shownPlan?.intake;
   const showManualExport=can('export')&&(!automatic||!result||(result.completeness==='complete'&&!!reportCount(result)));
   const showAmount = result?.plan.report.includeAmount !== false;
   const rows = result?.rows || [], largest = Math.max(...rows.map(row => row.manDay), 1);
@@ -272,10 +279,10 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
   }
   return <section className="ai-workspace" aria-label="AI 업무 도우미">
     <header className="ai-workspace__header"><div><h1>AI 업무 도우미</h1>
-      {features && <span className="cy-agent-label">{automatic?'Gemini · 가상 자료 전용':process.env.REACT_APP_AGENT_LAB === 'true' ? '가상 자료 전용' : '내 직책 권한 적용'}</span>}</div><button type="button" onClick={reset} disabled={managing}>새 대화</button></header>
+      {features && <span className="cy-agent-label">{automatic?'Gemini · 가상 자료 전용':process.env.REACT_APP_AGENT_LAB === 'true' ? '가상 자료 전용' : '내 직책 권한 적용'}</span>}</div><button type="button" onClick={reset} disabled={managing||!!intake}>새 대화</button></header>
     <div className="ai-workspace__layout">
       <aside className="ai-workspace__conversation" aria-label="대화">
-        <div ref={history} className="ai-workspace__messages" aria-live="polite">{messages.map((message, index) => <div key={index} className={`ai-workspace__message ai-workspace__message--${message.role}`}><span>{message.role === 'user' ? '나' : 'CY'}</span><p>{message.text}</p></div>)}</div>
+        <div ref={history} className="ai-workspace__messages" aria-live="polite">{messages.map((message, index) => <div key={index} className={`ai-workspace__message ai-workspace__message--${message.role}`}><span>{message.role === 'user' ? '나' : 'CY'}</span><p>{message.text}</p>{message.ticket&&<IntakeResult key={message.ticket.draftId} ticket={message.ticket}/>}</div>)}</div>
         {automatic&&<ExecutionPlan plan={shownPlan} loading={busy==='planning'} busy={!!busy} pending={!!pending}
           error={!!error} onReview={()=>void review()} exported={downloaded||files.length>0}
           progress={busy==='planning'?'':busy} deliveries={deliveries} onReceive={file=>void receive(file)}
@@ -284,7 +291,12 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
           const plan = { ...pending.plan, filters: pending.plan.filters.map((filter, index) => index === choice.filterIndex ? { ...filter, id: choice.id, name: choice.name } : filter) };
           void submit(`${choice.label} 선택`, plan);
         }}>{choice.label}</button>)}</div>}
-        {active ? <MonthlySupport command={active.command} close={back}
+        {intake&&shownPlan ? <AgentIntakePanel key={shownPlan.token} kind={intake} command={initialRequest.current}
+          onClose={(outcome,ticket)=>{
+            initialRequest.current='';
+            setExecution(null);
+            setMessages(previous=>[...previous,{role:'assistant',text:outcome||'등록 검토를 닫았습니다.',ticket}]);
+          }}/> : active ? <MonthlySupport command={active.command} close={back}
           onSend={value=>setMessages(prev=>[...prev.slice(-19),{role:'user',text:value}])}/> : <>
           <RequestComposer disabled={isBusy} value={question} limit={automatic?480:1200} onChange={changeText} onSend={value=>void submit(value)}
             placeholder={automatic?(messages.length?'추가 조건이나 다음 업무를 입력하세요':'지난달 외부지원간 노무내역서를 엑셀로 정리해 줘'):messages.length ? '그중 A현장만, 팀별로 나눠줘' : '지난달 현장별 공수와 일보 금액을 보여줘'}>

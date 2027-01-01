@@ -46,4 +46,5 @@ async function seedLocalLab() {
    console.log('Local CY agent lab ready.');
  } finally { await admin.app().delete(); }
 }
+module.exports={seed};
 if(require.main===module) seedLocalLab().catch(e=>{console.error(e.code || e.message);process.exitCode=1;});

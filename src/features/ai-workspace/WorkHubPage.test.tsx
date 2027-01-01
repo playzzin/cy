@@ -17,7 +17,7 @@ jest.mock('./AgentAccess',()=>({
   callAgent:jest.fn(),featureLabels:{receipt:'영수증 경비입력',worker:'신분증 작업자 등록',receivable:'완납·미수금 추적',dailyEdit:'일보 수정 점검'}
 }));
 jest.mock('./AgentReviews',()=>()=>null);
-jest.mock('./AgentIntakePanel',()=>({AgentIntakePanel:()=>null}));
+jest.mock('./AgentIntakePanel',()=>({AgentIntakePanel:({kind,onClose}:any)=><button onClick={()=>onClose('결과 확인')}>{kind} 문서 검토</button>}));
 jest.mock('./AgentOfficeTools',()=>({AgentOfficeTools:()=>null,officeKinds:['memo']}));
 const api=jest.mocked(callAgent);
 const a:HubItem={id:'A17',title:'완납·미수금 추적',detail:'입금 내역',group:'매출·청구',mode:'비교',feature:'receivable',keywords:'잔액',canResume:true};
@@ -250,6 +250,20 @@ describe('Gemini 실행 계획',()=>{
     send('지금 조회');
     await screen.findByText(gap.message);
     expect(calls().slice(-2)).toEqual([{action:'plan',question:'다시 조회'},{action:'plan',question:'지금 조회'}]);
+  });
+  test('문서 계획은 채팅 안에서 첨부를 기다리며 닫은 뒤 이전 조회 조건을 버린다',async()=>{
+    api.mockResolvedValueOnce({status:'review',operation:'prepare',task:'A10',feature:'receipt',intake:'receipt',token:'new',
+      title:'경비',message:'증빙을 선택하세요',steps:[{id:'attach',label:'증빙 첨부'}]}).mockResolvedValueOnce(gap);
+    setup();
+    send('영수증 경비입력');
+    await screen.findByRole('button',{name:'receipt 문서 검토'});
+    expect(screen.queryByLabelText('업무 요청')).toBeNull();
+    expect(calls()).toHaveLength(1);
+    click('receipt 문서 검토');
+    await screen.findByText('결과 확인');
+    send('다음 업무');
+    await screen.findByText(gap.message);
+    expect(calls()[1]).toEqual({action:'plan',question:'다음 업무'});
   });
   test('영수증 등록은 별도 검토로 멈추고 버튼을 누를 때 직책과 원본 접근을 다시 확인한다',async()=>{
     api.mockResolvedValueOnce({status:'review',task:'A10',feature:'receipt',message:'검토 전입니다.',title:'경비',

@@ -120,3 +120,18 @@ test('automatic delivery respects explicit view-only, no-bank and two-format req
   const both=checkProposal({...input,question:'지난달 공수 엑셀과 PDF로 정리'},{...blank,task:'A03'});
   assert.deepEqual(both.steps.slice(-2).map(s=>s.id),['excel','pdf']);
 });
+
+test('문서 등록은 동의부터 직접 검토까지만 제안하며 다른 증빙·팀 신청으로 바꾸지 않는다',()=>{
+  for(const [task,kind,question] of [['A10','receipt','이 영수증 경비로 올려줘'],['A12','worker','신분증으로 작업자 등록해줘']] as const){
+    const p={...blank,task,steps:['attach','read','review']};
+    const args={...input,ids:[task],question};
+    const start=checkProposal(args,p);
+    assert.equal(start.intake,kind);
+    assert.equal(start.status,'review');
+    assert.deepEqual(start.steps.map(s=>s.id),['attach','read','draft','compare','review']);
+    for(const q of ['경비와 신분증 등록',question+' 신청',question+' 취소','다른 내용 조회'])
+      assert.equal(checkProposal({...args,question:q},p).intake,undefined);
+    assert.throws(()=>checkProposal(args,{...p,confirmed:true}));
+    assert.equal(checkProposal({...args,question:question+' 승인없이'},p).status,'blocked');
+  }
+});
