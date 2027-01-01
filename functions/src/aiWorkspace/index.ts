@@ -10,6 +10,7 @@ import { AiPlan, AiResponse, AiResult, AiSavedAnalysis } from './contract';
 import { text, validatePlan, WorkspaceError } from './domain';
 import { planQuestion } from './planner';
 import { compareFreshResult, requireCompleteReport } from './delivery';
+import { noteAnalysis } from './planTurn';
 import { inLab } from './monthlySupport/access';
 import { generateWorkspaceExcel, generateWorkspacePdf, verifyWorkspacePdf } from './artifacts';
 import { findSavedAnalysis, readSavedAnalyses, saveAnalysis, savedExecutionPlan } from './savedAnalyses';
@@ -186,6 +187,7 @@ export async function handleAiWorkspace(input: any, context: functions.https.Cal
       const saved = (await transaction.get(ref)).data();
       if (saved?.leaseId !== requestId) throw new functions.https.HttpsError('aborted', '분석 요청이 변경되었습니다. 다시 시도해 주세요.');
       if (savedItem) findSavedAnalysis(readSavedAnalyses((await transaction.get(savedRef(access.uid))).data()), savedItem.id, savedItem.revision);
+      if(input.conversationToken&&access.features.includes('save'))await noteAnalysis(transaction,access.uid,input.conversationToken,result.plan);
       // Replace the entire snapshot. A recursive merge can retain an earlier settlement in a daily report.
       transaction.update(ref, { result, accessHash: access.hash, savedSelection: null });
     });

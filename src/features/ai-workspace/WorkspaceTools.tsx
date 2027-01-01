@@ -45,7 +45,7 @@ const panels=new Set<Feature>([...operationKinds,...reviewKinds,...officeKinds,.
   'receipt','worker','receiptBatch','workerRequest','materialSlip']);
 export const canOpen=(feature:Feature,features:Feature[])=>features.includes(feature)&&(checks[feature]?.(features)??true);
 export const isReviewTool=(feature:Feature,features:Feature[])=>panels.has(feature)&&canOpen(feature,features);
-export type Selection={fromChat?:boolean;feature:Feature; command?:string; id?:string; data?:HubState};
+export type Selection={title?:string;comparison?:boolean;chatRef?:{id:string;version:string};fromChat?:boolean;feature:Feature; command?:string; id?:string; data?:HubState};
 
 // Deep links may request a review pane. They never supply data or approval.
 export function requestedTask():Selection|undefined {
@@ -160,7 +160,10 @@ export function TaskReview({features,client,active,back,onSummary,activity}:Prop
   };
   if(!canOpen(feature,features))return <p role="alert">현재 직책과 사용 환경에서 열 수 없는 업무입니다. <button onClick={back}>돌아가기</button></p>;
   if(operationKinds.some(k=>k===feature))return <AgentOperations page={feature as Operation}
-    features={features} onOpen={back} continuation={{activity,onSummary,command:active.fromChat?command:undefined,initial:data?.restored,stamp:data?.restoredStamp,hasCondition:!!draft,keep:data?.canKeep?keep:undefined}}/>;
+    features={features} onOpen={back} continuation={{activity,onSummary,
+      compareAgain:active.comparison,
+      remember:active.chatRef?async values=>{await hubRequest('keepComparison',{...active.chatRef,values});}:undefined,
+      command:active.fromChat?command:undefined,initial:data?.restored,stamp:data?.restoredStamp,hasCondition:!!draft,keep:data?.canKeep?keep:undefined}}/>;
   if(reviewKinds.some(k=>k===feature))return <AgentReviews page={feature as ReviewPage} features={features} client={client} open={back}/>;
   if(officeKinds.some(k=>k===feature))return <AgentOfficeTools kind={feature as OfficeKind} close={back}/>;
   if(feature==='preclose')return <Preclose initial={command} close={back}/>;

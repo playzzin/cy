@@ -1,3 +1,4 @@
+import {ChatPoint,findHistory,memoryIntent,pointRequest,Recall,resolveMemory,resumeText} from './conversation';
 import type {Workflow} from './ChatWork';
 import type {ChatPlan} from './ExecutionPlan';
 import type {Run} from './agentDelivery';
@@ -102,11 +103,34 @@ const sources:{[task:string]:[string,Workflow['kind']|'monthly']}={
 };
 
 type Planned=ChatPlan&{readTicket?:string};
-type ReadResult=Pick<ChatPlan,'task'|'feature'|'token'|'monthly'|'workflow'|'transferReview'|'delivery'|'validForMs'|'output'>
+type ReadResult=Pick<ChatPlan,'point'|'task'|'feature'|'token'|'monthly'|'workflow'|'transferReview'|'delivery'|'validForMs'|'output'>
   &{status?:'ready'|'clarify';message?:string};
 
-export async function checkedRead(question:string,previous:string|undefined,features:Feature[],run:Run,log:Activity){
-  const plan=await run.step(()=>hubRequest<Planned>('plan',{staged:true,question,...(previous?{previous}:{})}));
+type Options={remember?:boolean;recall?:Recall;current?:ChatPoint;watch?:(point:Promise<ChatPoint|undefined>)=>void};
+export async function checkedRead(question:string,previous:string|undefined,features:Feature[],run:Run,log:Activity,options:Options={}){
+  let recall=options.recall;
+  if(!recall&&features.includes('save')&&memoryIntent(question)){
+    const {items}=await run.step(findHistory);
+    recall=resolveMemory(question,items,options.current);
+    log.stage(recall.edit?'저장한 조건과 후속 지시 확인':'이전 대화와 현재 권한 대조');
+  }
+  const resuming=recall&&!recall.edit;
+  if(recall){
+    ensure(features.includes('save'));
+    question=recall.edit||resumeText;
+  }
+  const plan=await run.step(()=>{
+    const pending=resuming?hubRequest<Planned>('resumeChat',pointRequest(recall!.point)):
+      hubRequest<Planned>('plan',{staged:true,question,...(options.remember?{remember:true}:{}),
+        ...(recall?{reference:recall.point.id,version:recall.point.version}:previous?{previous}:{})});
+    // An interrupted promise may finish in the background. Only retain its safe
+    // checkpoint handle, never start a read or a download after cancellation.
+    options.watch?.(pending.then(value=>value.point,()=>undefined));
+    return pending;
+  });
+  if(resuming)ensure(plan.point?.id===recall!.point.id&&plan.task===recall!.point.task);
+  ensure(!plan.resumedAnalysis||(resuming&&plan.operation==='analysis'&&!plan.readTicket&&
+    ['aggregate','search'].includes(plan.resumedAnalysis.operation)));
   if(plan.feature&&!features.includes(plan.feature))throw new Error('현재 직책으로 사용할 수 없는 업무입니다.');
   const {readTicket,task,feature}=plan;
   if(!readTicket){
@@ -119,6 +143,7 @@ export async function checkedRead(question:string,previous:string|undefined,feat
   log.stage(title);
   const data=await run.step(()=>hubRequest<ReadResult>('plannedRead',{ticket:readTicket,question}));
   ensure(data.task===task&&data.feature===feature&&data.token&&data.token!==readTicket);
+  if(plan.point)ensure(data.point?.id===plan.point.id&&data.point?.version===plan.point.version);
   const status=data.status||plan.status;
   ensure(status==='ready'||status==='clarify');
   if(status==='clarify'){
@@ -131,6 +156,6 @@ export async function checkedRead(question:string,previous:string|undefined,feat
     const verdict=data.monthly?checkSupport(data.monthly):checkWork(data.workflow!);
     log.finish(verdict.status,verdict.note);
   }
-  return {...plan,readTicket:undefined,token:data.token,validForMs:data.validForMs,output:data.output,status,
+  return {...plan,point:data.point,readTicket:undefined,token:data.token,validForMs:data.validForMs,output:data.output,status,
     message:data.message||plan.message,monthly:data.monthly,workflow:data.workflow,delivery:data.delivery,transferReview:data.transferReview};
 }

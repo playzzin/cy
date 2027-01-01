@@ -21,6 +21,8 @@ export type WorkContinuation={
   stamp?:string;
   hasCondition:boolean;
   keep?:(values:Values,stamp:string)=>Promise<void>;
+  compareAgain?:boolean;
+  remember?:(values:Values)=>Promise<void>;
 };
 type Props={page:Operation;features:Feature[];onOpen:()=>void;continuation?:WorkContinuation};
 
@@ -40,6 +42,8 @@ function OperationPanel({kind,continuation,lockNavigation}:{kind:Operation;conti
   const activity=continuation?.activity;
   const expected=useRef(continuation?.stamp);
   const form=forms[kind],material=kind==='material',estimate=kind==='estimateDiff',daily=kind==='dailyEdit',plan=kind==='planReview';
+  const rememberFirst=useRef(continuation?.remember);
+  const compareAgain=useRef(continuation?.compareAgain);
   const pendingCommand=useRef(continuation?.initial?undefined:continuation?.command);
   const [values,setValues]=useState(()=>continuation?.initial||(pendingCommand.current?chatValues(kind,pendingCommand.current):defaults(kind)));
   const [options,setOptions]=useState<Choices>({});
@@ -88,13 +92,13 @@ function OperationPanel({kind,continuation,lockNavigation}:{kind:Operation;conti
   },[kind,nonce,parent,date,tenant,site,daily,activity]);
 
   const reset=()=>{
-    pendingCommand.current=undefined;
+    pendingCommand.current=undefined;compareAgain.current=false;
     expected.current=undefined;
     setHeld(false);
     setError('');setReport(undefined);setConfirmed(false);setBase(undefined);setValues(continuation?.command?chatValues(kind,''):defaults(kind));reload(n=>n+1);
   };
   const edit=(name:string,value:string)=>{
-    pendingCommand.current=undefined;
+    pendingCommand.current=undefined;compareAgain.current=false;
     if(name==='report'||name==='date')expected.current=undefined;
     setHeld(false);
     const next={...values,[name]:value};
@@ -146,13 +150,25 @@ function OperationPanel({kind,continuation,lockNavigation}:{kind:Operation;conti
         setReport(response);
         if(material)activity?.finish(response.saved?'done':'waiting',response.saved?'입출고 등록 응답 확인':'재고 검토 · 등록 전');
       }
+      if(mode==='check'&&rememberFirst.current&&(kind==='cardCheck'||estimate)){
+        const save=rememberFirst.current;
+        rememberFirst.current=undefined;
+        try{await save(values);}
+        catch{activity?.finish('attention','비교 완료 · 조건 기억 실패');setError('비교 결과를 확인해 주세요. 이전 대화에는 이 조건을 보관하지 못했습니다.');return;}
+      }
       activity?.finish('done',form.preview?'변경 전 미리보기':'비교 결과 표시');
     }catch(e){activity?.finish('failed',mode==='approve'?'거래 내역 확인 필요':'자료 확인 실패');setError(problem(e));}
     finally{pending.current=false;lockNavigation(false);setBusy(false);}
   };
   useEffect(()=>{
     const command=pendingCommand.current;
-    if(!command||loading||busy||error||!ready)return;
+    if(loading||busy||error||!ready)return;
+    if(compareAgain.current&&(kind==='cardCheck'||estimate)){
+      compareAgain.current=false;
+      void run('check');
+      return;
+    }
+    if(!command)return;
     pendingCommand.current=undefined;
     if(autoCompare(kind,command))void run('check');
   });

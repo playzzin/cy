@@ -6,7 +6,7 @@ import {scopeFor as accountScope} from '../teamAccountApprovals';
 import {requireCurrentReviewer} from '../teamExpenseRequests';
 import {currentAgent,readAgentPosition,requireFeature} from './positionPolicy';
 import {workspaceRuntimeAllows} from './runtime';
-import {planTurn,prepareTransferReview,runPlannedRead,verifyDelivery} from './planTurn';
+import {conversation,planTurn,prepareTransferReview,runPlannedRead,verifyDelivery} from './planTurn';
 import {digest,reject} from './intakeFields';
 import {directAccess} from './office';
 import {originalAccess} from './operations';
@@ -35,7 +35,8 @@ type Desk={scope:string;pins:TaskId[];recent:TaskId[];drafts:Draft[]};
 const deny=():never=>reject('permission-denied','업무와 직책 권한을 다시 확인해 주세요.');
 const invalid=():never=>reject('invalid-argument','작업함 요청을 확인해 주세요.');
 const allowKeys: Record<string,string[]>={
-  plan:['question','previous','staged'], plannedRead:['question','ticket'], delivery:['token','proof'], transferReview:['token'], list:[], suggest:['question'], open:['id'], pin:['id','pinned'], clear:[],
+  history:[], keepComparison:['id','version','values'], resumeChat:['id','version'],pauseChat:['id','version'],forgetChat:['id','version'],clearChats:['snapshot'],
+  plan:['question','previous','staged','remember','reference','version'], plannedRead:['question','ticket'], delivery:['token','proof'], transferReview:['token'], list:[], suggest:['question'], open:['id'], pin:['id','pinned'], clear:[],
   keep:['id','revision','values','stamp'],resume:['id','revision'],forget:['id','revision']
 };
 async function permits(check:()=>Promise<unknown>) {
@@ -154,13 +155,15 @@ export async function handleWorkHub(input:any,context:functions.https.CallableCo
   if(typeof action!=='string'||!Object.hasOwn(allowKeys,action)||
      Object.keys(input).some(k=>k!=='action'&&!allowKeys[action].includes(k)))return invalid();
   const session=await currentAgent(context);
-  if(action==='plan'||action==='plannedRead'||action==='delivery'||action==='transferReview'){
+  const memoryAction=['history','keepComparison','resumeChat','pauseChat','forgetChat','clearChats'].includes(action);
+  if(memoryAction||action==='plan'||action==='plannedRead'||action==='delivery'||action==='transferReview'){
     const authorize=async (tx:FirebaseFirestore.Transaction)=>{
       const fresh=await currentAgent(context);
       const grant=await available(new Source(admin.firestore(),tx),fresh);
-      return {ids:grant.ids,scope:digest(JSON.stringify([grant.scope,fresh.actor.revision,fresh.actor.features])),
+      return {ids:grant.ids,canKeep:grant.canKeep,scope:digest(JSON.stringify([grant.scope,fresh.actor.revision,fresh.actor.features])),
         canExport:fresh.actor.features.includes('export')};
     };
+    if(memoryAction)return conversation(session.uid,input,authorize,clock);
     if(action==='plannedRead')return runPlannedRead(session.uid,input,authorize,clock,context);
     if(action==='transferReview')return prepareTransferReview(session.uid,input.token,authorize,clock);
     return action==='plan'?planTurn(session.uid,input,authorize,generate,clock,context):verifyDelivery(session.uid,input,authorize,clock);

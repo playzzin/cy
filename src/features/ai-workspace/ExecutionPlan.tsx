@@ -1,3 +1,5 @@
+import type {ChatPoint} from './conversation';
+import type {AiPlan} from './contract';
 import {canSaveHere} from './localDelivery';
 import type {Workflow} from './ChatWork';
 import React from 'react';
@@ -19,6 +21,9 @@ export type ChatPlan = {
   task?:string;
   feature?:Feature;
   follow?:boolean;
+  point?:ChatPoint;
+  resumedAnalysis?:AiPlan;
+  comparison?:Record<string,string>;
   output?:string;
   delivery?:boolean;
   steps:{id:string;label:string}[];

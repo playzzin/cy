@@ -1,3 +1,4 @@
+import {ChatPoint,ConversationMenu,memoryIntent,PausedWork,Recall,useMemoryChoice,usePause} from './conversation';
 import {Activity,createTrace,ExecutionTrace,Trace} from './executionTrace';
 import {checkedRead} from './checkedRead';
 import {ChatWork,WorkExamples} from './ChatWork';
@@ -26,6 +27,7 @@ import {checkMonthlySource,createRun,Delivery,prepareAnalysisDelivery,prepareMon
 import { ChatPlan, ExecutionPlan } from './ExecutionPlan';
 import './aiWorkspace.css';
 
+const heldPoint=(ids:string[],p?:ChatPoint)=>!!p&&ids.includes(p.id);
 type Message = { role: 'user' | 'assistant'; text: string; ticket?: IntakeTicket };
 type PreparedFile = { url: string; name: string; format: 'pdf' | 'xlsx' };
 const formatNumber = (value: number) => value.toLocaleString('ko-KR', { maximumFractionDigits: 1 });
@@ -45,6 +47,10 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
   const can = (feature: Feature) => !features || features.includes(feature);
   const [action, setAction] = useState<ActionResult | null>(null);
   const automatic = isLab && !!features?.includes('workHub') && features.includes('read');
+  const memoryAllowed=automatic&&can('save');
+  const {enabled:remember,toggle:toggleMemory}=useMemoryChoice();
+  const [selected,setSelected]=useState<ChatPoint>();
+  const {paused,pause,watch,reset:clearPause}=usePause();
   const [execution, setExecution] = useState<ChatPlan|null>(null);
   const [editing,setEditing]=useState(false);
   const [reportLock,setReportLock]=useState(false);
@@ -87,18 +93,21 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
       activity.current?.finish('stopped','요청 종료 · 후속 실행 중단');
       activity.current?.close();
     }
-    setBilling(undefined);setActive(undefined);receipt.current=undefined;toolSummary.current='';
+    setSelected(undefined);setBilling(undefined);setActive(undefined);receipt.current=undefined;toolSummary.current='';
     halt();setDeliveries([]);sequence.current++; inFlight.current=false; urls.current.forEach(url=>URL.revokeObjectURL(url));urls.current=[];
     initialRequest.current='';setReportLock(false);setFiles([]);setBusy('');setPending(null);setResult(null);setMessages([]);
     setAction(null);setExecution(null);setError(message);setQuestion('');setDownloaded(false);setEditing(false);
   },[halt,clearTrace]);
   useEffect(()=>{
     const leave=()=>{
-      if(document.hidden&&running.current)invalidate('화면이 바뀌어 남은 작업을 중단했습니다. 다시 요청해 주세요.');
+      if(document.hidden&&running.current){
+        pause();
+        invalidate('화면이 바뀌어 남은 작업을 중단했습니다.');
+      }
     };
     document.addEventListener('visibilitychange',leave);
     return ()=>document.removeEventListener('visibilitychange',leave);
-  },[invalidate]);
+  },[invalidate,pause]);
   useEffect(()=>{
     if(!execution?.validForMs||execution.intake)return; // Intake has its own expiry and verification state.
     const timer=window.setTimeout(()=>invalidate('대화가 만료됐습니다. 업무를 다시 요청해 주세요.'),execution.validForMs);
@@ -131,6 +140,8 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
   };
   const receive = async (file:Delivery,choice?:File|'save') => {
     if(inFlight.current||!execution||!deliveries.includes(file)||!can('export'))return;
+    clearPause();
+    if(execution.point)watch(Promise.resolve(execution.point));
     const run=createRun(45000,2);
     running.current=run;
     inFlight.current=true;
@@ -175,9 +186,15 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
       if(request===sequence.current){halt();inFlight.current=false;setBusy('');}
     }
   };
-  const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis) => {
+  const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis, recall?:Recall) => {
     if (!value.trim() || inFlight.current || reportLock) return;
     const planning=automatic&&!saved&&!plan;
+    const intent=planning&&memoryAllowed?memoryIntent(value):undefined;
+    if(planning&&memoryAllowed&&!recall){
+      if(intent?.paused&&paused?.waiting)return;
+      if(intent?.paused&&paused?.point)recall={point:paused.point};
+      else if(selected&&!intent)recall={point:selected,edit:value.trim()};
+    }
     // Separate a calendar day followed by a numbered team before checking long digit runs.
     const safeText=value.normalize('NFKC').replace(/(20\d\d-\d\d-\d\d)\s+(?=\d{1,2}\s*팀)/g,'$1일');
     if(planning&&/(?:\d[.\s()/-]*){9}|@|비밀번호|주민(등록)?번호|계좌번호|(?:메모|문자|메일)(?:내용|본문)/.test(safeText.replace(/\s+/g,''))){
@@ -186,25 +203,31 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
     }
     inFlight.current = true;
     const request = ++sequence.current;
-    const run=createRun();
+    const run=createRun(90000,8);
+    clearPause();setSelected(undefined);
     clearTrace();
     const log=planning?createTrace(setTrace):undefined;
     if(log){
       running.current=run;activity.current=log;
-      log.stage('권한 확인과 Gemini 실행 계획 수립');
+      log.stage(recall||intent?'이전 대화와 현재 권한 확인':execution?.token?'이전 조건과 이번 요청 확인':'권한 확인과 Gemini 실행 계획 수립');
     }
     setAction(null); setQuestion(''); setError(''); clearFiles();
     setBusy(planning?'planning':'조건을 확인하고 자료를 분석하고 있습니다.');
     setEditing(false); setExecution(null);setDownloaded(false);
     if(planning){setPending(null);setResult(null);setView('table');setShowSaved(false);}
     if (saved) { setPending(null); setResult(null); setView('table'); }
-    setMessages(prev => [...prev.slice(-19), { role: 'user', text: value.trim() }]);
+    setMessages(prev => [...prev.slice(-19), { role: 'user', text: recall?.edit?recall.point.detail+' → '+value.trim():value.trim() }]);
     try {
       let nextPlan:ChatPlan|undefined;
       if (log && features) {
         initialRequest.current=value.trim();
-        nextPlan=await checkedRead(value.trim(),execution?.token,features,run,log);
+        nextPlan=await checkedRead(value.trim(),execution?.token,features,run,log,{
+          remember:memoryAllowed&&remember,recall,current:execution?.point,
+          watch:memoryAllowed&&(remember||!!recall||!!intent)?watch:undefined
+        });
         if(request!==sequence.current)return;
+        // Restored work never reuses a document, previous approval, raw command, or download intent.
+        if((recall&&!recall.edit)||(intent&&!intent.edit))initialRequest.current='';
         if(nextPlan.intake&&(!can(nextPlan.intake)||nextPlan.feature!==nextPlan.intake||
           nextPlan.status!=='review'||nextPlan.operation!=='prepare'||!nextPlan.token||
           !(nextPlan.intake==='receipt'?['A09','A10']:['A11','A12']).includes(nextPlan.task||'')))
@@ -221,7 +244,12 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
           setMessages(prev=>[...prev.slice(-19),{role:'assistant',text:title+' 업무를 열었습니다.'}]);
           toolSummary.current='';
           log.finish('waiting','업무 조건 검토');
-          setActive({id:task,feature,command:value.trim(),data,fromChat:true});
+          const comparison=nextPlan.comparison;
+          const compare=feature==='cardCheck'||feature==='estimateDiff';
+          if(comparison&&(!compare||!nextPlan.point||nextPlan.point.mode!=='comparison'))throw new Error('비교 대상을 다시 확인해 주세요.');
+          const chatRef=compare&&!comparison&&nextPlan.point?{id:nextPlan.point.id,version:nextPlan.point.version}:undefined;
+          setActive({id:task,feature,command:initialRequest.current||'검토 재개',title,chatRef,
+            data:comparison?{...data,restored:comparison}:data,comparison:!!comparison,fromChat:true});
           return;
         }
         setExecution(nextPlan);
@@ -236,7 +264,7 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
             if(!can('export'))throw new Error('파일 출력 권한이 필요합니다.');
             const file=await prepareMonthlyDelivery(nextPlan,run,text=>{log.stage(text);setBusy(text);});
             if(request!==sequence.current)return;
-            deliver([file],value,run);
+            deliver([file],initialRequest.current,run);
           }
           setMessages(prev=>[...prev,{role:'assistant',text:summary}]);
           return;
@@ -262,9 +290,12 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
         }
       }
       if(nextPlan&&nextPlan.operation!=='analysis')throw new Error('지원 범위를 확인해 주세요.');
-      const continuing=!nextPlan||nextPlan.follow;
+      const continuing=!nextPlan||(!recall&&!intent&&nextPlan.follow);
+      const resumeAnalysis=nextPlan?.resumedAnalysis;
       const analyze=()=>saved ? client.runSaved(saved.id, saved.revision)
-        : client.analyze({ question: value.trim(), previousId: continuing ? result?.id : undefined, ...(plan ? { plan } : {}), ...(continuing&&pending ? { contextPlan: pending.plan } : {}), ...(continuing&&pending?.savedMatches ? { savedContextId: pending.savedMatches.contextId } : {}) });
+        : client.analyze({ question: value.trim(), previousId: continuing ? result?.id : undefined,
+          ...(nextPlan?.point?{conversationToken:nextPlan.token}:{}),
+          ...(resumeAnalysis?{plan:resumeAnalysis}:plan?{plan}:{}), ...(continuing&&pending ? { contextPlan: pending.plan } : {}), ...(continuing&&pending?.savedMatches ? { savedContextId: pending.savedMatches.contextId } : {}) });
       const response=planning?await run.step(analyze):await analyze();
       if (request !== sequence.current) return;
       if (response.status==='saved'||response.status==='clarification')log?.finish('waiting','분석 대상 선택 필요');
@@ -294,7 +325,7 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
             setBusy((kind==='xlsx'?'엑셀':'PDF')+' 생성 · 파일 재검사와 원본 대조 중');
             prepared.push(await prepareAnalysisDelivery(client,next,kind,run));
           }
-          if(request===sequence.current)deliver(prepared,value,run);
+          if(request===sequence.current)deliver(prepared,initialRequest.current,run);
           return;
         }
         const pdf=['pdf','both'].includes(format);
@@ -309,6 +340,7 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
       if(request!==sequence.current)return;
       log?.finish('failed','후속 작업 중단');
       const message=e instanceof Error?e.message:'분석을 완료하지 못했습니다.';
+      if(planning&&/시간이 초과/.test(message))pause();
       if(planning&&/aborted|unauthenticated|permission-denied|failed-precondition/.test(String((e as {code?:string})?.code)))invalidate(message);
       else {setDeliveries([]);setExecution(null);setError(message);}
     }
@@ -350,7 +382,7 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
     finally{if(request===sequence.current){inFlight.current=false;setBusy('');}}
   };
   const choose = (selection:Selection,record=true) => {
-    clearTrace();
+    clearPause();setSelected(undefined);clearTrace();
     setExecution(null);setEditing(false);setDownloaded(false);
     const text = selection.command;
     if (text&&record) setMessages(prev=>[...prev.slice(-19),{role:'user',text}]);
@@ -373,11 +405,19 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
     finally{if(request===sequence.current){inFlight.current=false;setBusy('');}}
   };
   const reset = () => {
-    setMenuVersion(value=>value+1); setShowSaved(false);
+    clearPause();setSelected(undefined);setMenuVersion(value=>value+1); setShowSaved(false);
     back(); setView('table'); invalidate('');
   };
-  const stop = () => { if(running.current){invalidate('작업을 중단했습니다. 남은 조회와 파일 전달은 실행하지 않습니다.');return;} sequence.current++; inFlight.current = false; setExecution(null);setBusy(''); setError('응답 표시를 중지했습니다. 서버에서 진행 중인 분석은 잠시 후 종료됩니다.'); };
+  const stop = () => { if(running.current){pause();invalidate('작업을 중단했습니다. 남은 조회와 파일 전달은 실행하지 않습니다.');return;} sequence.current++; inFlight.current = false; setExecution(null);setBusy(''); setError('응답 표시를 중지했습니다. 서버에서 진행 중인 분석은 잠시 후 종료됩니다.'); };
+  const resume=(point:ChatPoint)=>{
+    if(isBusy)return;
+    void submit('이전 대화 재개 · '+point.title+' · '+point.detail,undefined,undefined,{point});
+  };
   const shownPlan=editing?null:execution;
+  const currentPoint=execution?.point;
+  const memoryPoint=currentPoint&&result&&execution?.operation==='analysis'&&!execution.workflow?
+    {...currentPoint,detail:result.plan.range.startDate+' ~ '+result.plan.range.endDate+' · '+
+      (result.plan.filters.length?'지정 조건 '+result.plan.filters.length+'개':'전체 범위')}:currentPoint;
   const intake=automatic&&!busy&&shownPlan?.intake;
   const showManualExport=can('export')&&(!automatic||!result||(result.completeness==='complete'&&!!reportCount(result)));
   const showAmount = result?.plan.report.includeAmount !== false;
@@ -385,7 +425,7 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
   if(features&&(active?.fromChat||billing)){
     return <section className="cy-chat-tool" aria-label="대화에서 업무 검토">
       <header><span>청연 AI · {billing?'청구팀 변경 검토':'업무 도구'}</span>
-        <h1 tabIndex={-1} ref={toolHeading}>{active?.command||initialRequest.current}</h1>
+        <h1 tabIndex={-1} ref={toolHeading}>{active?.command==='검토 재개'?active.title:active?.command||initialRequest.current}</h1>
         <p>요청에서 확인한 조건을 사용합니다. 등록이나 변경은 내용을 확인한 뒤 직접 승인해 주세요.</p>
       </header>
       <ExecutionTrace rows={trace}/>
@@ -401,6 +441,16 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
       {features && <span className="cy-agent-label">{automatic?'Gemini · 가상 자료 전용':process.env.REACT_APP_AGENT_LAB === 'true' ? '가상 자료 전용' : '내 직책 권한 적용'}</span>}</div><button type="button" onClick={reset} disabled={managing||!!intake}>새 대화</button></header>
     <div className="ai-workspace__layout">
       <aside className="ai-workspace__conversation" aria-label="대화">
+        {memoryAllowed&&!active&&!intake&&<ConversationMenu key={menuVersion} enabled={remember} toggle={toggleMemory}
+          busy={isBusy} point={memoryPoint} selected={selected}
+          select={p=>{setSelected(p);document.getElementById('ai-workspace-question')?.focus();}}
+          resume={resume} previous={()=>void submit('이전 조건으로')}
+          invalidate={ids=>{
+            if(heldPoint(ids,paused?.point))clearPause();
+            if(heldPoint(ids,selected))setSelected(undefined);
+            if(heldPoint(ids,execution?.point))invalidate('');
+          }}/>}
+        {memoryAllowed&&paused&&<PausedWork paused={paused} busy={isBusy} resume={resume}/>}
         <div ref={history} className="ai-workspace__messages" aria-live="polite">{messages.map((message, index) => <div key={index} className={`ai-workspace__message ai-workspace__message--${message.role}`}><span>{message.role === 'user' ? '나' : 'CY'}</span><p>{message.text}</p>{message.ticket&&<IntakeResult key={message.ticket.draftId} ticket={message.ticket}/>}</div>)}</div>
         {automatic&&!editing&&<ExecutionTrace rows={trace}/>}
         {automatic&&<ExecutionPlan plan={shownPlan} loading={busy==='planning'&&!trace.length} busy={!!busy} pending={!!pending}

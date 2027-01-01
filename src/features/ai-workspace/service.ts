@@ -3,7 +3,7 @@ import { auth, functions } from '../../config/firebase';
 import { aiSettingsService } from '../../services/aiSettingsService';
 import { AiPlan, AiResponse, AiSavedAnalysis, AiSaveAnalysisInput, AiReportOverview, AiReportScheduleInput } from './contract';
 
-export type WorkspaceQuery = { question: string; previousId?: string; plan?: AiPlan; contextPlan?: AiPlan; savedContextId?: string };
+export type WorkspaceQuery = { question: string; conversationToken?:string; previousId?: string; plan?: AiPlan; contextPlan?: AiPlan; savedContextId?: string };
 export type WorkspaceFile = { verifiedId?: string; fileName: string; contentType: string; base64: string };
 export type ScheduleReview = {reviewId:string;owner:string;range:{startDate:string;endDate:string};nextRunAt:string;expiresAt:string};
 export interface WorkspaceReportClient {

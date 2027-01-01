@@ -29,6 +29,7 @@ const hub=<AiWorkspace {...props} features={[...props.features]}/>;
 const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
 const calls=()=>api.mock.calls.map(([input])=>input);
 beforeEach(()=>{
+  sessionStorage.removeItem('cy.chat.disableMemory');
   api.mockReset();
   window.history.replaceState({},'','/reports/ai-workspace?hub=all');
 });
@@ -413,7 +414,7 @@ describe('Gemini 실행 계획',()=>{
     render(<AiWorkspace client={props.client} features={['workHub','read','cardCheck','save','lodging','billingTransfer']}/>);
     send(question);
     await screen.findByRole('button',{name:'청구팀 변경 승인 검토'});
-    expect(calls()).toEqual([{action:'plan',staged:true,question},readCall(question)]);
+    expect(calls()).toEqual([{action:'plan',staged:true,remember:true,question},readCall(question)]);
     click('청구팀 변경 승인 검토');
     const approve=await screen.findByRole('button',{name:'승인 후 가상 원장 반영'});
     expect(approve).toBeDisabled();
@@ -427,6 +428,131 @@ describe('Gemini 실행 계획',()=>{
     click('대화에서 결과 보기');
     expect(await screen.findByText(/결과 대조 완료 · 처리 번호 approval/)).toBeVisible();
     expect(calls()).toHaveLength(4);
+  });
+
+  const point={id:'entry',version:'rev1',state:'planned',task:'A44',title:'월별 지원 노무내역서',
+    detail:'2026-12 · 외부지원 · 1팀 · 엑셀',created:1000,expires:605000000,mode:'read'};
+  const ref={id:'entry',version:'rev1'};
+  const setupMemory=()=>{
+    window.history.replaceState({},'','/reports/ai-workspace');
+    jest.mocked(saveAs).mockClear();
+    jest.mocked(buildMonthly).mockReset().mockImplementation(async(_desk,_report,verify)=>{
+      await verify();return {name:'재개.xlsx',blob:new Blob(['verified'])};
+    });
+    return render(<AiWorkspace client={props.client} features={['workHub','read','save','support','monthlySupport','export','receipt']}/>);
+  };
+  const savedPoint={...point,version:'rev2',state:'paused'};
+  const updated={...point,version:'rev3'};
+  const reissue=()=>{
+    api.mockResolvedValueOnce({status:'ready',operation:'report',task:'A44',feature:'monthlySupport',
+      title:point.title,steps:view.steps,readTicket:'fresh',point:updated})
+      .mockResolvedValueOnce({...checked,point:{...updated,state:'checked'}}).mockResolvedValueOnce(report);
+  };
+  test('Gemini 중단 시 계획에서 조건만 받아 보관하고 재개 버튼을 눌러야 새 원장과 파일을 읽는다',async()=>{
+    setupMemory();
+    let release!:(value:unknown)=>void;
+    api.mockReturnValueOnce(new Promise(resolve=>{release=resolve;})).mockResolvedValueOnce({point:savedPoint});
+    send('지난달 외부지원간 엑셀로 저장해줘');
+    click('작업 중단');
+    await act(async()=>{release({point,readTicket:'old',task:'A44',feature:'monthlySupport',status:'ready'});});
+    const next=await screen.findByRole('button',{name:'중단한 업무 재개'});
+    expect(calls()).toEqual([{action:'plan',question:'지난달 외부지원간 엑셀로 저장해줘',remember:true,staged:true},
+      {action:'pauseChat',...ref}]);
+    expect(saveAs).not.toHaveBeenCalled();
+    reissue();
+    fireEvent.click(next);
+    await screen.findByText('파일 준비 완료');
+    expect(calls().slice(2)).toEqual([{action:'resumeChat',id:'entry',version:'rev2'},
+      {action:'plannedRead',ticket:'fresh',question:'저장한 조건으로 다시 조회'},
+      {action:'delivery',token:'next',proof:'p1'}]);
+    expect(saveAs).not.toHaveBeenCalled();
+    expect(screen.getByText('재개.xlsx')).toBeVisible();
+  });
+  test('새로 연 대화에서 중단한 요청을 말로 선택하고 다시 읽은 뒤에만 다음 지시를 전달한다',async()=>{
+    setupMemory();
+    api.mockResolvedValueOnce({items:[{...point,id:'other',state:'checked'},savedPoint]});
+    reissue();
+    send('아까 중단한 업무 이어서 해줘');
+    await screen.findByText('재개.xlsx');
+    expect(calls()[1]).toEqual({action:'resumeChat',id:'entry',version:'rev2'});
+    api.mockResolvedValueOnce(gap);
+    send('그중 A현장만');
+    await screen.findByText(gap.message);
+    expect(calls()[4]).toMatchObject({previous:'next',question:'그중 A현장만',remember:true});
+  });
+  test('이전 업무에서 조건만 바꾸면 원문과 과거 승인 대신 선택한 참조와 새 조건을 보낸다',async()=>{
+    setupMemory();
+    api.mockResolvedValueOnce({items:[point]}).mockResolvedValueOnce(gap);
+    click('이전 대화');
+    fireEvent.click(await screen.findByRole('button',{name:'조건 바꿔 요청'}));
+    expect(calls()).toHaveLength(1);
+    expect(screen.getByLabelText('업무 요청')).toHaveFocus();
+    send('이번 달만');
+    await screen.findByText(gap.message);
+    expect(calls()[1]).toEqual({action:'plan',staged:true,remember:true,question:'이번 달만',reference:'entry',version:'rev1'});
+  });
+  test('기억을 끈 새 요청은 보관 지시 없이 실행하고 삭제는 확인한 대화 버전에만 적용한다',async()=>{
+    setupMemory();
+    api.mockResolvedValueOnce(gap).mockResolvedValueOnce({items:[point],snapshot:'before'}).mockResolvedValueOnce({items:[]});
+    fireEvent.click(screen.getByRole('checkbox',{name:'조건 기억'}));
+    send('지난달 외부지원');
+    await screen.findByText(gap.message);
+    expect(calls()[0]).toEqual({action:'plan',staged:true,question:'지난달 외부지원'});
+    click('이전 대화');
+    fireEvent.click(await screen.findByRole('button',{name:point.title+' 기억 삭제'}));
+    click('취소');expect(calls()).toHaveLength(2);
+    click('기억 전체 삭제');click('삭제 확인');
+    await screen.findByText('기억한 대화가 없습니다.');
+    expect(calls()[2]).toEqual({action:'clearChats',snapshot:'before'});
+  });
+
+  test('만료·권한 변경·참조 불일치 시 원본 읽기나 이전 결과 재전달을 차단한다',async()=>{
+    setupMemory();
+    api.mockResolvedValueOnce({items:[savedPoint]}).mockResolvedValueOnce({
+      status:'ready',operation:'report',task:'A44',feature:'monthlySupport',title:point.title,steps:view.steps,
+      readTicket:'wrong',point:{...updated,id:'another'}});
+    send('중단한 작업 재개해줘');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/전달을 멈췄습니다/);
+    expect(calls()).toHaveLength(2);expect(saveAs).not.toHaveBeenCalled();
+    api.mockResolvedValueOnce({items:[]});
+    send('아까 정산에서 1팀만');
+    await screen.findByText(/이어갈 조건을 찾지 못했습니다/);
+    expect(calls()[2]).toEqual({action:'history'});
+  });
+  test('이전 검토 화면은 첨부와 승인 없이 다시 열며 등록 API를 호출하지 않는다',async()=>{
+    setupMemory();
+    const item={...point,task:'A10',mode:'review',title:'경비 등록 검토',state:'review'};
+    api.mockResolvedValueOnce({items:[item]}).mockResolvedValueOnce({
+      point:{...item,version:'new'},status:'review',intake:'receipt',operation:'prepare',task:'A10',
+      token:'review',feature:'receipt',steps:[],title:item.title,message:'증빙을 선택해 주세요.'});
+    click('이전 대화');
+    fireEvent.click(await screen.findByRole('button',{name:'검토 다시 열기'}));
+    await screen.findByText('receipt 문서 검토');
+    expect(calls()).toEqual([{action:'history'},{action:'resumeChat',...ref}]);
+  });
+  test('다시 비교는 재검증한 카드 조건만 넘기며 신규 승인이나 저장을 보내지 않는다',async()=>{
+    window.history.replaceState({},'','/reports/ai-workspace');
+    const selected={...point,task:'A19',mode:'comparison',state:'checked',title:'카드 명세와 청구 대조'};
+    const values={company:'c',card:'x',month:'2026-11'};
+    api.mockResolvedValueOnce({items:[selected]})
+      .mockResolvedValueOnce({...cardPlan,point:{...selected,version:'new'},comparison:values})
+      .mockResolvedValueOnce({...initial,items:[{...a,id:'A19',feature:'cardCheck'}]})
+      .mockResolvedValueOnce({company:[{id:'c',label:'가상 건설'}],card:[{id:'x',label:'검증 카드',group:'c'}]})
+      .mockResolvedValueOnce({title:'다시 조회한 카드',metrics:[['차이','5,000원']],columns:[],rows:[],note:'완료'});
+    render(<AiWorkspace client={props.client} features={['workHub','read','cardCheck','save']}/>);
+    click('이전 대화');
+    fireEvent.click(await screen.findByRole('button',{name:'다시 비교'}));
+    await screen.findByText('5,000원');
+    expect(calls().map((x:any)=>x.action)).toEqual(['history','resumeChat','list','options','check']);
+    expect(calls()[4]).toMatchObject({kind:'cardCheck',data:values});
+  });
+  test('이 탭의 기억 끄기는 새로고침 후에도 유지되며 요청 문구는 브라우저에 저장하지 않는다',async()=>{
+    const {unmount}=setupMemory();
+    fireEvent.click(screen.getByRole('checkbox',{name:'조건 기억'}));
+    unmount();
+    setupMemory();
+    expect(screen.getByRole('checkbox',{name:'조건 기억'})).not.toBeChecked();
+    expect(sessionStorage.getItem('cy.chat.disableMemory')).toEqual('yes');
   });
   test('파일 확인에도 원본을 다시 대조하며 사용자 파일과 파일명은 서버로 보내지 않는다',async()=>{
     setup();

@@ -25,7 +25,7 @@ function answer<T>(state:WorkState,message:string,workflow:T){
 const money=(n:number)=>n.toLocaleString('ko-KR')+'원';
 const denied=()=>reject('permission-denied','해당 원본의 조회 권한이 필요합니다.');
 
-async function daily(tx:Tx,q:string,today:string,old:State<'daily'>,teams:{id:string;name:string}[]){
+async function daily(tx:Tx,q:string,today:string,old:State<'daily'>,teams:{id:string;name:string}[],conditionsOnly:boolean){
   const {days,invalid}=readDays(q,today);
   const choice=teamChoice(q,old.team);
   const day=invalid||days.length>1||days[0]>today||/까지|~|부터/.test(q)?'':days[0]||old.day;
@@ -33,6 +33,7 @@ async function daily(tx:Tx,q:string,today:string,old:State<'daily'>,teams:{id:st
   if(choice===null||choice&&choice!=='all'&&teams.filter(t=>t.name===choice).length!==1)
     return ask({...state,team:'?'},'한 팀 또는 전체 팀을 선택해 주세요. 현장별 선택은 지원하지 않습니다.');
   if(!day)return ask(state,'확정 배정표를 대조할 하루를 알려주세요. 예를 들어 “어제”라고 답할 수 있습니다.');
+  if(conditionsOnly)return {state,message:'',messageOnly:false as const};
   const db=admin.firestore();
   const board=(await tx.get(db.doc('schedule_confirmation_boards/'+day))).data();
   if(!board||board.date&&board.date!==day||board.status&&board.status!=='confirmed')
@@ -62,7 +63,7 @@ async function daily(tx:Tx,q:string,today:string,old:State<'daily'>,teams:{id:st
     {kind:state.kind,subject,checked,missing:missing.length,uncertain,notice:state.notice,rows});
 }
 
-async function settlement(tx:Tx,q:string,today:string,old:State<'settlement'>,teams:{id:string;name:string}[]){
+async function settlement(tx:Tx,q:string,today:string,old:State<'settlement'>,teams:{id:string;name:string}[],conditionsOnly:boolean){
   const period=readMonth(q,today),choice=teamChoice(q,old.team);
   const month=period===null?'':period||old.month;
   const state={...old,month,team:choice||''};
@@ -70,6 +71,7 @@ async function settlement(tx:Tx,q:string,today:string,old:State<'settlement'>,te
   if(!month||!choice||!selected.length||choice!=='all'&&selected.length!==1||selected.length>100)
     return ask({...state,team:selected.length&&(choice==='all'||selected.length===1)?state.team:''},
       !month?'확정 정산을 대조할 연월을 알려주세요. 한 번에 한 달씩 확인합니다.':'대조할 팀을 알려주세요. 팀 이름 한 개 또는 “전체 팀”으로 답해 주세요.');
+  if(conditionsOnly)return {state,message:'',messageOnly:false as const};
   const plan:AiPlan={dataset:'settlementEvidence',operation:'aggregate',entity:'team',range:{startDate:month+'-01',endDate:endOf(month)},
     comparison:null,groupBy:'settlementTeam',filters:[],missingAccount:false,status:'',sortBy:'amount',direction:'desc',
     report:{format:'none',includeAmount:true,includeDetails:true,splitByGroup:false,title:'확정 정산 근거 대조'},clarification:''};
@@ -85,7 +87,7 @@ async function settlement(tx:Tx,q:string,today:string,old:State<'settlement'>,te
     {kind:state.kind,subject,evidence,settlement:base.settlement!});
 }
 
-async function receivables(tx:Tx,uid:string,q:string,now:number,old:State<'balance'>){
+async function receivables(tx:Tx,uid:string,q:string,now:number,old:State<'balance'>,conditionsOnly:boolean){
   const a=await balance.owner(tx,uid);
   const {dates,partners}=a.choices;
   const {days,invalid,rest}=readDays(q,koreaDay(now));
@@ -111,12 +113,13 @@ async function receivables(tx:Tx,uid:string,q:string,now:number,old:State<'balan
   if(!base||!asOf)return ask(state,!base?'비교할 저장본 날짜를 알려주세요. '+dates.join(' 또는 ')+
     ' 중 하나를 선택해 주세요.':'어느 거래일 기준까지 확인할까요?');
   const c=validate({mode:'once',time:'',base,asOf,partner},a.choices,now);
+  if(conditionsOnly)return {state,message:'',messageOnly:false as const};
   const {view}=await balance.read(a,c,now);
   return answer(state,view.label+' · '+(view.available?'완납 후 재등장 '+view.returned+'건, 판정 보류 '+view.held+'건입니다.':'비교할 거래가 없습니다.'),
     {kind:state.kind,base,view});
 }
 
-async function transfer(tx:Tx,uid:string,q:string,today:string,old:State<'transfer'>){
+async function transfer(tx:Tx,uid:string,q:string,today:string,old:State<'transfer'>,conditionsOnly:boolean){
   const a=await billing.owner(tx,uid);
   const {days,rest,invalid}=readDays(q,today,true);
   const day=invalid||days.length>1||days[0]<first||days[0]>last?'':days[0]||old.day;
@@ -135,6 +138,7 @@ async function transfer(tx:Tx,uid:string,q:string,today:string,old:State<'transf
     return ask({...state,from:'',to:''},'서로 다른 두 팀을 “1팀에서 2팀으로”처럼 알려주세요.');
   const missing=[!state.ids.length&&'대상(숙소·차량·법인카드)',!day&&'적용일('+first+' ~ '+last+')',!state.from&&'기존 팀(예시 1팀에서)',!state.to&&'새 팀(예시 2팀으로)'].filter(Boolean);
   if(missing.length)return ask(state,missing.join(', ')+'을 알려주세요.');
+  if(conditionsOnly)return {state,message:'',messageOnly:false as const};
   const {kind,...criteria}=state;
   // Preview only. A separate user action may exchange this proof for a review.
   const {plan,proof}=await compareTransfer(a,criteria);
@@ -152,17 +156,17 @@ async function scopeTeams(tx:Tx,access:WorkspaceAccess){
   if(teams.length>500)return reject('resource-exhausted','팀 수가 많아 대조할 수 없습니다.');
   return teams.map(t=>({id:t.id,name:typeof t.name==='string'?t.name.trim():''}));
 }
-export async function readWork(tx:Tx,uid:string,now:number,question:string,state:WorkState,context?:https.CallableContext){
+export async function readWork(tx:Tx,uid:string,now:number,question:string,state:WorkState,context?:https.CallableContext,conditionsOnly=false){
   const today=koreaDay(now),q=compact(question);
   if(/제외|말고|빼고|하지마|취소|삭제/.test(q)&&!(state.kind==='balance'&&/입금취소/.test(q)))
     return ask(state,'제외 조건은 자동으로 적용할 수 없습니다. 조회할 대상만 알려주세요.');
-  if(state.kind==='balance')return receivables(tx,uid,q,now,state);
-  if(state.kind==='transfer')return transfer(tx,uid,q,today,state);
+  if(state.kind==='balance')return receivables(tx,uid,q,now,state,conditionsOnly);
+  if(state.kind==='transfer')return transfer(tx,uid,q,today,state,conditionsOnly);
   if(!context||context.auth?.uid!==uid)return denied();
   const access=await authorizeWorkspace(context);
   if(state.kind==='daily'&&!access.all)return denied();
   const teams=await scopeTeams(tx,access);
-  const result=state.kind==='daily'?await daily(tx,q,today,state,teams):await settlement(tx,q,today,state,teams);
+  const result=state.kind==='daily'?await daily(tx,q,today,state,teams,conditionsOnly):await settlement(tx,q,today,state,teams,conditionsOnly);
   if((await authorizeWorkspace(context)).hash!==access.hash)return denied();
   return result;
 }

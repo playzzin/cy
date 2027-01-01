@@ -207,7 +207,7 @@ function groundedSupport(input:Input,p:Proposal,steps:Sequence):Decision{
   if(!scope.month)return question('month',memory);
   if(!scope.flow)return question('direction',memory);
   if(p.missing==='scope'||(p.missing==='team'&&!teamNames.length&&!allTeams)||(p.missing==='site'&&!siteNames.length&&!allSites))return question(p.missing,memory);
-  if(!evidence&&!month&&!area&&!allSites&&!allTeams&&!siteNames.length&&!teamNames.length&&!/엑셀|excel|xlsx|다시조회|조회만|화면만|다운로드/.test(q))return question('scope',memory);
+  if(!evidence&&!month&&!area&&!allSites&&!allTeams&&!siteNames.length&&!teamNames.length&&!/엑셀|excel|xlsx|다시조회|조회만|보기만|화면만|다운로드/.test(q))return question('scope',memory);
   if(excel&&!input.canExport)return forbidden();
   if(excel&&!steps.some(s=>s.id==='excel'))steps.push({id:'excel',label:names.excel});
   return {status:'ready',operation:'report',memory,title:tasks.A44[1],message:'조회 조건을 확인했습니다.',steps};
@@ -289,4 +289,38 @@ export function checkProposal(input:Input,raw:unknown):Decision{
     title:tasks[task][1],steps,memory:{task,excel:steps.some(s=>s.id==='excel'),gap:''},
     message:spec.operation==='prepare'?'같은 대화에서 필요한 조건과 원본을 확인합니다. 아직 저장하거나 전송하지 않았습니다.':'실행 계획을 확인했습니다.'
   };
+}
+
+// Unambiguous edits to a server-issued context need no second model call. Only select
+// a read tool here. The normal catalogue, field, date and permission checks still apply.
+export function shortReply({previous,question}:Input){
+  if(!previous||stopBeforeModel(question))return undefined;
+  const q=plain(question).replace(/[.!?~]+$/,'').replace(/^(?:그중에서|그중|그럼|이번에는|이번엔|여기서|같은조건으로)/,'');
+  const detail=q.replace(/(?:다시)?(?:보여줘|조회해줘|알려줘|부탁해|해줘|바꿔줘|만들어줘|정리해줘|작성해줘)$/,'');
+  if(!detail||/말고|제외|취소|승인|신청|추가해|저장해|수정해|삭제|발송|송금|보내/.test(q))return undefined;
+  const team='(?:[1-9]\\d?팀|전체팀|팀전체|모든팀)';
+  const month='(?:이번달|지난달|지지난달|전월|(?:20\\d\\d년)?\\d{1,2}월|20\\d\\d-\\d\\d)';
+  const day='(?:어제|오늘|그제|(?:20\\d\\d년)?\\d{1,2}월\\d{1,2}일|20\\d\\d-\\d\\d-\\d\\d)';
+  const accepts=(part:string)=>new RegExp('^(?:'+part+')(?:만|도|으로|로)?$').test(detail);
+  let task=previous.task;
+  let steps:Step[]=['read','compare','show'];
+  if(previous.scope&&task==='A44'){
+    if(!accepts(team+'|'+month+'|[abc]현장|전체현장|모든현장|현장전체|받은곳|나간곳|지원받은곳|지원간곳|엑셀|xlsx|조회만|화면만|보기만|다시조회'))return undefined;
+    steps=['read','group','sum','show'];
+    if(/엑셀|xlsx/.test(detail))steps.push('excel');
+  }else if(previous.work?.kind==='daily'){
+    if(!accepts(team+'|'+day+'|누락만|조회만|목록만|안내문|문구|문자|안내문없이|다시조회'))return undefined;
+    if(/안내문|문구|문자/.test(detail)&&!detail.endsWith('없이'))task='A15';
+    else if(/누락만|조회만|목록만|안내문없이/.test(detail))task='A04';
+    if(task==='A15')steps=['read','compare','draft','review'];
+  }else if(previous.work?.kind==='settlement'){
+    if(!accepts(team+'|'+month+'|다시조회'))return undefined;
+  }else if(previous.work?.kind==='balance'){
+    if(!accepts(day+'|bw-\\d{2}|전체거래처|다시조회'))return undefined;
+    steps=['read','compare','review'];
+  }else if(previous.work?.kind==='transfer'){
+    if(!accepts(day+'|숙소|차량|법인카드|예비카드|[1-9]\\d?팀으로|다시조회'))return undefined;
+    steps=['read','compare','draft','review'];
+  }else return undefined;
+  return {model:'이전 대화',proposal:{task,steps,follow:true,month:'',area:'',flow:'',team:'',sites:[],missing:''}};
 }
