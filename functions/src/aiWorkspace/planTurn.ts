@@ -6,6 +6,7 @@ import * as admin from 'firebase-admin';
 import {randomUUID} from 'node:crypto';
 import {askGemini,shortReply,checkProposal,checkQuestion,Memory,stopBeforeModel,stopped,toolFor} from './chatPlan';
 import {tasks} from './workCatalog';
+import {getPart,issueSeries,Part,Series,unpackPlan} from './compoundPlan';
 import {digest,reject} from './intakeFields';
 import {context as monthlyAccess,inLab} from './monthlySupport/access';
 import {monthAt,sites,teams,criteria} from './monthlySupport/ledger';
@@ -21,7 +22,7 @@ export type {Access} from './chatMemory';
 
 type Turn={key:string;expires:number;scope:string;revision:string;memory:Memory;pointId?:string;
   pending?:{anchor:string;binding:string;resume?:boolean};transferProof?:string;fileProof?:string;checks?:number};
-type History={minute:number;requests:number;turns:Turn[];points?:Point[];cleared?:string};
+type History={minute:number;requests:number;turns:Turn[];points?:Point[];cleared?:string;series?:Series[]};
 const ttl=10*60*1000;
 const historyRef=(uid:string)=>admin.firestore().doc('server_settings/ai_workspace').collection('agent_plan_contexts').doc(digest(uid));
 const empty={minute:0,requests:0,turns:[]};
@@ -33,11 +34,13 @@ function authorizedCatalog(access:Access){
   // The sandbox has one report source; never substitute the legacy external-support link.
   return access.ids.filter(id=>id!=='A05'&&id!=='A06');
 }
-export async function planTurn(uid:string, input:{question:unknown;previous?:unknown;staged?:unknown;remember?:unknown;reference?:unknown;version?:unknown}, authorize:Authorize,
+export async function planTurn(uid:string, input:{question:unknown;previous?:unknown;staged?:unknown;remember?:unknown;reference?:unknown;version?:unknown;part?:Part}, authorize:Authorize,
     generate=askGemini, clock=Date.now,context?:https.CallableContext){
   if(!inLab())return reject('permission-denied','대화형 실행 계획은 검증 환경에서만 사용할 수 있습니다.');
   if(input.staged!==undefined&&input.staged!==true)return reject('invalid-argument','요청 단계를 확인해 주세요.');
   const referenced=input.reference!==undefined||input.version!==undefined;
+  const member=input.part!==undefined;
+  if(member&&(!input.staged||referenced||input.previous!==undefined))return expired();
   if(input.remember!==undefined&&(input.remember!==true||!input.staged)||referenced&&(!input.staged||input.previous!==undefined))return expired();
   const question=checkQuestion(input.question);
   const token=input.previous;
@@ -52,29 +55,49 @@ export async function planTurn(uid:string, input:{question:unknown;previous?:unk
     if(input.remember||referenced)ensureKeep(access);
     const points=visible(state,access,scope,now);
     const selected=referenced?choosePoint(points,input.reference,input.version):undefined;
+    const part=member?getPart(state.series,input.part,scope,now,monthAt(now),question,!!input.remember):undefined;
+    const previous=part?.proposal.follow?part.queue.parent:token;
     const prior:Turn=selected?{key:'',expires:selected.expires,scope,revision:'',memory:selected.memory,pointId:selected.id}:
-      turns.find(t=>t.key===token);
+      turns.find(t=>t.key===previous);
     if(prior?.pointId&&!points.some(p=>p.id===prior.pointId))return expired();
-    if(token&&(!prior||prior.pending||prior.scope!==scope))return expired();
-    return {access,scope,now,prior,turns,state:{...state,points}};
+    if((previous||part?.proposal.follow)&&(!prior||prior.pending||prior.scope!==scope))return expired();
+    return {access,scope,now,prior,turns,part,state:{...state,points}};
   };
   if(stopBeforeModel(question))return stopped();
   const before=await db.runTransaction(async tx=>{
-    const {access,scope,now,prior,turns,state}=await read(tx);
+    const {access,scope,now,prior,turns,state,part}=await read(tx);
+    if(part)return {access,scope,now,prior,part,cleared:state.cleared};
     const minute=Math.floor(now/60000);
     const requests=state.minute===minute?state.requests+1:1;
     if(requests>16)return reject('resource-exhausted','계획 요청이 많습니다. 잠시 후 다시 시도해 주세요.');
-    tx.set(ref,{...state,minute,requests,turns});
+    tx.set(ref,{...state,minute,requests,turns,series:(state.series||[]).filter(s=>s.expires>now&&s.scope===scope)});
     return {access,scope,now,prior,cleared:state.cleared};
   });
   const args={question,ids:authorizedCatalog(before.access),canExport:before.access.canExport,
-    anchor:monthAt(before.now),previous:before.prior?.memory};
+    anchor:monthAt(before.now),previous:before.prior?.memory,compound:!!input.staged&&!member&&!referenced};
   if(!args.ids.length)return reject('permission-denied','계획을 세울 수 있는 업무가 없습니다.');
-  const {model,proposal}=(input.staged&&shortReply(args))||await generate(args);
+  const generated=before.part?{model:before.part.queue.model,proposal:before.part.proposal}:
+    (input.staged&&shortReply(args))||await generate(args);
+  const {model}=generated;
+  const parsed=unpackPlan(args,generated.proposal);
+  if(parsed.stop)return parsed.stop;
+  const jobs=parsed.prepared;
+  if(jobs){
+    const id=randomUUID();
+    return db.runTransaction(async tx=>{
+      const {scope,now,state}=await read(tx);
+      if(before.scope!==scope||before.cleared!==state.cleared||monthAt(now)!==args.anchor)return expired();
+      const series=issueSeries(id,scope,args.anchor,model,now,jobs,!!input.remember,before.prior?.key);
+      tx.set(ref,{...state,series:[...(state.series||[]).slice(-2),series]});
+      return {status:'ready',model,title:'복합 업무',message:'요청하신 업무를 순서대로 진행합니다.',steps:[],
+        batch:{id,jobs:jobs.map(j=>j.info)}};
+    });
+  }
+  const proposal=parsed.single;
   const {memory,...decision}=checkProposal(args,proposal);
   const key=randomUUID();
   return db.runTransaction(async tx=>{
-    const {scope,prior,turns,now,state}=await read(tx);
+    const {scope,prior,turns,now,state,part}=await read(tx);
     if(before.scope!==scope||before.cleared!==state.cleared||monthAt(now)!==args.anchor)return expired();
     const base={...decision,model,follow:!!prior&&(proposal as {follow?:boolean}).follow===true};
     if(!memory){
@@ -83,6 +106,10 @@ export async function planTurn(uid:string, input:{question:unknown;previous?:unk
     }
     const task=memory.task;
     if(!args.ids.includes(task))return expired();
+    if(part){
+      if(++part.queue.next===part.queue.items.length)state.series=state.series.filter(s=>s.id!==part.queue.id);
+      else {part.queue.pending=true;part.queue.parent=key;}
+    }
     // Resolve only whitelisted selectors while planning. The ledger read, approval and
     // file proofs still require a separate, live request.
     let point:Point|undefined;
@@ -102,15 +129,15 @@ export async function planTurn(uid:string, input:{question:unknown;previous?:unk
       tx.set(ref,{...state,turns:next});
       return {...base,...saved,task,feature:tasks[task][0],readTicket:key};
     }
-    const result=await readAndRemember(tx,{uid,now,state,scope,question,prior,memory,context,point,ready:decision.status==='ready'});
+    const result=await readAndRemember(tx,{uid,now,state,scope,question,prior,memory,context,point,ready:decision.status==='ready',seriesKey:part&&key});
     return {...base,...result};
   });
 }
 
-type ReadInput={uid:string;now:number;state:History;scope:string;question:string;prior?:Turn;memory:Memory;
+type ReadInput={uid:string;now:number;state:History;scope:string;question:string;prior?:Turn;memory:Memory;seriesKey?:string;
   context?:https.CallableContext;point?:Point;ready:boolean};
 async function readAndRemember(tx:FirebaseFirestore.Transaction,
-    {uid,now,state,scope,question,prior,memory,context,point,ready}:ReadInput){
+    {uid,now,state,scope,question,prior,memory,context,point,ready,seriesKey}:ReadInput){
   const task=memory.task,key=randomUUID();
   let revision='';
   let monthly;
@@ -127,9 +154,17 @@ async function readAndRemember(tx:FirebaseFirestore.Transaction,
   }
   const work=ready&&memory.work?await readWork(tx,uid,now,question,memory.work,context):undefined;
   const stored=work?{...memory,work:work.state,gap:work.messageOnly?'scope' as const:'' as const}:memory;
+  // Advance only the matching transaction. A pending read must finish before its
+  // successor can be claimed. Do not consume a preceding step's file proof.
+  for(const queue of state.series||[]){
+    if(queue.pending&&queue.parent===(seriesKey||prior?.key)){
+      queue.parent=key;
+      queue.pending=false;
+    }
+  }
   const expires=Math.min(now+ttl,point?.expires??Infinity);
   // One-use, per-user references. Retain no chat text, amounts, ERP rows, document images or approvals.
-  const next=state.turns.filter(t=>t.key!==prior?.key&&t.expires>now).slice(-5);
+  const next=state.turns.filter(t=>(seriesKey||t.key!==prior?.key)&&t.expires>now).slice(-5);
   const fileProof=memory.excel&&monthly?.report.count&&monthly.desk.canExport?monthly.report.proof:'';
   const transferProof=work&&'transferProof' in work&&typeof work.transferProof==='string'&&work.transferProof;
   if(point){
@@ -239,7 +274,7 @@ export async function conversation(uid:string,input:{action:string;id?:unknown;v
     }
     if(input.action==='clearChats'){
       if(input.snapshot!==snapshot(points))return expired();
-      tx.set(ref,{...state,points:[],turns:turns.filter(t=>!t.pointId),cleared:randomUUID()});
+      tx.set(ref,{...state,points:[],series:[],turns:turns.filter(t=>!t.pointId),cleared:randomUUID()});
       return list([]);
     }
     const p=choosePoint(points,input.id,input.version);

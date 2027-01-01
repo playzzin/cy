@@ -1,5 +1,5 @@
 import React,{useState} from 'react';
-import {ArrowUpRight,Check,ClipboardCopy,FileSearch,FileText,GitCompareArrows,ReceiptText} from 'lucide-react';
+import {ArrowUpRight,Check,ClipboardCopy,FileSearch,FileText,GitCompareArrows,ReceiptText,WalletCards} from 'lucide-react';
 import {AI_EVIDENCE_STATUS_LABELS,AiEvidence,AiEvidenceRow,AiSettlementResult} from './contract';
 import {Feature} from './AgentAccess';
 import {View as Balance} from './balanceModel';
@@ -18,6 +18,14 @@ export type Workflow=
   | {kind:'balance';base:string;view:Balance}
   | {kind:'transfer';plan:Transfer};
 
+const seriesExamples=[
+  {title:'외부지원 엑셀 · 할 일 · 메모',icon:GitCompareArrows,needs:['read','monthlySupport','support','export','myRequests','myChecklist'],
+    text:'지난달 외부지원간곳 노무내역서를 엑셀로 만들고, 내가 요청한 할 일 마감과 내 스마트 메모 미완료 항목도 확인해줘'},
+  {title:'일보 안내문 · 정산 대조',icon:FileSearch,needs:['read','notice'],
+    text:'2026년 12월 29일 일보 누락을 확인하고 팀별 안내문을 작성한 다음, 2026년 12월 1팀 확정 정산 근거도 대조해줘'},
+  {title:'카드 명세 · 견적 비교',icon:WalletCards,needs:['cardCheck','estimateDiff'],
+    text:'2026년 11월 가상 청명건설 카드 끝자리 0102 명세와 청구를 대조하고, 가상 송림 설치 견적 v1과 현재 저장본도 비교해줘'}
+] as const;
 const examples=[
   {title:'내 할 일 마감 점검',icon:ClipboardCopy,needs:['workHub','myRequests'],text:'내가 요청한 할 일 중 기한이 지난 건과 오늘 마감 건수를 확인해줘'},
   {title:'스마트 메모 미완료 점검',icon:FileSearch,needs:['workHub','myChecklist'],text:'내 스마트 메모에서 미완료 체크리스트 항목 수를 확인해줘'},
@@ -32,14 +40,22 @@ const examples=[
 ] as const;
 export function WorkExamples({features,fill}:{features:Feature[];fill:(s:string)=>void}){
   const visible=examples.filter(item=>item.needs.every(f=>features.includes(f)));
-  if(!visible.length)return null;
-  return <details className="cw-samples"><summary>가상 업무 예시 {visible.length}가지</summary>
+  const series=seriesExamples.filter(item=>item.needs.every(f=>features.includes(f)));
+  if(!visible.length&&!series.length)return null;
+  return <>
+    {!!series.length&&<section className="cy-series-examples" aria-label="복합 업무 예시">
+      <strong>여러 업무를 한 번에</strong>
+      <div>{series.map(({title,icon:Icon,text})=><button type="button" key={title} title={text}
+        onClick={()=>{fill(text);document.getElementById('ai-workspace-question')?.focus();}}>
+        <Icon size={17} aria-hidden/>{title}<ArrowUpRight size={16} aria-hidden/></button>)}</div>
+    </section>}
+    {!!visible.length&&<details className="cw-samples"><summary>가상 업무 예시 {visible.length}가지</summary>
     <div className="cw-examples" role="group" aria-label="가상 자료로 해볼 업무">
     {visible.map(({title,icon:Icon,text})=>
       <button type="button" key={title} onClick={()=>fill(text)} title={text}>
         <Icon size={18} aria-hidden/>{title}<ArrowUpRight size={15} aria-hidden/>
       </button>)}
-    </div></details>;
+    </div></details>}</>;
 }
 function Notice({row,notice}:{row:TeamNotice;notice:boolean}){
   const [text,setText]=useState(row.draft);

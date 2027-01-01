@@ -47,10 +47,11 @@ export function createRun(milliseconds=90000,maxSteps=6){
 }
 export type Run=ReturnType<typeof createRun>;
 
-export function wantsDownload(question:string){
+export function wantsDownload(question:string,wholeRequest=question){
   const value=question.normalize('NFKC').replace(/\s+/g,'');
-  return !/말고|말아|하지|하지마|하지않|취소|말아줘|않고|없이|저장한|수있|하지말|필요없|미리보기|준비만|다운로드안|저장안|안해|방법|어떻게|[?]/.test(value)
-    && /(?:저장|다운로드)(?:해|좀|부탁|하자|받|해주세요|하겠|$)/.test(value);
+  const all=wholeRequest.normalize('NFKC').replace(/\s+/g,'');
+  return !/말고|말아|하지|취소|않고|없이|저장한|수있|필요없|미리보기|준비만|다운로드안|저장안|안해|방법|어떻게|싶지|[?]/.test(all)
+    && /(?:저장|다운로드)(?:해|좀|부탁|하자|받|하겠|(?:하고)?[,;.!]*$)/.test(value);
 }
 
 export function requestFile(file:Delivery,run:Run){

@@ -38,7 +38,7 @@ const invalid=():never=>reject('invalid-argument','작업함 요청을 확인해
 const allowKeys: Record<string,string[]>={
   screenCheck:[],personal:['id'],
   history:[], keepComparison:['id','version','values'], resumeChat:['id','version'],pauseChat:['id','version'],forgetChat:['id','version'],clearChats:['snapshot'],
-  plan:['question','previous','staged','remember','reference','version'], plannedRead:['question','ticket'], delivery:['token','proof'], transferReview:['token'], list:[], suggest:['question'], open:['id'], pin:['id','pinned'], clear:[],
+  plan:['question','previous','staged','remember','reference','version','part'], plannedRead:['question','ticket'], delivery:['token','proof'], transferReview:['token'], list:[], suggest:['question'], open:['id'], pin:['id','pinned'], clear:[],
   keep:['id','revision','values','stamp'],resume:['id','revision'],forget:['id','revision']
 };
 async function permits(check:()=>Promise<unknown>) {

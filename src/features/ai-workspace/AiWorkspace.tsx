@@ -1,6 +1,8 @@
 import {ChatPoint,ConversationMenu,memoryIntent,PausedWork,Recall,useMemoryChoice,usePause} from './conversation';
 import {Activity,createTrace,ExecutionTrace,Trace} from './executionTrace';
 import {checkedRead} from './checkedRead';
+import {Progress,runBatch} from './compoundRun';
+import {BatchProgress} from './BatchProgress';
 import {ChatWork,WorkExamples} from './ChatWork';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AI_GROUP_LABELS, AI_METRICS, AiPlan, AiResponse, AiResult, AiSavedAnalysis } from './contract';
@@ -24,7 +26,7 @@ import { ActionResult, handleAgentAction } from './agentActions';
 import { isLab } from './operations';
 import { hubRequest } from './workHubModel';
 import {checkMonthlySource,createRun,Delivery,prepareAnalysisDelivery,prepareMonthlyDelivery,requestFile,Run,wantsDownload} from './agentDelivery';
-import { ChatPlan, ExecutionPlan } from './ExecutionPlan';
+import { Batch, ChatPlan, ExecutionPlan } from './ExecutionPlan';
 import { MenuDesk } from './MenuDesk';
 import { contextualRequest, ScreenContext } from './menuWork';
 import { Inspection, inspectScreen, inspectionMode } from './screenInspection';
@@ -56,6 +58,8 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
   const [selected,setSelected]=useState<ChatPoint>();
   const {paused,pause,watch,reset:clearPause}=usePause();
   const [execution, setExecution] = useState<ChatPlan|null>(null);
+  const [batch,setBatch]=useState<Progress>();
+  const [attach,setAttach]=useState(false);
   const [editing,setEditing]=useState(false);
   const [reportLock,setReportLock]=useState(false);
   const [downloaded,setDownloaded]=useState(false);
@@ -82,10 +86,11 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
   const [files, setFiles] = useState<PreparedFile[]>([]);
   const outcomeRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    if ((inspection || action || result || error || execution?.workflow) && !busy && !deliveries.length && (screen || window.innerWidth <= 850)) {
+    if ((((inspection || action || result || error || execution?.workflow) && !busy && !deliveries.length) ||
+      !!batch?.batch.id) && (screen || window.innerWidth <= 850)) {
       outcomeRef.current?.scrollIntoView?.({ block: 'start' });
     }
-  }, [action, result, busy, error,deliveries.length,execution?.workflow,inspection,screen]);
+  }, [action, result, busy, error,deliveries.length,execution?.workflow,inspection,screen,batch?.batch.id]);
   const history = useRef<HTMLDivElement>(null);
   useEffect(() => { if (history.current) history.current.scrollTop = history.current.scrollHeight; }, [messages]);
   const sequence = useRef(0), urls = useRef<string[]>([]), inFlight = useRef(false);
@@ -97,6 +102,7 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
       activity.current?.finish('stopped','요청 종료 · 후속 실행 중단');
       activity.current?.close();
     }
+    setBatch(undefined);setAttach(false);
     setSelected(undefined);setBilling(undefined);setActive(undefined);receipt.current=undefined;toolSummary.current='';
     halt();setDeliveries([]);sequence.current++; inFlight.current=false; urls.current.forEach(url=>URL.revokeObjectURL(url));urls.current=[];
     initialRequest.current='';setReportLock(false);setFiles([]);setBusy('');setPending(null);setResult(null);setMessages([]);
@@ -113,10 +119,16 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
     return ()=>document.removeEventListener('visibilitychange',leave);
   },[invalidate,pause]);
   useEffect(()=>{
-    if(!execution?.validForMs||execution.intake)return; // Intake has its own expiry and verification state.
+    if(batch||!execution?.validForMs||execution.intake)return; // A batch shares one deadline.
     const timer=window.setTimeout(()=>invalidate('대화가 만료됐습니다. 업무를 다시 요청해 주세요.'),execution.validForMs);
     return ()=>window.clearTimeout(timer);
-  },[execution,invalidate]);
+  },[execution,invalidate,batch]);
+  const batchId=batch?.batch.id;
+  useEffect(()=>{
+    if(!batchId)return;
+    const timer=window.setTimeout(()=>invalidate('복합 업무가 만료됐습니다. 원본을 다시 조회해 주세요.'),600000);
+    return ()=>window.clearTimeout(timer);
+  },[batchId,invalidate]);
   const changeText=(value:string)=>{
     setQuestion(value);setEditing(true);setDownloaded(false);
     if(deliveries.length)setDeliveries([]);
@@ -178,6 +190,8 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
       if(request!==sequence.current)return;
       run.check();
       const sent=local?{...file,local}:requestFile(file,run);
+      setBatch(prev=>prev&&({...prev,items:prev.items.map(item=>item.files.includes(file)?
+        {...item,files:item.files.map(f=>f===file?sent:f)}:item)}));
       setDeliveries(prev=>prev.map(f=>f===file?sent:f));
       if(!local)log?.finish('done','다운로드 요청 · 기기 저장 미확인');
       else if(local.state==='cancelled')log?.finish('stopped','위치 선택 취소');
@@ -190,6 +204,53 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
       if(request===sequence.current){halt();inFlight.current=false;setBusy('');}
     }
   };
+  const showPart=(progress:Progress,index:number)=>{
+    const item=progress.items[index];
+    if(!item)return;
+    const plan=item.plan;
+    initialRequest.current=progress.batch.jobs[index].text;
+    setBatch({...progress,selected:index});setQuestion('');setEditing(false);setAttach(false);
+    setExecution(item.state==='closed'?null:plan);setPending(item.pending||null);setResult(item.result||null);
+    setAction(item.action||null);setDeliveries(item.files);setView('table');setError('');
+    setSelected(undefined);setFiles([]);setInspection(undefined);setShowSaved(false);setDownloaded(false);
+  };
+  const executeBatch=async (list:Batch,request:number,run:Run,log:Activity,prior?:Progress)=>{
+    if(!features)return;
+    const keep=prior?.remember??(memoryAllowed&&remember);
+    setBusy('업무를 순서대로 확인하고 있습니다.');
+    setError('');setExecution(null);setDeliveries([]);setAction(null);setResult(null);setPending(null);setEditing(false);
+    const done=await runBatch(list,{client,features,manage,run,log,remember:keep,watch:keep?watch:undefined,
+      publish:progress=>{if(sequence.current===request)setBatch(progress);}
+    },prior?.items);
+    if(request!==sequence.current)return;
+    const completed=done.items.filter(r=>r.state==='done'||r.state==='attention').length;
+    const wait=done.items.at(-1)?.state;
+    const index=wait==='review'||wait==='clarify'?done.selected:done.items.findIndex(i=>i.files.length);
+    showPart(done,index<0?done.selected:index);
+    const note=wait==='review'?' · 직접 검토 대기':wait==='clarify'?' · 조건 확인 필요':'';
+    setMessages(prev=>[...prev.slice(-19),{role:'assistant',text:list.jobs.length+'개 업무 중 '+completed+'개 완료'+note+'\n'+
+      done.items.map((item,i)=>(i+1)+'. '+item.summary).join('\n')}]);
+  };
+  const proceed=async()=>{
+    if(!batch||isBusy||inFlight.current||batch.items.length>=batch.batch.jobs.length||
+      !['closed','review'].includes(batch.items.at(-1)?.state||''))return;
+    inFlight.current=true;
+    const request=++sequence.current;
+    const run=createRun(150000,42);
+    const log=createTrace(setTrace);
+    clearTrace();clearPause();running.current=run;activity.current=log;
+    try{await executeBatch(batch.batch,request,run,log,batch);}
+    catch(e){
+      if(request===sequence.current)invalidate(e instanceof Error?e.message:'남은 업무를 중단했습니다.');
+    }finally{if(request===sequence.current){halt();inFlight.current=false;setBusy('');}}
+  };
+  const closeReview=(summary:string)=>{
+    setAttach(false);
+    setBatch(prev=>{
+      if(!prev||prev.items[prev.selected]?.state!=='review')return prev;
+      return {...prev,items:prev.items.map((item,i)=>i===prev.selected?{...item,state:'closed',summary}:item)};
+    });
+  };
   const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis, recall?:Recall) => {
     if (!value.trim() || inFlight.current || reportLock) return;
     const planning=automatic&&!saved&&!plan;
@@ -200,7 +261,7 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
         setError('화면 점검 권한을 확인하고 원본 메뉴 상단의 AI 버튼으로 요청해 주세요.');return;
       }
       const request=++sequence.current;
-      inFlight.current=true;setError('');setInspection(undefined);setQuestion('');setAction(null);
+      inFlight.current=true;setBatch(undefined);setAttach(false);setError('');setInspection(undefined);setQuestion('');setAction(null);
       setBusy('현재 화면 점검 권한을 확인하고 있습니다.');
       try{
         // No page path, fields, cell text or local user query are transmitted.
@@ -230,6 +291,7 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
     }
     inFlight.current = true;
     const request = ++sequence.current;
+    setBatch(undefined);setAttach(false);
     const run=createRun(90000,8);
     clearPause();setSelected(undefined);
     clearTrace();
@@ -253,6 +315,12 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
           watch:memoryAllowed&&(remember||!!recall||!!intent)?watch:undefined
         });
         if(request!==sequence.current)return;
+        if(nextPlan.batch){
+          const groupRun=createRun(150000,42);
+          running.current=groupRun;
+          await executeBatch(nextPlan.batch,request,groupRun,log);
+          return;
+        }
         // Restored work never reuses a document, previous approval, raw command, or download intent.
         if((recall&&!recall.edit)||(intent&&!intent.edit))initialRequest.current='';
         if(nextPlan.intake&&(!can(nextPlan.intake)||nextPlan.feature!==nextPlan.intake||
@@ -382,6 +450,10 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
     finally { if (request === sequence.current) { setBusy(''); inFlight.current = false; } }
   };
   const back = () => {
+    if(batch?.items[batch.selected]?.state==='review'){
+      closeReview(toolSummary.current||'검토 화면을 닫았습니다. 등록 여부는 원장에서 확인해 주세요.');
+      setExecution(null);
+    }
     if(billing||active?.fromChat){
       activity.current?.leaveReview();
       const saved=receipt.current;
@@ -410,6 +482,7 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
     finally{if(request===sequence.current){inFlight.current=false;setBusy('');}}
   };
   const choose = (selection:Selection,record=true) => {
+    if(!batch||selection.id!==execution?.task||batch.items[batch.selected]?.state!=='review')setBatch(undefined);
     setInspection(undefined);
     clearPause();setSelected(undefined);clearTrace();
     setExecution(null);setEditing(false);setDownloaded(false);
@@ -421,6 +494,10 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
   const review = async () => {
     if(inFlight.current||!features||execution?.status!=='review'||!execution.feature||!execution.task)return;
     const {task,feature}=execution;
+    if(batch&&execution.intake){
+      if(canOpen(feature,features)&&execution.intake===feature)setAttach(true);
+      return;
+    }
     inFlight.current=true;const request=++sequence.current;
     setBusy('검토 권한을 다시 확인하고 있습니다.');setError('');
     try{
@@ -429,7 +506,7 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
       if(!data.items.some(item=>item.id===task&&item.feature===feature)||!canOpen(feature,features)){
         throw new Error('열 수 없는 업무입니다. 직책과 접근 권한을 확인해 주세요.');
       }
-      choose({id:task,feature,data,command:initialRequest.current},false);
+      choose({id:task,feature,data,command:initialRequest.current,fromChat:!!batch},false);
     }catch(e){if(request===sequence.current)invalidate(e instanceof Error?e.message:'검토 권한을 확인해 주세요.');}
     finally{if(request===sequence.current){inFlight.current=false;setBusy('');}}
   };
@@ -437,7 +514,15 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
     clearPause();setSelected(undefined);setMenuVersion(value=>value+1); setShowSaved(false);
     back(); setView('table'); invalidate('');
   };
-  const stop = () => { if(running.current){pause();invalidate('작업을 중단했습니다. 남은 조회와 파일 전달은 실행하지 않습니다.');return;} sequence.current++; inFlight.current = false; setExecution(null);setBusy(''); setError('응답 표시를 중지했습니다. 서버에서 진행 중인 분석은 잠시 후 종료됩니다.'); };
+  const stop = () => {
+    if(running.current){
+      pause();invalidate('작업을 중단했습니다. 남은 조회와 파일 전달은 실행하지 않습니다.');
+      if(batch?.running!==undefined)setBatch({...batch,failed:batch.running,running:undefined,selected:-1});
+      return;
+    }
+    sequence.current++;inFlight.current=false;setExecution(null);setBusy('');
+    setError('응답 표시를 중지했습니다. 서버에서 진행 중인 분석은 잠시 후 종료됩니다.');
+  };
   const resume=(point:ChatPoint)=>{
     if(isBusy)return;
     void submit('이전 대화 재개 · '+point.title+' · '+point.detail,undefined,undefined,{point});
@@ -447,7 +532,7 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
   const memoryPoint=currentPoint&&result&&execution?.operation==='analysis'&&!execution.workflow?
     {...currentPoint,detail:result.plan.range.startDate+' ~ '+result.plan.range.endDate+' · '+
       (result.plan.filters.length?'지정 조건 '+result.plan.filters.length+'개':'전체 범위')}:currentPoint;
-  const intake=automatic&&!busy&&shownPlan?.intake;
+  const intake=automatic&&!busy&&(!batch||attach)&&shownPlan?.intake;
   const showManualExport=can('export')&&(!automatic||!result||(result.completeness==='complete'&&!!reportCount(result)));
   const showAmount = result?.plan.report.includeAmount !== false;
   const rows = result?.rows || [], largest = Math.max(...rows.map(row => row.manDay), 1);
@@ -468,7 +553,7 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
   return <section className="ai-workspace" aria-label="AI 업무 도우미">
     <header className="ai-workspace__header"><div><h1>AI 업무 도우미</h1>
       {features && <span className="cy-agent-label">{automatic?'Gemini · 가상 자료 전용':process.env.REACT_APP_AGENT_LAB === 'true' ? '가상 자료 전용' : '내 직책 권한 적용'}</span>}</div><button type="button" onClick={reset} disabled={managing||!!intake}>새 대화</button></header>
-    <div className="ai-workspace__layout">
+    <div className={'ai-workspace__layout'+(batch&&!intake&&!screen?' cy-series-layout':'')}>
       <aside className="ai-workspace__conversation" aria-label="대화">
         {!active&&!intake&&features?.includes('workHub')&&features.includes('read')&&
           <MenuDesk key={'desk'+menuVersion} screen={screen} features={features} started={!!messages.length} busy={isBusy}
@@ -480,12 +565,12 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
           invalidate={ids=>{
             if(heldPoint(ids,paused?.point))clearPause();
             if(heldPoint(ids,selected))setSelected(undefined);
-            if(heldPoint(ids,execution?.point))invalidate('');
+            if(heldPoint(ids,execution?.point)||batch?.items.some(item=>heldPoint(ids,item.plan.point)))invalidate('');
           }}/>}
         {memoryAllowed&&paused&&<PausedWork paused={paused} busy={isBusy} resume={resume}/>}
         <div ref={history} className="ai-workspace__messages" aria-live="polite">{messages.map((message, index) => <div key={index} className={`ai-workspace__message ai-workspace__message--${message.role}`}><span>{message.role === 'user' ? '나' : 'CY'}</span><p>{message.text}</p>{message.ticket&&<IntakeResult key={message.ticket.draftId} ticket={message.ticket}/>}</div>)}</div>
         {automatic&&!editing&&<ExecutionTrace rows={trace}/>}
-        {automatic&&<ExecutionPlan plan={shownPlan} loading={busy==='planning'&&!trace.length} busy={!!busy} pending={!!pending}
+        {automatic&&!batch&&<ExecutionPlan plan={shownPlan} loading={busy==='planning'&&!trace.length} busy={!!busy} pending={!!pending}
           error={!!error} onReview={()=>void review()} exported={downloaded||files.length>0}
           progress={busy==='planning'||trace.length?'':busy} deliveries={deliveries} onReceive={file=>void receive(file)} onLocal={(file,choice)=>void receive(file,choice)}
           incomplete={result?.completeness==='partial'} emptyResult={!!result&&!reportCount(result)}/>}
@@ -495,19 +580,20 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
         }}>{choice.label}</button>)}</div>}
         {intake&&shownPlan ? <AgentIntakePanel activity={activity.current} key={shownPlan.token} kind={intake} command={initialRequest.current}
           onClose={(outcome,ticket)=>{
+            closeReview(outcome||'등록 검토를 닫았습니다.');
             initialRequest.current='';
             setExecution(null);
             setMessages(previous=>[...previous,{role:'assistant',text:outcome||'등록 검토를 닫았습니다.',ticket}]);
           }}/> : active ? <MonthlySupport command={active.command} close={back}
           onSend={value=>setMessages(prev=>[...prev.slice(-19),{role:'user',text:value}])}/> : <>
           <RequestComposer disabled={isBusy} value={question} limit={automatic?480:1200} onChange={changeText} onSend={value=>void submit(value)}
-            placeholder={screen&&!messages.length?'이 화면 표 집계해줘, 지난달 일보 분석해줘':automatic?(messages.length?'추가 조건이나 다음 업무를 입력하세요':'지난달 외부지원간 노무내역서를 엑셀로 정리해 줘'):messages.length ? '그중 A현장만, 팀별로 나눠줘' : '지난달 현장별 공수와 일보 금액을 보여줘'}>
+            placeholder={screen&&!messages.length?'이 화면 표 집계해줘, 지난달 일보 분석해줘':automatic?(messages.length?'추가 조건이나 다음 업무를 입력하세요':'내 할 일 마감과 스마트 메모 미완료 항목을 함께 확인해줘'):messages.length ? '그중 A현장만, 팀별로 나눠줘' : '지난달 현장별 공수와 일보 금액을 보여줘'}>
             {busy && <button type="button" onClick={stop}>{running.current?'작업 중단':'응답 표시 중지'}</button>}
             {can('save') && <button type="button" aria-expanded={showSaved} disabled={isBusy}
               onClick={()=>setShowSaved(!showSaved)}>{showSaved?'저장한 분석 닫기':'저장한 분석'}</button>}
             {features && !isBusy && <TaskMenu key={menuVersion} features={features} disabled={isBusy} question={question} choose={choose} fill={changeText}/>}
           </RequestComposer>
-          {automatic&&!messages.length&&<p className="ai-workspace__note">Gemini가 실행 순서를 정합니다. 개인정보 없이 업무만 입력해 주세요. 파일은 원본 대조 후 전달하고 등록과 변경은 직접 확인 후 진행합니다.</p>}
+          {automatic&&!messages.length&&<p className="ai-workspace__note">한 문장으로 최대 5개 업무를 요청할 수 있습니다. 개인정보 없이 업무만 입력해 주세요. 파일은 원본 대조 후 전달하고 등록과 변경은 직접 확인 후 진행합니다.</p>}
           {automatic&&features&&!messages.length&&!isBusy&&<WorkExamples features={features} fill={changeText}/>}
           {(!automatic||!!result)&&<p className="ai-workspace__note">조회 범위는 현재 계정 권한을 따릅니다. 일보 산출액은 확정 정산액·실지급액과 다릅니다.</p>}
           {shownPlan?.monthly&&!busy&&!error&&<MonthlySupport key={shownPlan.token} prepared={shownPlan.monthly} close={reset}
@@ -521,6 +607,14 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
         </>}
       </aside>
       <main ref={outcomeRef} className="ai-workspace__results" aria-label="업무 결과">
+        {batch&&!intake&&<>
+          {batch.running!==undefined&&isBusy&&<button type="button" onClick={stop}>남은 업무 중단</button>}
+          <BatchProgress state={batch} busy={isBusy} select={i=>showPart(batch,i)} proceed={()=>void proceed()}
+            retry={text=>{changeText(text);document.getElementById('ai-workspace-question')?.focus();}}/>
+          {shownPlan&&<ExecutionPlan plan={shownPlan.intake?{...shownPlan,intake:undefined}:shownPlan} loading={false} busy={isBusy}
+            pending={!!pending} error={!!error} exported={downloaded} deliveries={deliveries} progress=""
+            onReview={()=>void review()} onReceive={file=>void receive(file)} onLocal={(file,choice)=>void receive(file,choice)}/>}
+        </>}
         {busy && busy!=='planning' && !shownPlan && <p role="status">{busy}</p>}
         {error && <p role="alert" className="ai-workspace__error">{error}</p>}
         {inspection&&screen&&<section className="cy-agent-outcome" aria-live="polite">

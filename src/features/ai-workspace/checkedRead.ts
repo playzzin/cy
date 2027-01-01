@@ -106,10 +106,10 @@ type Planned=ChatPlan&{readTicket?:string};
 type ReadResult=Pick<ChatPlan,'point'|'task'|'feature'|'token'|'monthly'|'workflow'|'transferReview'|'delivery'|'validForMs'|'output'>
   &{status?:'ready'|'clarify';message?:string};
 
-type Options={remember?:boolean;recall?:Recall;current?:ChatPoint;watch?:(point:Promise<ChatPoint|undefined>)=>void};
+type Options={remember?:boolean;recall?:Recall;current?:ChatPoint;part?:{id:string;index:number};watch?:(point:Promise<ChatPoint|undefined>)=>void};
 export async function checkedRead(question:string,previous:string|undefined,features:Feature[],run:Run,log:Activity,options:Options={}){
   let recall=options.recall;
-  if(!recall&&features.includes('save')&&memoryIntent(question)){
+  if(!options.part&&!recall&&features.includes('save')&&memoryIntent(question)){
     const {items}=await run.step(findHistory);
     recall=resolveMemory(question,items,options.current);
     log.stage(recall.edit?'저장한 조건과 후속 지시 확인':'이전 대화와 현재 권한 대조');
@@ -122,12 +122,17 @@ export async function checkedRead(question:string,previous:string|undefined,feat
   const plan=await run.step(()=>{
     const pending=resuming?hubRequest<Planned>('resumeChat',pointRequest(recall!.point)):
       hubRequest<Planned>('plan',{staged:true,question,...(options.remember?{remember:true}:{}),
-        ...(recall?{reference:recall.point.id,version:recall.point.version}:previous?{previous}:{})});
+        ...(options.part?{part:options.part}:recall?{reference:recall.point.id,version:recall.point.version}:previous?{previous}:{})});
     // An interrupted promise may finish in the background. Only retain its safe
     // checkpoint handle, never start a read or a download after cancellation.
     options.watch?.(pending.then(value=>value.point,()=>undefined));
     return pending;
   });
+  if(plan.batch){
+    ensure(!options.part&&!recall&&plan.status==='ready'&&!plan.token&&!plan.readTicket&&!plan.operation&&
+      !plan.workflow&&!plan.monthly&&!plan.intake&&!plan.inlineTool&&!plan.delivery&&!plan.transferReview);
+    return plan;
+  }
   if(resuming)ensure(plan.point?.id===recall!.point.id&&plan.task===recall!.point.task);
   ensure(!plan.resumedAnalysis||(resuming&&plan.operation==='analysis'&&!plan.readTicket&&
     ['aggregate','search'].includes(plan.resumedAnalysis.operation)));

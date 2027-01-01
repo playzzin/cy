@@ -9,7 +9,10 @@ import type { Feature } from './AgentAccess';
 import type { Desk, Report } from './monthlySupportModel';
 import './executionPlan.css';
 
+export type BatchJob={task:string;feature:Feature;text:string;title:string;review:boolean;follow:boolean};
+export type Batch={id:string;jobs:BatchJob[]};
 export type ChatPlan = {
+  batch?:Batch;
   status:'blocked'|'clarify'|'ready'|'review';
   intake?:'receipt'|'worker';
   operation?:'analysis'|'lookup'|'report'|'prepare';

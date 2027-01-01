@@ -104,6 +104,7 @@ test('structured Gemini request is limited to assigned tasks, does not expose fi
   const model='gemini-3.8-flash';
   const body=requestBody(req,model);
   const props=body.generationConfig.responseJsonSchema.properties;
+  assert.ok('task' in props);
   assert.deepEqual(props.task.enum,['A04','clarify','unsupported']);
   assert.deepEqual(props.steps.items.enum,['read','compare','show']);
   assert.doesNotMatch(JSON.stringify(body),/A03|A10|A44|1팀|A현장|apiKey/);

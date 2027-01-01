@@ -216,6 +216,58 @@ async function run(){
   const monthly=require('../functions/lib/aiWorkspace/monthlySupport/access');
   await monthly.seed(now);
   const monthlyQuestion='지난달 외부지원간 노무내역서를 엑셀로 정리해줘';
+  now+=61000;
+  const compoundJobs=[
+    {task:'A44',text:monthlyQuestion,area:'external',flow:'out',month:'2026-12',steps:['read','sum','show','excel']},
+    {task:'A44',text:'그중 1팀만',team:'1팀',follow:true,steps:['read','sum','show']},
+    {task:'A04',text:query,steps:steps.A04},
+    {task:'A10',text:'영수증 경비 등록해줘',steps:['attach','read','draft','review']},
+  ].map(j=>({follow:false,area:'',flow:'',month:'',team:'',sites:[],missing:'',...j}));
+  const combined=compoundJobs.map(j=>j.text).join(', ');
+  let generations=0;
+  const batchPlan=()=>handleWorkHub({action:'plan',question:combined,staged:true,remember:true},ctx,async args=>{
+    assert(args.compound);
+    generations++;
+    return {model:'fixture',proposal:{jobs:compoundJobs}};
+  },()=>now);
+  const startGroup=await batchPlan(),seriesId=startGroup.batch.id;
+  assert.equal(startGroup.batch.jobs.length,4);
+  assert(!startGroup.token&&!startGroup.readTicket);
+  const part=(index,text=compoundJobs[index].text,id=seriesId,user=ctx)=>handleWorkHub({
+    action:'plan',staged:true,remember:true,part:{id,index},question:text
+  },user,async()=>assert.fail('replanned a validated step'),()=>now);
+  const queued=await root.collection('agent_plan_contexts').get();
+  assert(!queued.docs.some(d=>JSON.stringify(d.data()).includes(monthlyQuestion)));
+  await assert.rejects(part(1),stale);
+  await assert.rejects(part(0,monthlyQuestion+' 2팀만'),stale);
+  await assert.rejects(part(0,monthlyQuestion,seriesId,{auth:{uid:'cy-agent-demo-manager',token:{}}}));
+  const raced=await Promise.allSettled([part(0),part(0)]);
+  assert.equal(raced.filter(r=>r.status==='fulfilled').length,1);
+  const head=raced.find(r=>r.status==='fulfilled').value;
+  await assert.rejects(part(1),stale);
+  const allTeams=await read(head.readTicket,monthlyQuestion);
+  assert.equal(allTeams.monthly.report.amount+allTeams.monthly.report.extra,935000);
+  const two=await read((await part(1)).readTicket,compoundJobs[1].text);
+  assert.equal(two.monthly.report.amount,690000);
+  assert(two.delivery);
+  assert.equal((await read((await part(2)).readTicket,query)).workflow.missing,2);
+  const receiptStep=await part(3);
+  assert.equal(receiptStep.status,'review');
+  assert.equal(receiptStep.intake,'receipt');
+  assert.equal(generations,1);
+  await assert.rejects(part(3),stale);
+  for(const result of [allTeams,two]){
+    const current=await handleWorkHub({action:'delivery',proof:result.monthly.report.proof,token:result.token},ctx,undefined,()=>now);
+    assert.equal(current.amount,result.monthly.report.amount);
+  }
+  const expiring=(await batchPlan()).batch.id;
+  const menus=(await menuRef.get()).get('pos_dev.menu');
+  await menuRef.update({'pos_dev.menu':hide});
+  await assert.rejects(part(0,monthlyQuestion,expiring),stale);
+  await menuRef.update({'pos_dev.menu':menus});
+  now+=600001;
+  await assert.rejects(part(0,monthlyQuestion,expiring),stale);
+  console.log('PASS compound single model call, ordering, replay, scope, expiry, 935000/690000, daily report, manual approval');
   const askMonthly=(question=monthlyQuestion,previous)=>handleWorkHub({action:'plan',staged:true,question,...(previous?{previous}:{})},
     ctx,async()=>({model:'fixture',proposal:{task:'A44',steps:['read','group','sum','show','excel'],follow:!!previous,
       area:previous?'':'external',flow:previous?'':'out',month:previous?'':'2026-12',team:previous?'1팀':'',sites:[],missing:''}}),()=>now);

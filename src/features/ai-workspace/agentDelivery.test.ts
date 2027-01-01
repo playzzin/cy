@@ -3,6 +3,9 @@ import type {WorkspaceClient} from './service';
 import {createRun,prepareAnalysisDelivery,wantsDownload} from './agentDelivery';
 
 test('저장 요청과 파일 준비·조회·취소를 구분한다',()=>{
+  expect(wantsDownload('엑셀 저장하고,','엑셀 저장하고, 할 일도 알려줘')).toBe(true);
+  expect(wantsDownload('엑셀 저장하고','엑셀 저장하고 싶지 않아, 할 일만 보여줘')).toBe(false);
+  expect(wantsDownload('엑셀 저장해줘','엑셀 저장해줘, 다운로드는 하지 마')).toBe(false);
   for(const question of ['엑셀로 저장해 줘','전달 자료 다운로드','PDF 저장 부탁해요'])expect(wantsDownload(question)).toBe(true);
   for(const question of ['저장한 분석 찾아줘','엑셀 준비만','그중 1팀만','저장하지 마','저장해 줄 수 있어?','다운로드 방법'])expect(wantsDownload(question)).toBe(false);
 });

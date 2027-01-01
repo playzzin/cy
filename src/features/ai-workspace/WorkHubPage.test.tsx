@@ -427,9 +427,114 @@ describe('Gemini 실행 계획',()=>{
 
   const report={...view.monthly.report,proof:'p1'};
   const checked={...view,delivery:true,monthly:{...view.monthly,report}};
+  const receiptJob={title:'경비 검토',text:'영수증 경비 등록',task:'A10',feature:'receipt',review:true,follow:false};
+  const fileJob={text:'지난달 외부지원간곳 1팀 엑셀',task:'A44',feature:'monthlySupport',title:'지원 합계',review:false,follow:false};
+  const batch=(jobs:object[])=>({status:'ready',message:'계획',steps:[],title:'복합 업무',batch:{id:'series',jobs}});
+  const receiptWait={status:'review',operation:'prepare',task:'A10',feature:'receipt',title:'영수증',
+    token:'review1',intake:'receipt',steps:[{id:'attach',label:'증빙 첨부'}],message:'검토 필요'};
+  const partCall=(index:number,question:string)=>({action:'plan',part:{id:'series',index},staged:true,question});
+  test('복합 요청은 원본 대조와 파일 준비 후 증빙 앞에서 대기하고 사용자 지시로만 다음 조회를 시작한다',async()=>{
+    api.mockResolvedValueOnce(batch([fileJob,receiptJob,fileJob]));
+    queueRead(checked).mockResolvedValueOnce(report).mockResolvedValueOnce(receiptWait);
+    const other={...checked,token:'file2'};
+    queueRead(other).mockResolvedValueOnce(report);
+    setup();send('1팀 외부지원 엑셀, 영수증 경비 등록, 1팀 외부지원 엑셀');
+    await screen.findByRole('button',{name:'검토 보류하고 다음 업무'});
+    expect(calls().slice(1)).toEqual([partCall(0,fileJob.text),readCall(fileJob.text),{action:'delivery',token:'next',proof:'p1'},partCall(1,receiptJob.text)]);
+    expect(saveAs).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button',{name:'receipt 문서 검토'})).toBeNull();
+    click('검토 보류하고 다음 업무');
+    await screen.findByText('3개 중 2개 완료');
+    expect(calls().slice(-3)).toEqual([partCall(2,fileJob.text),readCall(fileJob.text),{action:'delivery',token:'file2',proof:'p1'}]);
+    fireEvent.click(screen.getByRole('button',{name:/경비 검토.*직접 검토/}));
+    click('증빙 첨부하기');
+    click('receipt 문서 검토');
+    await screen.findByText('검토 종료');
+    expect(analyze).not.toHaveBeenCalled();
+    expect(api).toHaveBeenCalledTimes(8);
+  });
+  test('복합 업무의 첫 조회가 중단되면 늦은 응답과 나머지 작업을 차단한다',async()=>{
+    let resolve!:(value:unknown)=>void;
+    api.mockResolvedValueOnce(batch([fileJob,receiptJob])).mockReturnValueOnce(new Promise(r=>{resolve=r;}));
+    setup();send('복합 업무');
+    await screen.findByText('남은 업무 중단');
+    await waitFor(()=>expect(api).toHaveBeenCalledTimes(2));
+    click('남은 업무 중단');
+    await act(async()=>{resolve(checked);});
+    expect(api).toHaveBeenCalledTimes(2);
+    expect(saveAs).not.toHaveBeenCalled();
+    expect(screen.queryByText('증빙 첨부하기')).toBeNull();
+    click('남은 요청 수정');
+    expect(screen.getByLabelText('업무 요청')).toHaveValue([fileJob.text,receiptJob.text].join(', '));
+  });
+  test('첫 파일 대조 실패 시 다음 업무를 자동으로 호출하지 않는다',async()=>{
+    api.mockResolvedValueOnce(batch([fileJob,receiptJob]));
+    queueRead(checked).mockResolvedValueOnce({...report,proof:'changed'});
+    setup();send('복합 엑셀');
+    await screen.findByText(/대조한 원본이 달라/);
+    expect(api).toHaveBeenCalledTimes(4);
+    expect(saveAs).not.toHaveBeenCalled();
+    expect(screen.queryByText('증빙 첨부하기')).toBeNull();
+  });
+  test('허용되지 않은 복합 계획은 첫 업무도 실행하지 않는다',async()=>{
+    api.mockResolvedValueOnce(batch([fileJob,{...receiptJob,feature:'worker'}]));
+    setup();send('외부지원 엑셀과 작업자 등록');
+    await screen.findByRole('alert');
+    expect(api).toHaveBeenCalledTimes(1);
+  });
+  test('마지막 업무 후 전달 직전 원본을 확인할 수 없으면 자료와 처리 중 표시를 모두 거둔다',async()=>{
+    const first={...fileJob,text:'1팀 지원 엑셀 저장하고,'};
+    const second={task:'A01',feature:'read',text:'급여 메뉴 찾아줘',title:'메뉴 찾기',follow:false,review:false};
+    api.mockResolvedValueOnce(batch([first,second]));
+    queueRead(checked).mockResolvedValueOnce(report)
+      .mockResolvedValueOnce({...second,status:'ready',operation:'lookup',steps:[],token:'last'})
+      .mockRejectedValueOnce(new Error('마지막 원본 조회 중 연결이 끊어졌습니다.'));
+    setup();send(first.text+' '+second.text);
+    await screen.findByText(/마지막 원본 조회 중 연결이 끊어졌습니다/);
+    expect(saveAs).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button',{name:/엑셀 받기/})).toBeNull();
+    expect(screen.queryByText('처리 중')).toBeNull();
+  });
+  test('명시한 단일 파일 저장은 남은 조회와 파일 재검증 뒤 한 번만 실행한다',async()=>{
+    const first={...fileJob,text:'1팀 지원 엑셀 저장해줘'};
+    const second={task:'A01',feature:'read',text:'급여 메뉴 찾아줘',title:'메뉴 찾기',follow:false,review:false};
+    api.mockResolvedValueOnce(batch([first,second]));
+    queueRead(checked).mockResolvedValueOnce(report).mockResolvedValueOnce({...second,status:'ready',operation:'lookup',steps:[],token:'last'}).mockResolvedValueOnce(report);
+    setup();send('엑셀 저장해줘, 메뉴 찾아줘');
+    await screen.findByText('2개 중 2개 완료');
+    expect(calls().slice(-2)).toEqual([partCall(1,second.text),{action:'delivery',token:'next',proof:'p1'}]);
+    expect(saveAs).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button',{name:/메뉴 찾기.*완료/}));
+    fireEvent.click(screen.getByRole('button',{name:/지원 합계.*완료/}));
+    expect(screen.getByRole('button',{name:'엑셀 다시 받기'})).toBeEnabled();
+  });
   const cardPlan={status:'review',task:'A19',feature:'cardCheck',title:'카드 대조',message:'검토',steps:[],
     operation:'prepare',inlineTool:true,token:'test-turn'};
   const cardQuery='2026년 11월 가상 건설 카드 끝자리 0102 명세와 청구 대조';
+  test('복합 예시는 요청만 채우고 확인한 카드와 두 견적 버전을 원본에서 순서대로 자동 대조한다',async()=>{
+    window.history.replaceState({},'','/reports/ai-workspace');
+    render(<AiWorkspace client={props.client} features={['workHub','read','cardCheck','estimateDiff']}/>);
+    click('카드 명세 · 견적 비교');
+    expect((screen.getByLabelText('업무 요청') as HTMLTextAreaElement).value).toContain('0102');
+    expect(api).not.toHaveBeenCalled();
+    const estimate={...cardPlan,task:'A23',feature:'estimateDiff',title:'견적 비교',token:'other'};
+    const snapshot={id:'estimate',title:'가상 견적서',label:'v1',total:11000,subtotal:10000,tax:1000,items:[]};
+    api.mockResolvedValueOnce(batch([{...cardPlan,review:true,text:cardQuery},
+      {...estimate,review:true,text:'가상 견적서 v1과 현재 저장본을 비교해줘'}]))
+      .mockResolvedValueOnce(cardPlan)
+      .mockResolvedValueOnce({company:[{id:'c',label:'가상 건설'}],card:[{id:'x',label:'카드 1 · •••• 0102',group:'c'}]})
+      .mockResolvedValueOnce({title:'조회한 카드',metrics:[['차이','5,000원']],columns:[],rows:[],note:'대조 완료'})
+      .mockResolvedValueOnce(estimate)
+      .mockResolvedValueOnce({estimate:[{id:'estimate',label:'가상 견적서'}]})
+      .mockResolvedValueOnce({base:[{id:'v1',label:'v1'}],snapshot:[{id:'current',label:'현재 저장본'}]})
+      .mockResolvedValueOnce(snapshot)
+      .mockResolvedValueOnce({...snapshot,label:'현재 저장본',total:16500,subtotal:15000,tax:1500});
+    click('요청하기');
+    await screen.findByText('2개 중 2개 완료');
+    expect(calls().map((x:any)=>x.action)).toEqual(['plan','plan','options','check','plan','options','details','check','check']);
+    expect(screen.getByRole('button',{name:/카드 대조.*5,000원/})).toBeEnabled();
+    expect(screen.getByRole('button',{name:/견적 비교.*5,500원/})).toBeEnabled();
+  });
   const cardSetup=()=>{
     window.history.replaceState({},'','/reports/ai-workspace');
     render(<AiWorkspace client={props.client} features={['workHub','read','cardCheck']}/>);
