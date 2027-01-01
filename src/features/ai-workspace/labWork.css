@@ -15,3 +15,11 @@
 .cy-lab-inspect header{display:flex;align-items:center;justify-content:space-between;position:sticky;top:-1rem;z-index:1;background:white;padding:.6rem 0}
 .cy-lab-inspect dl>div{display:grid;grid-template-columns:minmax(6rem,38%) 1fr;border-bottom:1px solid #e2e8f0;gap:.5rem;padding:.6rem 0}
 .cy-lab-inspect dt{color:#475569}.ai-workspace .cy-lab-inspect dd{color:#173657;margin:0;overflow-wrap:anywhere;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.cy-lab-proof{margin:16px 0;min-width:0}
+.ai-workspace .cy-lab-proof h4{margin:0;color:#173657;font-weight:750}
+.ai-workspace .cy-lab-proof p{color:#395671;margin:5px 0 12px}
+.cy-lab-proof>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.cy-lab-proof figure{display:flex;flex-direction:column;align-items:center;margin:0;border:1px solid #cbd9e3;border-radius:12px;overflow:hidden;background:#fff}
+.cy-lab-proof img{display:block;width:100%;height:auto;max-height:440px;object-fit:contain}
+.ai-workspace .cy-lab-proof figcaption{padding:9px 12px;color:#173657;line-height:1.55;overflow-wrap:anywhere;font-size:.9rem;font-weight:650}
+@media (max-width:580px){.cy-lab-proof>div{grid-template-columns:minmax(0,1fr)}}

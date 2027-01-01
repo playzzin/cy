@@ -36,19 +36,42 @@ const diff=(source:boolean)=>build(lab,init,({data:d,narrow})=>{
 // The incident description uses a fixed vocabulary, never raw logs, payloads or attachments.
 const patterns:Record<string,string[]>={attachment:['모의 첨부를 선택하고 등록한 뒤 새로고침','첨부 표시','첨부 누락'],
   timeout:['모의 첨부를 선택하고 검토 요청','검토 화면 열림','응답 지연']};
+const filled=(x:unknown)=>typeof x==='string'&&x.trim().length>0;
+const atSecond=(v:string|number)=>{
+  if(typeof v!=='string'||!/^\d{4}-\d\d-\d\d (?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(v))return '';
+  const full=v.length===16?v+':00':v;
+  const date=new Date(full.replace(' ','T')+'Z');
+  return Number.isFinite(date.getTime())&&date.toISOString().slice(0,19)===full.replace(' ','T')?full:'';
+};
 export const diagnostics:Tasks={
   S090:diff(false),
   S092:build(lab,init,({data:d,narrow})=>table('설정 변경 감사 이력','도장 원문은 조회하지 않습니다.','시각|유형|대상|사유|기록',
     d.config.filter(r=>r.allowed&&(!narrow||!r.reason)).map(r=>[r.at,r.type,r.target,r.reason||'사유 미기재',r.id]))),
   S095:build(lab,init,({data:d,narrow})=>{
-    const rows=d.incidents.filter(i=>i.type==='업로드 실패').map(x=>{
-      const links=d.incidents.filter(t=>t.op===x.op&&t.at>=x.at&&String(t.at).slice(0,10)===String(x.at).slice(0,10));
-      const sync=links.filter(t=>t.type==='동기화 지연'&&(!narrow||t.at===x.at));
-      const retry=links.filter(t=>t.type==='재시도'&&(!narrow||t.at===x.at));
-      return [x.id,x.at,sync.map(r=>r.id+' '+r.at).join(', '),retry.map(r=>r.id).join(', ')||'없음',sync.some(t=>t.at===x.at)?'같은 분 발생':'공통 원인 미확인'];
+    const available=d.incidents.filter(x=>x.allowed!==0);
+    const logs=available.filter(x=>filled(x.id)&&filled(x.op)&&atSecond(x.at));
+    const incomplete=available.length-logs.length;
+    if(new Set(logs.map(r=>r.id)).size!==logs.length)
+      return table('업로드와 동기화 기록','중복된 기록 번호를 먼저 확인해 주세요.','기록',[]);
+    const failures=logs.filter(i=>i.type==='업로드 실패');
+    const rows=failures.map(x=>{
+      const when=atSecond(x.at),minute=when.slice(0,16);
+      const same=failures.filter(t=>t.op===x.op&&atSecond(t.at)===when);
+      const next=failures.filter(t=>t.op===x.op&&atSecond(t.at)>when).map(t=>atSecond(t.at)).sort()[0];
+      const links=same.length===1?logs.filter(t=>{
+        const stamp=atSecond(t.at);
+        return t.op===x.op&&stamp>=when&&(!next||stamp<next)&&stamp.slice(0,10)===when.slice(0,10)&&
+          (!narrow||stamp.slice(0,16)===minute);
+      }):[];
+      const sync=links.filter(t=>t.type==='동기화 지연'),retry=links.filter(t=>t.type==='재시도');
+      const evidence=(list:typeof links)=>list.map(r=>r.id+' '+r.at).join(', ');
+      const cause=Object.hasOwn(patterns,x.topic)?patterns[x.topic][2]:'유형 미확인';
+      return [x.id,x.at,evidence(sync),evidence(retry)||'없음',same.length>1?'실패 구분 필요':sync.some(t=>atSecond(t.at).slice(0,16)===minute)?'같은 분 발생':
+        sync.length?'이후 동기화 지연':'연결된 지연 없음',x.op,cause,'공통 원인 미확인'];
     });
-    return table('업로드와 동기화 기록','같은 작업 ID의 기록만 연결했습니다. 같은 시간 발생만으로 원인을 단정하지 않습니다.',
-      '실패|시간|동기화 지연|재시도|관찰',rows.filter(r=>!narrow||r[2]));
+    return table('업로드와 동기화 기록','같은 날 같은 작업의 실패부터 다음 실패 직전까지 대조합니다. 발생 시각만으로 원인을 단정하지 않습니다.'+
+      (incomplete?' 작업 번호 또는 시각 확인 필요 '+incomplete+'건.':''),
+      '실패|시간|동기화 지연|재시도|관찰|작업 ID|실패 유형|원인 판정',rows.filter(r=>!narrow||r[2]));
   }),
   S096:build(lab,init,({data:d,f,narrow})=>{
     const safe=d.incidents.filter(r=>r.type==='업로드 실패'&&Object.hasOwn(patterns,r.topic));
@@ -58,12 +81,15 @@ export const diagnostics:Tasks={
       [pick('source','장애 유형',safe.map(r=>({id:r.id,name:patterns[r.topic][2]})))]);
   }),
   S097:build(lab,init,({data:d,f,narrow})=>{
-    const designs=d.designs.filter(s=>s.allowed);
-    const edges=d.edges.filter(e=>e.version===f.source&&designs.some(x=>x.id===e.version));
+    const designs=d.designs.filter(s=>s.allowed===1&&filled(s.id)&&d.designs.filter(r=>r.id===s.id).length===1);
+    const edges=d.edges.filter(e=>filled(e.left)&&filled(e.right)&&e.version===f.source&&designs.some(x=>x.id===e.version));
+    const direct=(e:typeof edges[number])=>filled(e.id)&&filled(e.key)&&
+      edges.filter(x=>x.id===e.id).length===1&&!edges.some(x=>x.left===e.left&&x.right===e.right&&x.key!==e.key);
     const nodes=group([...edges.map(x=>({id:String(x.left)})),...edges.map(x=>({id:String(x.right)}))],'id');
     return table('설계도 데이터 관계',narrow&&!f.node?'직접 연결을 볼 항목을 선택하세요.':'식별자 근거가 없는 관계는 확정하지 않습니다.',
-      '판본|항목|연결|근거|기록',edges.filter(e=>!narrow&&!f.node||(e.key&&(e.left===f.node||e.right===f.node)))
-      .map(r=>[r.version,r.left,r.right,r.key||'확인 필요',r.id]),
+      '판본|항목|연결|근거|기록|관계 설명',edges.filter(e=>!narrow&&!f.node||(direct(e)&&(e.left===f.node||e.right===f.node)))
+      .map(r=>[r.version,r.left,r.right,direct(r)?r.key:'확인 필요',r.id,
+        direct(r)?r.right+'에서 '+r.key+'로 '+r.left+' 참조':'식별자가 없거나 기록이 충돌합니다']),
       [pick('source','설계도와 판본',designs),pick('node','항목',nodes.map(g=>({id:g.id,name:g.id})))]);
   }),
   S099:diff(true),

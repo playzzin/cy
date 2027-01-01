@@ -24,35 +24,52 @@ const seed=(day:string,uid:string):Data=>({
   tickets:[{id:'W1',owner:uid,due:plus(day,-1)+' 16:00',answered:''},{id:'W2',owner:uid,due:day+' 08:30',answered:day+' 09:00'},
     {id:'W3',owner:'other',due:plus(day,-3)+' 09:00',answered:''},{id:'W4',owner:uid,due:plus(day,1)+' 13:00',answered:''}]
 });
+const validVersion=(set:Data[string],id:string|number,version:string|number)=>
+  !!id&&Number.isSafeInteger(version)&&Number(version)>0&&set.filter(x=>x.id===id&&x.version===version).length===1;
+const unique=(set:Data[string],id:string)=>set.filter(r=>r.id===id).length===1;
 const drawing=['directory'],publications=['site'];
 export const records:Tasks={
   S077:build(drawing,seed,({data:d,narrow})=>{
-    const rows=d.drawings.filter(r=>r.allowed).flatMap(doc=>{
+    const rows=d.drawings.filter(r=>r.allowed===1&&unique(d.drawings,r.id)).flatMap(doc=>{
       const parts=d.sections.filter(s=>s.file===doc.id&&(s.rev===doc.issued||s.rev===doc.latest));
       return group(parts,'ref').map(({id,items})=>{
         const a=items.filter(r=>r.rev===doc.issued),b=items.filter(r=>r.rev===doc.latest);
-        const ok=a.length===1&&b.length===1&&a[0].value&&b[0].value;
-        return [doc.id,id,doc.issued+' · '+(a[0]?.value||'미확인'),doc.latest+' · '+(b[0]?.value||'미확인'),
+        const ok=a.length===1&&b.length===1&&a[0].value&&b[0].value&&doc.issued!==doc.latest&&
+          items.every(s=>s.id&&unique(d.sections,s.id));
+        return [doc.id,id,doc.issued+' · '+(a.length===1&&a[0].value||'미확인'),doc.latest+' · '+(b.length===1&&b[0].value||'미확인'),
           ok?(a[0].value===b[0].value?'일치':'변경'):'확인 필요',items.map(x=>x.id).join(', ')];
       });
     });
-    return table('판본별 구역 비교','가상 도면 위치별 기록을 대조합니다.','도면|구역|발행|최신|판정|근거',rows.filter(r=>!narrow||r[4]==='변경'));
+    return table('판본별 구역 비교','가상 PDF 원문과 구역 기록이 일치하고 각 판본의 근거가 한 건일 때만 변경으로 표시합니다.','도면|구역|발행|최신|판정|근거',rows.filter(r=>!narrow||r[4]==='변경'));
   }),
-  S080:build(drawing,seed,({data:d,narrow})=>{
-    const items=d.requests.filter(x=>d.drawings.some(r=>r.allowed&&r.id===x.file&&r.latest===x.rev)&&
-      d.sections.some(s=>s.id===x.evidence&&s.file===x.file&&s.rev===x.rev&&s.ref===x.ref&&s.value&&s.value===x.required));
-    return table('반영 근거 검토함',narrow?'미반영·판본 불일치는 제외했습니다.':'요청과 같은 판본에서 해당 위치의 값을 확인했습니다.','요청|도면|판본|위치|내용|원본',
-      items.map(r=>[r.id,r.file,r.rev,r.ref,r.required,r.evidence]));
+  S080:build(drawing,seed,({data:d,narrow,f})=>{
+    const items=d.requests.filter(x=>{
+      const doc=d.drawings.find(r=>r.id===x.file);
+      if(!doc||doc.allowed!==1||!unique(d.drawings,doc.id)||doc.latest!==x.rev||!unique(d.requests,x.id))return false;
+      const area=d.sections.filter(s=>s.file===doc.id&&s.rev===x.rev&&s.ref===x.ref);
+      return area.length===1&&unique(d.sections,area[0].id)&&area[0].id===x.evidence&&area[0].value&&area[0].value===x.required;
+    });
+    const plan=table('반영 근거 검토함',narrow?'미반영·근거 충돌·판본 불일치는 제외했습니다.':'요청과 같은 판본에서 해당 위치의 값을 확인했습니다.',
+      '요청|도면|판본|위치|내용|원본',items.map(r=>[r.id,r.file,r.rev,r.ref,r.required,r.evidence]),
+      [pick('source','반영 요청 선택',items.map(r=>({id:r.id,name:r.id+' · '+r.ref})))]);
+    const selected=items.find(r=>r.id===f.source);
+    if(selected)plan.inspector={id:selected.id,title:'수정 요청 검토함',facts:[
+      ['도면',selected.file],['판본',selected.rev],['구역',selected.ref],['수정 요청',selected.required],
+      ['반영 원본',selected.evidence],['PDF 위치',String(d.sections.find(r=>r.id===selected.evidence)?.page||'미확인')+'쪽']]};
+    return plan;
   }),
   S078:build(drawing,seed,({data:d,narrow,f,day})=>{
     const photos=d.photos.filter(r=>!d.records.some(t=>t.source===r.id));
+    if(photos.some(r=>!r.id||!String(r.origin||'').trim()||!unique(d.photos,r.id)||
+      d.photos.filter(x=>x.origin===r.origin).length!==1))return table('사진 원본 확인 필요',
+      '사진 번호 또는 원본이 없거나 중복되었습니다. 실행기록을 만들지 않았습니다.','사진',[]);
     const known=(r:Data[string][number])=>d.phases.some(x=>x.id===r.phase&&!!r.phase);
     const choices=photos.filter(r=>!known(r)).map(r=>pick('phase_'+r.id,String(r.origin)+' 공정',d.phases));
     const rows=photos.map(r=>({id:'record-'+r.id,day,phase:known(r)?r.phase:f['phase_'+r.id]||'',source:r.id,origin:r.origin,manual:known(r)?0:1}));
     const subset=rows.filter(r=>!narrow||r.manual).sort((a,b)=>String(a.phase).localeCompare(String(b.phase)));
     const p=table('사진별 실행기록','가상 파일의 공정 태그를 사용합니다. 비어 있는 항목은 직접 지정하세요. 승인 대상은 표에 표시한 행뿐입니다.',
-      '사진|원본|공정|분류',subset.map(r=>[r.source,r.origin,r.phase||'미분류',r.manual?'확인 필요':'태그']),choices);
-    if(subset.length&&subset.every(r=>d.phases.some(x=>x.id===r.phase)))p.change={table:'records',rows:subset,description:'사진 '+subset.length+'건의 실행기록 추가'};
+      '사진|원본|공정|분류',subset.map(r=>[r.source,r.origin,r.phase||'미분류',r.manual?(r.phase?'수동 지정':'확인 필요'):'태그']),choices);
+    if(subset.length&&subset.every(r=>r.phase&&d.phases.filter(x=>x.id===r.phase).length===1))p.change={table:'records',rows:subset,description:'사진 '+subset.length+'건의 실행기록 추가'};
     return p;
   },true),
   S079:build(drawing,seed,({data:d,f,narrow})=>{
@@ -75,9 +92,13 @@ export const records:Tasks={
     return table('회사소개 변경',start+' ~ '+day+' · 최근 30일 변경 기록','날짜|항목|구분|전후 판본|이전|이후|근거',
       d.edits.filter(e=>e.day>=start&&e.day<=day&&(!narrow||e.kind==='사진')).map(r=>[r.day,r.ref,r.kind,(r.beforeVersion??r.previousVersion??'미확인')+' → '+r.version,r.before,r.after,r.id]));
   }),
-  S086:build(publications,seed,({data:d,narrow})=>table('시공실적 수정안','승인된 현장별 공사기간과 사진만 제안합니다. 게시 없음','현장|공사기간|사진|판본|근거',
-    d.works.filter(w=>w.approved&&w.proof&&w.start&&w.end>=w.start).flatMap(w=>d.assets.filter(a=>a.site===w.id&&a.approved)
-      .map(a=>[w.name,w.start+' ~ '+w.end,a.id,a.version,narrow?a.site:w.proof+' · '+a.site])))),
+  S086:build(publications,seed,({data:d})=>{
+    const rows=d.works.filter(w=>w.approved===1&&w.proof&&w.start&&w.end>=w.start&&unique(d.works,w.id))
+      .flatMap(w=>d.assets.filter(a=>a.site===w.id&&a.approved===1&&validVersion(d.assets,a.id,a.version))
+        .map(a=>[w.name,w.start+' ~ '+w.end,a.id,a.version,w.proof+' · '+a.site]));
+    return table('시공실적 수정안','승인된 기간과 같은 현장의 승인 사진만 표시합니다. 같은 판본의 자료가 충돌하면 제외합니다. 게시 없음',
+      '현장|공사기간|사진|판본|근거',rows);
+  }),
   S087:build(publications,seed,({data:d,day,uid,narrow,asOf})=>{
     const time=asOf||day+' 00:00';
     const answered=(r:Data[string][number])=>!!r.answered&&r.answered<=time;
@@ -87,10 +108,12 @@ export const records:Tasks={
   }),
   S088:build(publications,seed,({data:d,narrow})=>{
     const rows=d.planned.flatMap(p=>{
-      const text=d.copy.find(t=>t.id===p.copy&&t.site===p.site&&t.version===p.copyV),image=d.assets.find(a=>a.id===p.image&&a.site===p.site&&a.version===p.imageV);
-      if(narrow&&!text?.approved)return [];
-      return [[p.id,text?.approved?text.value:'미승인',p.copy+' v'+p.copyV,p.image+' v'+p.imageV,text?.approved&&image?.approved?'검토 가능':'승인·판본 확인']];
+      const text=validVersion(d.copy,p.copy,p.copyV)&&d.copy.find(t=>t.id===p.copy&&t.site===p.site&&t.version===p.copyV&&t.approved===1&&t.value);
+      const image=validVersion(d.assets,p.image,p.imageV)&&d.assets.find(a=>a.id===p.image&&a.site===p.site&&a.version===p.imageV&&a.approved===1);
+      if(narrow&&!text)return [];
+      return [[p.id,text?text.value:'미승인',p.copy+' v'+p.copyV,p.image+' v'+p.imageV,
+        text&&image&&unique(d.planned,p.id)?'검토 가능':'승인·판본 확인',p.site]];
     });
-    return table('공개 전 검토','확정 문구와 예정 사진의 판본과 승인 여부를 확인합니다. 공개되지 않습니다.','대상|문구|근거|사진|확인',rows);
+    return table('공개 전 검토','확정 문구와 예정 사진의 판본과 승인 여부를 확인합니다. 공개되지 않습니다.','대상|문구|근거|사진|확인|현장',rows);
   })
 };

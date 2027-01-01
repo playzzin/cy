@@ -7,7 +7,7 @@ export type Fields=Record<string,string>;
 export type Option={key:string;title:string;options?:[string,string][];multi?:boolean;hint?:string};
 export type Page={issued?:{file:string;version:string;digest?:string;pages?:number;bytes?:Buffer};title:string;note:string;columns:string[];rows:Cell[][];total:Cell[]};
 export type Inspector={id:string;title:string;facts:[string,Cell][]};
-export type Plan={inspector?:Inspector;pages?:Page[];title:string;note:string;columns:string[];rows:Cell[][];controls?:Option[];
+export type Plan={sources?:{id:string;digest:string}[];inspector?:Inspector;pages?:Page[];title:string;note:string;columns:string[];rows:Cell[][];controls?:Option[];
   change?:{table:string;rows:Row[];replace?:boolean;description:string};file?:'xlsx'|'pdf'};
 export type Context={asOf?:string;data:Data;f:Fields;narrow:boolean;day:string;uid:string};
 export type Task={space?:string;access:string[];init:(day:string,uid:string)=>Data;run:(ctx:Context)=>Plan;write?:boolean};

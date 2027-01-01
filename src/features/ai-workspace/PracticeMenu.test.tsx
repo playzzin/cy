@@ -37,3 +37,13 @@ test('검토창 재열기는 캐시된 근거 대신 서버 재확인을 요청�
   expect(recheck).toHaveBeenCalledTimes(1);
   expect(modal).toHaveBeenCalledTimes(1);
 });
+test('원본은 제목과 판본을 붙이고 조건을 고치는 동안 이전 이미지를 닫는다',()=>{
+  const op=jest.fn();
+  const props={choose:op,recheck:op,read:op,approve:op,output:op,change:op,close:op,busy:false,value:{job:'S077',id:'x',
+    plan:{title:'도면',note:'대조',columns:['번호'],rows:[['D1']]},fields:{},revision:1,day:'2027-01-12',
+    previews:[{id:'D1-V2-1',caption:'D1 · V2 · 1쪽 · P1-A',digest:'validation',png:'YXNk'}]}};
+  const {rerender}=render(<BenchPanel {...props} pending={false}/>);
+  expect(screen.getByRole('img',{name:/D1 · V2 · 1쪽 · P1-A/})).toBeVisible();
+  rerender(<BenchPanel {...props} pending/>);
+  expect(screen.queryByRole('img')).toBeNull();
+});

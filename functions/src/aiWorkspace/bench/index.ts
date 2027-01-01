@@ -7,6 +7,8 @@ import type {Grant} from '../agentLoop/plan';
 import {Data,Fields,ids,Plan,Tasks,plus} from './model';
 import {registry} from './registry';
 import {practiceScans} from './practiceScans';
+import {photoSources} from './photoSources';
+import {drawingSources} from './drawingSources';
 import {checkedOriginal,practiceOriginal} from './issued';
 
 import {operations} from './operations';
@@ -66,10 +68,13 @@ export async function bench(tx:Tx,uid:string,g:Grant,q:Request,now:number){
   const scans=await practiceScans(job);
   const original=job==='S079'&&data.drawings.some(d=>d.id==='D1'&&d.issued==='V1'&&d.allowed===1)
     ?checkedOriginal(await tx.get(practiceOriginal()),uid):undefined;
+  const drawing=await drawingSources(tx,uid,job,data);
+  const photos=await photoSources(tx,uid,job,data);
+  const source=drawing||photos;
   const run=(f:Fields,narrow:boolean)=>{
     const asOf=new Date(now+32400000).toISOString().slice(0,16).replace('T',' ');
     const attached=scans.find(item=>item.id===f.attachment);
-    const plan=task.run({day,uid,data:attached?{...data,...attached.read}:data,f,narrow,asOf});
+    const plan=task.run({day,uid,data:attached?{...data,...attached.read}:drawing?.data||data,f,narrow,asOf});
     if(scans.length){
       plan.controls=[{key:'attachment',title:'가상 원본',options:scans.map(s=>[s.id,s.label])},...plan.controls||[]];
       plan.note=(attached?attached.label+' · 고정 양식의 문자 모양 대조. ':'기본 예시 판독값 · 원본을 첨부해 다시 비교할 수 있습니다. ')+plan.note;
@@ -81,6 +86,12 @@ export async function bench(tx:Tx,uid:string,g:Grant,q:Request,now:number){
       issued.digest=original.digest;
       issued.pages=original.pages;
     }
+    if(source){
+      plan.sources=source.visible(plan).map(({id,digest})=>({id,digest}));
+      if(job==='S078'&&plan.change){
+        plan.change.rows=plan.change.rows.map(r=>({...r,sourceDigest:plan.sources!.find(s=>s.id===r.source)!.digest}));
+      }
+    }
     checkForm(plan,f);
     if(plan.file&&!g.output)return denied();
     if(plan.change&&!task.write)return denied();
@@ -91,6 +102,8 @@ export async function bench(tx:Tx,uid:string,g:Grant,q:Request,now:number){
     if(action!=='agentBenchRead'&&!(action==='agentBenchApprove'&&q.confirmed===true))return changed();
     const r=prior.receipt;
     if(r.related&&r.related!==hash(canon(data.links)))return changed();
+    if(job==='S078'&&r.rows.some((row:{source:string;sourceDigest:string})=>
+      !photos?.media.some(m=>m.id===row.source&&m.digest===row.sourceDigest)))return changed();
     const saved=data[r.table];
     if(!saved||new Set(saved.map(x=>x.id)).size!==saved.length||!r.rows.every((row:{id:string})=>saved.some(x=>x.id===row.id&&same(row,x))))return changed();
     return {job,id:previous,day,revision:sourceRev,fields:prior.fields,plan:JSON.parse(prior.review),receipt:r.code,
@@ -148,5 +161,5 @@ export async function bench(tx:Tx,uid:string,g:Grant,q:Request,now:number){
   if(old)tx.update(old,{expires:0});
   tx.create(ticket,{uid,day,job,scope:g.scope,revision:sourceRev,fields,narrow,proof:proof(data,fields,narrow,plan),
     expires,expireAt:admin.firestore.Timestamp.fromMillis(expires)});
-  return {job,id:ticket.id,day,revision:sourceRev,fields,plan:view(plan),...(scans.length?{scans:scans.map(({id,label,png})=>({id,label,png}))}:{})};
+  return {job,id:ticket.id,day,revision:sourceRev,fields,plan:view(plan),...(source?{previews:source.visible(plan)}:{}),...(scans.length?{scans:scans.map(({id,label,png})=>({id,label,png}))}:{})};
 }

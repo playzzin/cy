@@ -41,6 +41,15 @@ export function BenchPanel({recheck,value,busy:working,change,approve,read,close
       <table><thead><tr>{plan.columns.map((h,i)=><th key={i} scope="col">{h}</th>)}</tr></thead>
         <tbody>{plan.rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j} data-label={plan.columns[j]}>{typeof v==='number'?v.toLocaleString('ko-KR'):v}</td>)}</tr>)}</tbody>
       </table></div>:<p>현재 선택에 해당하는 행이 없습니다.</p>}
+    {!!value.previews?.length&&!busy&&<section aria-label="대조한 가상 원본" className="cy-lab-proof">
+      <h4>원본 대조 · 가상 실습 자료</h4>
+      <p>{['S077','S080'].includes(value.job)?'각 구역의 발행본과 최신본입니다. 쪽 번호와 변경 위치를 확인하세요.':
+        '실습용으로 만든 그림입니다. 실제 현장 사진이나 공사 실적으로 사용할 수 없습니다.'}</p>
+      <div>{value.previews.map(p=><figure key={p.id}>
+        <img loading="lazy" src={'data:image/png;base64,'+p.png} alt={p.caption+' 가상 원본'}/>
+        <figcaption>{p.caption}</figcaption>
+      </figure>)}</div>
+    </section>}
     {next&&!receipt&&<button type="button" className="cy-lab-next" disabled={working||edited} onClick={()=>choose(next)}>
       <span>이어서 물어보기 · 입력란에 넣기</span>{next}</button>}
     {plan.file&&<button type="button" disabled={busy||edited||!plan.rows.length} onClick={output}>

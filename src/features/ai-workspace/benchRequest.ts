@@ -75,7 +75,7 @@ const rules:Record<string,Rule>={
 };
 export type JobRequest={job:string;refine?:boolean;previous?:string;field?:string;value?:string};
 export type PracticeScan={id:string;label:string;png:string};
-export type Review={scans?:PracticeScan[];id:string;job:string;day:string;revision:number;fields:Record<string,string>;
+export type Review={previews?:{id:string;caption:string;png:string;digest:string}[];scans?:PracticeScan[];id:string;job:string;day:string;revision:number;fields:Record<string,string>;
   plan:{inspector?:{id:string;title:string;facts:[string,string|number][]};title:string;note:string;columns:string[];rows:(number|string)[][];approval?:string;
     controls?:{key:string;title:string;options?:[string,string][];multi?:boolean;hint?:string}[];file?:'xlsx'|'pdf'};
   receipt?:string;verified?:boolean;evidence?:string[]};

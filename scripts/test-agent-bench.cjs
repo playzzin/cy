@@ -340,15 +340,53 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
   {
     const diff=await refine(await open('S077'));
     assert.deepEqual(diff.plan.rows.map(r=>r[5]),['A1, B1']);
-    assert.deepEqual((await refine(await open('S080'))).plan.rows.map(r=>r[0]),['CR1']);
+    assert.deepEqual(diff.previews.map(p=>p.id),['D1-V1-1','D1-V2-1']);
+    assert.notEqual(diff.previews[0].digest,diff.previews[1].digest);
+    assert(diff.previews.every(p=>p.png.startsWith('iVBOR')));
+    const matched=await refine(await open('S080'));
+    assert.deepEqual(matched.plan.rows.map(r=>r[0]),['CR1']);
+    await assert.rejects(field(matched,'source','CR2'));
+    const request=await field(matched,'source','CR1');
+    assert.equal(request.plan.inspector.id,'CR1');
+    assert.equal(Object.fromEntries(request.plan.inspector.facts)['반영 원본'],'B1');
+    assert.equal(Object.fromEntries(request.plan.inspector.facts)['PDF 위치'],'1쪽');
+    assert.deepEqual(request.previews.map(p=>p.digest),diff.previews.map(p=>p.digest));
+    const files=db.collection('server_settings/ai_workspace/practice_files');
+    const latest=files.doc('D1_V2');
+    await latest.update({allowed:false});
+    try{await assert.rejects(call('agentBench',request));}finally{await latest.update({allowed:true});}
+    const inconsistent=await data(request);
+    inconsistent.sections.push({...inconsistent.sections[2],id:'B1x',value:'다른 출입구'});
+    await ref(request).update({data:inconsistent});
+    try{
+      assert.equal((await open('S080')).plan.rows.length,0);
+      assert.equal((await refine(await open('S077'))).plan.rows.length,0);
+    }finally{
+      inconsistent.sections.pop(); await ref(request).update({data:inconsistent});
+    }
     const photos=await refine(await open('S078'));
     assert.equal(photos.plan.approval,undefined);
     assert.deepEqual(photos.plan.rows.map(r=>r[0]),['P3']);
+    const catalog=await data(photos);
+    for(const id of ['P3','P1']){
+      const dirty=catalog.photos.map(r=>r.id===id?{...r,phase:'조립'}:r);
+      await ref(photos).update({'data.photos':dirty});
+      try{await assert.rejects(open('S078'),/공정/);}
+      finally{await ref(photos).update({'data.photos':catalog.photos});}
+    }
     const classified=await field(photos,'phase_P3','정리');
+    assert.deepEqual(classified.previews.map(p=>p.id),['P3']);
+    const src=files.doc('P3_V1'), originalMedia=(await src.get()).data();
+    await src.update({allowed:false});
+    try{await assert.rejects(approve(classified));}finally{await src.update({allowed:true});}
+    assert.equal((await data(classified)).records.length,0);
+    assert.equal(classified.previews[0].digest,originalMedia.digest);
+    assert.equal(classified.plan.rows[0][3],'수동 지정');
     const original=(await data(classified)).photos;
     await save(classified);
     const after=await data(classified);
     assert.deepEqual(after.photos,original);
+    assert.equal(after.records[0].sourceDigest,originalMedia.digest);
     assert.deepEqual(after.records.map(r=>[r.source,r.phase]),[['P3','정리']]);
     assert.deepEqual((await open('S078')).plan.rows.map(r=>r[0]).sort(),['P1','P2']);
     const {seedIssuedDocument,practiceOriginal}=require('../functions/lib/aiWorkspace/bench/issued');
@@ -384,7 +422,16 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
     const overdue=await open('S087');
     assert.equal(overdue.plan.rows.length,2);
     assert.deepEqual((await refine(overdue)).plan.rows.map(r=>r[0]),['W1']);
-    assert.deepEqual((await refine(await open('S088'))).plan.rows.map(r=>r[4]),['검토 가능','승인·판본 확인']);
+    const copies=await refine(await open('S088'));
+    assert.deepEqual(copies.plan.rows.map(r=>r[4]),['검토 가능','승인·판본 확인']);
+    assert.deepEqual(copies.previews.map(p=>p.id),['IMG2']);
+    assert.equal(copies.previews[0].digest,edited.previews[0].digest);
+    const asset=files.doc('IMG2_V3');
+    await asset.update({approved:false});
+    try{
+      await assert.rejects(open('S086'));
+      await assert.rejects(call('agentBench',copies));
+    }finally{await asset.update({approved:true});}
   }
   console.log('PASS 8 lab records, confirmed photo metadata, approved version PDF and role checks');
   {
@@ -392,7 +439,10 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
     assert.deepEqual(roles.plan.rows.map(r=>r[0]),['팀장','DEV']);
     assert(roles.plan.rows.every(r=>r[2]==='제거'));
     assert.deepEqual((await refine(await open('S092'))).plan.rows.map(r=>r[4]),['a2']);
-    const upload=await refine(await open('S095'));
+    const failure=await open('S095');
+    assert.match(failure.plan.rows[0][3],/re1 .*09:01/);
+    assert.equal(failure.plan.rows[0][7],'공통 원인 미확인');
+    const upload=await refine(failure);
     assert.equal(upload.plan.rows.length,1);
     assert(upload.plan.rows[0][2].includes('sync1')&&!upload.plan.rows[0][2].includes('sync3'));
     const incident=await open('S096');
@@ -405,7 +455,9 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
     assert(!JSON.stringify(safe).includes(privateLabel));
     assert.deepEqual(safe.plan.rows.map(r=>r[0]),['재현','기대','실제']);
     assert.deepEqual((await refine(safe)).plan.rows.map(r=>r[0]),['재현']);
-    const graph=await field(await open('S097'),'source','V3');
+    const graphStart=await open('S097');
+    await assert.rejects(field(graphStart,'source','V1'));
+    const graph=await field(graphStart,'source','V3');
     assert(graph.plan.rows.some(r=>r[3]==='확인 필요'));
     const related=await field(await refine(graph),'node','일보');
     assert.deepEqual(related.plan.rows.map(r=>r[4]),['e1','e2']);
