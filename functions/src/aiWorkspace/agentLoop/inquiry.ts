@@ -148,7 +148,10 @@ export async function inquiry(tx:Tx,uid:string,g:Grant,input:Record<string,unkno
     ![anchor,shift(anchor,-1),shift(anchor,-2)].includes(month)||input.month&&input.month!==month)return invalid();
   if(prior){
     const fresh=await read(tx,uid,g,prior.query,now);
-    if(hash(fresh)!==prior.proof||prior.query.pick&&pick!==prior.query.pick||prior.query.part&&part!==prior.query.part)return changed();
+    const switchSide=kind==='externalSides'&&!!prior.query.pick&&pick===prior.query.pick&&
+      ['outgoing','incoming'].includes(prior.query.part)&&['outgoing','incoming'].includes(part);
+    if(hash(fresh)!==prior.proof||prior.query.pick&&pick!==prior.query.pick||prior.query.part&&part!==prior.query.part&&!switchSide)return changed();
+    if(kind==='externalSides'&&prior.query.part&&hash(await read(tx,uid,g,{...prior.query,part:''},now))!==prior.bothProof)return changed();
     if(pick&&kind==='workerDays'&&!prior.query.pick&&!fresh.choices?.some(v=>v.value===pick))return invalid();
   }else if(pick&&kind==='workerDays')return invalid();
   if(pick&&!['workerDays','externalSides'].includes(kind))return invalid();
@@ -156,7 +159,8 @@ export async function inquiry(tx:Tx,uid:string,g:Grant,input:Record<string,unkno
   const sheet=await read(tx,uid,g,query,now);
   if(sheet.rows.length>500||Buffer.byteLength(JSON.stringify(sheet))>400000)return invalid('결과가 많습니다. 조건을 좁혀 주세요.');
   const next=root.doc(randomUUID()),expires=now+300000;
+  const bothProof=kind==='externalSides'&&part?hash(await read(tx,uid,g,{...query,part:''},now)):'';
   if(prior)tx.update(ref,{expires:0});
-  tx.create(next,{uid,scope:g.scope,expires,query,proof:hash(sheet),expireAt:admin.firestore.Timestamp.fromMillis(expires)});
+  tx.create(next,{uid,scope:g.scope,expires,query,bothProof,proof:hash(sheet),expireAt:admin.firestore.Timestamp.fromMillis(expires)});
   return {id:next.id,kind,month,sheet};
 }

@@ -24,6 +24,8 @@ test('직접 조회는 원본이 다른 표로 넘기지 않고 월을 먼저 �
   expect(inquiryRequest('그중 1팀만 양쪽을 보여줘',last('externalSides'))).toEqual({kind:'externalSides',previous:'previous',pick:'1팀',part:''});
   for(const q of ['그중 가상철수의 실패만 보여줘','그중 1팀의 실패만 보여줘','그중 어제 실패한 요청만 보여줘'])
     expect(inquiryRequest(q,last('weekUsage'))).toHaveProperty('error');
+  expect(inquiryRequest('간 곳만',last('externalSides'))).toEqual({kind:'externalSides',previous:'previous',part:'outgoing'});
+  expect(inquiryRequest('온 곳만',last('externalSides'))).toEqual({kind:'externalSides',previous:'previous',part:'incoming'});
   expect(inquiryRequest('그중 1팀 간 곳만 보여줘',last('externalSides'))).toMatchObject({pick:'1팀',part:'outgoing'});
   expect(inquiryRequest('그중 1팀이 받은 것만 보여줘',last('externalSides'))).toMatchObject({pick:'1팀',part:'incoming'});
   expect(inquiryRequest('그중 1팀의 어제 내역만 보여줘',last('externalSides'))).toHaveProperty('error');

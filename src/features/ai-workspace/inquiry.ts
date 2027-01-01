@@ -35,7 +35,8 @@ export function inquiryRequest(value:string,last?:Inquiry,waiting?:Waiting):Requ
   const reply=waiting&&month&&/^(?:지지난달|지난달|저번달|전월|이번달|이달|금월|(?:20\d\d년)?\d+월|20\d\d-\d\d)(?:로|로해줘|만|자료로)?$/.test(q);
   const follow=last&&{kind:last.kind,previous:last.id};
   const teams=q.match(/\d+팀/g)||[];
-  const narrowed=/^(그중|이중|거기서|그결과|같은조건|같은양식|차이|불일치|실패|중복|겹치|팀장만|\d+팀만|마지막)/.test(q);
+  const narrowed=/^(그중|이중|거기서|그결과|같은조건|같은양식|차이|불일치|실패|중복|겹치|팀장만|\d+팀만|마지막)/.test(q)||
+    (last?.kind==='externalSides'&&/^(?:간곳|온곳|받은것|보낸곳|받은곳|나간곳|양쪽|양방향)/.test(q));
   if(last&&follow&&narrowed&&(!month||/^(그중|이중|거기서|그결과)/.test(q))){
     // Consume the entire refinement. A keyword alone never authorizes a previous
     // month, person or direction to be reused for an unrecognized request.

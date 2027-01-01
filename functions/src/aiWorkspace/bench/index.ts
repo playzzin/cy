@@ -7,8 +7,9 @@ import type {Grant} from '../agentLoop/plan';
 import {Data,Fields,ids,Plan,Tasks} from './model';
 import {registry} from './registry';
 
-const tasks:Tasks={...registry};
-export const sourceName=(job:string)=>tasks[job]?.space||(Object.hasOwn(registry,job)?'registry':job);
+import {operations} from './operations';
+const tasks:Tasks={...registry,...operations};
+export const sourceName=(job:string)=>tasks[job]?.space||(Object.hasOwn(registry,job)?'registry':Object.hasOwn(operations,job)?'operations':job);
 type Tx=FirebaseFirestore.Transaction;
 type Request=Record<string,unknown>;
 const token=(id:unknown):id is string=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id);
