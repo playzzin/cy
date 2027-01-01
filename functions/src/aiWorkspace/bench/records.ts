@@ -12,8 +12,8 @@ const seed=(day:string,uid:string):Data=>({
     {id:'RV3',file:'D2',rev:'V2',at:day,comment:'비공개'}],
   photos:[{id:'P1',origin:'실습 사진 1',phase:'반입'},{id:'P2',origin:'실습 사진 2',phase:'조립'},{id:'P3',origin:'실습 사진 3',phase:''}],
   records:[],phases:['반입','조립','정리'].map(id=>({id,name:id})),
-  edits:[{id:'E1',day:plus(day,-3),kind:'문구',ref:'홈',before:'소개',after:'회사 소개',version:2},
-    {id:'E2',day:plus(day,-2),kind:'사진',ref:'시공실적',before:'IMG1',after:'IMG2',version:5},
+  edits:[{id:'E1',day:plus(day,-3),kind:'문구',ref:'홈',before:'소개',after:'회사 소개',beforeVersion:1,version:2},
+    {id:'E2',day:plus(day,-2),kind:'사진',ref:'시공실적',before:'IMG1',after:'IMG2',beforeVersion:4,version:5},
     {id:'E3',day:plus(day,-31),kind:'사진',ref:'홈',before:'IMG3',after:'IMG4',version:2}],
   works:[{id:'H1',name:'가상 현장 A',approved:1,start:plus(day,-35),end:plus(day,-5),proof:'기간 확인 1'},
     {id:'H2',name:'가상 현장 B',approved:0,start:'',end:'',proof:''}],
@@ -46,12 +46,13 @@ export const records:Tasks={
   }),
   S078:build(drawing,seed,({data:d,narrow,f,day})=>{
     const photos=d.photos.filter(r=>!d.records.some(t=>t.source===r.id));
-    const choices=photos.filter(r=>!r.phase).map(r=>pick('phase_'+r.id,String(r.origin)+' 공정',d.phases));
-    const rows=photos.map(r=>({id:'record-'+r.id,day,phase:r.phase||f['phase_'+r.id]||'',source:r.id,origin:r.origin,manual:r.phase?0:1}));
+    const known=(r:Data[string][number])=>d.phases.some(x=>x.id===r.phase&&!!r.phase);
+    const choices=photos.filter(r=>!known(r)).map(r=>pick('phase_'+r.id,String(r.origin)+' 공정',d.phases));
+    const rows=photos.map(r=>({id:'record-'+r.id,day,phase:known(r)?r.phase:f['phase_'+r.id]||'',source:r.id,origin:r.origin,manual:known(r)?0:1}));
     const subset=rows.filter(r=>!narrow||r.manual).sort((a,b)=>String(a.phase).localeCompare(String(b.phase)));
     const p=table('사진별 실행기록','가상 파일의 공정 태그를 사용합니다. 비어 있는 항목은 직접 지정하세요. 승인 대상은 표에 표시한 행뿐입니다.',
       '사진|원본|공정|분류',subset.map(r=>[r.source,r.origin,r.phase||'미분류',r.manual?'확인 필요':'태그']),choices);
-    if(subset.length&&subset.every(r=>r.phase))p.change={table:'records',rows:subset,description:'사진 '+subset.length+'건의 실행기록 추가'};
+    if(subset.length&&subset.every(r=>d.phases.some(x=>x.id===r.phase)))p.change={table:'records',rows:subset,description:'사진 '+subset.length+'건의 실행기록 추가'};
     return p;
   },true),
   S079:build(drawing,seed,({data:d,f,narrow})=>{
@@ -73,16 +74,17 @@ export const records:Tasks={
   S085:build(publications,seed,({data:d,narrow,day})=>{
     const start=plus(day,-29);
     return table('회사소개 변경',start+' ~ '+day+' · 최근 30일 변경 기록','날짜|항목|구분|전후 판본|이전|이후|근거',
-      d.edits.filter(e=>e.day>=start&&e.day<=day&&(!narrow||e.kind==='사진')).map(r=>[r.day,r.ref,r.kind,(+r.version-1)+' → '+r.version,r.before,r.after,r.id]));
+      d.edits.filter(e=>e.day>=start&&e.day<=day&&(!narrow||e.kind==='사진')).map(r=>[r.day,r.ref,r.kind,(r.beforeVersion??r.previousVersion??'미확인')+' → '+r.version,r.before,r.after,r.id]));
   }),
   S086:build(publications,seed,({data:d,narrow})=>table('시공실적 수정안','승인된 현장별 공사기간과 사진만 제안합니다. 게시 없음','현장|공사기간|사진|판본|근거',
     d.works.filter(w=>w.approved&&w.proof&&w.start&&w.end>=w.start).flatMap(w=>d.assets.filter(a=>a.site===w.id&&a.approved)
       .map(a=>[w.name,w.start+' ~ '+w.end,a.id,a.version,narrow?a.site:w.proof+' · '+a.site])))),
   S087:build(publications,seed,({data:d,day,uid,narrow,asOf})=>{
     const time=asOf||day+' 00:00';
+    const answered=(r:Data[string][number])=>!!r.answered&&r.answered<=time;
     return table('답변 기한 경과','담당 요청 중 미답변 및 지연 완료 내역입니다.','요청|기한|답변|판정',
-      d.tickets.filter(r=>r.owner===uid&&r.due&&r.due<time&&(r.answered?r.answered>r.due&&!narrow:true))
-        .map(r=>[r.id,r.due,r.answered||'미답변',r.answered?'지연 완료':'미답변']));
+      d.tickets.filter(r=>r.owner===uid&&r.due&&r.due<time&&(!answered(r)||r.answered>r.due&&!narrow))
+        .map(r=>[r.id,r.due,answered(r)?r.answered:'미답변',answered(r)?'지연 완료':'미답변']));
   }),
   S088:build(publications,seed,({data:d,narrow})=>{
     const rows=d.planned.flatMap(p=>{

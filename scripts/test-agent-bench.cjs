@@ -308,4 +308,36 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
     assert.deepEqual((await refine(await open('S088'))).plan.rows.map(r=>r[4]),['검토 가능','승인·판본 확인']);
   }
   console.log('PASS 8 lab records, confirmed photo metadata, approved version PDF and role checks');
+  {
+    const roles=await refine(await open('S090'));
+    assert.deepEqual(roles.plan.rows.map(r=>r[0]),['팀장','DEV']);
+    assert(roles.plan.rows.every(r=>r[2]==='제거'));
+    assert.deepEqual((await refine(await open('S092'))).plan.rows.map(r=>r[4]),['a2']);
+    const upload=await refine(await open('S095'));
+    assert.equal(upload.plan.rows.length,1);
+    assert(upload.plan.rows[0][2].includes('sync1')&&!upload.plan.rows[0][2].includes('sync3'));
+    const incident=await open('S096');
+    const original=await data(incident);
+    const privateLabel='sensitive-virtual-only';
+    const copy={...original,incidents:original.incidents.map(r=>({...r,raw:privateLabel,note:privateLabel,name:privateLabel}))};
+    await ref(incident).update({data:copy});
+    await assert.rejects(field(incident,'source','up1'));
+    const safe=await field(await open('S096'),'source','up1');
+    assert(!JSON.stringify(safe).includes(privateLabel));
+    assert.deepEqual(safe.plan.rows.map(r=>r[0]),['재현','기대','실제']);
+    assert.deepEqual((await refine(safe)).plan.rows.map(r=>r[0]),['재현']);
+    const graph=await field(await open('S097'),'source','V3');
+    assert(graph.plan.rows.some(r=>r[3]==='확인 필요'));
+    const related=await field(await refine(graph),'node','일보');
+    assert.deepEqual(related.plan.rows.map(r=>r[4]),['e1','e2']);
+    const diff=await refine(await open('S099'));
+    assert.deepEqual(diff.plan.rows,[['매니저','미결 보기','운영만','diff2']]);
+    const menu=await refine(await field(await open('S098'),'source','qa1'));
+    assert.deepEqual(menu.plan.rows.map(r=>r[0]),['PC','모바일 384px']);
+    const cases=await refine(await open('S100'));
+    assert.equal(cases.plan.rows.length,6);
+    assert.equal(cases.plan.rows[5][0],'권한 회수');
+    for(const r of [menu,diff,cases,related,upload,roles])await assert.rejects(approve(r));
+  }
+  console.log('PASS 8 lab diagnostic reviews, sanitized incident, revoked and duplicate cases');
 };

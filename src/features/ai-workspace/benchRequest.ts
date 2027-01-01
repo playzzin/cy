@@ -1,5 +1,13 @@
 type Rule=[RegExp[],RegExp];
 const rules:Record<string,Rule>={
+  S090:[[/통합메뉴/,/변경/,/영향|차이/,/직책/],/^접근이사라지는직책만정리해줘$/],
+  S092:[[/권한/,/도장/,/변경/,/사유|이유/],/^사유가없는변경만보여줘$/],
+  S095:[[/업로드/,/실패/,/동기화/,/지연/],/^같은시간에발생한기록만대조해줘$/],
+  S096:[[/개인정보/,/뺀|지운/,/장애/,/접수/],/^재현절차만짧게정리해줘$/],
+  S097:[[/설계도/,/데이터/,/관계|연결/],/^이항목과직접연결된것만보여줘$/],
+  S099:[[/콘솔/,/운영/,/메뉴/,/차이|비교/],/^운영에서만보이는메뉴를구분해줘$/],
+  S098:[[/가상/,/메뉴/,/테스트|시험/,/절차/],/^모바일절차도추가해줘$/],
+  S100:[[/시험계정|테스트계정/,/예외/,/사례|조건/],/^권한이회수된상황을추가해줘$/],
   S077:[[/도면/,/최신본|최종본/,/발행본/,/차이|비교/],/^발행본과달라진부분만보여줘$/],
   S080:[[/수정요청/,/반영/,/검토함/],/^미반영요청은빼고검토함에열어줘$/],
   S078:[[/사진/,/공정별/,/실행기록/],/^분류가애매한사진만다시보여줘$/],
@@ -69,8 +77,9 @@ export type Review={id:string;job:string;day:string;revision:number;fields:Recor
   receipt?:string;verified?:boolean;evidence?:string[]};
 export function benchRequest(value:string,last?:Pick<Review,'id'|'job'>):JobRequest|undefined{
   const q=value.normalize('NFKC').toLowerCase().replace(/\s/g,'').replace(/[.?!~]+$/,'');
-  if(!q||/승인해|삭제해|운영에서|실제로|송금|보내줘|발송해/.test(q))return;
+  if(!q||/승인해|삭제해|실제로|송금|보내줘|발송해/.test(q))return;
   if(last&&rules[last.job]?.[1].test(q))return {job:last.job,previous:last.id,refine:true};
+  if(/운영에서/.test(q))return;
   const matches=Object.keys(rules).filter(k=>rules[k][0].every(r=>r.test(q)));
   if(matches.length!==1)return;
   const job=matches[0];
