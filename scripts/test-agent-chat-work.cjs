@@ -44,7 +44,7 @@ async function run(){
     ...[db.collection(ledger),db.collection(journal),db.collection('system_configs'),db.collection('daily_reports'),
       db.collection('schedule_confirmation_boards'),lab().collection('requests')].map(c=>c.get().then(s=>s.docs.map(d=>[d.id,d.data()])))
   ]);
-  const steps={A19:['read','compare','review'],A20:['read','compare','draft','review'],A04:['read','compare','show'],A07:['read','compare','show'],A15:['read','compare','draft','review'],
+  const steps={A01:['read','show'],A02:['read','show'],A03:['read','group','sum','show'],A31:['read','show'],A19:['read','compare','review'],A20:['read','compare','draft','review'],A04:['read','compare','show'],A07:['read','compare','show'],A15:['read','compare','draft','review'],
     A17:['read','compare','review'],A38:['read','compare','review'],A41:['read','compare','draft','review']};
   const plan=(task,question,prior,context=ctx,staged=false)=>handleWorkHub({action:'plan',question,...(staged?{staged}:{}),...(prior?{previous:prior.token}:{})},
     context,async args=>{
@@ -75,6 +75,46 @@ async function run(){
   assert.equal((await plan('A15',day,missing)).workflow.rows.length,1);
   assert.equal((await plan('A15','일보 미제출 팀에게 발송해')).status,'blocked');
   console.log('PASS daily vs assigned team, cancelled, per-team notice, absent board, no send, consumed token');
+  const probes=require('./test-agent-scope-boundaries.cjs');
+  for(const [i,[task,q,expected]] of probes.entries()){
+    if(i%8===0)now+=61000;
+    if(expected==='month')continue;
+    const answer=await plan(task,q,undefined,ctx,true);
+    assert.equal(answer.status,expected,q);
+    if(expected==='ready'){
+      assert.equal(answer.task,task,q);
+      if(task==='A07')assert(answer.readTicket,q);
+      if(task==='A03')assert.equal(answer.operation,'analysis',q);
+    }else{
+      assert.deepEqual(answer.steps,[],q);
+      assert(!answer.token&&!answer.readTicket&&!answer.workflow&&!answer.delivery,q);
+    }
+  }
+  now+=61000;
+  for(const [task,q,expected] of [
+    ['A03','어제 공수 알려줘','ready'],['A03','어제 1팀 공수 알려줘','ready'],
+    ['A03','지난달 개인 공수 보여줘','clarify'],['A02','사무직의 메뉴만 알려줘','clarify'],
+    ['A31','이번 달 대표이사 Gemini 사용량','clarify']
+  ]){
+    const answer=await plan(task,q,undefined,ctx,true);
+    assert.equal(answer.status,expected,q);
+    if(expected==='clarify')assert(!answer.token&&!answer.readTicket&&!answer.workflow,q);
+  }
+  now+=61000;
+  const allScope=await plan('A07','전체 팀의 확정 정산 근거를 확인해줘',undefined,ctx,true);
+  assert.equal(allScope.status,'clarify');
+  assert.match(allScope.message,/전체 팀.*연월/);
+  assert(allScope.token&&!allScope.readTicket&&!allScope.workflow);
+  const allMonth=await plan('A07','2026년 8월',allScope,ctx,true);
+  assert(allMonth.readTicket&&!allMonth.workflow);
+  const allEvidence=await handleWorkHub({action:'plannedRead',ticket:allMonth.readTicket,question:'2026년 8월'},ctx,undefined,()=>now);
+  assert.equal(allEvidence.workflow.subject,'2026-08 · 전체 팀');
+  assert.equal(allEvidence.workflow.evidence.absoluteDifference,30000);
+  assert(allEvidence.workflow.evidence.counts.noSettlement>0);
+  const singleScope=await plan('A07','2026년 8월 1팀 전체 정산 근거 확인');
+  assert.equal(singleScope.workflow.subject,'2026-08 · 1팀');
+  console.log('PASS incompatible scopes held before read, authorized all teams after month, single-team total unchanged');
+  now+=61000;
   const month=await plan('A07','2026년 8월 정산 근거 대조');
   assert.equal(month.status,'clarify');
   const review=await plan('A07','1팀',month);

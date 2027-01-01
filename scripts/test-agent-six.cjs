@@ -10,8 +10,29 @@ module.exports=async({db,call,start,step,file,inspect,messages})=>{
     workers:[{workerId:'six-hidden-'+n,name:'가상 입력',manDay:n}]});
   await make(1,1,'A');await make(2,2,'B');await make(3,3,'C');await make(4,1,'A');
   const total=r=>r.reports[0].totals.at(-1);
+  for(const q of ['11월 작업자별 공수 알려줘','11월 작업자별 출역일보 보여줘','11월 근로자별 공수 알려줘']){
+    await assert.rejects(start(q,['team']));
+    await assert.rejects(start(q,['site']));
+  }
+  await assert.rejects(start('11월 개인 공수 보여줘',['team']));
+  const workers=await step(await step(await start('11월 근로자별 공수 엑셀로',['daily','excel'])),'excel');
+  assert.equal(total(workers),10);
+  assert.equal(workers.reports[0].rows.length,4);
+  assert.deepEqual(workers.reports[0].rows.map(r=>r.cells.at(-1)).sort(),[1,2,3,4]);
+  const workbook=new Excel.Workbook();
+  await workbook.xlsx.load(Buffer.from((await file(workers,'xlsx')).base64,'base64'));
+  const sheet=JSON.stringify(workbook.worksheets[1].getSheetValues());
+  assert.equal((sheet.match(/가상 입력/g)||[]).length,4);
+  assert.doesNotMatch(sheet,/six-hidden-/);
+  console.log('PASS individual scope held, worker rows via daily only, four original entries and workbook checked');
   const all=await step(await start('11월 팀별 공수 보여줘',['team']));
   assert.equal(total(all),10);
+  await assert.rejects(start('그중 작업자별로 엑셀로 뽑아줘',['team','excel'],all.id));
+  const oneDetail=await step(await start('그중 1팀만 작업자별로 보여줘',['daily'],all.id));
+  assert.equal(oneDetail.scope.month,'2026-11');
+  assert.equal(oneDetail.scope.team,'1팀');
+  assert.equal(total(oneDetail),5);
+  assert.deepEqual(oneDetail.reports[0].rows.map(r=>r.cells.at(-1)).sort(),[1,4]);
   const two=await step(await start('그중 1팀이랑 3팀만',['team'],all.id));
   assert.equal(total(two),8);
   const one=await step(await start('3팀은 빼줘',['team'],two.id));

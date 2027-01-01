@@ -1,4 +1,5 @@
 import {checkQuestion,generatePlanJson,stopBeforeModel} from '../chatPlan';
+import {asksForWorker} from '../reportScope';
 import {geminiTextGenerationOptions} from '../../geminiModelPolicy';
 import {library,ReportKey,person} from '../menuReports/catalog';
 import {invalid,Scope,periods,defaultMonth,denied} from '../menuReports/table';
@@ -106,6 +107,7 @@ async function choose(prompt:string,data:object,tools:string[],generate:Generate
   return {tools:list,model};
 }
 const system='청연 ERP 업무 계획자. 사용자 업무 단어의 뜻으로 필요한 도구를 고르고 tools에 실행 순서대로 한 번씩 넣는다. '+
+ '작업자별 공수·출역 기록은 daily로 확인한다. team과 site는 그룹 집계이며 작업자별 내역을 대신할 수 없다. '+
  '각 원본은 별도 도구다. 공수 비교는 요청된 team, site, daily 중 최소 두 원본을 고른 뒤 hours를 넣는다. '+
  '외부지원 간 곳은 external, 온 곳은 incoming, 내부지원은 각각 internalOut,internalIn이다. 양방향을 요청하면 두 원본을 따로 읽고 팀별 구분을 위해 별도 공수 원본을 추가하지 않는다. '+
  '공수가 가장 큰 팀의 상세 일보는 team,peakTeam 순서로 처리하며 daily는 넣지 않는다. 현장은 site,peakSite 순서다. '+
@@ -117,6 +119,8 @@ const system='청연 ERP 업무 계획자. 사용자 업무 단어의 뜻으로 
 export async function planGoal(value:unknown,grant:Grant,now:number,prior?:Goal,generate:Generate=generatePlanJson){
   const {raw,range,local}=parseRange(normalizeRequest(checkQuestion(value)),now,prior);
   const {q,destinations}=splitRequest(raw,grant);
+  if((/공수|인원|출역|출근|일보|근무|작업량/.test(q)||prior?.tools.some(key=>['team','site','daily'].includes(key)))&&asksForWorker(q))
+    return fail('개인 공수는 팀이나 현장 집계로 확인할 수 없습니다. 작업자별 일보에서 해당 작업자를 선택해 주세요.');
   const filter={...parseScope(q,now,prior),...local};
   if(range.from)filter.month=range.from.slice(0,7);
   let when:Goal['when']=conditions(q);
@@ -128,8 +132,15 @@ export async function planGoal(value:unknown,grant:Grant,now:number,prior?:Goal,
   if((pdf||excel)&&!grant.output)return denied();
   const certificate=/재직|해촉|퇴사증명/.test(q);
   const previous=prior?.tools.filter(k=>!isFile(k)&&!isDraft(k))||[];
-  const sameGoal=!!prior&&(/^(?:그중|그결과|같은조건|다시|그대로|그걸)/.test(q)||
+  // Changing the requested row type is a new read, even if the previous
+  // period and row IDs must be preserved. Never substitute an aggregate export.
+  const workerRows=/작업자별/.test(q);
+  const explicitDaily=workerRows||/(?:상세|개별|확정|출력|원본)일보|일보(?:의)?(?:상세|원본)|확정된일보/.test(q);
+  const follows=!!prior&&(/^(?:그중|그결과|같은조건|다시|그대로|그걸)/.test(q)||
     !/지원|청구|공수|출력|일보|일정|배정|근무|기숙사|숙소|차량|카드|증명|자재|반입|출고|입고|견적|명세|할일|메모/.test(q));
+  const drillDown=follows&&explicitDaily&&!previous.includes('daily');
+  if(drillDown&&(previous.length!==1||!['team','site'].includes(previous[0])||prior?.when!=='always'))return ambiguous();
+  const sameGoal=follows&&!drillDown;
   const join=!!(sameGoal&&previous.includes('teamCosts')||/팀별|팀마다/.test(q)&&/공수|팀별출력/.test(q)&&
     /숙소|월세|기숙사|차량|카드/.test(q)&&!/가장|제일|최고|최대/.test(q));
   const sum=/합치|합쳐|합산|총액|모두더|더해|합계/.test(q)||sameGoal&&previous.includes('charges');
@@ -139,11 +150,19 @@ export async function planGoal(value:unknown,grant:Grant,now:number,prior?:Goal,
     if(destinations.length&&['review','todo','memo'].includes(k))return false;
     if(isFile(k))return !certificate&&(k==='excel'?excel:pdf);
     if(certificate)return ['working','retired','review'].includes(k);
+    if(drillDown)return k==='daily';
     if(sameGoal)return previous.includes(k);
     if(k==='peakTeam'||k==='peakSite')return !!grant.routes.daily;
     return true;
   });
-  const prompt=system+(sameGoal?' 이전 원본과 계산 도구를 모두 그대로 다시 호출한다. 필터는 서버에서 변경한다. 이전 도구를 생략할 수 없다.':'')+
+  // Named filters have already been removed from the model vocabulary. Preserve
+  // the single headcount axis without leaking a selected team/site name or ID.
+  const byTeam=!!(filter.team||range.teams.length||range.teamPins?.length);
+  const bySite=!!(filter.site||range.sites.length||range.sitePins?.length);
+  const headcount=/인원/.test(q)&&!/작업자별|팀별|현장별|일보|일지|비교|대조|가장|제일|지원/.test(q)&&byTeam!==bySite?
+    (byTeam?'team':'site'):'';
+  const prompt=system+(drillDown?' 이전 집계에서 같은 범위의 작업자별 원본으로 바뀌었다. daily로 다시 조회한다.':'')+
+    (headcount?' 선택한 '+(byTeam?'팀':'현장')+'의 실인원은 '+headcount+' 집계로 확인한다.':'')+(sameGoal?' 이전 원본과 계산 도구를 모두 그대로 다시 호출한다. 필터는 서버에서 변경한다. 이전 도구를 생략할 수 없다.':'')+
     (join?' 팀별 공수와 청구를 함께 보는 경우 team과 각 청구 원본 뒤 teamCosts를 사용한다. 합산도 요청하면 charges도 필요하다.':'')+
     (destinations.length?' 결과를 넘길 destinations는 반드시 조회·계산·파일 뒤 마지막에 순서대로 배치한다. 읽기 도구로 대체하지 않는다.':'');
   const inherited=sameGoal?'이전 조회를 동일한 기간 또는 지정한 기간으로 다시 실행. '+previous.map(k=>names[k]).join(' · ')+
@@ -160,7 +179,7 @@ export async function planGoal(value:unknown,grant:Grant,now:number,prior?:Goal,
     [/숙소|기숙사|월세|방값|집세/,['room']],[/차량|자동차|차비|차값/,['vehicle']],[/카드/,['card']],
     [/할일|마감기한/,['todo']],[/메모|체크리스트/,['memo']],[/재직/,['working']],[/해촉|퇴사증명/,['retired']],
     [/상세견적|기본견적|견적서?/,['estimate','detail']],[/자재|자제|반입|반출|입출고/,['materials','inbound','outbound','trades']],
-    [/일보|일지|일일보고|공수|출근|투입|인원|작업량|팀별출력|현장별출력|출력통계|바쁜|바빴던/,['team','site','daily','peakTeam','peakSite']],
+    [/일보|일지|일일보고|작업자별|공수|출근|투입|인원|작업량|팀별출력|현장별출력|출력통계|바쁜|바빴던/,['team','site','daily','peakTeam','peakSite']],
     [/지원/,['external','incoming','internalOut','internalIn']],[/배정|배치|일정/,['calendar']]
   ];
   if(!/견적.*거래명세/.test(q))families.push([/거래명세/,['transaction']]);
@@ -190,6 +209,12 @@ export async function planGoal(value:unknown,grant:Grant,now:number,prior?:Goal,
   if(filter.team&&keys.some(k=>['trades','inbound','outbound','materials','estimate','detail','transaction','todo','memo'].includes(k))||
      filter.site&&keys.some(k=>['materials','estimate','detail','transaction','working','retired','todo','memo',...bills].includes(k)))return ambiguous();
   if(when==='always'&&sameGoal&&prior&&(isFile(tools.at(-1)!)||destinations.length))when=prior.when;
+  if(headcount&&(!has(headcount)||attendance.some(k=>k!==headcount&&has(k))))return ambiguous();
+  const peakDetail=has('peakTeam')||has('peakSite');
+  if(explicitDaily&&!peakDetail){
+    if(!has('daily')||workerRows&&/합쳐|합산|사람당|개인당|각각합계/.test(q))return ambiguous();
+    if(has('team')&&!/팀별|팀마다/.test(q)||has('site')&&!/현장별|현장마다/.test(q))return ambiguous();
+  }
   if(/팀별|팀마다/.test(q)&&attendance.some(has)&&!has('team')||
      /현장별|현장마다/.test(q)&&attendance.some(has)&&!has('site'))return ambiguous();
   if(/지원/.test(q)){

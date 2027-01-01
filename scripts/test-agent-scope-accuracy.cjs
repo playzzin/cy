@@ -10,7 +10,21 @@ const live=process.argv.includes('--live');
 const now=Date.parse('2027-01-12T09:00:00+09:00');
 const grant={routes:Object.fromEntries(reads.map(k=>[k,'/'+k])),scope:'fixture',output:true,convert:true,save:true};
 const m='2026-12',w='2027-01-04 ~ 2027-01-10';
-const cases=[
+const workerMode=process.argv.includes('--workers');
+const cases=workerMode?[
+  ['지난달 작업자별 출역일보 보여줘','daily',m],
+  ['지난달 근로자별 공수 알려줘','daily',m],
+  ['지난달 작업자별 공수를 엑셀로','daily excel',m],
+  ['지난달 1팀에 몇 명이 출역했어?','team',m+' / 1팀'],
+  ['이번 달 현장별로 몇 명이 일했는지 보여줘','site','2027-01'],
+  ['지난달 A현장에 몇 명이 일했어?','site',m+' / A현장'],
+  ['지난달 팀별 공수 보여줘','team',m],
+  ['그중 1팀만 작업자별로 보여줘','daily',m+' / 1팀',6],
+  ['그중 작업자별로 엑셀로 뽑아줘','daily excel',m,6],
+  ['지난달 1팀 출역일보를 엑셀로','daily excel',m+' / 1팀'],
+  ['지난달 A현장 상세 출역일보 보여줘','daily',m+' / A현장'],
+  ['지난달 1팀 확정 일보를 보여줘','daily',m+' / 1팀']
+]:[
   ['지난달 팀별 공수를 보여줘','team',m],
   ['그중 1팀이랑 3팀만','team',m+' / 1팀·3팀',0],
   ['3팀은 빼줘','team',m+' / 1팀',1],
@@ -59,7 +73,7 @@ async function run(){
     results.push(row);
     console.log(JSON.stringify(row));
     fs.mkdirSync('.firebase',{recursive:true});
-    fs.writeFileSync('.firebase/agent-scopes-'+(live?'live':'fixture')+'.json',JSON.stringify(results,null,2));
+    fs.writeFileSync('.firebase/agent-scopes-'+(workerMode?'workers-':'')+(live?'live':'fixture')+'.json',JSON.stringify(results,null,2));
     if(live)await new Promise(resolve=>setTimeout(resolve,4100));
   }
   const n=results.filter(r=>r.pass).length;

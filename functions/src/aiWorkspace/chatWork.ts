@@ -72,7 +72,7 @@ export function readMonth(input:string,today:string){
 export function teamChoice(input:string,previous:string){
   const q=compact(input).replace(/20\d\d-\d\d(?:-\d\d)?/g,'#').replace(/팀별|팀마다|담당팀|미제출(?:한)?팀|누락(?:된)?팀|빠진팀|작성하지않은팀|안낸팀|미작성팀/g,'');
   const teams=q.match(/\d+팀/g)||[];
-  const all=/전체팀|모든팀|팀전체/.test(q);
+  const all=/전체팀|모든팀|(?:^|[^\d])팀전체/.test(q);
   if(previous==='?'&&!teams.length&&!all||teams.length>1||teams.length&&all||/팀/.test(q.replace(/\d+팀|전체팀|모든팀|팀전체/g,''))||
     /제외|말고|빼고|현장만|[a-zA-Z]현장|현장별|현장으로|\d[,·/]\d+팀|[가-힣a-zA-Z]+지점|[가-힣]+사업자|[\d]+조만/.test(q))return null;
   return teams[0]||(all?'all':previous);

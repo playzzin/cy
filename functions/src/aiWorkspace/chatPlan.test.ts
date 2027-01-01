@@ -38,6 +38,74 @@ const first=()=>checkProposal(input,excel);
 const scoped=(question:string)=>({...input,question,previous:first().memory});
 const plain={...input,question:'지난달 외부지원 간 곳 조회'};
 const blank={...next,follow:false};
+test('조회 도구가 지원하는 사람·직책·기간·팀 범위와 일치할 때만 진행한다',()=>{
+  for(const [task,good,bad] of [
+    ['A03',['지난달 1팀 전체 공수 보여줘','팀별 공수와 작업자 수를 알려줘','어제 공수 알려줘','어제 1팀 공수 알려줘','현장별 실제 공수','지난달 1팀에 몇 명이 출역했어?','이번 달 현장별로 몇 명이 일했는지 보여줘'],
+      ['작업자 한 명의 지난달 공수만 보여줘','한 사람의 공수만 알려줘','개인 한 명의 공수를 알려줘','가상철수 한 명의 공수만 확인해 줘','두 명의 공수만 엑셀로','작업자별 공수 PDF로',
+       '지난달 내 공수만 알려줘','가상철수 씨의 지난달 공수 보여줘','내가 일한 지난달 공수 보여줘','지난달 개인 공수 보여줘']],
+    ['A02',['내 메뉴 보여줘'],['매니저와 사무직이 볼 수 있는 메뉴가 어떻게 달라?','직책 간 메뉴 권한을 비교해줘',
+       '팀장과 반장의 권한이 어떻게 달라?','팀장과 사원 메뉴 목록을 대조해줘','사무직의 메뉴만 알려줘']],
+    ['A01',['작업자 등록 메뉴 찾아줘','팀장 메뉴 찾아줘'],['팀장과 사무직의 메뉴 목록을 보여줘']],
+    ['A31',['이번 달 내 Gemini 사용량을 보여줘','내 호출 수를 알려줘'],
+      ['내 주간 사용량을 보여줘','한 주 동안 내 Gemini 호출 수 알려줘','내 주별 사용량','전 주 비용','2주간 사용료','우리 회사 전체 사용량','다른 사용자의 호출 수',
+       '우리 회사 Gemini 호출 수 보여줘','1팀의 Gemini 사용량 알려줘','내 하루치 사용량을 보여줘','이번 달 대표이사 Gemini 사용량']],
+    ['A07',['지난달 1팀 정산 근거 비교해줘','지난달 1팀 전체 정산 근거 확인','지난달 전체 팀 정산 근거를 확인해줘'],
+      ['전체 팀과 사무소의 정산액을 비교해줘','1팀과 전체 팀 정산 근거','1팀과 3팀 정산 비교','1,3팀 정산 비교','두 팀 정산 근거 엑셀로','팀마다 정산 보고서']]
+  ] as const){
+    const check=(question:string)=>checkProposal({...input,ids:[task],question},{...blank,task,steps:['read','show']});
+    for(const q of good)assert.equal(check(q).status,'ready',q);
+    for(const q of bad){
+      const decision=check(q);
+      assert.equal(decision.status,'clarify',q);
+      assert.deepEqual(decision.steps,[],q);
+      assert.equal(decision.memory,undefined,q);
+    }
+  }
+});
+test('전체 팀 정산은 월을 먼저 확인하고 사무소 대조와 구분한다',()=>{
+  const req:Input={...input,ids:['A07'],question:'전체 팀의 확정 정산 근거를 확인해줘'};
+  const pick={...blank,task:'A07',steps:['read','compare','show']};
+  const answer=checkProposal(req,pick);
+  assert.equal(answer.status,'clarify');
+  assert.equal(answer.memory?.gap,'month');
+  assert.deepEqual(answer.memory?.work,{kind:'settlement',month:'',team:'all'});
+  assert.deepEqual(answer.steps,[]);
+  const follow=checkProposal({...req,question:'2026년 12월',previous:answer.memory},{...pick,follow:true});
+  assert.equal(follow.status,'ready');
+  assert.equal(follow.operation,'lookup');
+  assert.equal(checkProposal({...req,question:'모든 팀과 본사의 지급액 대조'},pick).memory,undefined);
+});
+test('검토 화면의 실제 원본·동작이 다르면 중단하고 지원되는 검토는 유지한다',()=>{
+  for(const [task,good,bad] of [
+    ['A35','평일 오전 9시에 미제출 일보를 확인해줘','매주 수요일 일보 누락을 확인해줘'],
+    ['A16','엑셀 열과 통합DB 필드를 연결해줘','출역표에서 오류와 일보 초안을 나눠줘'],
+    ['A16','첨부한 경비 엑셀 오류 확인','오류 행을 파일로 만들어줘'],
+    ['A47','일보 화면 찾아줘','사용할 일보 양식과 작성법을 안내해줘'],
+    ['A47','내 메모 목록 확인','이번 주 마감 메모를 우선순위로 정리해줘'],
+    ['A47','메시지센터 열어줘','발송 대상과 제외 사유를 확인해줘'],
+    ['A21','지원팀 변경 시 다른 현장 영향 확인','여러 현장에 지원팀을 분할 배정해줘'],
+    ['A21','1팀 배정 변경안 검토','확인한 지원 배정을 적용해줘'],
+    ['A19','카드 취소와 청구액 대조','카드 취소와 영수증 비교'],
+    ['A39','지급 전 공수와 단가 대조','과태료가 가불 공제에 반영됐어?'],
+    ['A37','팀 정산 마감 전 점검','기성액과 청구 내역 비교'],
+    ['A30','거래처 회신 요청문 초안','메시지 제외 사유를 확인해줘'],
+    ['A24','도면의 미해결 의견 확인','도면 발행본과 검토본을 비교해줘'],
+    ['A47','견적서 목록 확인','이 견적서의 수량을 바꿔줘'],
+    ['A23','견적서 버전 비교','공급자 정보를 수정해줘 견적서에서'],
+    ['A47','해촉증명서 인쇄','해촉일을 비교해 증명서 작성'],
+    ['A47','할 일 등록','급여계좌 변경 증빙 검토'],
+    ['A47','새 스마트 메모 작성','내 메모를 할 일로 전환'],
+    ['A47','거래명세표 확인','시공실적을 사진으로 갱신해줘']
+  ] as const){
+    const steps=task==='A16'?['attach','read','review']:['read','review'];
+    const check=(question:string)=>checkProposal({...input,ids:[task],question},{...blank,task,steps});
+    assert.equal(check(good).status,'review',good);
+    const held=check(bad);
+    assert.equal(held.status,'clarify',bad);
+    assert.deepEqual(held.steps,[],bad);
+    assert(!held.memory&&!held.inlineTool,bad);
+  }
+});
 test('모델이 가까운 다른 기능을 제안해도 대상·원장·기간을 넓히지 않는다',()=>{
   for(const [task,q] of [
     ['A03','해당 근로자의 월별 공수와 중복 일자 비교'],

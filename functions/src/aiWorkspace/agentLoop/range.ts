@@ -49,8 +49,8 @@ export function parseRange(input:string,now:number,prior?:Criteria){
   raw=raw.replace('지난주','').replace(/(팀|현장)·(?=\d+팀|[a-c]현장)/g,'$1,');
   const local:Record<'team'|'site',string>={team:prior?.filter.team||'',site:prior?.filter.site||''};
   for(const [axis,include,omit,token,all] of [
-    ['team','teams','omitTeams','\\d+팀',/전체팀|팀전체/],
-    ['site','sites','omitSites','[a-c]현장',/전체현장|현장전체/]
+    ['team','teams','omitTeams','\\d+팀',/전체팀|(?<!\d)팀전체/],
+    ['site','sites','omitSites','[a-c]현장',/전체현장|(?<![a-c])현장전체/]
   ] as const){
     const matches=[...raw.matchAll(list(token))];
     if(matches.length>1||matches.length&&all.test(raw))return unclear();

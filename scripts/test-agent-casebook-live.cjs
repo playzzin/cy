@@ -9,6 +9,9 @@ const {readDays}=require('../functions/lib/aiWorkspace/chatWork');
 const {taskIds}=require('../functions/lib/aiWorkspace/workCatalog');
 const cases=require('./agent-casebook.json');
 const now='2027-01-12';
+// A full rerun must not replace the baseline, previous misses or narrower retests.
+const session=process.argv.includes('--audit')?'audit-':'';
+const fileFor=tag=>'.firebase/agent-evaluation-'+session+tag+'.json';
 const review={
   12:'A40',22:'A11',23:'A12 A34',30:'A33',31:'A33',34:'A41',38:'A36',39:'A36',45:'A37',
   50:'A13',51:'A42',53:'A39 A26',54:'A25',56:'A39 A26',57:'A27 A39',59:'A27',64:'A29',82:'A16',91:'A28'
@@ -66,22 +69,34 @@ function describe(results){
 }
 // Use the ordinary single-request prompt for each miss, including unexpected suggestions.
 // Retest results are kept separate from the original batch and never replace its scores.
-async function recheck(settings,resume){
-  const baseline=JSON.parse(fs.readFileSync('.firebase/agent-evaluation-batch.json','utf8'));
+async function recheck(settings,resume,followup){
+  const read=tag=>JSON.parse(fs.readFileSync(fileFor(tag),'utf8'));
+  const baseline=read('batch');
   assert.equal(new Set(baseline.map(r=>r.key)).size,200);
-  const misses=new Set(baseline.filter(r=>!r.match).map(r=>r.key));
-  const file='.firebase/agent-evaluation-recheck.json';
+  const failed=result=>new Set(result.filter(r=>!r.match).map(r=>r.key));
+  let misses=failed(baseline);
+  if(followup){
+    const previous=read('recheck');
+    assert.deepEqual(new Set(previous.map(r=>r.key)),misses);
+    misses=failed(previous);
+  }
+  return singles(settings,resume,misses,followup?'followup':'recheck');
+}
+// Run the entire predeclared positive set, not only previously successful cases.
+// Review routing is measured separately from exact scope checks and actual execution.
+async function singles(settings,resume,selected,tag){
+  const file=fileFor(tag);
   const results=resume?JSON.parse(fs.readFileSync(file,'utf8')):[];
-  for(const r of rows.filter(r=>misses.has(r.key))){
+  for(const r of rows.filter(r=>selected.has(r.key))){
     if(results.some(item=>item.key===r.key))continue;
     assert(!stopBeforeModel(r.input.question));
     const {proposal,model}=await generatePlanJson(m=>requestBody(r.input,m),settings);
     results.push(score(r,proposal,model));
     fs.writeFileSync(file,JSON.stringify(results,null,2));
-    console.log(results.length,'/',misses.size,r.key,results.at(-1).decision);
+    console.log(results.length,'/',selected.size,r.key,results.at(-1).decision);
     await new Promise(resolve=>setTimeout(resolve,800));
   }
-  assert.equal(new Set(results.map(r=>r.key)).size,misses.size);
+  assert.deepEqual(new Set(results.map(r=>r.key)),selected);
   describe(results);
   if(results.some(r=>!r.match&&r.decision==='ready'))process.exitCode=1;
 }
@@ -92,8 +107,15 @@ async function run(){
   }
   const settings=require('./ai-workspace-live-settings.cjs').readWorkspaceAiSettings();
   const resume=process.argv.includes('--continue');
-  if(process.argv.includes('--retest'))return recheck(settings);
-  const file='.firebase/agent-evaluation-batch.json';
+  if(process.argv.includes('--positive')){
+    fs.mkdirSync('.firebase',{recursive:true});
+    const selected=new Set(rows.filter(r=>r.expect!=='hold').map(r=>r.key));
+    assert.equal(selected.size,44);
+    return singles(settings,resume,selected,'positive');
+  }
+  if(process.argv.includes('--followup'))return recheck(settings,resume,true);
+  if(process.argv.includes('--retest'))return recheck(settings,resume,false);
+  const file=fileFor('batch');
   fs.mkdirSync('.firebase',{recursive:true});
   const results=resume?JSON.parse(fs.readFileSync(file,'utf8')):[];
   for(let v=0;v<2;v++)for(let offset=0;offset<25;offset++){
@@ -119,5 +141,6 @@ async function run(){
   }
   assert.equal(new Set(results.map(r=>r.key)).size,200);
   describe(results);
+  if(results.some(r=>!r.match&&r.decision==='ready'))process.exitCode=1;
 }
 run().catch(e=>{console.error(e.code||'invalid response');process.exitCode=1;}).finally(()=>admin.app().delete());

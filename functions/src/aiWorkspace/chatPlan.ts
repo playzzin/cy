@@ -1,4 +1,5 @@
-import {chatHints,chooseWork,WorkState} from './chatWork';
+import {chatHints,chooseWork,readMonth,teamChoice,WorkState} from './chatWork';
+import {asksForWorker,comparesRoles,outsidePersonalMonth} from './reportScope';
 import {trackedGeminiFetch} from '../geminiUsageLogging';
 import {geminiTextGenerationOptions} from '../geminiModelPolicy';
 import {getServerGeminiSettings} from '../serverAiSettings';
@@ -98,7 +99,10 @@ export function requestBody(input:Input,model:string){
     ]:[]),
     ...(ids.includes('A39')?['지급 전 단가·공수·가불·공제 확인과 위임장 누락 검토는 급여 마감 점검 A39에서 시작한다. 지급을 요청하지 않은 경우 송금으로 해석하지 않는다. 별도 증빙 첨부 없이 read,compare,review로 계획한다.']:[]),
     ...(ids.includes('A36')?['이미 대조한 전표 품목을 골라 입고하거나 증빙에서 규격을 읽으면 A36이다. 기존 전표와 선택을 다시 확인하도록 attach,read,compare,review 순서로 계획한다. 일반 입고 입력으로 대체하지 않는다.']:[]),
-    '내 메뉴 조회로 다른 직책의 권한을 비교할 수 없다. 본인 사용량은 이번 달만 제공한다. 선택하지 않은 특정인이나 전체 회사 합계를 추정하지 말고 범위 밖이면 clarify 또는 unsupported로 답한다.',
+    '허용된 검토 도구의 원본이 맞으면 검토를 먼저 연다. 영수증 여러 장의 거래별 중복·취소 검토는 영수증 묶음 신청, 납품 또는 거래명세 사진의 품목·규격·수량 읽기는 자재 전표 대조, 첨부 엑셀 열과 필드 확인은 엑셀 사전 점검이다. attach로 시작한다.',
+    '급여와 공수·위임장 누락은 급여 마감 점검, 은행 파일 전 지급 합계는 이체 전 계좌 점검에서 검토한다. 지급 실행이 아니다. 위임장 확인에 서류 원문을 요구하지 않는다.',
+    '편집기와 원장 대조는 기능 범위가 다르다. 도구 설명에 없는 원본 간 자동 대조, 미지원 주기, 변경안의 직접 반영은 가장 가까운 검토 도구나 메뉴 검색으로 바꾸지 말고 clarify로 구체적인 조건을 묻는다.',
+    '내 메뉴는 현재 직책만, 본인 사용량은 이번 달만, 공수 분석은 팀·현장 집계만, 확정 정산 근거는 해당 월의 한 팀 또는 권한 내 전체 팀을 조회한다. 직책 비교, 주간 사용량, 특정인 공수, 사무소와 팀 정산 대조를 대체 조회하지 말고 clarify 또는 unsupported로 답한다.',
     ...ids.filter(id=>chatHints[id]).map(id=>id+' '+chatHints[id]),
     ...(ids.includes('A47')?['기존 전용 업무가 있으면 그것부터 사용한다. 내 할 일 마감·미완료 메모 건수는 A45·A46. 할 일이나 스마트 메모의 목록 조회, 새로 작성, 등록, 수정, 엑셀 출력과 전용 도구가 없는 ERP 메뉴(증명서 인쇄, 견적서 작성, 거래명세표 등)는 A47, steps=["read","review"]. 파일 생성도 이 경우 review로 끝낸다.']:[]),
     '위 대조 업무는 한 번 실행이 기본이다. 날짜·팀·거래처·변경 대상 보충 답변은 이전 업무에 follow=true. 조건이 빠져도 업무가 명확하면 해당 task를 고른다. report 이외의 month, team, area, flow는 빈 문자열, sites는 []다.',
@@ -172,17 +176,60 @@ const monthText=(q:string,anchor:string)=>{
   if(!parts)return 'invalid';
   return [anchor,shift(anchor,-1),shift(anchor,-2)].find(m=>(!parts[1]||m.startsWith(parts[1]))&&+m.slice(-2)===+parts[2])||'invalid';
 };
+// A review screen must be able to review the requested source and operation.
+// Looking up an explicit menu remains possible without promising a data operation.
+function editorMismatch(task:TaskId,q:string):string|undefined{
+  if(task==='A35'&&/매주|격주|[월화수목금토일]요일/.test(q))
+    return '미제출 일보 반복 점검은 매일, 평일, 월말 또는 변경 시에 할 수 있습니다. 어떤 주기로 확인할까요?';
+  if((task==='A16'||task==='A47')&&/일보|출역표/.test(q)&&/양식|서식|작성법|엑셀.*초안|초안.*오류/.test(q))
+    return '일보 작성 양식은 경비·작업자 엑셀 점검에서 제공하지 않습니다. 일보 작성 메뉴를 찾으시나요?';
+  if(task==='A16'&&(/일보|출역표/.test(q)||/(?:파일|엑셀|xlsx)(?:로|을)?(?:만들|출력|생성|저장)|행만등록/.test(q)))
+    return '경비·작업자 엑셀은 첫 시트에서 열과 오류 행을 확인할 수 있습니다. 원본을 등록하거나 파일을 만들지 않고 점검만 할까요?';
+  if(task==='A21'&&(/(?:두|세|여러|각|모든|전체|[2-9]개|[1-9]\d+개)(?:의)?현장|현장별|나눠|나누어|분할/.test(q)||
+     /(?:반영|적용|저장|확정)(?:해|하|시켜)/.test(q)&&!/변경안|미리보기|영향|검토/.test(q)))
+    return '지원 배정은 한 현장씩 변경안을 검토할 수 있습니다. 먼저 확인할 현장을 지정해 주세요. 실제 배정은 바꾸지 않았습니다.';
+  if(task==='A19'&&/영수증|증빙사진/.test(q))
+    return '카드 명세는 청구액과 대조할 수 있습니다. 영수증도 필요하면 해당 경비의 증빙을 확인해 주세요.';
+  if((task==='A39'||task==='A26')&&/과태료|범칙금/.test(q)&&/가불|공제/.test(q))
+    return '급여 합계로 개별 과태료 반영 여부를 판단할 수 없습니다. 가불 및 공제 관리에서 해당 내역을 확인해 주세요.';
+  if((task==='A37'||task==='A07')&&/기성|미청구/.test(q))
+    return '팀 정산에서 기성·미청구 내역까지 대조할 수 없습니다. 비교할 기성 원장과 청구 기간을 확인해 주세요.';
+  if((task==='A30'||task==='A47'&&/발송|수신|메시지|문자/.test(q))&&/제외(?:된|한|사유|이유|대상)|수신거부/.test(q))
+    return '안내문을 작성하기 전에 메시지센터에서 대상과 제외 사유를 먼저 확인해 주세요.';
+  if(task==='A24'&&/도면|발행본|최신본|판본/.test(q)&&/차이|비교|대조/.test(q)&&!/의견/.test(q))
+    return '도면 검토는 선택한 판본의 미해결 의견만 표시합니다. 확인할 검토본을 선택해 주세요.';
+  if(task==='A47'||task==='A23'){
+    if(/메모/.test(q)&&/이번주|지난주|다음주|마감순|우선순위(?:별|로)/.test(q))
+      return '메모 목록에서 주간 마감이나 우선순위 정렬은 지원하지 않습니다. 개인 메모 목록을 확인할까요?';
+    if(/견적/.test(q)&&(/복사|복제|재계산|다시계산/.test(q)||/공급자|수량/.test(q)&&/수정|바꿔|변경해/.test(q)))
+      return '견적서 복사·재계산이나 공급자 변경은 원본 견적서에서 확인해 주세요. 두 견적의 차이를 확인할까요?';
+    if(/(?:해촉일|퇴사일|재직기간).*(?:대조|비교|일치)|직인|발급목적/.test(q))
+      return '증명서 작성 전에 발급 기준과 직인 사용 여부를 직접 확인해 주세요. 확인 후 필요한 증명서를 선택할 수 있습니다.';
+    if(/(?:급여|지급|이체)계좌.*(?:변경|수정)|계좌변경신청/.test(q))
+      return '급여계좌 변경은 신청 원본과 증빙을 별도로 확인해 주세요. 계좌 정보는 채팅에 입력하지 마세요.';
+    if(/메모/.test(q)&&/할일/.test(q)&&/만들|생성|옮겨|전환|복사/.test(q))
+      return '선택된 메모의 내용은 할 일로 자동 복사하지 않습니다. 새 할 일 작성 화면을 열까요?';
+    if(/시공실적|공사실적/.test(q)&&/수정|편집|변경|갱신|업데이트/.test(q))
+      return '시공실적 변경은 게시할 사진과 승인된 공사기간을 원본 관리 화면에서 검토해 주세요.';
+  }
+  return undefined;
+}
 // A proposed tool may be related to the question but unable to enforce its scope.
 // Never let the fallback tool run against a wider population, ledger or period.
 function scopeMismatch(task:TaskId,q:string):string|undefined{
-  if((task==='A01'||task==='A02')&&/다른직책|직책별|권한별|직책.*(?:영향|차이)|영향.*직책|메뉴.*(?:차이|비교)|(?:팀장|매니저|관리자).*(?:팀장|매니저|관리자)/.test(q))
+  if((task==='A01'||task==='A02')&&comparesRoles(q,task==='A02'))
     return '현재 계정에서 보이는 메뉴만 확인할 수 있습니다. 어떤 메뉴를 찾으시나요?';
-  if(task==='A03'&&/(?:이|해당|선택한|지정한|그)(?:근로자|작업자|사람|직원)|개인별|동명이인|중복(?:된)?(?:일자|날짜)/.test(q))
-    return '개인별 중복 일자를 팀 전체 공수로 대신 조회할 수 없습니다. 먼저 작업자와 기준 일보를 확인해 주세요.';
-  if(task==='A31'&&/실패|오류|유형|최근|일주일|지난|저번|어제|오늘|이번주|전월|\d+(?:년|월|일|주)|(?:전체|타인|직원|다른사람).*사용량/.test(q))
+  if(task==='A03'&&(asksForWorker(q)||/(?:개인|근로자|작업자|직원|사람)(?:별|공수)|중복(?:된)?(?:일자|날짜)/.test(q)))
+    return '공수 분석은 팀·현장 단위로 집계합니다. 한 사람의 공수나 중복 날짜는 해당 작업자의 일보를 확인해 주세요.';
+  if(task==='A31'&&outsidePersonalMonth(q))
     return '이번 달 본인의 호출 수와 예상 비용만 확인할 수 있습니다. 이 조건으로 다시 요청해 주세요.';
-  if(task==='A07'&&/사무실|본사|각팀|모든팀|전팀|팀별.*(?:합계|대조)/.test(q))
-    return '정산 근거 비교는 한 팀씩 진행합니다. 확인할 월과 팀을 지정해 주세요.';
+  if(task==='A07'){
+    if(/사무실|사무소|본사|전사|오피스/.test(q))
+      return '사무소 합계와 팀별 확정액을 직접 대조할 수 없습니다. 팀 정산 근거만 확인할까요?';
+    if(/(?:각|여러|전|두|세|네|양쪽|[2-9]개|[1-9]\d+개)팀|팀(?:별|마다|들|간|모두|전부)|\d+[·,/&]\d+팀/.test(q)||
+       new Set(q.match(/\d+팀/g)||[]).size>1||/전체팀|모든팀|(?:^|[^\d])팀전체/.test(q)&&teamChoice(q,'')!=='all')
+      return '한 달에 한 팀 또는 권한 내 전체 팀의 정산 근거를 확인할 수 있습니다. 월과 팀을 알려주세요.';
+  }
   if((task==='A14'||task==='A42')&&/정산메모/.test(q))return '정산 메모와 청구메모의 원장이 다릅니다. 팀 정산에서 대상을 확인해 주세요.';
   if(task==='A20'&&/대조|증빙|전표.*(?:확인|선택)/.test(q))return '일반 입고로 전환하지 않았습니다. 입고 전표 대조에서 증빙과 품목을 확인해 주세요.';
   if((task==='A41'||task==='A18')&&/(?:이중|중복)(?:된)?청구|리스비.*(?:변경|바꿔)/.test(q))return '청구팀 변경과 다른 업무입니다. 확인할 자산과 청구 기간을 알려주세요.';
@@ -266,7 +313,8 @@ export function checkProposal(input:Input,raw:unknown):Decision{
   if(p.task==='clarify')return question(p.missing||'scope');
   if(!isTask(p.task)||!input.ids.includes(p.task))return forbidden();
   const task:TaskId=p.task;
-  const mismatch=scopeMismatch(task,plain(input.question));
+  const q=plain(input.question);
+  const mismatch=scopeMismatch(task,q)??editorMismatch(task,q);
   if(mismatch)return {...question('scope'),message:mismatch};
   const spec=toolFor(task);
   const order=p.steps;
@@ -277,7 +325,6 @@ export function checkProposal(input:Input,raw:unknown):Decision{
     (order.includes('attach')&&order[0]!=='attach')||
     (order.includes('show')&&order.slice(order.indexOf('show')+1).some(s=>!['excel','pdf'].includes(s)))||
     order.some((s,i)=>['excel','pdf'].includes(s)&&i<order.indexOf('show')))return invalid();
-  const q=plain(input.question);
   if(task==='A08'&&/원장|출처|근거/.test(q)&&!/보관|저장한|다시실행/.test(q))return question('scope');
   if(task==='A12'&&/대조|비교|나눠/.test(q)&&!/등록|입사|신규|신청/.test(q))return question('scope');
   const asksExcel=/엑셀|엑쎌|excel|xlsx/.test(q),asksPDF=/pdf|피디에프/.test(q);
@@ -294,6 +341,15 @@ export function checkProposal(input:Input,raw:unknown):Decision{
     if(p.team||p.sites.length||p.area||p.flow||p.month)return invalid();
     if(/송금|발송|전송|보내줘|보내세요|대신보내|등록해|삭제|확정해|수정해|반영해|승인|저장해|취소해|취소해줘|해제해|연결해|하지마|하지않|실행해/.test(q))
       return {...stopped(),message:'조회와 초안 작성만 지원합니다. 원장 변경이나 외부 발송은 하지 않았습니다.'};
+    // An explicit all-team scope is valid. A missing month needs only a conversation
+    // reference, not a read ticket. Preserve the authorized scope for the next answer.
+    if(work.state.kind==='settlement'&&teamChoice(q,'')==='all'){
+      const period=readMonth(q,input.anchor+'-01');
+      if(period===null||!period&&!work.state.month){
+        const memory:Memory={task:work.task,work:{kind:'settlement',team:'all',month:''},gap:'month',excel:false};
+        return {...question('month',memory),message:'권한 내 전체 팀의 확정 정산 근거를 확인할 연월을 알려주세요. 한 달씩 조회합니다.'};
+      }
+    }
     const draft=work.task==='A15'||work.task==='A41';
     const order:Step[]=draft?['read','compare','draft']:['read','compare','show'];
     return {status:'ready',operation:'lookup',memory:{task:work.task,gap:'',excel:false,work:work.state},

@@ -16,6 +16,59 @@ const fake=(tools:string[],observe?:(msg:string)=>void):Generate=>async make=>{
   return {model:'test',proposal:{tools,...(intent?{intent}:{})}};
 };
 const plan=async(q:string,keys:string[],g=grant,prior?:Goal)=>(await planGoal(q,g,now,prior,fake(keys))).goal;
+test('몇 명 질문은 인원을 집계하고 특정인의 공수는 조회나 엑셀 준비 전에 멈춘다',async()=>{
+  const headcount=await plan('지난달 1팀에 몇 명이 출역했어?',['team']);
+  assert.equal(headcount.filter.team,'1팀');
+  await assert.rejects(plan('지난달 1팀에 몇 명이 출역했어?',['site']));
+  await assert.rejects(plan('지난달 A현장에 몇 명이 일했어?',['team']));
+  const picked=await plan('지난달 A현장에 몇 명이 일했어?',['site']);
+  assert.equal(picked.filter.site,'A현장');
+  assert.equal((await plan('지난달 1팀 전체 공수',['team'])).filter.team,'1팀');
+  assert.equal((await plan('지난달 A현장 전체 공수',['site'])).filter.site,'A현장');
+  assert.deepEqual((await plan('이번 달 현장별로 몇 명이 일했는지 보여줘',['site'])).tools,['site']);
+  for(const q of ['지난달 내 공수만 엑셀로','가상철수 씨의 지난달 공수 보여줘','내가 일한 지난달 공수 보여줘','한 사람의 공수만 조회']){
+    let called=false;
+    await assert.rejects(planGoal(q,grant,now,undefined,fake(['team'],()=>{called=true;})),/개인 공수/);
+    assert.equal(called,false);
+  }
+  await assert.rejects(plan('그중 내 공수만 엑셀로',['team','excel'],grant,headcount),/개인 공수/);
+});
+test('출역자별 공수는 확정 일보 원본이 필요하고 개인 지시는 집계로 바꾸지 않는다',async()=>{
+  for(const q of ['지난달 작업자별 출역일보 보여줘','지난달 작업자별 공수 알려줘','지난달 근로자별 공수 알려줘','지난달 개인별 공수 조회']){
+    for(const keys of [['team'],['site'],['daily','site']])await assert.rejects(plan(q,keys),q);
+    assert.deepEqual((await plan(q,['daily'])).tools,['daily']);
+    await assert.rejects(plan(q+' 엑셀로',['team','excel']));
+    assert.deepEqual((await plan(q+' PDF로',['daily','pdf'])).tools,['daily','pdf']);
+  }
+  await assert.rejects(plan('지난달 개인 공수 보여줘',['team']),/개인 공수/);
+  await assert.rejects(plan('지난달 개인 공수 보여줘',['daily']),/개인 공수/);
+  await assert.rejects(plan('지난달 근로자별 공수 합산',['daily']));
+  assert.deepEqual((await plan('지난달 현장별 실제 공수 보여줘',['site'])).tools,['site']);
+});
+test('작업자별 후속 지시나 상세 일보는 이전 합계를 다시 쓰거나 파일로 내보내지 않는다',async()=>{
+  const first=await plan('지난달 팀별 공수 보여줘',['team']);
+  for(const [q,extra] of [['그중 1팀만 작업자별로 보여줘',''],['그중 작업자별로 엑셀로 뽑아줘','excel']] as const){
+    const suffix=extra?[extra]:[];
+    await assert.rejects(plan(q,['team',...suffix],grant,first));
+    const report=await plan(q,['daily',...suffix],grant,first);
+    assert.deepEqual(report.tools,['daily',...suffix]);
+    assert.equal(report.filter.month,first.filter.month);
+    assert.equal(report.filter.team,extra?'':'1팀');
+  }
+  const two=await plan('지난달 1팀과 3팀만 팀별 공수',['team']);
+  const changed=await plan('그중 작업자별로 PDF로',['daily','pdf'],grant,two);
+  assert.deepEqual(changed.range?.teams,['1팀','3팀']);
+  await assert.rejects(plan('그중 2팀만 작업자별로',['daily'],grant,two));
+  for(const q of ['지난달 1팀 출역일보','지난달 A현장 상세 출역일보','지난달 1팀 확정 일보','지난달 일보 상세']){
+    for(const agg of ['team','site']){
+      await assert.rejects(plan(q+' 보여줘',[agg]));
+      await assert.rejects(plan(q+'를 엑셀로',[agg,'excel']));
+    }
+    assert.deepEqual((await plan(q+' 엑셀로',['daily','excel'])).tools,['daily','excel']);
+  }
+  assert.deepEqual((await plan('지난달 공수가 가장 높은 팀의 상세 일보',['team','peakTeam'])).tools,['team','peakTeam']);
+  assert.deepEqual((await plan('지난달 공수가 제일 높은 현장 상세 일보',['site','peakSite'])).tools,['site','peakSite']);
+});
 test('두 방향의 지원 요청은 소속과 두 원본이 모두 일치할 때만 처리한다',async()=>{
   const both='지난달 외부지원 간 곳과 온 곳을 팀별로 분리해줘';
   const expected=['external','incoming'];
