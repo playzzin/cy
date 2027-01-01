@@ -1,0 +1,12 @@
+.cy-lab{line-height:1.5;overflow-wrap:anywhere}
+.cy-lab .lab-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:8px;margin:10px 0}
+.lab-fields>div,.cy-lab details{padding:10px 12px;border-radius:10px;background:#f0f6fa;margin-bottom:5px}
+.cy-lab fieldset{min-width:0;margin:12px 0;border:1px solid #ccdce4;border-radius:10px}
+.cy-lab label{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;margin:6px 0}
+.cy-lab select,.cy-lab input,.cy-lab textarea{font:inherit;max-width:100%;box-sizing:border-box;min-width:0;min-height:44px;padding:8px;border:1px solid #a6baca;border-radius:8px;background:white;color:#182e45}
+.cy-lab summary{cursor:pointer;padding:8px;font-weight:600}
+.cy-lab [role=alert]{color:#942521}
+.cy-lab button:disabled{opacity:.65;cursor:default}
+.cy-lab .lab-picks{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-block:10px}
+.cy-lab :focus-visible{outline:3px solid #1163bc}
+.cy-lab .lab-picks label{min-width:0}

@@ -23,6 +23,12 @@ async function run(){
   let now=Date.parse('2027-01-01T09:00:00+09:00');
   const menuSeed=require('./seed-agent-menus.cjs');
   await menuSeed.seed(now);
+  if(process.env.CY_AGENT_ONLY_BENCH==='1'){
+    const day=Date.parse('2027-01-12T10:00:00+09:00');
+    await require('./seed-agent-operations-lab.cjs').seed(db);
+    await require('./seed-agent-menu-reports.cjs').seed(day);
+    return require('./test-agent-bench.cjs')({db,ctx,handleWorkHub,now:day});
+  }
   assert.deepEqual(await menuSeed.seed(now),{groupsAdded:0,documentsAdded:0});
   const personalQuery=(id,other=ctx)=>handleWorkHub({action:'personal',id},other,undefined,()=>now);
   assert.deepEqual((await personalQuery('A45')).counts,{total:4,active:2,review:1,done:1,unknown:0,overdue:1,today:1,undated:0,urgent:1});

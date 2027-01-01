@@ -1,0 +1,106 @@
+import * as admin from 'firebase-admin';
+import {randomUUID} from 'node:crypto';
+import {inLab} from '../monthlySupport/access';
+import {changed,check,dayAt,denied,invalid} from '../menuReports/table';
+import {hash} from '../routines/storage';
+import type {Grant} from '../agentLoop/plan';
+import {Data,Fields,ids,Plan,Tasks} from './model';
+import {registry} from './registry';
+
+const tasks:Tasks={...registry};
+export const sourceName=(job:string)=>tasks[job]?.space||(Object.hasOwn(registry,job)?'registry':job);
+type Tx=FirebaseFirestore.Transaction;
+type Request=Record<string,unknown>;
+const token=(id:unknown):id is string=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id);
+function checkForm(plan:Plan,f:Fields):void{
+  const controls=plan.controls||[];
+  for(const [k,v] of Object.entries(f)){
+    const c=controls.find(o=>o.key===k);
+    if(!c||typeof v!=='string'||!v||v.length>180||/[<>]/.test(v))return invalid();
+    if(c.options){
+      const list=ids(v);
+      if(new Set(list).size!==list.length||!c.multi&&list.length!==1||list.some(id=>!c.options?.some(([key])=>id===key)))return invalid();
+    }
+  }
+}
+// Firestore is free to reorder map keys on read. Array order remains significant.
+const canon=(value:unknown):unknown=>Array.isArray(value)?value.map(canon):value&&typeof value==='object'?
+  Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b,'en')).map(([k,v])=>[k,canon(v)])):value;
+const proof=(data:Data,fields:Fields,narrow:boolean,plan:Plan)=>hash(canon([data,fields,narrow,plan]));
+const same=(a:unknown,b:unknown)=>hash(canon(a))===hash(canon(b));
+function writePlan(data:Data,change:NonNullable<Plan['change']>){
+  const {table,rows,replace}=change;
+  if(!Array.isArray(data[table])||!rows.length||new Set(rows.map(r=>r.id)).size!==rows.length)return invalid();
+  const current=data[table];
+  if(rows.some(r=>!!replace!==current.some(c=>r.id===c.id)))return changed();
+  return {...data,[table]:replace?current.map(r=>rows.find(n=>n.id===r.id)||r):current.concat(rows)};
+}
+const view=(plan:Plan)=>{const {change,...visible}=plan;return {...visible,...(change?{approval:change.description}:{})};};
+export async function bench(tx:Tx,uid:string,g:Grant,q:Request,now:number){
+  if(!inLab()||uid!=='cy-agent-demo-dev')return denied();
+  const {job,previous,action}=q;
+  if(typeof job!=='string'||!Object.hasOwn(tasks,job))return invalid();
+  const task=tasks[job],day=dayAt(now);
+  if(task.access.some(key=>!g.routes[key])||task.write&&!g.save)return denied();
+  const base=admin.firestore().doc('server_settings/ai_workspace');
+  const src=base.collection('practice_sources').doc(uid+'_'+sourceName(job)+'_'+day);
+  const sessions=base.collection('practice_reviews');
+  if(previous!==undefined&&!token(previous))return invalid();
+  const old=token(previous)?sessions.doc(previous):null;
+  const prior=old?(await tx.get(old)).data():null;
+  if(old&&(!prior||prior.uid!==uid||prior.job!==job||prior.scope!==g.scope||prior.day!==day||prior.expires<=now))return changed();
+  const snapshot=await tx.get(src);
+  const data:Data=snapshot.exists?snapshot.get('data'):task.init(day,uid);
+  const sourceRev=snapshot.exists?snapshot.get('revision'):1;
+  if(snapshot.exists&&(snapshot.get('uid')!==uid||snapshot.get('company')!=='home'))return denied();
+  const run=(f:Fields,narrow:boolean)=>{
+    const plan=task.run({day,uid,data,f,narrow});
+    checkForm(plan,f);
+    if(plan.file&&!g.output)return denied();
+    if(plan.change&&!task.write)return denied();
+    return plan;
+  };
+  if(prior?.receipt){
+    if(action!=='agentBenchRead'&&!(action==='agentBenchApprove'&&q.confirmed===true))return changed();
+    const r=prior.receipt;
+    if(!r.rows.every((row:{id:string})=>data[r.table]?.some(x=>x.id===row.id&&same(row,x))))return changed();
+    return {job,id:previous,day,revision:sourceRev,fields:prior.fields,plan:JSON.parse(prior.review),receipt:r.code,
+      evidence:r.rows.map((r:{id:string})=>r.id),verified:action==='agentBenchRead'};
+  }
+  if(prior){
+    if(!snapshot.exists||sourceRev!==prior.revision||proof(data,prior.fields,prior.narrow,run(prior.fields,prior.narrow))!==prior.proof)return changed();
+  }
+  if(action==='agentBenchApprove'){
+    if(!prior||!old||!task.write||!g.save||q.confirmed!==true)return denied();
+    const plan=run(prior.fields,prior.narrow);
+    if(!plan.change)return invalid();
+    const next=writePlan(data,plan.change);
+    const receipt={code:randomUUID(),rows:plan.change.rows,table:plan.change.table};
+    const review={title:plan.title,columns:plan.columns,rows:plan.rows,note:plan.change.description};
+    tx.update(src,{revision:sourceRev+1,data:next});
+    tx.update(old,{receipt,review:JSON.stringify(review)});
+    return {job,id:previous,day,revision:sourceRev+1,fields:prior.fields,plan:review,receipt:receipt.code,verified:false};
+  }
+  if(action!=='agentBench'||q.confirmed!==undefined)return invalid();
+  const fields:Fields={...prior?.fields};
+  const narrow=!!prior?.narrow||q.refine===true;
+  if(q.refine!==undefined&&(!old||q.refine!==true))return invalid();
+  if(q.refine&&job==='S023'){
+    const choice=data.candidates[1];
+    if(!choice)return invalid();
+    fields.person=choice.id;
+  }
+  if(q.field!==undefined||q.value!==undefined){
+    if(!prior||typeof q.field!=='string'||typeof q.value!=='string'||!run(fields,narrow).controls?.some(c=>c.key===q.field))return invalid();
+    if(['source','company'].includes(q.field))for(const key of Object.keys(fields))delete fields[key];
+    if(q.value.trim())fields[q.field]=q.value.trim();else delete fields[q.field];
+  }
+  const plan=run(fields,narrow);
+  check(plan.rows.length<=500);
+  const ticket=sessions.doc(randomUUID()),expires=now+10*60000;
+  if(!snapshot.exists)tx.create(src,{uid,company:'home',revision:1,data});
+  if(old)tx.update(old,{expires:0});
+  tx.create(ticket,{uid,day,job,scope:g.scope,revision:sourceRev,fields,narrow,proof:proof(data,fields,narrow,plan),
+    expires,expireAt:admin.firestore.Timestamp.fromMillis(expires)});
+  return {job,id:ticket.id,day,revision:sourceRev,fields,plan:view(plan)};
+}

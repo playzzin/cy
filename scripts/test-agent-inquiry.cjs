@@ -7,6 +7,9 @@ module.exports=async({db,ctx,handleWorkHub})=>{
   assert.match(process.env.FIRESTORE_EMULATOR_HOST||'',/^127\.0\.0\.1:\d+$/);
   const now=Date.parse('2027-01-12T10:00:00+09:00'),month='2026-12',uid=ctx.auth.uid;
   const action='agentInquiry',run=(kind,input={})=>handleWorkHub({action,kind,month,...input},ctx,undefined,()=>now);
+  const access=async(context,output)=>handleWorkHub({action:'agentSheetAccess',output},context,undefined,()=>now);
+  assert.deepEqual(await access(ctx,true),{allowed:true});
+  await assert.rejects(access({auth:{uid:'cy-agent-demo-leader',token:{}}},false));
   const worker=await run('workerDays');
   assert(worker.sheet.choices.length>0);
   const pick=worker.sheet.choices[0].value;
@@ -65,5 +68,6 @@ module.exports=async({db,ctx,handleWorkHub})=>{
   const alone=await run('roleMenu',{part:'leaderOnly',previous:menus.id});
   assert(alone.sheet.rows.every(r=>r[2]==='팀장'));
   await assert.rejects(handleWorkHub({action,kind:'roleMenu',month},{auth:{uid:'cy-agent-demo-leader',token:{}}},undefined,()=>now));
+  await require('./test-agent-bench.cjs')({db,ctx,handleWorkHub,now});
   console.log('PASS personal-day selection, paired support, persisted filters, source rerun, usage and roles');
 };

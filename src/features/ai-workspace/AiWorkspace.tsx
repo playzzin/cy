@@ -35,6 +35,10 @@ import {pcQuestion} from './pcModel';
 import {FileText,Monitor,Workflow} from 'lucide-react';
 import {Dictation} from './Dictation';
 import {InquiryPanel} from './InquiryPanel';
+import {Command as BookCommand,workbookCommand} from './dailyWorkbook';
+import {BenchPanel} from './BenchPanel';
+import {benchRequest,JobRequest,Review as LabReview} from './benchRequest';
+import {DailyWorkshop} from './DailyWorkshop';
 import {Ask,Inquiry,Waiting,inquiryRequest} from './inquiry';
 import {conversationTask,planRequest} from './agentPlan';
 import {reportCommand} from './reportCatalog';
@@ -99,6 +103,8 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
   const [result, setResult] = useState<AiResult | null>(null);
   const [pending, setPending] = useState<AiResponse | null>(null);
   const [busy, setBusy] = useState('');
+  const [review,setReview]=useState<LabReview>();
+  const [book,setBook]=useState<BookCommand>();
   const [answer,setAnswer]=useState<Inquiry>();
   const [waiting,setWaiting]=useState<Waiting>();
   const [showSaved,setShowSaved] = useState(false);
@@ -125,7 +131,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
   useEffect(() => () => { activity.current?.close();halt(); sequence.current++; urls.current.forEach(url => URL.revokeObjectURL(url)); }, [halt]);
   const clearFiles = () => { setDeliveries([]);urls.current.forEach(url => URL.revokeObjectURL(url)); urls.current = []; setFiles([]); };
   const invalidate = useCallback((message:string)=>{
-    setAnswer(undefined);setWaiting(undefined);
+    setReview(undefined);setBook(undefined);setAnswer(undefined);setWaiting(undefined);
     if(!message)clearTrace();
     else {
       activity.current?.finish('stopped','요청 종료 · 후속 실행 중단');
@@ -281,6 +287,33 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
       return {...prev,items:prev.items.map((item,i)=>i===prev.selected?{...item,state:'closed',summary}:item)};
     });
   };
+  const workbench=async(value:string,request:JobRequest,action='agentBench')=>{
+    if(inFlight.current||reportLock)return;
+    const id=++sequence.current;
+    inFlight.current=true;
+    clearPause();clearTrace();clearFiles();setPending(null);setExecution(null);setBatch(undefined);setAction(null);
+    setResult(null);setSelected(undefined);setShowSaved(false);setAnswer(undefined);setWaiting(undefined);setEditing(false);
+    setBook(undefined);setBusy('가상 원장을 대조하고 있습니다.');setError('');setQuestion('');
+    if(!request.previous)setReview(undefined);
+    setMessages(prev=>[...prev.slice(-18),{role:'user',text:value}]);
+    try{
+      let reply=await hubRequest<LabReview>(action,action==='agentBenchApprove'?{...request,confirmed:true}:request);
+      if(id!==sequence.current)return;
+      if(action==='agentBenchApprove'){
+        setReview(reply);
+        reply=await hubRequest<LabReview>('agentBenchRead',request);
+      }
+      if(id!==sequence.current)return;
+      setReview(reply);
+      setMessages(prev=>[...prev,{role:'assistant',text:reply.plan.title+' · '+(reply.verified?'가상 원장 재조회 일치':reply.plan.note)}]);
+    }catch(e){
+      if(id===sequence.current){
+        if(action==='agentBenchApprove')setReview(old=>old?{...old,receipt:old.receipt||'확인 필요',plan:{...old.plan,approval:undefined}}:undefined);
+        else if(action!=='agentBenchRead')setReview(undefined);
+        setError(e instanceof Error?e.message:'처리 결과를 확인할 수 없습니다.');
+      }
+    }finally{if(id===sequence.current){inFlight.current=false;setBusy('');}}
+  };
   const inquire=async(value:string,query:Ask)=>{
     if(inFlight.current||reportLock)return;
     const id=++sequence.current;
@@ -302,6 +335,19 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
     if (!value.trim() || inFlight.current || reportLock) return;
     const planning=automatic&&!saved&&!plan;
     if(reportsAvailable&&planning&&!recall&&!selected&&!driveOnly){
+      const job=benchRequest(value,fresh?undefined:review);
+      if(job?.job==='hold'){setError('이 요청에는 적용할 수 없는 대상이나 조건이 있습니다. 현재 소속과 조회 범위를 확인해 주세요.');return;}
+      if(job)return workbench(value,job);
+      setReview(undefined);
+      const workbook=workbookCommand(value,!fresh&&!!book);
+      if(workbook){
+        clearPause();clearTrace();clearFiles();setExecution(null);setAction(null);setBatch(undefined);setShowSaved(false);
+        setResult(null);setPending(null);setQuestion('');setError('');setAnswer(undefined);setWaiting(undefined);
+        setBook(workbook);setMessages(prev=>[...prev.slice(-18),{role:'user',text:value},
+          {role:'assistant',text:'출역표 검토에서 '+({template:'일보 양식',mapping:'열 연결',errors:'오류 행',draft:'일보 초안'})[workbook.stage]+'을 확인하세요. 원본은 변경하지 않습니다.'}]);
+        return;
+      }
+      setBook(undefined);
       const query=inquiryRequest(value,fresh?undefined:answer,fresh?undefined:waiting);
       if(query){
         if('error' in query){setError(query.error);return;}
@@ -596,7 +642,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
     clearFiles(); setQuestion(''); setError(''); setPending(null); setResult(null); setAction(null); setView('table');
     setShowSaved(false); setActive(selection);
   };
-  const review = async () => {
+  const openReview = async () => {
     if(inFlight.current||!features||execution?.status!=='review'||!execution.feature||!execution.task)return;
     const {task,feature}=execution;
     if(batch&&execution.intake){
@@ -719,7 +765,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
         <div ref={history} className="ai-workspace__messages" aria-live="polite">{messages.map((message, index) => <div key={index} className={`ai-workspace__message ai-workspace__message--${message.role}`}><span>{message.role === 'user' ? '나' : 'CY'}</span><p>{message.text}</p>{message.ticket&&<IntakeResult key={message.ticket.draftId} ticket={message.ticket}/>}</div>)}</div>
         {automatic&&!editing&&<ExecutionTrace rows={trace}/>}
         {automatic&&!batch&&<ExecutionPlan plan={shownPlan} loading={busy==='planning'&&!trace.length} busy={!!busy} pending={!!pending}
-          error={!!error} onReview={()=>void review()} exported={downloaded||files.length>0}
+          error={!!error} onReview={()=>void openReview()} exported={downloaded||files.length>0}
           progress={busy==='planning'||trace.length?'':busy} deliveries={deliveries} onReceive={file=>void receive(file)} onLocal={(file,choice)=>void receive(file,choice)}
           incomplete={result?.completeness==='partial'} emptyResult={!!result&&!reportCount(result)}/>}
         {pending && <div className="ai-workspace__choices" aria-label="대상 선택">{pending.choices?.map(choice => <button key={choice.id} disabled={isBusy} onClick={() => {
@@ -734,6 +780,11 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
             setMessages(previous=>[...previous,{role:'assistant',text:outcome||'등록 검토를 닫았습니다.',ticket}]);
           }}/> : active ? <MonthlySupport command={active.command} close={back}
           onSend={value=>setMessages(prev=>[...prev.slice(-19),{role:'user',text:value}])}/> : <>
+          {reportsAvailable&&review&&<BenchPanel key={review.id} value={review} busy={isBusy}
+            close={()=>setReview(undefined)} change={(field,value)=>void workbench('검토 조건 변경',{job:review.job,previous:review.id,field,value})}
+            approve={()=>void workbench('가상 반영 승인',{job:review.job,previous:review.id},'agentBenchApprove')}
+            read={()=>void workbench('접수 결과 재확인',{job:review.job,previous:review.id},'agentBenchRead')}/>}
+          {reportsAvailable&&book&&<DailyWorkshop cmd={book} close={()=>setBook(undefined)}/>}
           {reportsAvailable&&(answer||waiting)&&<InquiryPanel answer={answer} waiting={waiting} busy={isBusy}
             ask={q=>void submit(q)} pick={(value,label)=>{
               if(!answer||isBusy)return;
@@ -771,7 +822,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
             retry={text=>{changeText(text);document.getElementById('ai-workspace-question')?.focus();}}/>
           {shownPlan&&<ExecutionPlan plan={shownPlan.intake?{...shownPlan,intake:undefined}:shownPlan} loading={false} busy={isBusy}
             pending={!!pending} error={!!error} exported={downloaded} deliveries={deliveries} progress=""
-            onReview={()=>void review()} onReceive={file=>void receive(file)} onLocal={(file,choice)=>void receive(file,choice)}/>}
+            onReview={()=>void openReview()} onReceive={file=>void receive(file)} onLocal={(file,choice)=>void receive(file,choice)}/>}
         </>}
         {busy && busy!=='planning' && !shownPlan && <p role="status">{busy}</p>}
         {error && (!driveOnly||intake) && <p role="alert" className="ai-workspace__error">{error}</p>}

@@ -1,0 +1,43 @@
+import React,{useState} from 'react';
+import {Review} from './benchRequest';
+import './inquiry.css';
+import './labWork.css';
+
+type Props={value:Review;busy:boolean;change:(field:string,value:string)=>void;approve:()=>void;read:()=>void;close:()=>void};
+export function BenchPanel({value,busy,change,approve,read,close}:Props){
+  const {plan,fields,revision,day,receipt,evidence,verified}=value;
+  const [draft,setDraft]=useState<Record<string,string>>({});
+  const edited=Object.keys(draft).some(k=>draft[k]!==fields[k]);
+  return <section className="cy-inquiry cy-lab" aria-label={plan.title}>
+    <header><strong>{plan.title}</strong><button type="button" disabled={busy} onClick={close}>검토 닫기</button></header>
+    <p>DEV 실습 원장 · {day} · 버전 {revision}</p>
+    <p>{plan.note}</p>
+    {(plan.controls||[]).map(({key,title,options,multi,hint})=>{
+      const current=fields[key]||'';
+      if(options&&multi){
+        const picked=current.split(',').filter(Boolean);
+        return <fieldset key={key} disabled={busy}><legend>{title}</legend>
+          {options.length===0&&<p>선택할 수 있는 항목이 없습니다.</p>}
+          {options.map(([id,label])=><label key={id}><input type="checkbox" checked={picked.includes(id)} onChange={e=>
+            change(key,(e.target.checked?[...picked,id]:picked.filter(v=>v!==id)).join(','))}/>{label}</label>)}</fieldset>;
+      }
+      return <label key={key}>{title}
+        {options?<select disabled={busy} value={current} onChange={e=>change(key,e.target.value)}>
+          <option value="">선택하세요</option>
+          {options.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select>:
+          <span><input disabled={busy} value={draft[key]??current} placeholder={hint} maxLength={180} onChange={e=>setDraft({...draft,[key]:e.target.value})}/>
+            <button type="button" disabled={busy||draft[key]===undefined} onClick={()=>change(key,draft[key])}>조건 적용</button></span>}
+      </label>;
+    })}
+    {plan.rows.length>0?<div className="cy-inquiry-scroll" role="region" tabIndex={0} aria-label="가상 원장 대조 결과">
+      <table><thead><tr>{plan.columns.map((h,i)=><th key={i} scope="col">{h}</th>)}</tr></thead>
+        <tbody>{plan.rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j} data-label={plan.columns[j]}>{typeof v==='number'?v.toLocaleString('ko-KR'):v}</td>)}</tr>)}</tbody>
+      </table></div>:<p>현재 선택에 해당하는 행이 없습니다.</p>}
+    {plan.approval&&<div><strong>{plan.approval}</strong>
+      <p>선택 대상을 확인한 뒤 승인하면 가상 원장에 한 번 반영합니다.</p>
+      <button type="button" disabled={busy||edited} onClick={approve}>확인 후 가상 원장에 반영</button></div>}
+    {receipt&&<div role="status"><strong>{verified?'원장 재조회 일치':'접수 결과를 다시 확인하세요.'}</strong>
+      <p>접수번호 {receipt}</p>{evidence&&<p>반영 {evidence.length}건 · {evidence.join(', ')}</p>}
+      <button disabled={busy} onClick={read}>접수 결과 다시 확인</button></div>}
+  </section>;
+}
