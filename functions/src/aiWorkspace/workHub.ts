@@ -29,6 +29,7 @@ import {describes,featureAllowed,isTask,taskIds,tasks,TaskId} from './workCatalo
 import {validateConditions} from './workConditions';
 import {isPersonal,personalMenu,readPersonal} from './personalQueue';
 import {menuCommand,menuKeys,menuLab} from './menuCommands';
+import {driveCommand,driveKeys} from './screenDrive';
 
 const hour=3600000;
 type Session=Awaited<ReturnType<typeof currentAgent>>;
@@ -38,6 +39,7 @@ const deny=():never=>reject('permission-denied','업무와 직책 권한을 다�
 const invalid=():never=>reject('invalid-argument','작업함 요청을 확인해 주세요.');
 const allowKeys: Record<string,string[]>={
   ...menuKeys,
+  ...driveKeys,
   screenCheck:[],personal:['id'],
   history:[], keepComparison:['id','version','values'], resumeChat:['id','version'],pauseChat:['id','version'],forgetChat:['id','version'],clearChats:['snapshot'],
   plan:['question','previous','staged','remember','reference','version','part'], plannedRead:['question','ticket'], delivery:['token','proof'], transferReview:['token'], list:[], suggest:['question'], open:['id'], pin:['id','pinned'], clear:[],
@@ -161,6 +163,7 @@ export async function handleWorkHub(input:any,context:functions.https.CallableCo
   if(typeof action!=='string'||!Object.hasOwn(allowKeys,action)||
      Object.keys(input).some(k=>k!=='action'&&!allowKeys[action].includes(k)))return invalid();
   const session=await currentAgent(context);
+  if(Object.hasOwn(driveKeys,action))return driveCommand(session,input,clock);
   if(Object.hasOwn(menuKeys,action))return menuCommand(session,input,clock);
   if(action==='screenCheck'){
     requireFeature(session.actor,'workHub');

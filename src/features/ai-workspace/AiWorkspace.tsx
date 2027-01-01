@@ -24,6 +24,9 @@ import {saveLocal,verifyLocal,LocalResult} from './localDelivery';
 import { isReviewTool, canOpen, clearTaskUrl, requestedTask, TaskMenu, TaskReview, Selection } from './WorkspaceTools';
 import { ActionResult, handleAgentAction } from './agentActions';
 import { isLab } from './operations';
+import {agentOptions,enabled as canDrive,initialDrive,shouldDrive,startDrive} from './driveState';
+import {currentMenu} from './menuCommands';
+import './drive.css';
 import { hubRequest } from './workHubModel';
 import {checkMonthlySource,createRun,Delivery,prepareAnalysisDelivery,prepareMonthlyDelivery,requestFile,Run,wantsDownload} from './agentDelivery';
 import { Batch, ChatPlan, ExecutionPlan } from './ExecutionPlan';
@@ -54,6 +57,8 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
   const [inspection,setInspection]=useState<Inspection>();
   const automatic = isLab && !!features?.includes('workHub') && features.includes('read');
   const memoryAllowed=automatic&&can('save');
+  const driveAvailable=automatic&&canDrive(features);
+  const [driving,setDriving]=useState(initialDrive);
   const {enabled:remember,toggle:toggleMemory}=useMemoryChoice();
   const [selected,setSelected]=useState<ChatPoint>();
   const {paused,pause,watch,reset:clearPause}=usePause();
@@ -81,6 +86,7 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
   const [menuVersion,setMenuVersion] = useState(0);
   const [managing, setManaging] = useState(false);
   const isBusy = Boolean(busy) || managing || reportLock;
+  const driveOnly=driveAvailable&&driving&&!active&&!batch&&!selected;
   const [error, setError] = useState('');
   const [view, setView] = useState<'table' | 'chart' | 'sources' | 'report'>('table');
   const [files, setFiles] = useState<PreparedFile[]>([]);
@@ -254,6 +260,19 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
   const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis, recall?:Recall) => {
     if (!value.trim() || inFlight.current || reportLock) return;
     const planning=automatic&&!saved&&!plan;
+    if(driveAvailable&&features&&planning&&!recall&&!selected&&shouldDrive(value,driveOnly)){
+      const request=++sequence.current;
+      inFlight.current=true;
+      setError('');setBusy('Gemini가 사용 가능한 메뉴와 입력 항목을 찾고 있습니다.');
+      try{
+        await startDrive(value.trim(),screen?currentMenu()?.path||'':'',features,()=>request===sequence.current);
+      }catch(e){
+        if(request===sequence.current)setError(e instanceof Error?e.message:'이동할 메뉴와 입력할 값을 확인해 주세요.');
+      }finally{
+        if(request===sequence.current){inFlight.current=false;setBusy('');}
+      }
+      return;
+    }
     if(screen&&planning&&!recall&&!selected)value=contextualRequest(value.trim(),screen.path);
     const mode=!plan&&!saved&&!recall?inspectionMode(value.trim()):undefined;
     if(mode){
@@ -555,10 +574,21 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
       {features && <span className="cy-agent-label">{automatic?'Gemini · 가상 자료 전용':process.env.REACT_APP_AGENT_LAB === 'true' ? '가상 자료 전용' : '내 직책 권한 적용'}</span>}</div><button type="button" onClick={reset} disabled={managing||!!intake}>새 대화</button></header>
     <div className={'ai-workspace__layout'+(batch&&!intake&&!screen?' cy-series-layout':'')}>
       <aside className="ai-workspace__conversation" aria-label="대화">
-        {!active&&!intake&&features?.includes('workHub')&&features.includes('read')&&
+        {driveAvailable&&!active&&!intake&&!batch&&!selected&&<section className="cy-drive-ask" aria-label="화면 직접 조작">
+          <button type="button" aria-pressed={driving} disabled={isBusy} onClick={()=>{setDriving(!driving);setError('');setShowSaved(false);}}>
+            <span>화면 직접 조작</span><strong>{driving?'일반 대화로':'체험하기'}</strong></button>
+          {driving&&<>
+            <p>예시를 고르거나 직접 요청하세요. Gemini가 원본 화면에 입력하면 검토 후 승인하세요.</p>
+            <div>{agentOptions.map(([label,text])=><button type="button" disabled={isBusy} key={label} title={text} onClick={()=>{
+              changeText(text);document.getElementById('ai-workspace-question')?.focus();
+            }}>{label}</button>)}</div>
+            <small>가상 자료로 한 번에 한 가지씩 요청하세요. 따옴표 안의 값은 Gemini에 보내지 않습니다.</small>
+          </>}
+        </section>}
+        {!active&&!intake&&features?.includes('workHub')&&features.includes('read')&&!(driveAvailable&&driving)&&
           <MenuDesk key={'desk'+menuVersion} screen={screen} features={features} started={!!messages.length} busy={isBusy}
             choose={choose} fill={changeText} inspect={text=>void submit(text)}/>}
-        {memoryAllowed&&!active&&!intake&&<ConversationMenu key={menuVersion} enabled={remember} toggle={toggleMemory}
+        {memoryAllowed&&!active&&!intake&&!(driveAvailable&&driving)&&<ConversationMenu key={menuVersion} enabled={remember} toggle={toggleMemory}
           busy={isBusy} point={memoryPoint} selected={selected}
           select={p=>{setSelected(p);document.getElementById('ai-workspace-question')?.focus();}}
           resume={resume} previous={()=>void submit('이전 조건으로')}
@@ -587,14 +617,14 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
           }}/> : active ? <MonthlySupport command={active.command} close={back}
           onSend={value=>setMessages(prev=>[...prev.slice(-19),{role:'user',text:value}])}/> : <>
           <RequestComposer disabled={isBusy} value={question} limit={automatic?480:1200} onChange={changeText} onSend={value=>void submit(value)}
-            placeholder={screen&&!messages.length?'이 화면 표 집계해줘, 지난달 일보 분석해줘':automatic?(messages.length?'추가 조건이나 다음 업무를 입력하세요':'내 할 일 마감과 스마트 메모 미완료 항목을 함께 확인해줘'):messages.length ? '그중 A현장만, 팀별로 나눠줘' : '지난달 현장별 공수와 일보 금액을 보여줘'}>
+            placeholder={driveOnly?agentOptions[0][1]:screen&&!messages.length?'이 화면 표 집계해줘, 지난달 일보 분석해줘':automatic?(messages.length?'추가 조건이나 다음 업무를 입력하세요':'내 할 일 마감과 스마트 메모 미완료 항목을 함께 확인해줘'):messages.length ? '그중 A현장만, 팀별로 나눠줘' : '지난달 현장별 공수와 일보 금액을 보여줘'}>
             {busy && <button type="button" onClick={stop}>{running.current?'작업 중단':'응답 표시 중지'}</button>}
-            {can('save') && <button type="button" aria-expanded={showSaved} disabled={isBusy}
+            {!driveOnly&&can('save') && <button type="button" aria-expanded={showSaved} disabled={isBusy}
               onClick={()=>setShowSaved(!showSaved)}>{showSaved?'저장한 분석 닫기':'저장한 분석'}</button>}
-            {features && !isBusy && <TaskMenu key={menuVersion} features={features} disabled={isBusy} question={question} choose={choose} fill={changeText}/>}
+            {!driveOnly&&features && !isBusy && <TaskMenu key={menuVersion} features={features} disabled={isBusy} question={question} choose={choose} fill={changeText}/>}
           </RequestComposer>
-          {automatic&&!messages.length&&<p className="ai-workspace__note">한 문장으로 최대 5개 업무를 요청할 수 있습니다. 개인정보 없이 업무만 입력해 주세요. 파일은 원본 대조 후 전달하고 등록과 변경은 직접 확인 후 진행합니다.</p>}
-          {automatic&&features&&!messages.length&&!isBusy&&<WorkExamples features={features} fill={changeText}/>}
+          {automatic&&!driveOnly&&!messages.length&&<p className="ai-workspace__note">한 문장으로 최대 5개 업무를 요청할 수 있습니다. 개인정보 없이 업무만 입력해 주세요. 파일은 원본 대조 후 전달하고 등록과 변경은 직접 확인 후 진행합니다.</p>}
+          {automatic&&!driveOnly&&features&&!messages.length&&!isBusy&&<WorkExamples features={features} fill={changeText}/>}
           {(!automatic||!!result)&&<p className="ai-workspace__note">조회 범위는 현재 계정 권한을 따릅니다. 일보 산출액은 확정 정산액·실지급액과 다릅니다.</p>}
           {shownPlan?.monthly&&!busy&&!error&&<MonthlySupport key={shownPlan.token} prepared={shownPlan.monthly} close={reset}
             automaticFile={!!shownPlan.delivery} startManual={()=>{

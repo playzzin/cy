@@ -10,7 +10,9 @@ const seed=async admin=>{
  const menus={admin:{name:'관리자',menu,positionConfig,menuRegistrationVersion:1}};
  for(const [position,name] of roles){
   const uid='cy-agent-demo-'+position, email='agent-'+position+'@example.test';
-  const profile={uid,email,displayName:'가상 '+name,role:position==='leader'?'user':'admin',position,status:'active',linkedWorkerIds:position==='leader'?['w1']:[]};
+  // A later exercise links DEV to a sample worker. It remains an office account when signing in.
+  const profile={uid,email,displayName:'가상 '+name,role:position==='leader'?'user':'admin',position,status:'active',
+    ...(position==='dev'?{accountType:'office'}:{}),linkedWorkerIds:position==='leader'?['w1']:[]};
   try{await auth.getUser(uid)}catch(e){if(e.code!=='auth/user-not-found')throw e; await auth.createUser({uid,email,displayName:profile.displayName,emailVerified:true,password:'local-agent-demo'})}
   menus['pos_'+position]={name,menuRegistrationVersion:1,linkedPositionMenusEnabled:false,menu:position==='leader'?menu.slice(0,2):menu};
   set('users/'+uid,profile);

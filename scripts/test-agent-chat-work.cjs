@@ -418,6 +418,7 @@ async function run(){
   await assert.rejects(read(beforeMonthChange.readTicket,monthlyQuestion),stale);
   console.log('PASS phased monthly support 935000 to 690000, file proof, source revision and month rollover');
   await require('./test-agent-menu-actions.cjs')({db,ctx,now,handleWorkHub});
+  await require('./test-agent-drive.cjs')({db,ctx,now,handleWorkHub});
 }
 if(!process.argv.includes('--inside'))require('./run-agent-document-test.cjs')(projectId);
 else run().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{if(admin.apps.length)await admin.app().delete();});

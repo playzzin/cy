@@ -14,6 +14,35 @@ interface CompanyFormProps {
     defaultType?: Company['type'];
 }
 
+type IdentityInput={value:string;onChange:React.ChangeEventHandler<HTMLInputElement|HTMLSelectElement>};
+export function CompanyNameInput({value,onChange}:IdentityInput){
+    return (
+    <input
+        type="text"
+        name="name"
+        value={value}
+        onChange={onChange}
+        required
+        className="w-full border-slate-200 bg-white rounded focus:ring-1 focus:ring-brand-500 focus:border-brand-500 text-sm py-1.5 px-3 shadow-sm placeholder:text-slate-300"
+        placeholder="예: 청연건설"
+    />
+    );
+}
+export function CompanyTypeInput({value,onChange}:IdentityInput){
+    return (
+    <select
+        name="type"
+        value={value}
+        onChange={onChange}
+        className="w-full border-slate-200 rounded text-sm py-1.5 px-3 font-medium cursor-pointer focus:ring-1 focus:ring-brand-500 focus:border-brand-500 bg-white"
+    >
+        {COMPANY_TYPE_OPTIONS.map(({ value, label }) => (
+            <option key={value} value={value}>{label}</option>
+        ))}
+    </select>
+    );
+}
+
 const CompanyForm: React.FC<CompanyFormProps> = ({ initialData, onSave, onCancel, isEditMode = false, allCompanies, defaultType = '협력사' }) => {
     const [formData, setFormData] = useState<Partial<Company>>({
         name: '',
@@ -99,15 +128,7 @@ const CompanyForm: React.FC<CompanyFormProps> = ({ initialData, onSave, onCancel
                                 회사명 <span className="text-red-500 ml-1">*</span>
                             </div>
                             <div className="col-span-9 md:col-span-10 p-2">
-                                <input
-                                    type="text"
-                                    name="name"
-                                    value={formData.name || ''}
-                                    onChange={handleChange}
-                                    required
-                                    className="w-full border-slate-200 bg-white rounded focus:ring-1 focus:ring-brand-500 focus:border-brand-500 text-sm py-1.5 px-3 shadow-sm placeholder:text-slate-300"
-                                    placeholder="예: 청연건설"
-                                />
+                                <CompanyNameInput value={formData.name||''} onChange={handleChange}/>
                             </div>
                         </div>
 
@@ -117,16 +138,7 @@ const CompanyForm: React.FC<CompanyFormProps> = ({ initialData, onSave, onCancel
                                 구분
                             </div>
                             <div className="col-span-9 md:col-span-4 p-2 border-r border-slate-200">
-                                <select
-                                    name="type"
-                                    value={formData.type || '미지정'}
-                                    onChange={handleChange}
-                                    className="w-full border-slate-200 rounded text-sm py-1.5 px-3 font-medium cursor-pointer focus:ring-1 focus:ring-brand-500 focus:border-brand-500 bg-white"
-                                >
-                                    {COMPANY_TYPE_OPTIONS.map(({ value, label }) => (
-                                        <option key={value} value={value}>{label}</option>
-                                    ))}
-                                </select>
+                                <CompanyTypeInput value={formData.type||'미지정'} onChange={handleChange}/>
                             </div>
                             <div className="hidden md:flex col-span-3 md:col-span-2 bg-slate-50 items-center px-4 py-3 font-semibold text-slate-700 border-r border-slate-200 border-t md:border-t-0">
                                 사업자번호

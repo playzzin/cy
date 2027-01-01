@@ -110,6 +110,11 @@ export function requestBody(input:Input,model:string){
     generationConfig:{...geminiTextGenerationOptions(model,0),responseMimeType:'application/json',responseJsonSchema:output,maxOutputTokens:input.compound?4096:2500}};
 }
 export async function askGemini(input:Input,settings:Promise<{apiKey?:string;model:string}>=getServerGeminiSettings(),request:typeof fetch=fetch){
+  const answer=await generatePlanJson(model=>requestBody(input,model),settings,request);
+  if(input.compound&&!Array.isArray((answer.proposal as any)?.jobs))return invalid();
+  return answer;
+}
+export async function generatePlanJson(body:(model:string)=>unknown,settings:Promise<{apiKey?:string;model:string}>=getServerGeminiSettings(),request:typeof fetch=fetch){
   const {model,apiKey}=await settings;
   if(!apiKey)reject('failed-precondition','서버의 Gemini 연결을 확인해 주세요.');
   let response:Response;
@@ -118,7 +123,7 @@ export async function askGemini(input:Input,settings:Promise<{apiKey?:string;mod
       'https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
         method:'POST',signal:AbortSignal.timeout(28000),
         headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},
-        body:JSON.stringify(requestBody(input,model))
+        body:JSON.stringify(body(model))
       });
   }catch(e){
     if((e as {code?:string})?.code==='resource-exhausted')
@@ -131,7 +136,6 @@ export async function askGemini(input:Input,settings:Promise<{apiKey?:string;mod
     if(candidate?.finishReason!=='STOP')return invalid();
     const content=candidate.content.parts.filter((p:any)=>!p.thought).map((p:any)=>p.text||'').join('');
     const proposal=JSON.parse(content);
-    if(input.compound&&!Array.isArray(proposal?.jobs))return invalid();
     return {model,proposal:proposal as unknown};
   }catch{return invalid();}
 }

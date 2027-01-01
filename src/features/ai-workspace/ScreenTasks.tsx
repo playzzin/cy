@@ -35,6 +35,11 @@ export function ScreenTasks({pathname,enabledInPlace=false}:{pathname:string;ena
   const trigger=useRef<HTMLAnchorElement>(null);
   const inPlace=useRef<HTMLButtonElement>(null);
   const [open,setOpen]=useState(false);
+  useEffect(()=>{
+    const leave=()=>setOpen(false);
+    window.addEventListener('cy-drive-going',leave);
+    return ()=>window.removeEventListener('cy-drive-going',leave);
+  },[]);
   const close=(target?:HTMLElement)=>{
     setOpen(false);
     if(!target)return;

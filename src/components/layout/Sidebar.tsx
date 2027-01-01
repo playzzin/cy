@@ -1,4 +1,6 @@
 import { ScreenTasks } from '../../features/ai-workspace/ScreenTasks';
+import { DriveBridge } from '../../features/ai-workspace/DriveBridge';
+import { driveLab, enabled as canDrive } from '../../features/ai-workspace/driveState';
 import { useAgentAccess } from '../../features/ai-workspace/AgentAccess';
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -608,6 +610,8 @@ const Sidebar: React.FC<SidebarProps> = ({
 
     return (
         <>
+            {driveLab && currentUser && agent?.enabled && canDrive(agent.features) && filteredMenu.some(containsWorkspace) &&
+                <DriveBridge owner={[currentUser.uid, currentSite, agent.positionId, agent.revision, agent.runtimeRevision, agent.scopeRevision].join(':')} />}
             {agent?.enabled && agent.features?.includes('workHub') && filteredMenu.some(containsWorkspace) &&
                 <ScreenTasks key={[location.pathname, location.search, currentSite, agent.positionId, agent.revision, agent.runtimeRevision, agent.scopeRevision].join(':')}
                     pathname={location.pathname} enabledInPlace={agent.features.includes('read')} />}

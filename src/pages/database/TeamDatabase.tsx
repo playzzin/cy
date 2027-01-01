@@ -12,7 +12,8 @@ import { manpowerService, Worker } from '../../services/manpowerService';
 import { siteService, Site } from '../../services/siteService';
 import { companyService, Company } from '../../services/companyService';
 import { statisticsService } from '../../services/statisticsService';
-import TeamForm from '../../components/manpower/TeamForm';
+import TeamForm,{TeamNameInput} from '../../components/manpower/TeamForm';
+import { DriveForm } from '../../features/ai-workspace/DriveForm';
 import { Timestamp } from '../../types/timestamp';
 import MultiSelectPopover from '../../components/common/MultiSelectPopover';
 import SingleSelectPopover, { InputPopover } from '../../components/common/SingleSelectPopover';
@@ -405,6 +406,9 @@ const TeamDatabase: React.FC<TeamDatabaseProps> = ({ hideHeader = false, highlig
 
     return (
         <div className="flex flex-col h-full bg-slate-50">
+            <DriveForm path="/manpower/team-management" afterSave={()=>{void loadData();void refreshTeams();}}>
+                {(fields,update)=><label>팀명<TeamNameInput value={fields.title} onChange={v=>update('title',v)}/></label>}
+            </DriveForm>
             {!hideHeader && (
                 <>
                     <div className="flex justify-between items-center p-6 border-b border-slate-200 bg-white">

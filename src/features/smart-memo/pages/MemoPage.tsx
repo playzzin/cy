@@ -1,3 +1,4 @@
+import { DriveForm } from '../../ai-workspace/DriveForm';
 import './MemoPage.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -581,6 +582,19 @@ const writeLocalCategories = (items: CategoryRecord[]) => {
         [...items].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'ko-KR'))
     );
 };
+
+function MemoTextInput({value,onChange,border}:{value:string;onChange:(s:string)=>void;border?:string}){
+    return (
+        <textarea
+            value={value}
+            onChange={event => onChange(event.target.value)}
+            className="min-h-[420px] flex-1 resize-none rounded-lg border border-emerald-200 bg-white p-4 text-base leading-7 text-slate-800 outline-none transition focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-100 lg:min-h-0"
+            style={{ borderColor: border }}
+            placeholder={'제목을 첫 줄에 입력하세요.\n다음 줄부터 본문을 입력하세요.'}
+            aria-label="메모 제목과 본문"
+        />
+    );
+}
 
 export function MemoPage() {
     const { currentUser } = useAuth();
@@ -2608,6 +2622,18 @@ export function MemoPage() {
 
     return (
         <main className="tm-page tm-memo-page min-h-[calc(100vh-var(--header-height))] bg-[#eef2f7] text-slate-900 lg:h-[calc(100vh-var(--header-height))] lg:overflow-hidden">
+            {/* Keep suggested text out of the normal autosave state until explicit approval. */}
+            <DriveForm path="/memos">{(fields,update)=><>
+                {'detail' in fields?<label>메모 제목과 본문
+                    <MemoTextInput value={fields.title+'\n'+fields.detail} onChange={text=>{
+                        const [title,...rest]=text.split('\n');
+                        update('title',title);update('detail',rest.join('\n'));
+                    }}/>
+                </label>:<label>제목<input value={fields.title} onChange={e=>update('title',e.target.value)}/></label>}
+                <label>중요도<select value={fields.priority} onChange={e=>update('priority',e.target.value)}>
+                    <option>낮음</option><option>보통</option><option>높음</option>
+                </select></label>
+            </>}</DriveForm>
             <div className="flex min-h-[calc(100vh-var(--header-height))] w-full flex-col gap-2 p-2 lg:h-full lg:min-h-0">
                 <header className="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-3 shadow-sm shadow-slate-200/60">
                     <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
@@ -3123,14 +3149,7 @@ export function MemoPage() {
                                             >
                                                 첫 줄은 제목, 다음 줄부터 내용
                                             </span>
-                                            <textarea
-                                                value={draftText}
-                                                onChange={event => setDraftText(event.target.value)}
-                                                className="min-h-[420px] flex-1 resize-none rounded-lg border border-emerald-200 bg-white p-4 text-base leading-7 text-slate-800 outline-none transition focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-100 lg:min-h-0"
-                                                style={{ borderColor: draftAccentTheme.border }}
-                                                placeholder={'제목을 첫 줄에 입력하세요.\n다음 줄부터 본문을 입력하세요.'}
-                                                aria-label="메모 제목과 본문"
-                                            />
+                                            <MemoTextInput value={draftText} onChange={setDraftText} border={draftAccentTheme.border}/>
                                         </label>
                                     ) : (
                                         <div className="flex min-h-[420px] flex-col gap-2 lg:h-full lg:min-h-0">
