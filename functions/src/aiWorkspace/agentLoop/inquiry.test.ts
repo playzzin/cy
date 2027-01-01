@@ -30,6 +30,24 @@ test('저장한 월과 분석 대상 월을 분리한다. 마지막 조건 보�
   assert.equal(latest.choices?.length,0);
   assert.equal(savedList(data,'2026-12',false,true).choices?.length,3);
 });
+test('같은 이름·시각의 양식도 노출 항목으로 구분하고 월 변경 불가 기간은 선택지에서 제외한다',()=>{
+  const p={...fixturePlan(),comparison:null},meta={name:'월별 보고',period:'fixed'},date=new Date('2026-12-01');
+  const full={...p,report:{...p.report,format:'both' as const,splitByGroup:true}};
+  let items=saveAnalysis([],meta,full,date);
+  items=saveAnalysis(items,meta,{...full,report:{...full.report,includeAmount:false,includeDetails:false}},date);
+  items=saveAnalysis(items,meta,{...p,range:{...p.range,endDate:'2026-08-09'}},date);
+  const sheet=savedList({version:1,items},'2027-01',false,true);
+  assert.equal(sheet.rows.length,3);
+  assert.match(String(sheet.rows.find(r=>String(r[3]).endsWith('08-09'))?.at(-1)),/월 전환 불가/);
+  assert.deepEqual(sheet.choices!.map(c=>c.value).sort(),items.slice(1).map(i=>i.id+'@'+i.revision).sort());
+  for(const option of sheet.choices!){
+    const saved=items.find(i=>option.value===i.id+'@'+i.revision)!;
+    const row=sheet.rows[Number(option.label.split('번')[0])-1];
+    assert.equal(row[5],'현장');
+    assert.equal(row[7],saved.plan.report.includeAmount?'금액 포함':'금액 제외');
+    assert.match(option.label,saved.plan.report.includeDetails?/상세 포함.*금액 포함.*엑셀과 PDF/:/상세 제외.*금액 제외.*엑셀과 PDF/);
+  }
+});
 test('본인 최근 7일 KST 실패 분리와 직책별 표시 메뉴 차이',()=>{
   const now=Date.parse('2027-01-04T10:00:00+09:00'),logs=[0,1,6,7].map(i=>({source:'server',feature:'ai-workspace',createdAt:{toMillis:()=>now-i*86400000},
     status:i===1?'success':'failure',errorCode:'HTTP_429'}));

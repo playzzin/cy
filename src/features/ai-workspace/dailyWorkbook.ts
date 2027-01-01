@@ -34,7 +34,7 @@ export function unsupportedBook(text:string){
   return /출역표|출근표|일보기본양식|엑셀열|누락(?:된)?행|오류없는행|중복행|그양식|(?:확실하지않은|불확실한|애매한|미결|필수)열|(?:정상|유효한|오류|중복|누락)행|열연결|필드연결/.test(q);
 }
 type Line={sheet:string;row:number;values:string[]};
-export type InputSheet={name:string;integrated:boolean;labels:string[];keys:string[];lines:Line[]};
+export type InputSheet={name:string;integrated:boolean;labels:string[];keys:string[];lines:Line[];manual?:number[]};
 const clean=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/[\s_*]/g,'');
 export const required=dailyFields.filter(f=>f.required);
 // IntegratedMassUploader → 출력일보. Keep the site team and the worker's team independent.
@@ -83,6 +83,20 @@ function dateOf(value:string){
   return Number.isFinite(dt)&&new Date(dt).toISOString().slice(0,10)===date?date:'';
 }
 const numberOf=(s:string)=>/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(s)?Number(s.replace(/,/g,'')):NaN;
+function matchHeaders(labels:string[],lines:Line[],integrated:boolean){
+  const candidates=labels.map((t,i)=>suggest(t,lines.map(l=>l.values[i]).filter(Boolean).slice(0,10),integrated));
+  return candidates.map(k=>candidates.filter(v=>v===k).length===1?k:'');
+}
+export function integratedSheet(sheet:InputSheet):InputSheet{
+  if(sheet.integrated)return sheet;
+  const keys=matchHeaders(sheet.labels,sheet.lines,true);
+  for(const i of sheet.manual||[]){
+    const previous=sheet.keys[i];
+    // Team and company columns can mean different things in the two import formats.
+    keys[i]=previous==='-'?'-':previous!=='teamName'&&integratedFields.some(f=>f.key===previous)?previous:'';
+  }
+  return {...sheet,integrated:true,keys};
+}
 export async function parseDaily(bytes:ArrayBuffer,forceIntegrated=false){
   if(!bytes.byteLength||bytes.byteLength>2*1024*1024)throw Error('2MB 이하의 가상 출역표를 선택해 주세요.');
   const x=await import('xlsx');
@@ -115,8 +129,7 @@ export async function parseDaily(bytes:ArrayBuffer,forceIntegrated=false){
     if(!lines.length||total>1000)throw Error('시트 첫 줄에 제목과 그 아래 1~1,000개의 자료 행이 필요합니다.');
     const integrated=forceIntegrated||labels.some(t=>/^(?:현장담당팀|현장소속팀|작업팀|workerteamname)$/.test(clean(t)))||
       (labels.some(t=>/^(?:담당팀|현장담당|responsibleteamname)$/.test(clean(t)))&&labels.map(clean).includes('소속팀')&&!labels.map(clean).includes('팀명'));
-    const proposed=labels.map((t,i)=>suggest(t,lines.map(l=>l.values[i]).filter(Boolean).slice(0,10),integrated));
-    const keys=proposed.map(k=>proposed.filter(v=>v===k).length===1?k:'');
+    const keys=matchHeaders(labels,lines,integrated);
     return {name,integrated,labels,keys,lines};
   });
 }
@@ -184,12 +197,19 @@ export function issueRows(sheets:InputSheet[],missing:boolean){
   return state.errors.filter(r=>!missing||r.errors.some(e=>e.includes('누락'))).map(r=>[r.sheet,r.row,r.errors.join(' / ')]);
 }
 export const errorColumns=['원본 시트','원본 행','확인 사유'];
-export async function makeDailyBook(kind:'양식'|'오류'|'가상예시',issues:(string|number)[][]=[]){
+export async function makeDailyBook(kind:'양식'|'오류'|'가상예시'|'통합예시',issues:(string|number)[][]=[]){
   const x=await import('xlsx');
   const header=dailyFields.map(f=>f.label);
   const sample=['2026-12-03','A현장','1팀','가상작업자',1,'시공',200000,'일급제','발판 정리','1팀','가상건설'];
   const rows=kind==='오류'?[errorColumns,...issues]:[header,sample];
   if(kind==='가상예시')rows.push([...sample],[...sample.slice(0,3),'',0.5],[...sample.slice(0,3),'가상두리',1.5]);
+  if(kind==='통합예시'){
+    const demo=['D01','2026-12-03','s1','A현장','가상로 10','1팀','t1','가상책임자','m1','가상발주','가상건설','가상협력',
+      'w1','가상하나','2팀','t2','시공','일급제','출근',1,50000,50000,'도급','계산서','맑음','설치','작업 확인'];
+    const other=demo.slice();
+    other.splice(12,4,'w2','가상두리','1팀','t1');other[19]=0.5;other[21]=25000;
+    rows.splice(0,rows.length,integratedFields.map(f=>f.key==='amount'?'산출금':f.label),demo,other);
+  }
   const wb=x.utils.book_new(),ws=x.utils.aoa_to_sheet(rows);
   ws['!cols']=rows[0].map((_,i)=>({wch:kind==='오류'&&i===2?70:22}));
   x.utils.book_append_sheet(wb,ws,kind==='오류'?'확인 필요':'출역표');

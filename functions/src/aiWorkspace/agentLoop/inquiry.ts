@@ -4,6 +4,7 @@ import {getPositions,readAgentPosition,requireFeature} from '../positionPolicy';
 import {hasMenu} from '../menuCommands';
 import {isLabAttendance} from '../attendanceLedger';
 import {monthAt,shift,teams,sites,practice} from '../monthlySupport/ledger';
+import {AI_GROUP_LABELS,canUseRollingMonth} from '../contract';
 import {readSavedAnalyses} from '../savedAnalyses';
 import {context,lab} from '../monthlySupport/access';
 import {supportPreview} from '../monthlySupport/preview';
@@ -95,10 +96,24 @@ export function roleMenu(menu:Document,leaderOnly:boolean):Sheet{
 export function savedList(data:Document|undefined,month:string,latest:boolean,rerun:boolean):Sheet{
   const list=readSavedAnalyses(data).filter(i=>(rerun?i.plan.dataset==='dailyReports'&&i.plan.operation==='aggregate':monthAt(Date.parse(i.updatedAt))===month));
   const rows=latest?list.slice(0,1):list;
-  return {title:rerun?'이번 달에 적용할 형식 선택':'내가 저장한 분석 조건',columns:['저장일','이름','대상 기간','형식','시트'],
+  if(rerun){
+    const sheet:Sheet={title:'이번 달에 적용할 형식 선택',columns:['번호','이름','저장일','기존 기간','대상','집계 기준','상세','금액','형식','시트','이번 달 적용'],rows:[],choices:[],
+      note:'목록 번호와 범위를 확인하세요. 한 달 전체 또는 전월 비교 양식만 새로 조회합니다. 이전 승인과 파일은 사용하지 않습니다.'};
+    rows.forEach(({plan:p,name,updatedAt,id,revision},index)=>{
+      const no=String(index+1),r=p.report,group=AI_GROUP_LABELS[p.groupBy];
+      const scope=[...p.filters.map(f=>f.name+' ('+f.id+')'),p.status,p.missingAccount?'계좌 미등록':''].filter(Boolean).join(', ')||'허용 범위 전체';
+      const detail=r.includeDetails?'상세 포함':'상세 제외',amount=r.includeAmount?'금액 포함':'금액 제외';
+      const format={xlsx:'엑셀',pdf:'PDF',both:'엑셀과 PDF',none:'화면'}[r.format],split=r.splitByGroup?'그룹별':'통합';
+      const allowed=canUseRollingMonth(p);
+      sheet.rows.push([no,name,dayAt(Date.parse(updatedAt)),p.range.startDate+' ~ '+p.range.endDate,scope,group,detail,amount,r.format,split,
+        allowed?(p.comparison?'전월 비교':'가능'):'기간 고정 · 월 전환 불가']);
+      if(allowed)sheet.choices!.push({value:id+'@'+revision,label:[no+'번 '+name,scope,group,detail,amount,format,split,'이번 달로 다시 실행'].join(' · ')});
+    });
+    return sheet;
+  }
+  return {title:'내가 저장한 분석 조건',columns:['저장일','이름','대상 기간','형식','시트'],
     rows:rows.map(i=>[dayAt(Date.parse(i.updatedAt)),i.name,i.plan.range.startDate+' ~ '+i.plan.range.endDate,i.plan.report.format,i.plan.report.splitByGroup?'그룹별':'통합']),
-    note:rerun?'선택한 조건으로 이번 달 일보를 새로 조회합니다. 기존 파일이나 승인은 재사용하지 않습니다.':'마지막 저장일 기준입니다. 목록 조회로 원장을 실행하지 않습니다.',
-    choices:rerun?rows.map(i=>({value:i.id+'@'+i.revision,label:i.name+' · 이번 달로 다시 실행'})):[]};
+    note:'마지막 저장일 기준입니다. 목록 조회로 원장을 실행하지 않습니다.',choices:[]};
 }
 async function read(tx:Tx,uid:string,g:Grant,q:Query,now:number){
   const {actor,menu,profile}=await readAgentPosition(uid,tx);

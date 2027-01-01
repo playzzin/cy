@@ -41,8 +41,17 @@ export const desk:Tasks={
       narrow?groups.filter(g=>g.items.length===groups[0].items.length).flatMap(g=>g.items.map(x=>[x.id,g.id||'미기재',x.note||'미기재'])):
       groups.map(g=>[g.id||'미기재',g.items.length,g.items.map(r=>r.id).join(', ')]));
   }),
-  S008:build(personal,init,({data:d,uid,narrow})=>table('신청 검토','가상 검토권과 대기 상태를 대조했습니다. 승인 처리는 하지 않습니다.','신청|항목|상태|검토 근거',
-    d.approvals.filter(r=>r.reviewer===uid&&r.status==='대기'&&!r.blocked).map(r=>[r.id,r.name,r.status,narrow?'현재 검토 가능 · 선행 보류 없음':'내 검토 대상']))),
+  S008:build(personal,init,({data:d,uid,narrow,f})=>{
+    const allowed=d.approvals.filter(r=>r.reviewer===uid&&r.status==='대기'&&r.blocked===0&&r.id&&
+      d.approvals.filter(other=>other.id===r.id).length===1);
+    const selected=allowed.find(r=>r.id===f.source);
+    const plan=table('신청 검토','본인이 검토할 수 있는 대기 신청만 표시합니다. 신청을 선택해 근거를 확인하세요.',
+      '신청|항목|상태|검토 근거',allowed.map(r=>[r.id,r.name,r.status,narrow?'현재 검토 가능 · 선행 보류 없음':'내 검토 대상']),
+      [pick('source','신청 선택',allowed)]);
+    if(selected)plan.inspector={id:selected.id,title:'대기 신청 검토함',facts:[
+      ['신청 번호',selected.id],['항목',selected.name],['상태',selected.status],['검토 담당','본인'],['선행 보류','없음']]};
+    return plan;
+  }),
   S007:queue(true),
   S073:build(['memo'],init,({day,data:d,uid,narrow})=>{
     const first=plus(day,-dayOfWeek(day)),last=plus(first,6);
@@ -66,7 +75,9 @@ export const desk:Tasks={
     return table('팀장 안내 초안','반려 신청을 지정하세요. 수신자와 발송 동작은 없습니다.','신청|사유|초안',r?[[r.id,r.kind,'팀장님, '+body]]:[],[pick('source','반려 근거',list)]);
   }),
   S004:{...build(['daily','calendar','todo'],()=>({rules:[],inbox:[]}),({day,uid,data:d,f,narrow})=>{
-    const old=d.rules.find(x=>x.owner===uid),enabled=old?.enabled===1;
+    const rules=d.rules.filter(x=>x.owner===uid&&x.id==='weekly');
+    if(rules.length>1)return table('예약 확인 필요','중복된 보고 예약은 변경하지 않습니다.','상태',[]);
+    const old=rules[0],enabled=old?.enabled===1;
     const first=plus(day,7-dayOfWeek(day)),stop=f.action==='stop',start=f.action==='start';
     const p=table('월요일 누락 보고 · 내 작업함',(enabled?'사용 중 · '+old!.from+'부터':'시작 예정 '+first)+' · 월요일 09시 이후 확정 배정과 제출 자료를 대조합니다.'+
       (narrow||enabled?' 중단하려면 같은 요청에서 중단을 선택하고 확인하세요.':''),'보고일|누락|확인 필요|근거',

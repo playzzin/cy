@@ -82,19 +82,22 @@ export async function sweepPracticeInbox(now:number){
     const state=await tx.get(ref);
     if(!state.exists||state.get('uid')!==uid||state.get('company')!=='home')return;
     const data=state.get('data');
-    if(!data.rules.some((r:any)=>r.owner===uid&&r.enabled===1&&r.from<=day)||data.inbox.some((r:any)=>r.day===day))return;
+    const schedules=data.rules.filter((r:any)=>r.owner===uid&&r.id==='weekly');
+    if(schedules.length!==1||schedules[0].enabled!==1||!(schedules[0].from<=day)||data.inbox.some((r:any)=>r.day===day&&r.owner===uid))return;
     const pos=await readAgentPosition(uid,tx);
     if(!pos.actor?.dev||!workspaceRuntimeAllows(pos.runtime,uid,true)||!pos.profile||pos.profile.disabled||pos.profile.status!=='active')return;
     const g=await toolsFor({uid,...pos,actor:pos.actor},tx,now);
     if(!g.save||!g.routes.daily||!g.routes.calendar||!g.routes.todo)return;
     const board=(await tx.get(db.doc('schedule_confirmation_boards/'+day))).data();
-    if(!board||board.status!=='confirmed'||board.deletedAt||board.isDeleted||board.companyId&&board.companyId!=='home')return;
+    if(!board||(board.date&&board.date!==day)||board.status!=='confirmed'||board.deletedAt||board.isDeleted||board.companyId&&board.companyId!=='home')return;
     const rows=await tx.get(db.collection('daily_reports').where('date','==',day)
       .select('siteId','teamId','responsibleTeamId','status','companyId','deletedAt','isDeleted').limit(501));
     if(rows.size>500)return;
     const {missing,uncertain,checked}=compareDailyBoard(board.assignments,rows.docs.map(x=>x.data())
       .filter(x=>(!x.companyId||x.companyId==='home')&&!x.deletedAt&&!x.isDeleted));
-    const item={id:day,owner:uid,day,count:missing.length,uncertain,evidence:'확정 배정 '+checked+'쌍 · '+day+' 일보 대조'};
+    const targets=missing.slice(0,8).map(x=>x.site+' / '+x.team).join(', ');
+    const item={id:day,owner:uid,day,count:missing.length,uncertain,evidence:'확정 배정 '+checked+'쌍 · '+day+' 일보 대조'+
+      (targets?' · 미제출 '+targets+(missing.length>8?' 외 '+(missing.length-8)+'쌍':''):'')};
     tx.update(ref,{'data.inbox':[item,...data.inbox].slice(0,52),revision:state.get('revision')+1});
   });
 }

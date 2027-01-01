@@ -6,8 +6,8 @@ import {ScanAttachment} from './ScanAttachment';
 import './inquiry.css';
 import './labWork.css';
 
-type Props={choose:(text:string)=>void;pending:boolean;value:Review;busy:boolean;change:(field:string,value:string)=>void;output:()=>void;approve:()=>void;read:()=>void;close:()=>void};
-export function BenchPanel({value,busy:working,change,approve,read,close,output,choose,pending}:Props){
+type Props={recheck:()=>void;choose:(text:string)=>void;pending:boolean;value:Review;busy:boolean;change:(field:string,value:string)=>void;output:()=>void;approve:()=>void;read:()=>void;close:()=>void};
+export function BenchPanel({recheck,value,busy:working,change,approve,read,close,output,choose,pending}:Props){
   const busy=working||pending;
   const next=practiceExamples.find(r=>r.id===value.job)?.next;
   const {plan,fields,revision,day,receipt,evidence,verified}=value;
@@ -36,7 +36,7 @@ export function BenchPanel({value,busy:working,change,approve,read,close,output,
             <button type="button" disabled={busy||draft[key]===undefined} onClick={()=>change(key,draft[key])}>조건 적용</button></span>}
       </label>;
     })}
-    {plan.inspector&&!busy&&<ReviewInspector item={plan.inspector}/>}
+    {plan.inspector&&!busy&&<ReviewInspector item={plan.inspector} recheck={recheck}/>}
     {plan.rows.length>0?<div className="cy-inquiry-scroll" role="region" tabIndex={0} aria-label="가상 원장 대조 결과">
       <table><thead><tr>{plan.columns.map((h,i)=><th key={i} scope="col">{h}</th>)}</tr></thead>
         <tbody>{plan.rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j} data-label={plan.columns[j]}>{typeof v==='number'?v.toLocaleString('ko-KR'):v}</td>)}</tr>)}</tbody>

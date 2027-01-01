@@ -62,7 +62,7 @@ module.exports=async({db,ctx,handleWorkHub})=>{
   await counterpart.update({submissions:papers});
   const ref=db.doc('server_settings/ai_workspace/saved_analyses/'+uid);
   const past=(await ref.get()).data();
-  const plan={...fixturePlan(),comparison:null};
+  const plan={...fixturePlan(),comparison:null,report:{...fixturePlan().report,splitByGroup:true,format:'both'}};
   let items=saveAnalysis([],{name:'이전 8월',period:'fixed'},plan,new Date('2026-12-03'));
   items=saveAnalysis(items,{name:'최근 8월',period:'fixed'},plan,new Date('2026-12-11'));
   await ref.set({version:1,items});
@@ -77,6 +77,64 @@ module.exports=async({db,ctx,handleWorkHub})=>{
   const executed=await handleAiWorkspace({action:'saved-run',id:selectedItem.id,revision:selectedItem.revision,thisMonth:true},ctx);
   assert.equal(executed.result.plan.range.startDate,new Date(Date.now()+32400000).toISOString().slice(0,7)+'-01');
   assert(executed.result.plan.report.title.includes(executed.result.plan.range.startDate.slice(0,7)));
+  const {fixtureReports}=require('../functions/lib/aiWorkspace/fixtures');
+  const source=db.doc('daily_reports/s003-repeat');
+  const current=executed.result.plan.range.startDate;
+  await source.create({...fixtureReports()[0],id:source.id,companyId:'home',date:current,status:'confirmed'});
+  try{
+    await assert.rejects(handleAiWorkspace({action:'verify-delivery',resultId:executed.result.id},ctx));
+    const {result}=await handleAiWorkspace({action:'saved-run',id:selectedItem.id,revision:selectedItem.revision,thisMonth:true},ctx);
+    assert.equal(result.totals.manDay,executed.result.totals.manDay+1.5);
+    assert.equal(result.totals.amount,executed.result.totals.amount+320000);
+    assert.equal(result.plan.report.splitByGroup,true);
+    assert.equal(result.plan.report.format,'both');
+    assert.equal(result.plan.groupBy,'site');
+    for(const format of ['xlsx','pdf']){
+      const file=await handleAiWorkspace({action:'export',resultId:result.id,format,delivery:true},ctx);
+      assert.equal(file.verifiedId,result.id);
+      const raw=Buffer.from(file.base64,'base64');
+      if(format==='xlsx'){
+        const Excel=require('../functions/node_modules/exceljs'), workbook=new Excel.Workbook();
+        await workbook.xlsx.load(raw);
+        assert.equal(workbook.getWorksheet('요약').getCell('B2').value,result.totals.manDay);
+        assert.equal(workbook.getWorksheet('요약').getCell('B5').value,result.totals.amount);
+        assert(workbook.getWorksheet('A현장').rowCount>=3);
+        assert(workbook.getWorksheet('기준').getCell('B6').text.startsWith(current));
+      }else{
+        const {PDFParse}=require('../functions/node_modules/pdf-parse');
+        const pdf=new PDFParse({data:Uint8Array.from(raw)});
+        try{
+          const doc=(await pdf.getText()).text.replace(/\s/g,'');
+          assert(doc.includes(current)&&doc.includes('일보산출액'+result.totals.amount.toLocaleString('ko-KR')+'원'));
+        }finally{await pdf.destroy();}
+      }
+    }
+    await assert.rejects(handleAiWorkspace({action:'saved-run',id:selectedItem.id,revision:selectedItem.revision+1,thisMonth:true},ctx));
+    const reduced=saveAnalysis(items,{name:selectedItem.name,period:'fixed'},
+      {...plan,report:{...plan.report,includeAmount:false,includeDetails:false}},new Date(selectedItem.updatedAt));
+    await ref.set({version:1,items:reduced});
+    const options=await run('savedMonth',{month:'2027-01'});
+    const limited=options.sheet.choices.find(c=>c.label.includes('금액 제외'));
+    assert.equal(limited.value,reduced[0].id+'@'+reduced[0].revision);
+    const compact=(await handleAiWorkspace({action:'saved-run',id:reduced[0].id,revision:reduced[0].revision,thisMonth:true},ctx)).result;
+    for(const format of ['xlsx','pdf']){
+      const file=await handleAiWorkspace({action:'export',resultId:compact.id,format,delivery:true},ctx);
+      const raw=Buffer.from(file.base64,'base64');
+      if(format==='xlsx'){
+        const Excel=require('../functions/node_modules/exceljs'), book=new Excel.Workbook();
+        await book.xlsx.load(raw);
+        assert.equal(book.getWorksheet('상세'),undefined);
+        assert.equal(book.getWorksheet('A현장').rowCount,2);
+        assert.doesNotMatch(JSON.stringify(book.worksheets.map(s=>s.getSheetValues())),/s003-repeat|단가\(원\)|일보 산출액/);
+      }else{
+        const {PDFParse}=require('../functions/node_modules/pdf-parse');
+        const pdf=new PDFParse({data:Uint8Array.from(raw)});
+        try{assert.doesNotMatch((await pdf.getText()).text.replace(/\s/g,''),/s003-repeat|일보산출액/);}
+        finally{await pdf.destroy();}
+      }
+    }
+    console.log('PASS S003 source change, preserved layout, current-month Excel group and PDF reopened, stale revision denied');
+  }finally{await source.delete();}
   assert.equal((await ref.get()).data().items[0].plan.range.startDate,'2026-08-01');
   if(past)await ref.set(past);else await ref.set({version:1,items:[]});
   const log=db.collection('gemini_usage_logs').doc('inquiry-failure');

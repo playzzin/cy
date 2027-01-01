@@ -1,5 +1,19 @@
 import * as x from 'xlsx';
-import {parseDaily,workbookCommand,required,fieldsFor,unsupportedBook,makeDailyBook,issueRows,checkDaily} from './dailyWorkbook';
+import {integratedSheet,parseDaily,workbookCommand,required,fieldsFor,unsupportedBook,makeDailyBook,issueRows,checkDaily} from './dailyWorkbook';
+test('통합DB 가상 출역표는 27열에서 미결 금액만 지정한 뒤 담당팀과 소속팀을 따로 유지한다',async()=>{
+  const [sheet]=await parseDaily(await makeDailyBook('통합예시'),true);
+  expect(sheet.keys).toHaveLength(27);
+  expect(sheet.keys.filter(key=>!key)).toHaveLength(1);
+  expect(checkDaily([sheet])).toBeUndefined();
+  sheet.keys[21]='amount';
+  const ok=checkDaily([integratedSheet({...sheet,manual:[21]})]);
+  expect(ok?.valid.map(r=>[r.row,r.teamName,r.fields.workerTeamName,r.fields.amount])).toEqual([[2,'1팀','2팀','50000'],[3,'1팀','1팀','25000']]);
+  const [plain]=await parseDaily(await makeDailyBook('가상예시'));
+  const next=integratedSheet({...plain,manual:[2,6]});
+  expect(next.keys[2]).toBe('');
+  expect(next.keys[6]).toBe('unitPrice');
+  expect(integratedSheet(next)).toBe(next);
+});
 const file=(sheets:(number|string)[][][])=>{
   const wb=x.utils.book_new();
   sheets.forEach((sheet,i)=>x.utils.book_append_sheet(wb,x.utils.aoa_to_sheet(sheet),'원장'+i));

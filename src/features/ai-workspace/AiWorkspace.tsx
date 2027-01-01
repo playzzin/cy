@@ -39,7 +39,7 @@ import {Command as BookCommand,workbookCommand,unsupportedBook} from './dailyWor
 import {BenchPanel} from './BenchPanel';
 import {benchRequest,JobRequest,Review as LabReview} from './benchRequest';
 import {DailyWorkshop} from './DailyWorkshop';
-import {Ask,Inquiry,Waiting,inquiryRequest} from './inquiry';
+import {Ask,Inquiry,Waiting,inquiryRequest,repeatCurrentMonth} from './inquiry';
 import {PracticeMenu} from './PracticeMenu';
 import {conversationTask,planRequest} from './agentPlan';
 import {reportCommand} from './reportCatalog';
@@ -101,6 +101,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
   const initialRequest=useRef('');
   const [question, setQuestion] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
+  const lastFormat=useRef<{resultId:string;id:string;revision:number}>();
   const [result, setResult] = useState<AiResult | null>(null);
   const [pending, setPending] = useState<AiResponse | null>(null);
   const [busy, setBusy] = useState('');
@@ -141,7 +142,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
     setBatch(undefined);setAttach(false);
     setSelected(undefined);setBilling(undefined);setActive(undefined);receipt.current=undefined;toolSummary.current='';
     halt();setDeliveries([]);sequence.current++; inFlight.current=false; urls.current.forEach(url=>URL.revokeObjectURL(url));urls.current=[];
-    initialRequest.current='';setReportLock(false);setFiles([]);setBusy('');setPending(null);setResult(null);setMessages([]);
+    lastFormat.current=undefined;initialRequest.current='';setReportLock(false);setFiles([]);setBusy('');setPending(null);setResult(null);setMessages([]);
     setAction(null);setInspection(undefined);setExecution(null);setError(message);setQuestion('');setDownloaded(false);setEditing(false);
   },[halt,clearTrace]);
   useEffect(()=>{
@@ -344,13 +345,24 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
       const next=await hubRequest<Inquiry>('agentInquiry',query);
       if(id!==sequence.current)return;
       if(next.kind!==query.kind||!next.id||!next.sheet)throw new Error('조회 조건을 다시 확인해 주세요.');
-      setAnswer(next);
+      // Retain only the visible scope of a successful follow-up. Server tickets
+      // remain authoritative and are revalidated before every actual read.
+      const previous=query.previous&&answer?.id===query.previous?answer:undefined;
+      setAnswer(query.kind==='externalSides'?{...next,activeTeam:query.pick??previous?.activeTeam,
+        activePart:query.part??previous?.activePart}:next);
       setMessages(prev=>[...prev,{role:'assistant',text:next.sheet.title+' · '+next.sheet.note}]);
     }catch(e){if(id===sequence.current)setError(e instanceof Error?e.message:'원본을 확인하지 못했습니다.');}
     finally{if(id===sequence.current){inFlight.current=false;setBusy('');}}
   };
   const submit = async (value: string, plan?: AiPlan, saved?: Pick<AiSavedAnalysis,'id'|'revision'>&{thisMonth?:boolean}, recall?:Recall, fresh=false) => {
     if (!value.trim() || inFlight.current || reportLock) return;
+    // The explicit choice can be repeated only for the visible result. Never reuse its files or approval.
+    const choice=lastFormat.current;
+    lastFormat.current=undefined;
+    if(choice&&result?.id===choice.resultId&&reportsAvailable&&automatic&&!driveOnly&&!fresh&&!recall&&!plan&&!saved&&
+      !selected&&!book&&!review&&!answer&&!waiting&&repeatCurrentMonth(value)){
+      saved={id:choice.id,revision:choice.revision,thisMonth:true};
+    }
     const planning=automatic&&!saved&&!plan;
     if(reportsAvailable&&planning&&!recall&&!selected&&!driveOnly){
       const job=benchRequest(value,fresh?undefined:review);
@@ -588,6 +600,9 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
         const next = response.result;
         setPending(null); setResult(next);
         setMessages(prev => [...prev, { role: 'assistant', text: next.summary }]);
+        if(saved?.thisMonth&&next.completeness==='complete'){
+          lastFormat.current={resultId:next.id,id:saved.id,revision:saved.revision};
+        }
         const format=next.plan.report.format;
         if(nextPlan||saved?.thisMonth){
           const outputs=nextPlan?nextPlan.steps.flatMap(step=>step.id==='excel'?['xlsx' as const]:step.id==='pdf'?['pdf' as const]:[]):(['xlsx','pdf'] as const).filter(k=>format===k||format==='both');
@@ -815,6 +830,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
           onSend={value=>setMessages(prev=>[...prev.slice(-19),{role:'user',text:value}])}/> : <>
           {reportsAvailable&&!driveOnly&&!review&&!book&&!answer&&!waiting&&!selected&&!screen&&<PracticeMenu disabled={isBusy} choose={example}/>}
           {reportsAvailable&&review&&<BenchPanel key={review.id} value={review} busy={isBusy} choose={example}
+            recheck={()=>void workbench('선택한 근거와 검토 권한 재확인',{job:review.job,previous:review.id})}
             pending={!!question.trim()||!!error}
             close={()=>{setReview(undefined);setError('');}} change={(field,value)=>void workbench('검토 조건 변경',{job:review.job,previous:review.id,field,value})}
             output={()=>void workbench('원장 대조 후 파일 받기',{job:review.job,previous:review.id},'agentBenchFile')}
@@ -826,7 +842,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
               if(!answer||isBusy)return;
               if(answer.kind==='savedMonth'){
                 const [id,revision]=value.split('@');
-                void submit(label,undefined,{id,revision:Number(revision),thisMonth:true});return;
+                void submit(label.split(" · ")[0]+" · 이번 달로 다시 실행",undefined,{id,revision:Number(revision),thisMonth:true});return;
               }
               void inquire(label,{kind:answer.kind,previous:answer.id,pick:value});
             }}/>}

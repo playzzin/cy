@@ -33,6 +33,8 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
   assert.equal(mismatch.plan.rows.length,2);
   const drafted=await field(mismatch,'address','registration');
   assert.equal(drafted.plan.rows[0][3],'가상로 12');
+  assert.equal(drafted.plan.rows[0][4],'registration1');
+  assert.equal(drafted.plan.rows[1][4],'미확정');
   await assert.rejects(approve(drafted));
   const owner=await field(await open('S027'),'company','c1');
   await assert.rejects(field(owner,'sites','p1'));
@@ -64,6 +66,8 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
     const first=await refine(attached);
     assert.equal(first.plan.rows.length,2);
     const checked=job==='S026'?await field(first,'address','registration'):first;
+    if(job==='S026')assert.equal(checked.plan.rows[0][4],'registration1');
+    else assert.deepEqual(checked.plan.rows.map(r=>r[5]),['이름과 예금주 불일치','판독 불확실']);
     const other=await field(checked,'attachment',b.id);
     assert.equal(other.fields.address,undefined);
     assert.equal(other.plan.rows.length,1);
@@ -118,7 +122,22 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
   assert.equal(Object.fromEntries(v2.plan.inspector.facts)['선택한 전표액'],29000);
   assert.equal(Object.fromEntries(v2.plan.inspector.facts)['경비액'],30000);
   await assert.rejects(approve(v2));
-  const missingSlip=await field(v2,'source','missing-e3');
+  const refreshProof=async(panel,key,doc)=>{
+    await assert.rejects(call('agentBench',panel,{},{auth:{uid:'cy-agent-demo-leader',token:{}}}));
+    const again=await call('agentBench',panel);
+    assert.notEqual(again.id,panel.id);
+    assert.equal(again.plan.inspector.id,key);
+    assert.equal(again.plan.approval,undefined);
+    await assert.rejects(call('agentBench',panel));
+    if(doc){
+      const saved=await data(again);
+      await ref(again).update({['data.'+doc]:saved[doc].slice(1)});
+      try{await assert.rejects(call('agentBench',again));}finally{await ref(again).update({['data.'+doc]:saved[doc]});}
+    }
+    return again;
+  };
+  const slip=await refreshProof(v2,'v2','journal');
+  const missingSlip=await field(slip,'source','missing-e3');
   assert.equal(Object.fromEntries(missingSlip.plan.inspector.facts)['선택한 전표'],'미연결');
   const overlap=await refine(await open('S033'));
   assert.deepEqual(overlap.plan.rows.map(r=>r[3]),['20~21일']);
@@ -203,6 +222,7 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
       assert.equal(facts['증빙'],job==='S091'?'link-proof2':'proofB');
       if(job==='S024')assert.equal(facts['증빙 대조값'],'자료 E');
       await assert.rejects(approve(panel));
+      await refreshProof(panel,selected,job==='S091'?'identities':'proofs');
     }
     assert.equal(panel.plan.approval,undefined);
     await assert.rejects(approve(panel));
@@ -215,6 +235,10 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
     const review=await refine(await open('S008'));
     assert.deepEqual(review.plan.rows.map(r=>r[0]),['r1']);
     await assert.rejects(approve(review));
+    for(const key of ['r2','r3','r4'])await assert.rejects(field(review,'source',key));
+    const pendingOnly=await field(review,'source','r1');
+    assert.equal(Object.fromEntries(pendingOnly.plan.inspector.facts)['상태'],'대기');
+    await refreshProof(pendingOnly,'r1','approvals');
     assert.deepEqual((await refine(await open('S007'))).plan.rows.map(r=>r[2]),['기한 경과','오늘 마감','내일 이후']);
     assert.deepEqual((await refine(await open('S073'))).plan.rows.map(r=>r[4]),['M1','M2']);
     const originalMemo=await field(await open('S074'),'source','M1');
@@ -238,13 +262,17 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
     const tick=async date=>sweep(Date.parse(date+'T09:11:00+09:00'));
     const prepare=async date=>{
       await db.doc('schedule_confirmation_boards/'+date).set({status:'confirmed',companyId:'home',assignments:[
-        {siteId:'a',teamId:'t1'},{siteId:'b',teamId:'t1'},{siteId:'b',teamId:'t1'}]});
+        {siteId:'a',teamId:'t1'},{siteId:'b',teamId:'t1',siteName:'가상 B현장',teamName:'1팀'},{siteId:'b',teamId:'t1'}]});
       await db.doc('daily_reports/week-'+date).set({date,companyId:'home',siteId:'a',teamId:'t1'});
     };
+    await tick('2027-01-18'); // no confirmed board yet, do not record a successful delivery
     await prepare('2027-01-18');
     await tick('2027-01-17');
+    await sweep(Date.parse('2027-01-18T08:59:59+09:00'));
     assert.equal((await readRule()).inbox.length,0);
     await Promise.all([tick('2027-01-18'),tick('2027-01-18')]);
+    await tick('2027-01-18');
+    assert.match((await readRule()).inbox[0].evidence,/가상 B현장 \/ 1팀/);
     assert.deepEqual((await readRule()).inbox.map(r=>[r.day,r.count]),[['2027-01-18',1]]);
     const user=db.doc('users/'+ctx.auth.uid);
     const original=(await user.get()).data();

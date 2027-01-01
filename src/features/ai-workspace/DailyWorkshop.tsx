@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {dailyFields} from '../../utils/dailyImportFields';
-import {parseDaily,makeDailyBook,checkDaily,issueRows,required,fieldsFor,Command,InputSheet} from './dailyWorkbook';
+import {integratedSheet,parseDaily,makeDailyBook,checkDaily,issueRows,required,fieldsFor,Command,InputSheet} from './dailyWorkbook';
 import {hubRequest} from './workHubModel';
 import './inquiry.css';
 import './labWork.css';
@@ -12,7 +12,12 @@ export function DailyWorkshop({cmd,close}:Props){
   const busy=active||!!cmd.blocked;
   const [doc,name]=useState(''),[showMap,toggle]=useState(false);
   const seq=useRef(0),integrated=useRef(false);
-  useEffect(()=>{if(cmd.integrated!==undefined)integrated.current=cmd.integrated;toggle(cmd.stage==='mapping');warn('');seq.current++;work(false);return ()=>{seq.current++;};},[cmd]);
+  useEffect(()=>{
+    if(cmd.integrated!==undefined)integrated.current=cmd.integrated;
+    if(cmd.integrated)set(prev=>prev.map(integratedSheet));
+    toggle(cmd.stage==='mapping');warn('');seq.current++;work(false);
+    return ()=>{seq.current++;};
+  },[cmd]);
   const state=checkDaily(sheets),only=cmd.only;
   const activity=async(task:(current:()=>boolean)=>Promise<void>)=>{
     const key=++seq.current;
@@ -30,7 +35,7 @@ export function DailyWorkshop({cmd,close}:Props){
     if(file&&(!/\.xlsx$/i.test(file.name)||file.size>2097152))throw Error('2MB 이하 가상 XLSX 파일을 선택하세요.');
     await grant(false);
     if(!current())return;
-    const list=await parseDaily(file?await file.arrayBuffer():await makeDailyBook('가상예시'),integrated.current);
+    const list=await parseDaily(file?await file.arrayBuffer():await makeDailyBook(integrated.current?'통합예시':'가상예시'),integrated.current);
     if(!current())return;
     name(file?.name||'가상 출역표.xlsx');set(list);toggle(!checkDaily(list)||cmd.stage==='mapping');
   });
@@ -66,11 +71,12 @@ export function DailyWorkshop({cmd,close}:Props){
     {doc&&<p>{doc} · 시트 {sheets.length}개 <button disabled={busy||!state} onClick={()=>toggle(!showMap)}>{mapping?'연결 확인':'열 연결 보기'}</button></p>}
     {mapping&&sheets.map((s,i)=><fieldset key={s.name} disabled={busy}>
       <legend>{s.name} · {s.integrated?'통합DB 일보':'일보 대량등록'}</legend>
+      <p>전체 {s.keys.length}열 · 확인 필요 {s.keys.filter(k=>!k||(k!=='-'&&s.keys.filter(v=>v===k).length>1)).length}열</p>
       {s.keys.map((k,j)=>{
         const ambiguous=!k||(k!=='-'&&s.keys.filter(v=>v===k).length>1);
         if(only==='uncertain'&&!ambiguous)return null;
         return <label key={j}>{j+1}열 {s.labels[j]||'(제목 없음)'} · {s.lines[0].values[j]||'빈칸'}{ambiguous?' · 확인 필요':''}
-          <select value={k} onChange={e=>{const key=e.target.value;set(prev=>prev.map((sh,a)=>a===i?{...sh,keys:sh.keys.map((v,b)=>b===j?key:v)}:sh));}}>
+          <select value={k} onChange={e=>{const key=e.target.value;set(prev=>prev.map((sh,a)=>a===i?{...sh,manual:Array.from(new Set([...(sh.manual||[]),j])),keys:sh.keys.map((v,b)=>b===j?key:v)}:sh));}}>
             <option value="">선택</option><option value="-">제외</option>
             {fieldsFor(s.integrated).map(f=><option key={f.key} value={f.key}>{f.label}{f.required?' (필수)':''}</option>)}
           </select>

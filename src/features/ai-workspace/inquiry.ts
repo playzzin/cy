@@ -3,7 +3,7 @@ import {practiceText,prohibitedRevision} from './practiceText';
 
 export type Kind='workerDays'|'externalSides'|'internalMatch'|'savedList'|'savedMonth'|'weekUsage'|'roleMenu';
 export type Sheet={title:string;columns:string[];rows:(string|number)[][];note:string;choices?:{value:string;label:string}[]};
-export interface Inquiry {id:string;kind:Kind;month:string;sheet:Sheet}
+export interface Inquiry {id:string;kind:Kind;month:string;sheet:Sheet;activeTeam?:string;activePart?:string}
 export type Ask={kind:Kind;month?:string;pick?:string;part?:string;previous?:string};
 export type Waiting={kind:Kind;askMonth:true;pick?:string;part?:string};
 export type Request=Ask|{error:string}|Waiting;
@@ -47,11 +47,12 @@ function firstPart(kind:Kind,question:string){
   }
   return /만(?!들)/.test(q)?null:undefined;
 }
+export const repeatCurrentMonth=(value:string)=>/^같은(?:양식|형식)으로이번달만다시만들어줘$/.test(practiceText(value));
 export function inquiryRequest(value:string,last?:Inquiry,waiting?:Waiting):Request|undefined{
   const q=practiceText(value);
   if(!q||/메일|카톡|보내|발송|송금|승인|권한변경|등록|취소|삭제|화면열|직접입력|전체계정|모든계정/.test(q))return;
   const month=period(q);
-  if(last?.kind==='savedMonth'&&month===monthFor(0)&&/^같은(?:양식|형식)으로이번달만다시만들어줘$/.test(q))
+  if(last?.kind==='savedMonth'&&month===monthFor(0)&&repeatCurrentMonth(value))
     return {kind:last.kind,previous:last.id,month};
   let kind:Kind|undefined;
   const reply=waiting&&month&&/^(?:지지난달|지난달|저번달|전월|이번달|이달|금월|(?:20\d\d년)?\d+월|20\d\d-\d\d)(?:로|로해줘|만|자료로)?$/.test(q);
@@ -72,6 +73,10 @@ export function inquiryRequest(value:string,last?:Inquiry,waiting?:Waiting):Requ
       if(!change||(!change[1]&&!change[2]))return incompatible;
       const [,team,side]=change;
       const part=!side?undefined:/양/.test(side)?'':/온|받은/.test(side)?'incoming':'outgoing';
+      if(team&&last.activeTeam&&team!==last.activeTeam)
+        return {error:'선택한 팀은 그대로 유지했습니다. 다른 팀은 새로 조회해 주세요.'};
+      if(part===''&&last.activePart)
+        return {error:'이전 표의 방향을 유지했습니다. 양쪽 모두 보려면 새로 조회해 주세요.'};
       return {...follow,...(team?{pick:team}:{}),...(part===undefined?{}:{part})};
     }
     return incompatible;

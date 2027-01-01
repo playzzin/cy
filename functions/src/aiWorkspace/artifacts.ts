@@ -149,7 +149,12 @@ export async function generateWorkspaceExcel(result: AiResult, verify = false): 
   if (result.plan.report.includeDetails && result.details.length) { const detail = detailTable(result); sheet('상세', detail.headers, detail.rows); }
   if (result.plan.report.splitByGroup && result.details.length) {
     if (result.rows.length > 30) throw new WorkspaceError('resource-exhausted', '그룹별 시트는 최대 30개입니다. 대상을 좁혀 주세요.');
-    for (const group of result.rows) {
+    for (const [index, group] of result.rows.entries()) {
+      // A split sheet is not permission to restore rows excluded by the report format.
+      if (!result.plan.report.includeDetails) {
+        sheet(group.name, table.headers, [table.rows[index]]);
+        continue;
+      }
       const detail = detailTable(result, result.details.filter(row => detailGroup(row, result.plan).id === group.id));
       sheet(group.name, detail.headers, detail.rows);
     }
