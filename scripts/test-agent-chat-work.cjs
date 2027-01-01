@@ -419,6 +419,7 @@ async function run(){
   console.log('PASS phased monthly support 935000 to 690000, file proof, source revision and month rollover');
   await require('./test-agent-menu-actions.cjs')({db,ctx,now,handleWorkHub});
   await require('./test-agent-drive.cjs')({db,ctx,now,handleWorkHub});
+  await require('./test-agent-surface.cjs')({db,ctx,now,handleWorkHub});
   await require('./test-agent-menu-reports.cjs')({db,ctx,handleWorkHub});
   await require('./test-agent-loop.cjs')({db,ctx,handleWorkHub});
 }

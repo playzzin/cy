@@ -1521,7 +1521,25 @@ const ExpenseClaimManagementPage: React.FC<ExpenseClaimManagementPageProps> = ({
               )}
             </div>
 
-            <form onSubmit={handleSave} className="space-y-4 p-4">
+            <form data-cy-editor={form.id?'edit':'add'} onSubmit={handleSave} className="space-y-4 p-4"
+              data-cy-record={form.id||undefined}
+              data-cy-scope={JSON.stringify([form.claimType,form.category,form.payerTeamId,
+                isStandaloneClaim?'':form.chargeToTeamId,isStandaloneClaim?'':form.siteId])}
+              data-cy-summary={[
+                claimTypeOptions.find(o=>o.value===form.claimType)?.label,
+                formCategoryOptions.find(o=>o.value===form.category)?.label,
+                getTeamName(payerTeam)||form.payerTeamName,
+                !isStandaloneClaim&&(getTeamName(chargeToTeam)||form.chargeToTeamName),
+                !isStandaloneClaim&&form.siteName
+              ].filter(Boolean).join(' · ')}
+              data-cy-manual={[
+                (pendingAttachments.length>0||removedAttachmentPaths.length>0)&&'첨부 파일 변경',
+                !form.payerTeamId && (isStandaloneClaim ? '청구팀' : '사용팀'),
+                !form.category && '구분',
+                !isStandaloneClaim && !form.cardLabel && '결제수단',
+                !isStandaloneClaim && !form.chargeToTeamId && !form.chargeToTeamName && '청구대상팀',
+                !isStandaloneClaim && !form.siteName && '출역 현장'
+              ].filter(Boolean).join(' · ') || undefined}>
               <input
                 ref={attachmentInputRef}
                 type="file"
@@ -1557,7 +1575,7 @@ const ExpenseClaimManagementPage: React.FC<ExpenseClaimManagementPageProps> = ({
                   <span className={labelClass}>사용일자</span>
                   <input
                     type="date"
-                    value={form.date}
+                    data-cy-field="사용일자" value={form.date}
                     onChange={(event) => updateForm('date', event.target.value)}
                     className={inputClass}
                   />
@@ -1760,7 +1778,7 @@ const ExpenseClaimManagementPage: React.FC<ExpenseClaimManagementPageProps> = ({
                 <label className="sm:col-span-2">
                   <span className={labelClass}>내용</span>
                   <input
-                    value={form.description}
+                    data-cy-field="내용" value={form.description}
                     onChange={(event) => updateForm('description', event.target.value)}
                     className={inputClass}
                     placeholder="예: 야간 식대 4명"
@@ -1770,7 +1788,7 @@ const ExpenseClaimManagementPage: React.FC<ExpenseClaimManagementPageProps> = ({
                 <label>
                   <span className={labelClass}>금액</span>
                   <CurrencyInput
-                    value={form.amount}
+                    data-cy-field="금액" data-cy-money="true" value={form.amount}
                     onChange={(value: number) => updateForm('amount', value)}
                     emptyWhenZero
                     className={`${inputClass} text-right tabular-nums`}
@@ -1786,7 +1804,7 @@ const ExpenseClaimManagementPage: React.FC<ExpenseClaimManagementPageProps> = ({
                 <label className="sm:col-span-2">
                   <span className={labelClass}>메모</span>
                   <input
-                    value={form.memo}
+                    data-cy-field="메모" value={form.memo}
                     onChange={(event) => updateForm('memo', event.target.value)}
                     className={inputClass}
                     placeholder="선택 입력"

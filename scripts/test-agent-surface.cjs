@@ -1,0 +1,88 @@
+const assert=require('node:assert/strict');
+
+module.exports=async function testSurface({db,ctx,now,handleWorkHub}){
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-cy-agent-chat');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const {currentAgent}=require('../functions/lib/aiWorkspace/positionPolicy');
+  const {driveCommand}=require('../functions/lib/aiWorkspace/screenDrive');
+  const settings=db.doc('settings/menus_v12');
+  const menus=(await settings.get()).get('pos_dev.menu');
+  const call=(action,values,at=now,user=ctx)=>handleWorkHub({action,...values},user,undefined,()=>at);
+  const model=proposal=>async()=>({model:'test',proposal});
+  const proof='a'.repeat(64);
+  const rec='surface-test-material';
+  const spec='가상 원본 규격 QA-11';
+  const ref=db.collection('materials').doc(rec);
+  const abort={code:'aborted'};
+  const plan=async(edit=false)=>{
+    const path='/materials/master';
+    const question=edit?'자재 마스터에서 규격 “'+spec+'” 단위를 “SET”으로 수정해줘':'자재 마스터에서 규격 “'+spec+'”을 등록해줘';
+    const session=await currentAgent(ctx);
+    const result=await driveCommand(session,{action:'drivePlan',question},()=>now,
+      model({menu:'m0',mode:edit?'edit':'add',title:'',target:edit?'값칸1':'',priority:'',day:'',detail:'',query:'',category:''}));
+    assert.equal(result.path,path);
+    const {ticket,surface}=result;
+    const match=await driveCommand(session,{action:'surfaceMatch',path,ticket,surface,labels:['규격','단위'],...(edit?{record:rec}:{})},()=>now,
+      model({assignments:[edit?{label:'단위',slot:'값칸2'}:{label:'규격',slot:'값칸1'}]}));
+    return {path,ticket,proof,...match};
+  };
+  const prepare=async p=>({...p,...await call('surfaceReview',p)});
+  const approve=(p,when,user)=>call('surfaceApprove',{...p,confirmed:true},when,user);
+  const draft=await plan(),a=await prepare(draft);
+  assert.equal((await ref.get()).exists,false);
+  await assert.rejects(approve({...a,proof:'b'.repeat(64)}),abort);
+  await assert.rejects(approve({...a,path:'/support/vehicles'}));
+  await assert.rejects(approve({...a,fields:[{label:'규격',value:'다른 규격'}]}),abort);
+  await assert.rejects(approve({...a,record:rec}));
+  await assert.rejects(approve(a,now+300001),abort);
+  await assert.rejects(approve(a,now,{auth:{uid:'cy-agent-demo-manager',token:{}}}));
+  await assert.rejects(call('surfaceApprove',{...a,confirmed:false}),abort);
+  await assert.rejects(call('surfaceCheck',a),abort);
+  const {path,ticket,review,match}=a;
+  await call('surfaceReset',{path,ticket,review,match});
+  await assert.rejects(approve(a),abort);
+  const b=await prepare(draft);
+  await settings.update({'pos_dev.menu':[]});
+  try{await assert.rejects(approve(b));}finally{await settings.update({'pos_dev.menu':menus});}
+  await call('surfaceCancel',{path,ticket});
+  await assert.rejects(approve(b),abort);
+  assert.equal((await ref.get()).exists,false);
+  const candidate=await prepare(await plan());
+  const race=await Promise.allSettled([approve(candidate),approve(candidate)]);
+  assert.equal(race.filter(t=>t.status==='fulfilled'&&t.value.approved).length,1);
+  assert.equal((await ref.get()).exists,false);
+  assert.equal((await call('surfaceCheck',candidate)).state,'unverified');
+  // Only the original page may persist the value. Simulate that page in the isolated emulator.
+  await ref.set({spec,unit:'EA'});
+  assert.equal((await call('surfaceCheck',candidate)).state,'matched');
+  await assert.rejects(prepare(await plan()),{code:'invalid-argument'});
+  const edit=await prepare(await plan(true));
+  await ref.update({other:'previous tab'});
+  await assert.rejects(approve(edit),abort);
+  const latest=await prepare(await plan(true));
+  assert.equal((await approve(latest)).verify,true);
+  await ref.update({unit:'BOX'});
+  assert.equal((await call('surfaceCheck',latest)).state,'unverified');
+  await ref.update({unit:'SET'});
+  assert.equal((await call('surfaceCheck',latest)).state,'matched');
+  await assert.rejects(approve(latest),abort);
+  const {digest}=require('../functions/lib/aiWorkspace/intakeFields');
+  const session=await currentAgent(ctx);
+  const expense=await driveCommand(session,{action:'drivePlan',question:'이 화면에서 내용 “가상 배송”, 금액 “12,800” 등록해줘',
+    current:'/support/expense-claim-input'},()=>now,model({menu:'m0',mode:'add',title:'',target:'',priority:'',day:'',detail:'',query:'',category:''}));
+  assert.equal(expense.path,'/support/expense-claim-input');
+  const matchInput={action:'surfaceMatch',path:expense.path,ticket:expense.ticket,surface:expense.surface,labels:['금액','내용']};
+  const pick=model({assignments:[{label:'금액',slot:'값칸2'},{label:'내용',slot:'값칸1'}]});
+  await assert.rejects(driveCommand(session,matchInput,()=>now,pick),abort);
+  const scopeHash=digest(JSON.stringify(['otherExpense','etc','t1','','']));
+  const pairs=await driveCommand(session,{...matchInput,scopeHash},()=>now,pick);
+  const charge=await prepare({path:expense.path,ticket:expense.ticket,proof,...pairs});
+  assert.equal((await approve(charge)).verify,true);
+  const row=db.doc('team_expense_claims/surface-claim');
+  await row.set({claimType:'otherExpense',payerTeamId:'t2',category:'etc',amount:12800,description:'가상 배송'});
+  assert.equal((await call('surfaceCheck',charge)).state,'unverified');
+  await row.update({payerTeamId:'t1'});
+  assert.equal((await call('surfaceCheck',charge)).state,'matched');
+  console.log('PASS original expense scope, different team, formatted currency and same-team receipt');
+  console.log('PASS native screen planning, matching, edit revision, approval race, no pre-write, expiry, revocation, cancellation and original readback');
+};

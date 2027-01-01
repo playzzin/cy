@@ -401,3 +401,12 @@ aside repl --host local --agent codex --title "청연 가상 업무 대화 검�
 3. 입출고 비교 PDF를 열어 입고액에서 출고액을 뺀 값과 대조한다. 재직증명서의 대상 미선택 시 PDF 차단, 견적 한 건 선택 후 거래명세표 승인 전 저장 차단도 확인한다. 중단한 요청은 늦은 응답으로 재개되지 않아야 한다. 같은 메뉴의 재렌더링은 유지하고 권한 회수는 차단한다.
 4. Functions 컴파일 후 `node --test functions/lib/aiWorkspace/agentLoop/plan.test.js`, `node scripts/test-agent-chat-work.cjs`, `node scripts/react-scripts-test.cjs --watchAll=false --runInBand --runTestsByPath src/features/ai-workspace/AgentPilot.test.tsx src/features/smart-memo/pages/MemoPage.access.test.tsx`, `node --test desktop/agent-pc/connector.test.cjs`를 실행한다. 자동 검증에는 모델 응답 대역과 격리된 DB를 사용한다. 실제 Gemini 선택 결과는 로컬 DEV에서 별도로 확인한다.
 5. 두 창에서 같은 메모를 변경할 때 충돌 창의 미저장 표시와 저장 차단을 확인한다. 가상 메일의 중복 첨부 파일명에서 괄호와 확장자가 보존되는지 MIME을 파싱해 확인한다. 실제 발송은 하지 않는다.
+
+## 후속 작업 3. Gemini 원본 양식 입력과 승인 검증
+
+1. 독립된 로컬 Auth·Firestore·Storage와 가상 DEV 계정을 사용한다. [직접 조작](http://localhost:3000/reports/ai-workspace?agentDemo=dev&drive=1)에서 **전체 메뉴에서 찾기**를 열고 현재 직책의 탭, 검색 결과와 기본 메뉴를 비교한다. 숨김 메뉴와 외부 주소는 제외한다.
+2. ‘자재 마스터에서 품명 가상 발판, 규격 검증 P-17, 단위 EA로 등록해줘’를 실행한다. 검토 전과 직후 가상 DB에 쓰지 않았는지 확인한다. 다시 편집하고 취소하면 원본 값이 돌아와야 한다. 새 요청으로 승인하면 한 건만 저장한다. ‘자재 마스터에서 규격 “검증 P-17”인 자재의 단위를 “SET”으로 수정해줘’로 같은 원본의 단위만 바뀌는지 확인한다.
+3. 가상 현장명과 현장 주소, 차량번호와 차종, 숙소명과 주소, 정산 대상자와 메모를 등록한 뒤 각 원본을 대조한다. 계약 정보가 없는 숙소가 섞여 있어도 목록과 등록 버튼이 보여야 한다. 같은 이름의 행이 둘 이상이면 임의로 수정하면 안 된다.
+4. 직원의 직책과 사건기록의 가상 생년월일을 생략한다. 원본을 직접 보완하고 **양식 다시 찾기**로 검토를 이어 간다. 경비입력에서 기타청구와 가상 팀을 지정하고 16,200원을 입력한다. 다른 팀의 같은 금액과 내용을 완료로 표시하지 않는지 확인한다.
+5. 검토 취소, 직책·메뉴 회수, 승인 만료, 같은 검토의 동시 승인, 타 창 원본 변경, 숨김·중복 입력, 제출 URL, 잘못된 모델 응답을 검사한다. 저장 결과가 지연돼도 다시 제출하지 않는다. PC와 모바일 384px에서 승인 버튼과 취소 후 원상 복구를 확인한다.
+6. Functions 컴파일 후 `node --test functions/lib/aiWorkspace/screenSurface.test.js functions/lib/aiWorkspace/screenRoute.test.js`, `node scripts/test-agent-chat-work.cjs`, `node scripts/audit-agent-menu-actions.cjs --check`, `node scripts/react-scripts-test.cjs --watchAll=false --runInBand --runTestsByPath src/features/ai-workspace/SurfaceDrive.test.tsx src/features/ai-workspace/driveState.test.tsx src/pages/support/AccommodationManager.summary.test.tsx`를 실행한다. 격리 테스트는 모델 대역을 쓴다. 브라우저에서 실제 모델과 원본 양식을 별도로 확인한다.

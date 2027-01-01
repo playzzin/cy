@@ -24,7 +24,8 @@ import {saveLocal,verifyLocal,LocalResult} from './localDelivery';
 import { isReviewTool, canOpen, clearTaskUrl, requestedTask, TaskMenu, TaskReview, Selection } from './WorkspaceTools';
 import { ActionResult, handleAgentAction } from './agentActions';
 import { isLab } from './operations';
-import {agentOptions,driveLab,enabled as canDrive,initialDrive,shouldDrive,startDrive} from './driveState';
+import {agentOptions,nativeOptions,driveLab,enabled as canDrive,initialDrive,shouldDrive,startDrive} from './driveState';
+import {DriveCatalog} from './DriveCatalog';
 import {currentMenu} from './menuCommands';
 import './drive.css';
 import { hubRequest } from './workHubModel';
@@ -100,6 +101,8 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
   const [managing, setManaging] = useState(false);
   const isBusy = Boolean(busy) || managing || reportLock;
   const driveOnly=driveAvailable&&driving&&!active&&!batch&&!selected;
+  const offerNative=driveLab&&pcDev&&can('save');
+  const examples=offerNative?[...nativeOptions,...agentOptions]:agentOptions;
   const recoveryDemo=driveOnly&&new URLSearchParams(window.location.search).get('recovery')==='1';
   const [error, setError] = useState('');
   const [view, setView] = useState<'table' | 'chart' | 'sources' | 'report'>('table');
@@ -624,13 +627,21 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
         {driveAvailable&&!active&&!intake&&!batch&&!selected&&<section className="cy-drive-ask" aria-label="화면 직접 조작">
           <button type="button" aria-pressed={driving} disabled={isBusy} onClick={()=>{setDriving(!driving);setError('');setShowSaved(false);}}>
             <span>화면 직접 조작</span><strong>{driving?'일반 대화로':'체험하기'}</strong></button>
-          {driving&&<>
+          {driveOnly&&<>
             {recoveryDemo?<p><b>자동 복구 실습</b> · 할 일 등록을 요청하고, 원본에서 ‘저장 후 응답 누락’을 선택하세요. 승인 후 한 건만 남는지 확인합니다.</p>:
-              <p>예시를 고르거나 직접 요청하세요. Gemini가 원본 화면에 입력하면 검토 후 승인하세요.</p>}
-            <div>{agentOptions.map(([label,text])=><button type="button" disabled={isBusy} key={label} title={text} onClick={()=>{
+              <p>Gemini가 화면을 찾아 입력합니다. 검토 후 승인해야 저장됩니다.</p>}
+            <RequestComposer disabled={isBusy} value={question} limit={480} onChange={changeText} onSend={value=>void submit(value)}
+              placeholder={examples[0][1]}>
+              {busy&&<button type="button" onClick={stop}>요청 중단</button>}
+            </RequestComposer>
+            {busy&&<p role="status">{busy}</p>}
+            {error&&<p role="alert" className="ai-workspace__error">{error}</p>}
+            <small>가상 자료로 연습하기 · 예시를 누르면 요청을 편집할 수 있습니다.</small>
+            <div>{examples.map(([label,text])=><button type="button" disabled={isBusy} key={label} title={text} onClick={()=>{
               changeText(text);document.getElementById('ai-workspace-question')?.focus();
             }}>{label}</button>)}</div>
-            <small>가상 자료로 한 번에 한 가지씩 요청하세요. 따옴표 안의 값은 Gemini에 보내지 않습니다.</small>
+            {offerNative&&<DriveCatalog key={menuVersion} fill={changeText} busy={isBusy}/>}
+            <small>한 번에 한 가지씩 요청하세요. 따옴표 안의 값은 Gemini에 보내지 않습니다. {offerNative&&'자재 수정 예시는 자재 등록 후 사용하세요.'}</small>
           </>}
         </section>}
         {!active&&!intake&&features?.includes('workHub')&&features.includes('read')&&!(driveAvailable&&driving)&&
@@ -664,13 +675,13 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
             setMessages(previous=>[...previous,{role:'assistant',text:outcome||'등록 검토를 닫았습니다.',ticket}]);
           }}/> : active ? <MonthlySupport command={active.command} close={back}
           onSend={value=>setMessages(prev=>[...prev.slice(-19),{role:'user',text:value}])}/> : <>
-          <RequestComposer disabled={isBusy} value={question} limit={automatic?480:1200} onChange={changeText} onSend={value=>void submit(value)}
-            placeholder={driveOnly?agentOptions[0][1]:screen&&!messages.length?'이 화면 표 집계해줘, 지난달 일보 분석해줘':automatic?(messages.length?'추가 조건이나 다음 업무를 입력하세요':'내 할 일 마감과 스마트 메모 미완료 항목을 함께 확인해줘'):messages.length ? '그중 A현장만, 팀별로 나눠줘' : '지난달 현장별 공수와 일보 금액을 보여줘'}>
+          {!driveOnly&&<RequestComposer disabled={isBusy} value={question} limit={automatic?480:1200} onChange={changeText} onSend={value=>void submit(value)}
+            placeholder={screen&&!messages.length?'이 화면 표 집계해줘, 지난달 일보 분석해줘':automatic?(messages.length?'추가 조건이나 다음 업무를 입력하세요':'내 할 일 마감과 스마트 메모 미완료 항목을 함께 확인해줘'):messages.length ? '그중 A현장만, 팀별로 나눠줘' : '지난달 현장별 공수와 일보 금액을 보여줘'}>
             {busy && <button type="button" onClick={stop}>{running.current?'작업 중단':'응답 표시 중지'}</button>}
             {!driveOnly&&can('save') && <button type="button" aria-expanded={showSaved} disabled={isBusy}
               onClick={()=>setShowSaved(!showSaved)}>{showSaved?'저장한 분석 닫기':'저장한 분석'}</button>}
             {!driveOnly&&features && !isBusy && <TaskMenu key={menuVersion} features={features} disabled={isBusy} question={question} choose={choose} fill={changeText}/>}
-          </RequestComposer>
+          </RequestComposer>}
           {automatic&&!driveOnly&&!messages.length&&<p className="ai-workspace__note">한 문장으로 최대 5개 업무를 요청할 수 있습니다. 개인정보 없이 업무만 입력해 주세요. 파일은 원본 대조 후 전달하고 등록과 변경은 직접 확인 후 진행합니다.</p>}
           {automatic&&!driveOnly&&features&&!messages.length&&!isBusy&&<WorkExamples features={features} fill={changeText}/>}
           {(!automatic||!!result)&&<p className="ai-workspace__note">조회 범위는 현재 계정 권한을 따릅니다. 일보 산출액은 확정 정산액·실지급액과 다릅니다.</p>}
@@ -694,7 +705,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
             onReview={()=>void review()} onReceive={file=>void receive(file)} onLocal={(file,choice)=>void receive(file,choice)}/>}
         </>}
         {busy && busy!=='planning' && !shownPlan && <p role="status">{busy}</p>}
-        {error && <p role="alert" className="ai-workspace__error">{error}</p>}
+        {error && (!driveOnly||intake) && <p role="alert" className="ai-workspace__error">{error}</p>}
         {inspection&&screen&&<section className="cy-agent-outcome" aria-live="polite">
           <h2>{inspection.title}</h2><p>{inspection.description}</p>
           {inspection.items.map((item,i)=><div key={i}>{item}</div>)}

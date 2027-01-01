@@ -5,11 +5,13 @@ import {workspaceRuntimeAllows} from './runtime';
 import {digest,reject} from './intakeFields';
 import {hasMenu,menuLab} from './menuCommands';
 import {pageFor,resolveDrive,visibleRoutes} from './screenRoute';
+import {captions,checkSurface,liveCommand,liveKeys} from './screenSurface';
 import {changes,creation,findTarget,invalid,owns,selected,store,validId,validateFields,version} from './screenFields';
 
 // A plan permits navigation and prefill only. Approval is bound to the form
 // version, the user, the exact fields and the latest review for this job.
 export const driveKeys={
+  ...liveKeys,
   drivePlan:['question','current'],driveReview:['ticket','path','fields'],
   driveInspect:['ticket','path','fields','review','before'],
   driveUndo:['ticket','path','fields','review','before','confirmed'],
@@ -19,10 +21,12 @@ const fingerprintFields=(values:Record<string,string>)=>digest(JSON.stringify(Ob
 type Session=Awaited<ReturnType<typeof currentAgent>>;
 const deny=():never=>reject('permission-denied','계정 또는 원본 메뉴의 접근 권한을 확인해 주세요.');
 const stale=():never=>reject('aborted','입력 대상이나 검토 상태가 바뀌었습니다. 다시 요청해 주세요.');
-const fingerprint=(s:Session)=>digest(JSON.stringify([s.uid,s.actor.position.id,s.actor.accessRevision,s.actor.revision,s.runtime.revision]));
+const fingerprint=(s:Session)=>digest(JSON.stringify([s.uid,s.actor.position.id,s.actor.accessRevision,s.actor.revision,s.runtime.revision,
+  s.actor.features,s.profile.companyId,s.profile.teamId,s.profile.role,s.profile.roles,s.profile.systemRole]));
 function check(session:Session,path?:string,edit=false){
   const {actor,uid,menu}=session;
-  if(!menuLab(uid,actor.dev))return deny();
+  if(!menuLab(uid,actor.dev)||session.profile.status!=='active'||session.profile.isActive===false||
+    session.profile.disabled||session.profile.deletedAt||session.profile.retiredAt||session.profile.resignedAt)return deny();
   for(const key of ['read','workHub','menuActions','screenCheck'] as const)requireFeature(actor,key);
   const tree=menu?.['pos_'+actor.position.id]?.menu;
   if(!path)return tree;
@@ -48,14 +52,37 @@ const keyFor=(uid:string,ticket:string)=>admin.firestore().doc('server_settings/
 export async function driveCommand(s:Session,i:Record<string,any>,clock=Date.now,generate?:Parameters<typeof resolveDrive>[4]){
   const db=admin.firestore(),uid=s.uid;
   const tree=check(s);
+  const live=s.actor.dev&&uid==='cy-agent-demo-dev';
+  const nativeAccess=(session:Session,path:string)=>{
+    if(!live||!session.actor.dev||session.profile.companyId&&session.profile.companyId!=='home')return deny();
+    check(session,path);
+    requireFeature(session.actor,'save');
+    if(path.startsWith('/materials/'))requireFeature(session.actor,'material');
+    if(path.startsWith('/reports/'))requireFeature(session.actor,'dispatch');
+    if(path.startsWith('/estimate/')||path.startsWith('/transaction/'))requireFeature(session.actor,'estimateDiff');
+    if(path==='/support/accommodation')requireFeature(session.actor,'lodging');
+    return fingerprint(session);
+  };
+  if(Object.hasOwn(liveKeys,i.action)){
+    if(!validId(i.ticket)||!i.path||typeof i.path!=='string')return invalid();
+    nativeAccess(s,i.path);
+    return liveCommand(uid,keyFor(uid,i.ticket),i,async tx=>nativeAccess(await refresh(tx,s,i.path,false),i.path),clock,generate);
+  }
   if(i.action==='drivePlan'){
-    const plan=await resolveDrive(i.question,i.current,visibleRoutes(tree),clock(),generate);
+    const plan=await resolveDrive(i.question,i.current,visibleRoutes(tree),clock(),generate,live);
     const {link,model,mode,form,query}=plan,path=link.path;
     check(s,path,!!form);
     const ticket=randomUUID();
     return db.runTransaction(async tx=>{
-      await refresh(tx,s,path,!!form);
+      const updated=await refresh(tx,s,path,!!form);
       const base={model,path,mode,query};
+      if(plan.surface){
+        const actor=nativeAccess(updated,path),surface=checkSurface(plan.surface);
+        const expires=clock()+600000;
+        tx.create(keyFor(uid,ticket),{expires,expireAt:admin.firestore.Timestamp.fromMillis(expires),
+          actor,path,edit:mode==='edit',surface,state:'draft'});
+        return {...base,ticket,surface:plan.surface,captions,expires};
+      }
       if(!form)return base;
       const {page,title,priority,category,date,detail,target}=form;
       const edit=mode==='edit';

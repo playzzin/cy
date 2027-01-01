@@ -77,6 +77,15 @@ async function renderPage() {
     await screen.findByRole('heading', { name: '1,250,000' });
 }
 
+test('계약 정보가 없는 숙소도 목록을 막지 않고 신규 등록 버튼이 보인다', async () => {
+    jest.mocked(accommodationService.listAllAccommodations).mockResolvedValue([
+        room('운영', 1250000, 1000000), room('계약미입력', 0, 0, { contract: undefined }),
+    ]);
+    await renderPage();
+    expect(screen.getByRole('button', { name: '신규 숙소 등록' })).toBeEnabled();
+    expect(screen.getAllByText('시험숙소 계약미입력').length).toBeGreaterThan(0);
+});
+
 function expectSummaries(rent: number, deposit: number, companyRent: number) {
     const rentCard = screen.getByRole('region', { name: '월세 요약' });
     expect(within(rentCard).getByRole('heading')).toHaveTextContent(rent.toLocaleString());

@@ -479,7 +479,7 @@ const MaterialMasterPage: React.FC = () => {
                     <p className="mt-1 text-slate-500">자재 품목 리스트 기준 · 시스템 동바리 40종 · 시스템 비계 41종 · 기타 10종</p>
                 </div>
                 {canManageCatalog && (<button
-                    onClick={handleAdd}
+                    onClick={handleAdd} data-cy-open="add"
                     disabled={saving || Boolean(editingItem)}
                     className="material-primary-button flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 font-bold text-white shadow-sm transition hover:bg-indigo-700 sm:w-auto sm:py-2"
                 >
@@ -492,7 +492,7 @@ const MaterialMasterPage: React.FC = () => {
 
             {/* 등록/수정 폼 */}
             {showForm && (
-                <form aria-labelledby="material-form-title" noValidate onSubmit={(event) => { event.preventDefault(); void handleSave(); }} className="material-panel mb-4 flex-shrink-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:mb-6 sm:p-6">
+                <form data-cy-editor="add" aria-labelledby="material-form-title" noValidate onSubmit={(event) => { event.preventDefault(); void handleSave(); }} className="material-panel mb-4 flex-shrink-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:mb-6 sm:p-6">
                     <h2 id="material-form-title" className="text-lg font-bold text-slate-800 mb-1">
                         {editingItem ? '자재 수정' : '자재 등록'}
                     </h2>
@@ -502,7 +502,7 @@ const MaterialMasterPage: React.FC = () => {
                             <label htmlFor="material-category" className="block text-sm font-bold text-slate-700 mb-2">분류</label>
                             <select
                                 id="material-category"
-                                value={formData.category}
+                                data-cy-field="분류" value={formData.category}
                                 onChange={(e) => setFormData({ ...formData, category: e.target.value })}
                                 className="w-full border border-slate-300 rounded-lg bg-white px-3 py-2"
                             >
@@ -516,7 +516,7 @@ const MaterialMasterPage: React.FC = () => {
                                 ref={itemNameRef}
                                 list="material-item-name-options"
                                 type="text"
-                                value={formData.itemName}
+                                data-cy-field="품명" value={formData.itemName}
                                 onChange={(e) => setFormData({ ...formData, itemName: e.target.value })}
                                 placeholder="예: 수직재"
                                 className="w-full border border-slate-300 rounded-lg px-3 py-2"
@@ -533,7 +533,7 @@ const MaterialMasterPage: React.FC = () => {
                                 list="material-spec-options"
                                 type="text"
                                 required
-                                value={formData.spec}
+                                data-cy-field="규격" value={formData.spec}
                                 onChange={(e) => setFormData({ ...formData, spec: e.target.value })}
                                 placeholder="예: P-17"
                                 className="w-full border border-slate-300 rounded-lg px-3 py-2"
@@ -548,7 +548,7 @@ const MaterialMasterPage: React.FC = () => {
                                 id="material-unit"
                                 list="material-unit-options"
                                 type="text"
-                                value={formData.unit}
+                                data-cy-field="단위" value={formData.unit}
                                 onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
                                 placeholder="EA, SET 등"
                                 className="w-full border border-slate-300 rounded-lg px-3 py-2"

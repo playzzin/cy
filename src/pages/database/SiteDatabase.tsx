@@ -600,7 +600,7 @@ const SiteDatabase: React.FC<SiteDatabaseProps> = ({ hideHeader = false, highlig
                         )}
                     </div>
 
-                    <button onClick={() => setShowSiteModal(true)} className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors flex items-center gap-2 shadow-sm whitespace-nowrap">
+                    <button data-cy-open="add" onClick={() => setShowSiteModal(true)} className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors flex items-center gap-2 shadow-sm whitespace-nowrap">
                         <FontAwesomeIcon icon={faPlus} /> <span className="hidden sm:inline">현장 등록</span>
                     </button>
                 </div>

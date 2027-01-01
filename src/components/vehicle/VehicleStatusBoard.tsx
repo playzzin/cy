@@ -981,7 +981,7 @@ export const VehicleStatusBoard: React.FC<VehicleStatusBoardProps> = ({
                                                         onClick={(e) => { e.stopPropagation(); onEdit(vehicle); }}
                                                         className="w-7 h-7 rounded-md bg-slate-50 hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-700 transition-colors"
                                                         aria-label={`차량 정보 수정: ${vehicle.licensePlate}`}
-                                                        title="차량 정보 수정"
+                                                        data-cy-edit={vehicle.licensePlate} title="차량 정보 수정"
                                                     >
                                                         <FontAwesomeIcon icon={faPenToSquare} className="text-xs" />
                                                     </button>
@@ -1073,7 +1073,7 @@ export const VehicleStatusBoard: React.FC<VehicleStatusBoardProps> = ({
                                             <button
                                                 onClick={(e) => { e.stopPropagation(); onEdit(vehicle); }}
                                                 className="w-8 h-8 rounded-full bg-slate-50 hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-700 transition-colors"
-                                                title="차량 정보 수정"
+                                                data-cy-edit={vehicle.licensePlate} title="차량 정보 수정"
                                             >
                                                 <FontAwesomeIcon icon={faPenToSquare} className="text-xs" />
                                             </button>

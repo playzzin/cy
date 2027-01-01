@@ -30,6 +30,7 @@ async function seed(db) {
   put(invoice+'cancel',{...entry,date:'2026-11-10',paymentAmount:200000,matchedEntryId:'p3-invoice',deletedAt:'2026-11-11T00:00:00Z'});
   put('sales_purchase_workbook_entries_dawon/p3-invoice',{...entry,totalAmount:300000});
   put('accommodations/p3-room',{name:'가상 하늘숙소'});
+  put('incident_case_categories/p3-example',{name:'가상 실습',active:true,color:'#13606f'});
   put('accommodation_billing_targets/p3-target',{accommodationId:'p3-room',teamId,startDate:'2026-01-01'});
   for(const month of ['11','12']){
     const bill='p3-bill-'+month;

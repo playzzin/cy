@@ -4,6 +4,7 @@ import {createPortal} from 'react-dom';
 import {bindDrive,clearDrive,finishDrive,here,idle,snapshot,subscribe,Trip} from './driveState';
 import {verifyMenu} from './menuCommands';
 import './drive.css';
+const SurfaceDrive=React.lazy(()=>import('./SurfaceDrive'));
 
 // Only standard list searches are eligible. Never edit table cells, a draft,
 // a submitted form or an existing filter, and never dispatch Enter or submit.
@@ -89,5 +90,7 @@ export function DriveBridge({owner}:{owner:string}){
     window.addEventListener('pagehide',clearDrive);
     return ()=>{window.removeEventListener('cy-agent-role-change',clearDrive);window.removeEventListener('pagehide',clearDrive);};
   },[]);
-  return trip&&trip.owner===owner&&!trip.fields?<SearchArrival key={trip.id} trip={trip}/>:null;
+  if(!trip||trip.owner!==owner||trip.fields)return null;
+  if(trip.surface)return <React.Suspense fallback={null}><SurfaceDrive key={trip.id} trip={trip}/></React.Suspense>;
+  return <SearchArrival key={trip.id} trip={trip}/>;
 }
