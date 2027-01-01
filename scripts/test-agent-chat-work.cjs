@@ -26,7 +26,7 @@ async function run(){
     ...[db.collection(ledger),db.collection(journal),db.collection('system_configs'),db.collection('daily_reports'),
       db.collection('schedule_confirmation_boards'),lab().collection('requests')].map(c=>c.get().then(s=>s.docs.map(d=>[d.id,d.data()])))
   ]);
-  const steps={A04:['read','compare','show'],A07:['read','compare','show'],A15:['read','compare','draft','review'],
+  const steps={A19:['read','compare','review'],A20:['read','compare','draft','review'],A04:['read','compare','show'],A07:['read','compare','show'],A15:['read','compare','draft','review'],
     A17:['read','compare','review'],A38:['read','compare','review'],A41:['read','compare','draft','review']};
   const plan=(task,question,prior,context=ctx)=>handleWorkHub({action:'plan',question,...(prior?{previous:prior.token}:{})},
     context,async args=>{
@@ -110,6 +110,61 @@ async function run(){
   const data=await root.collection('agent_plan_contexts').get();
   assert.doesNotMatch(JSON.stringify(data.docs.map(d=>d.data())),/담당자님|반환 금지|445375|1815000|B현장|한빛건설/);
   console.log('PASS 3 assets, month boundary, mid-month, held, role checks, no tickets or ledger changes');
+  now+=61000;
+  const billing=require('../functions/lib/aiWorkspace/billingTransfer').handleBillingTransfer;
+  const requestReview=(turn,extra={},user=ctx)=>handleWorkHub({action:'transferReview',token:turn.token,...extra},user,undefined,()=>now);
+  const request=(action,id,extra={})=>billing({action,id,...extra},ctx,()=>now);
+  const stale={code:'aborted'};
+  assert.equal(closed.transferReview,undefined);
+  assert.equal(allAssets.transferReview,true);
+  await assert.rejects(requestReview(closed),stale);
+  await assert.rejects(requestReview(allAssets),stale);
+  const fresh=await plan('A41',question);
+  await assert.rejects(requestReview(fresh,{confirmed:true}),{code:'invalid-argument'});
+  await assert.rejects(requestReview(fresh,{conditions:{to:'BT-T3'}}),{code:'invalid-argument'});
+  await assert.rejects(requestReview(fresh,{},{auth:{uid:'cy-agent-demo-leader',token:{}}}));
+  const current=await refFor('BT-C01').get();
+  await current.ref.update({bills:current.get('bills'),versionNote:'revision changed'});
+  await assert.rejects(requestReview(fresh),stale);
+  const newTurn=await plan('A41',question);
+  const race=await Promise.allSettled([requestReview(newTurn),requestReview(newTurn)]);
+  assert.equal(race.filter(r=>r.status==='fulfilled').length,1);
+  const drafted=race.find(r=>r.status==='fulfilled').value;
+  assert.deepEqual(drafted.plan,newTurn.workflow.plan);
+  await assert.rejects(request('confirm',drafted.id));
+  await request('cancel',drafted.id);
+  await assert.rejects(request('confirm',drafted.id,{confirmed:true}));
+  const beforeBilling=async()=>Promise.all(catalog.map(async item=>{
+    const snap=await refFor(item.id).get();
+    return {history:snap.get('history'),bills:snap.get('bills')};
+  }));
+  const original=await beforeBilling();
+  assert.deepEqual(original,before.slice(0,catalog.length).map(({history,bills})=>({history,bills})));
+  const reopened=await requestReview(await plan('A41',question));
+  assert.deepEqual(await beforeBilling(),original);
+  const approved=await request('confirm',reopened.id,{confirmed:true});
+  assert(approved.verified);
+  assert((await request('confirm',reopened.id,{confirmed:true})).reused);
+  const moved=await beforeBilling();
+  assert.notDeepEqual(moved,original);
+  for(let i=0;i<3;i++)assert.deepEqual(moved[i].bills.filter(b=>b.yearMonth==='2026-11'),original[i].bills.filter(b=>b.yearMonth==='2026-11'));
+  assert.deepEqual(moved[3],original[3]);
+  const reverse=await request('undo',reopened.id);
+  assert.deepEqual(await beforeBilling(),moved);
+  assert((await request('confirm',reverse.id,{confirmed:true})).verified);
+  assert.deepEqual(await beforeBilling(),original);
+  const expired=await plan('A41',question);now+=600001;
+  await assert.rejects(requestReview(expired),stale);
+  console.log('PASS same chat transfer: scope, stale, competing tickets, cancel, explicit confirm, repeat receipt, verified restore, expiry');
+  for(const [id,question] of [['A19','2026년 11월 카드 명세와 청구 대조'],['A20','자재 입고 등록 도와줘']]){
+    const tool=await plan(id,question);
+    assert.equal(tool.task,id);
+    assert.equal(tool.inlineTool,true);
+    assert.equal(tool.status,'review');
+    assert(!tool.transferReview&&!tool.delivery);
+    await assert.rejects(requestReview(tool),stale);
+  }
+  console.log('PASS existing task tools routed without write access or approval');
 }
 if(!process.argv.includes('--inside'))require('./run-agent-document-test.cjs')(projectId);
 else run().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{if(admin.apps.length)await admin.app().delete();});

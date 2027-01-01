@@ -43,9 +43,9 @@ export function TransferPicker({desk,c,update,preview,disabled,consult}:FormProp
     </div>
   </>;
 }
-export type FollowUp={draft?:Review;saved?:Receipt;notice:string};
-type Props={close:()=>void;command?:string;ask?:(review:Review)=>void;followUp?:FollowUp};
-export function BillingTransfer({close,command='',ask,followUp}:Props){
+export type FollowUp={source?:'chat';draft?:Review;saved?:Receipt;notice:string};
+type Props={onReceipt?:(receipt:Receipt)=>void;close:()=>void;command?:string;ask?:(review:Review)=>void;followUp?:FollowUp};
+export function BillingTransfer({close,command='',ask,followUp,onReceipt}:Props){
   const [desk,setDesk]=useState<Desk>(),[cond,setCond]=useState<Conditions>();
   const [draft,setDraft]=useState<Review>(),[saved,setSaved]=useState<Receipt>();
   const [tips,setTips]=useState<Tips>(),[checked,setChecked]=useState(false),[retry,setRetry]=useState(false);
@@ -55,7 +55,7 @@ export function BillingTransfer({close,command='',ask,followUp}:Props){
     setSaved(undefined);setDraft(undefined);setTips(undefined);setRetry(false);setChecked(false);setHistory(false);
     setStatus('');setError('');
   },[]);
-  const focus=()=>requestAnimationFrame(()=>{top.current?.focus();top.current?.scrollIntoView({block:'start'});});
+  const focus=()=>requestAnimationFrame(()=>{top.current?.focus();top.current?.scrollIntoView?.({block:'start'});});
   const run=useCallback(async(text:string,work:(alive:()=>boolean)=>Promise<void>,saving=false)=>{
     if(lock.current)return;
     const serial=++seq.current,alive=()=>seq.current===serial;
@@ -113,12 +113,12 @@ export function BillingTransfer({close,command='',ask,followUp}:Props){
   });
   const result=(id:string,save=false)=>run(save?'저장한 이력과 청구를 대조하고 있습니다':'승인 결과를 다시 읽고 있습니다',async alive=>{
     const data=save?await request<Receipt>('confirm',{id,confirmed:true}):await request<Receipt>('receipt',{id});
-    if(alive()){reset();setSaved(data);focus();}
+    if(alive()){reset();setSaved(data);onReceipt?.(data);focus();}
   },save);
   const outcome=draft||saved,disabled=!!busy;
   const counts=outcome?group(outcome.plan):undefined;
   return <div className="pc-lab bt-lab">
-    <div className="pc-top"><button className="pc-back" disabled={disabled} onClick={close}><ArrowLeft size={16}/>{followUp?'회신함으로 돌아가기':'업무로 돌아가기'}</button>
+    <div className="pc-top"><button className="pc-back" disabled={disabled} onClick={close}><ArrowLeft size={16}/>{followUp?.source==='chat'?'대화로 돌아가기':followUp?'회신함으로 돌아가기':'업무로 돌아가기'}</button>
       <span><ShieldCheck size={15}/>가상 자료 전용</span></div>
     <div className="pc-head"><div><h1>청구팀 변경</h1><p>숙소·차량·카드의 적용일과 청구 금액을 비교합니다.</p></div>
       {desk&&!draft&&!saved&&<button disabled={disabled} aria-expanded={history} onClick={()=>setHistory(!history)}>
@@ -164,7 +164,7 @@ export function BillingTransfer({close,command='',ask,followUp}:Props){
         <p>{stamp(saved.savedAt)} 저장 {saved.reused&&'· 기존 처리 결과'}</p>
         <div className="bt-actions">
           {saved.verified&&!saved.plan.reverse&&<button disabled={disabled} onClick={()=>preview(true)}><Undo2 size={16}/>되돌리기 검토</button>}
-          <button disabled={disabled} onClick={()=>followUp?close():load('',true)}>{followUp?'회신 결과 보기':'이력 다시 조회'}</button>
+          <button disabled={disabled} onClick={()=>followUp?close():load('',true)}>{followUp?.source==='chat'?'대화에서 결과 보기':followUp?'회신 결과 보기':'이력 다시 조회'}</button>
           {!followUp&&<button className="bt-primary" disabled={disabled} onClick={()=>{void load();focus();}}>새 변경 시작</button>}
         </div>
       </>}

@@ -14,7 +14,7 @@ jest.mock('file-saver',()=>({saveAs:jest.fn()}));
 jest.mock('./monthlySupportFile',()=>({buildMonthly:jest.fn()}));
 jest.mock('./operations',()=>({...jest.requireActual('./operations'),isLab:true}));
 jest.mock('./AgentAccess',()=>({
-  callAgent:jest.fn(),featureLabels:{receipt:'영수증 경비입력',worker:'신분증 작업자 등록',receivable:'완납·미수금 추적',dailyEdit:'일보 수정 점검'}
+  callAgent:jest.fn(),featureLabels:{cardCheck:'카드 대조',receipt:'영수증 경비입력',worker:'신분증 작업자 등록',receivable:'완납·미수금 추적',dailyEdit:'일보 수정 점검'}
 }));
 jest.mock('./AgentReviews',()=>()=>null);
 jest.mock('./AgentIntakePanel',()=>({AgentIntakePanel:({kind,onClose}:any)=><button onClick={()=>onClose('결과 확인')}>{kind} 문서 검토</button>}));
@@ -352,6 +352,75 @@ describe('Gemini 실행 계획',()=>{
 
   const report={...view.monthly.report,proof:'p1'};
   const checked={...view,delivery:true,monthly:{...view.monthly,report}};
+  const cardPlan={status:'review',task:'A19',feature:'cardCheck',title:'카드 대조',message:'검토',steps:[],
+    operation:'prepare',inlineTool:true,token:'test-turn'};
+  const cardQuery='2026년 11월 가상 건설 카드 끝자리 0102 명세와 청구 대조';
+  const cardSetup=()=>{
+    window.history.replaceState({},'','/reports/ai-workspace');
+    render(<AiWorkspace client={props.client} features={['workHub','read','cardCheck']}/>);
+    api.mockResolvedValueOnce(cardPlan);
+  };
+  test('대화에서 현재 업무 목록과 권한을 다시 대조하고 카드 조회 결과만 대화로 돌려준다',async()=>{
+    cardSetup();
+    api.mockResolvedValueOnce({...initial,items:[{...a,id:'A19',feature:'cardCheck'}]})
+      .mockResolvedValueOnce({company:[{id:'c',label:'가상 건설'}],card:[{id:'x',label:'카드 1 · •••• 0102',group:'c'}]})
+      .mockResolvedValueOnce({title:'조회한 카드',metrics:[['차이','5,000원']],columns:[],rows:[],note:'대조 완료'});
+    send(cardQuery);
+    await screen.findByText('5,000원');
+    expect(calls().map((x:any)=>x.action)).toEqual(['plan','list','options','check']);
+    expect(calls()[3]).toMatchObject({kind:'cardCheck',data:{company:'c',card:'x',month:'2026-11'}});
+    click('대화로 돌아가기');
+    expect(await screen.findByText('조회한 카드 · 차이 5,000원')).toBeVisible();
+    expect(screen.getByLabelText('업무 요청')).toBeVisible();
+    expect(calls()).toHaveLength(4);
+  });
+  test('열기 전에 권한이 변경된 업무를 실행하지 않는다',async()=>{
+    cardSetup();
+    api.mockResolvedValueOnce(initial);
+    send(cardQuery);
+    await screen.findByText('현재 열 수 없는 업무입니다.');
+    expect(calls()).toHaveLength(2);
+  });
+  test('대화의 변경안은 토큰으로만 재검토하고 별도 승인과 영수증을 대화에 연결한다',async()=>{
+    window.history.replaceState({},'','/reports/ai-workspace');
+    const totals=['2026-11','2026-12','2027-01'].map((month,i)=>({month,amount:100,count:1,afterCount:1,moved:i?100:0,
+      changed:i?1:0,fixed:i?0:1,held:0,teams:[]}));
+    const plan={day:'2026-12-01',from:'1팀',to:'2팀',reverse:false,views:[{
+      id:'room',name:'가상 숙소',kind:'room',hold:'',limit:'2027-01-31',totals,before:[],after:[],entries:[]}]};
+    const question='12월 1일부터 숙소 청구팀을 1팀에서 2팀으로 바꾸는 변경안 보여줘';
+    api.mockResolvedValueOnce({title:'가상 변경안',message:'미리보기',steps:[],status:'ready',operation:'lookup',task:'A41',
+      feature:'billingTransfer',transferReview:true,token:'one',workflow:{kind:'transfer',plan}})
+      .mockResolvedValueOnce({id:'approval',plan,expires:Date.now()+600000})
+      .mockResolvedValueOnce({id:'approval',plan,savedAt:Date.now(),verified:true});
+    render(<AiWorkspace client={props.client} features={['workHub','read','cardCheck','save','lodging','billingTransfer']}/>);
+    send(question);
+    await screen.findByRole('button',{name:'청구팀 변경 승인 검토'});
+    expect(calls()).toEqual([{action:'plan',question}]);
+    click('청구팀 변경 승인 검토');
+    const approve=await screen.findByRole('button',{name:'승인 후 가상 원장 반영'});
+    expect(approve).toBeDisabled();
+    expect(calls()[1]).toEqual({action:'transferReview',token:'one'});
+    fireEvent.click(screen.getByRole('checkbox',{name:/금액을 확인/}));
+    expect(approve).toBeEnabled();
+    expect(calls()).toHaveLength(2);
+    fireEvent.click(approve);
+    await screen.findByText(/변경 저장 완료/);
+    expect(calls()[2]).toEqual({action:'confirm',id:'approval',confirmed:true});
+    click('대화에서 결과 보기');
+    expect(await screen.findByText(/결과 대조 완료 · 처리 번호 approval/)).toBeVisible();
+    expect(calls()).toHaveLength(3);
+  });
+  test('파일 확인에도 원본을 다시 대조하며 사용자 파일과 파일명은 서버로 보내지 않는다',async()=>{
+    setup();
+    api.mockResolvedValueOnce(checked).mockResolvedValueOnce(report).mockResolvedValueOnce(report);
+    send('지난달 외부지원간 노무내역서를 엑셀로 정리해 줘');
+    const picker=await screen.findByLabelText(/저장 파일 확인/);
+    fireEvent.change(picker,{target:{files:[new File(['wrong'],'my-copy.xlsx')]}});
+    expect(await screen.findByText(/선택한 파일이 결과와 다릅니다/)).toBeVisible();
+    expect(screen.getByText('저장 파일 불일치')).toBeVisible();
+    expect(calls()[2]).toEqual({action:'delivery',token:'next',proof:'p1'});
+    expect(saveAs).not.toHaveBeenCalled();
+  });
   test('가상 엑셀 저장은 동의 값을 만들어 내지 않고 원장 재조회 뒤 한 번만 요청한다',async()=>{
     setup();
     api.mockResolvedValueOnce(checked).mockResolvedValueOnce(report);

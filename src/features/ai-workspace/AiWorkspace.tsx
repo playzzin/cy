@@ -13,7 +13,10 @@ import type { IntakeTicket } from './intake';
 import { AgentIntakePanel, IntakeResult } from './AgentIntakePanel';
 import { MonthlySupport } from './MonthlySupport';
 import { RequestComposer } from './RequestComposer';
-import { canOpen, clearTaskUrl, requestedTask, TaskMenu, TaskReview, Selection } from './WorkspaceTools';
+import {BillingTransfer,FollowUp} from './BillingTransfer';
+import type {Receipt,Review} from './billingTransferModel';
+import {saveLocal,verifyLocal,LocalResult} from './localDelivery';
+import { isReviewTool, canOpen, clearTaskUrl, requestedTask, TaskMenu, TaskReview, Selection } from './WorkspaceTools';
 import { ActionResult, handleAgentAction } from './agentActions';
 import { isLab } from './operations';
 import { hubRequest } from './workHubModel';
@@ -31,6 +34,12 @@ const fileUrl = (file: WorkspaceFile) => URL.createObjectURL(new Blob([Uint8Arra
 
 export function AiWorkspace({ client, features, manage }: { client: WorkspaceClient; features?: Feature[]; manage?: boolean }) {
   const [active, setActive] = useState<Selection | undefined>(() => features ? requestedTask() : undefined);
+  const [billing,setBilling]=useState<FollowUp>();
+  const receipt=useRef<Receipt>();
+  const toolSummary=useRef('');
+  const rememberSummary=useCallback((value:string)=>{toolSummary.current=value;},[]);
+  const toolHeading=useRef<HTMLHeadingElement>(null);
+  useEffect(()=>{if(active?.fromChat||billing)toolHeading.current?.focus();},[active,billing]);
   const can = (feature: Feature) => !features || features.includes(feature);
   const [action, setAction] = useState<ActionResult | null>(null);
   const automatic = isLab && !!features?.includes('workHub') && features.includes('read');
@@ -66,6 +75,7 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
   useEffect(() => () => { halt(); sequence.current++; urls.current.forEach(url => URL.revokeObjectURL(url)); }, [halt]);
   const clearFiles = () => { setDeliveries([]);urls.current.forEach(url => URL.revokeObjectURL(url)); urls.current = []; setFiles([]); };
   const invalidate = useCallback((message:string)=>{
+    setBilling(undefined);setActive(undefined);receipt.current=undefined;toolSummary.current='';
     halt();setDeliveries([]);sequence.current++; inFlight.current=false; urls.current.forEach(url=>URL.revokeObjectURL(url));urls.current=[];
     initialRequest.current='';setReportLock(false);setFiles([]);setBusy('');setPending(null);setResult(null);setMessages([]);
     setAction(null);setExecution(null);setError(message);setQuestion('');setDownloaded(false);setEditing(false);
@@ -103,22 +113,36 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
       catch{setError('브라우저에서 자동 다운로드를 시작하지 못했습니다. 파일 받기를 눌러 주세요.');}
     }
   };
-  const receive = async (file:Delivery) => {
+  const receive = async (file:Delivery,choice?:File|'save') => {
     if(inFlight.current||!execution||!deliveries.includes(file)||!can('export'))return;
     const run=createRun(45000,2);
     running.current=run;
     inFlight.current=true;
     const request=++sequence.current;
     setBusy('최신 원본과 출력 권한을 다시 확인하고 있습니다.');setError('');
-    try{
+    const refresh=async()=>{
       if(execution.monthly)await run.step(()=>checkMonthlySource(execution));
       else if(result){
         const receipt=await run.step(()=>client.verifyDelivery(result.id));
         if(receipt.verifiedId!==result.id)throw new Error('분석 결과가 바뀌었습니다. 다시 조회해 주세요.');
       }
       else throw new Error('다시 조회해 주세요.');
+    };
+    try{
+      let local:LocalResult|undefined;
+      if(choice==='save'){
+        setBusy('저장 위치를 선택하면 원본을 다시 확인하고 파일을 저장합니다.');
+        local=await saveLocal(file,run,refresh);
+      }else{
+        await refresh();
+        if(choice){
+          try{local=await verifyLocal(file,choice,run);}
+          catch{local={state:'unknown',message:'파일을 읽지 못했습니다. 다시 선택해 주세요.'};}
+        }
+      }
       if(request!==sequence.current)return;
-      const sent=requestFile(file,run);
+      run.check();
+      const sent=local?{...file,local}:requestFile(file,run);
       setDeliveries(prev=>prev.map(f=>f===file?sent:f));
     }catch(e){
       if(request===sequence.current)invalidate(e instanceof Error?e.message:'출력 범위를 다시 확인해 주세요.');
@@ -156,6 +180,19 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
           nextPlan.status!=='review'||nextPlan.operation!=='prepare'||!nextPlan.token||
           !(nextPlan.intake==='receipt'?['A09','A10']:['A11','A12']).includes(nextPlan.task||'')))
           throw new Error('등록 업무와 권한을 다시 확인해 주세요.');
+        if(nextPlan.inlineTool){
+          const {feature,task,title}=nextPlan;
+          if(!feature||!task||nextPlan.status!=='review'||nextPlan.operation!=='prepare'||!nextPlan.token||
+            nextPlan.intake||nextPlan.workflow||!isReviewTool(feature,features))throw new Error('검토할 업무와 권한을 확인해 주세요.');
+          setBusy('현재 직책과 업무별 접근 범위를 확인하고 있습니다.');
+          const data=await run.step(()=>hubRequest('list'));
+          if(request!==sequence.current)return;
+          if(!data.items.some(item=>item.id===task&&item.feature===feature))throw new Error('현재 열 수 없는 업무입니다.');
+          setMessages(prev=>[...prev.slice(-19),{role:'assistant',text:title+' 업무를 열었습니다.'}]);
+          toolSummary.current='';
+          setActive({id:task,feature,command:value.trim(),data,fromChat:true});
+          return;
+        }
         setExecution(nextPlan);
         if(nextPlan.workflow||nextPlan.status!=='ready'||nextPlan.operation==='report'){
           const monthly=nextPlan.monthly;
@@ -244,7 +281,30 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
     catch (e) { if (request === sequence.current) setError(e instanceof Error ? e.message : '파일을 만들지 못했습니다.'); }
     finally { if (request === sequence.current) { setBusy(''); inFlight.current = false; } }
   };
-  const back = () => { clearTaskUrl(); setActive(undefined); };
+  const back = () => {
+    if(billing||active?.fromChat){
+      const saved=receipt.current;
+      const summary=saved?('청구팀 '+(saved.plan.reverse?'되돌리기':'변경')+(saved.verified?' 결과 대조 완료':' 결과 재확인 필요')+' · 처리 번호 '+saved.id)
+        :billing?'청구팀 검토를 닫았습니다.':toolSummary.current||(active?.data?.items.find(i=>i.id===active.id)?.title||'업무')+' 화면을 닫았습니다.';
+      setMessages(prev=>[...prev.slice(-19),{role:'assistant',text:summary}]);
+      initialRequest.current='';receipt.current=undefined;toolSummary.current='';setBilling(undefined);setExecution(null);
+    }
+    clearTaskUrl();setActive(undefined);
+  };
+  const beginTransfer=async()=>{
+    if(inFlight.current||!features||editing||execution?.task!=='A41'||execution.feature!=='billingTransfer'||
+      execution.workflow?.kind!=='transfer'||!execution.transferReview||!execution.token||!canOpen('billingTransfer',features))return;
+    inFlight.current=true;const request=++sequence.current;
+    setBusy('변경안과 현재 원장을 다시 대조하고 있습니다.');setError('');
+    try{
+      const draft=await hubRequest<Review>('transferReview',{token:execution.token});
+      if(request!==sequence.current)return;
+      receipt.current=undefined;
+      setBilling({draft,source:'chat',notice:'대화에서 확인한 변경안과 현재 원장이 일치합니다. 적용일과 금액을 다시 확인해 주세요.'});
+      setExecution(null);
+    }catch(e){if(request===sequence.current)invalidate(e instanceof Error?e.message:'변경안을 다시 요청해 주세요.');}
+    finally{if(request===sequence.current){inFlight.current=false;setBusy('');}}
+  };
   const choose = (selection:Selection,record=true) => {
     setExecution(null);setEditing(false);setDownloaded(false);
     const text = selection.command;
@@ -277,6 +337,16 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
   const showManualExport=can('export')&&(!automatic||!result||(result.completeness==='complete'&&!!reportCount(result)));
   const showAmount = result?.plan.report.includeAmount !== false;
   const rows = result?.rows || [], largest = Math.max(...rows.map(row => row.manDay), 1);
+  if(features&&(active?.fromChat||billing)){
+    return <section className="cy-chat-tool" aria-label="대화에서 업무 검토">
+      <header><span>청연 AI · {billing?'청구팀 변경 검토':'업무 도구'}</span>
+        <h1 tabIndex={-1} ref={toolHeading}>{active?.command||initialRequest.current}</h1>
+        <p>요청에서 확인한 조건을 사용합니다. 등록이나 변경은 내용을 확인한 뒤 직접 승인해 주세요.</p>
+      </header>
+      {billing&&canOpen('billingTransfer',features)?<BillingTransfer followUp={billing} close={back} onReceipt={data=>{receipt.current=data;}}/>
+        :active?<TaskReview onSummary={rememberSummary} active={active} client={client} features={features} back={back}/>:<button type="button" onClick={back}>대화로 돌아가기</button>}
+    </section>;
+  }
   if (active && features && (active.feature !== 'monthlySupport' || !canOpen(active.feature,features))) {
     return <TaskReview active={active} client={client} features={features} back={back}/>;
   }
@@ -288,7 +358,7 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
         <div ref={history} className="ai-workspace__messages" aria-live="polite">{messages.map((message, index) => <div key={index} className={`ai-workspace__message ai-workspace__message--${message.role}`}><span>{message.role === 'user' ? '나' : 'CY'}</span><p>{message.text}</p>{message.ticket&&<IntakeResult key={message.ticket.draftId} ticket={message.ticket}/>}</div>)}</div>
         {automatic&&<ExecutionPlan plan={shownPlan} loading={busy==='planning'} busy={!!busy} pending={!!pending}
           error={!!error} onReview={()=>void review()} exported={downloaded||files.length>0}
-          progress={busy==='planning'?'':busy} deliveries={deliveries} onReceive={file=>void receive(file)}
+          progress={busy==='planning'?'':busy} deliveries={deliveries} onReceive={file=>void receive(file)} onLocal={(file,choice)=>void receive(file,choice)}
           incomplete={result?.completeness==='partial'} emptyResult={!!result&&!reportCount(result)}/>}
         {pending && <div className="ai-workspace__choices" aria-label="대상 선택">{pending.choices?.map(choice => <button key={choice.id} disabled={isBusy} onClick={() => {
           const plan = { ...pending.plan, filters: pending.plan.filters.map((filter, index) => index === choice.filterIndex ? { ...filter, id: choice.id, name: choice.name } : filter) };
@@ -326,6 +396,8 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
         {error && <p role="alert" className="ai-workspace__error">{error}</p>}
         {execution?.workflow&&!busy&&!error&&<>
           <ChatWork key={execution.token} work={execution.workflow}/>
+          {!editing&&execution.transferReview&&execution.task==='A41'&&execution.feature==='billingTransfer'&&execution.workflow.kind==='transfer'&&
+            features&&canOpen('billingTransfer',features)&&<button type="button" className="cw-return cw-review" onClick={()=>void beginTransfer()}>청구팀 변경 승인 검토</button>}
           <button type="button" className="cw-return" onClick={()=>document.getElementById('ai-workspace-question')?.focus()}>이어서 요청하기</button>
         </>}
         {action ? <section className="cy-agent-outcome" aria-live="polite"><h2>{action.title}</h2><p>{action.description}</p>

@@ -1,3 +1,4 @@
+import type {LocalResult} from './localDelivery';
 import {saveAs} from 'file-saver';
 import type {AiResult} from './contract';
 import type {ChatPlan} from './ExecutionPlan';
@@ -5,7 +6,7 @@ import type {Report} from './monthlySupportModel';
 import type {WorkspaceClient} from './service';
 import {hubRequest} from './workHubModel';
 
-export type Delivery={name:string;blob:Blob;format:'xlsx'|'pdf';note:string;requested?:boolean};
+export type Delivery={name:string;blob:Blob;format:'xlsx'|'pdf';note:string;requested?:boolean;local?:LocalResult};
 export type Progress=(message:string)=>void;
 
 // One budget covers planning, the ERP read, rendering and the final comparison.
@@ -56,7 +57,7 @@ export function requestFile(file:Delivery,run:Run){
   run.check();
   if(document.hidden)throw new Error('화면이 바뀌어 다운로드를 중단했습니다.');
   saveAs(file.blob,file.name);
-  return {...file,requested:true};
+  return {...file,requested:true,local:undefined};
 }
 
 // Firestore and the callable SDK can return fields in a different order.

@@ -45,3 +45,22 @@
 .ai-workspace .cy-plan .cy-plan__delivery button:focus-visible {outline:3px solid white;outline-offset:3px}
 .ai-workspace .cy-plan .cy-plan__delivery button:disabled {opacity:.6;cursor:wait}
 @media(max-width:520px){.cy-plan__delivery>div {flex-basis:calc(100% - 40px)}}
+.ai-workspace .cy-plan__delivery .cy-plan__local{display:flex;align-items:center;flex-wrap:wrap;gap:8px;flex:1 1 100%}
+.ai-workspace .cy-plan__local label,.ai-workspace .cy-plan .cy-plan__local button{
+  position:relative;display:inline-flex;align-items:center;min-height:44px;border-radius:10px;
+  color:#c2f5ee;border:1px solid #49776f;background:#142f3b;padding:9px 12px;cursor:pointer;font-size:14px;font-weight:600
+}
+.ai-workspace .cy-plan .cy-plan__local button:hover:not(:disabled),.ai-workspace .cy-plan__local label:not(.is-disabled):hover {color:#12364c;background:#d5fff3}
+.cy-plan__local input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.cy-plan__local label:focus-within{outline:2px solid #f9fbff;outline-offset:3px}
+.cy-plan__local .is-disabled{opacity:.55}
+.cy-plan__local small{width:100%}
+.cy-plan__local small[data-state=verified]{color:#94f4ce}
+.cy-plan__local small[data-state=mismatch],.cy-plan__local small[data-state=unknown]{color:#ffce93}
+.cy-chat-tool {min-width:0;background:#f4f7fa;color:#182638;overflow-wrap:anywhere}
+.cy-chat-tool>header {background:linear-gradient(115deg,#0f2238,#173b4b);color:white;padding:18px clamp(14px,3vw,36px)}
+.cy-chat-tool>header span {color:#91ead9;font-weight:700;font-size:13px}
+.cy-chat-tool>header h1 {font-size:clamp(18px,2vw,23px);line-height:1.4;color:inherit;margin:6px 0}
+.cy-chat-tool>header p {font-size:14px;color:#c5dce5;line-height:1.5;margin:0}
+.cw-return.cw-review {background:#096454;color:white;border:1px solid #087161;min-height:44px;margin:10px 8px 4px 0;padding:10px 15px;border-radius:10px}
+.cw-return.cw-review:hover {background:#085246}

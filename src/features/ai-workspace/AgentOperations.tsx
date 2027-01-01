@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {ArrowLeft,ArrowUpRight,Boxes,CalendarRange,ClipboardCheck,FileDiff,FileSearch,Landmark,Layers3,ShieldCheck,WalletCards,Warehouse} from 'lucide-react';
 import {callAgent,featureLabels,Feature} from './AgentAccess';
+import {autoCompare,chatValues} from './operationChat';
 import {Choices,defaults,forms,isLab,Operation,Report,Values} from './operations';
 import {compareEstimates,Ledger,receivableReport,Snapshot} from './operationResults';
 import './agentOperations.css';
@@ -12,6 +13,8 @@ const actionName=(k:Operation)=>k==='material'?'재고 확인 후 승인':forms[
 const api=<T,>(kind:Operation,action:string,data:Values,extra:object={})=>callAgent<T>({kind,action,data,...extra},'aiAgentOperations');
 const problem=(err:unknown)=>err instanceof Error?err.message:'요청을 처리하지 못했습니다. 다시 확인해 주세요.';
 export type WorkContinuation={
+  command?:string;
+  onSummary?:(summary:string)=>void;
   initial?:Values;
   stamp?:string;
   hasCondition:boolean;
@@ -34,7 +37,8 @@ function OperationPanel({kind,continuation,lockNavigation}:{kind:Operation;conti
   const [held,setHeld]=useState(false);
   const expected=useRef(continuation?.stamp);
   const form=forms[kind],material=kind==='material',estimate=kind==='estimateDiff',daily=kind==='dailyEdit',plan=kind==='planReview';
-  const [values,setValues]=useState(()=>continuation?.initial||defaults(kind));
+  const pendingCommand=useRef(continuation?.initial?undefined:continuation?.command);
+  const [values,setValues]=useState(()=>continuation?.initial||(pendingCommand.current?chatValues(kind,pendingCommand.current):defaults(kind)));
   const [options,setOptions]=useState<Choices>({});
   const [details,setDetails]=useState<Choices>({});
   const [version,setVersion]=useState('');
@@ -56,6 +60,7 @@ function OperationPanel({kind,continuation,lockNavigation}:{kind:Operation;conti
       const first=await api<Choices>(kind,'options',params);
       if(!live)return;
       setOptions(first);
+      let resolved=first;
       if(parent){
         const response=await api<{version?:string}&Choices>(kind,'details',params);
         if(!live)return;
@@ -66,7 +71,10 @@ function OperationPanel({kind,continuation,lockNavigation}:{kind:Operation;conti
         }
         expected.current=undefined;
         setDetails(items);setVersion(stamp||'');
+        resolved={...first,...items};
       }
+      const command=pendingCommand.current;
+      if(command)setValues(v=>chatValues(kind,command,resolved,v));
     }
     if(daily&&!/^20\d\d-\d{2}-\d{2}$/.test(date)){setLoading(false);return;}
     load().catch(err=>{if(live)setError(problem(err));}).finally(()=>{if(live)setLoading(false);});
@@ -74,11 +82,13 @@ function OperationPanel({kind,continuation,lockNavigation}:{kind:Operation;conti
   },[kind,nonce,parent,date,tenant,site,daily]);
 
   const reset=()=>{
+    pendingCommand.current=undefined;
     expected.current=undefined;
     setHeld(false);
-    setError('');setReport(undefined);setConfirmed(false);setBase(undefined);setValues(defaults(kind));reload(n=>n+1);
+    setError('');setReport(undefined);setConfirmed(false);setBase(undefined);setValues(continuation?.command?chatValues(kind,''):defaults(kind));reload(n=>n+1);
   };
   const edit=(name:string,value:string)=>{
+    pendingCommand.current=undefined;
     if(name==='report'||name==='date')expected.current=undefined;
     setHeld(false);
     const next={...values,[name]:value};
@@ -128,6 +138,18 @@ function OperationPanel({kind,continuation,lockNavigation}:{kind:Operation;conti
     }catch(e){setError(problem(e));}
     finally{pending.current=false;lockNavigation(false);setBusy(false);}
   };
+  useEffect(()=>{
+    const command=pendingCommand.current;
+    if(!command||loading||busy||error||!ready)return;
+    pendingCommand.current=undefined;
+    if(autoCompare(kind,command))void run('check');
+  });
+  const onSummary=continuation?.onSummary;
+  useEffect(()=>{
+    if(!onSummary)return;
+    const summarize=report&&(kind==='cardCheck'||estimate||report.saved);
+    onSummary(summarize&&report?report.title+' · '+report.metrics.map(([k,v])=>k+' '+v).join(' · '):'');
+  },[report,kind,estimate,onSummary]);
   const href=material&&values.direction==='outbound'?'/materials/outbound':form.path;
   const Icon=icons[kind];
   const label=material?'재고·거래 검토':form.preview?'변경안 확인':estimate?'차이 비교':'조회하기';
@@ -136,13 +158,16 @@ function OperationPanel({kind,continuation,lockNavigation}:{kind:Operation;conti
       <h1>{title(kind)}</h1><p>{form.description}</p></div><a target="_blank" href={href} rel="noreferrer">원본 열기 <ArrowUpRight size={14}/></a>
     </header>
     <div className="cy-ops-box">
+      {continuation?.command&&!loading&&!report&&!busy&&<p>요청과 일치하는 조건을 채웠습니다. 빈 항목은 직접 선택해 주세요.</p>}
       {continuation?.initial&&!held&&!report&&<p>보관한 조건을 불러왔습니다. 현재 선택 항목을 확인하고 다시 조회하세요.</p>}
       <form onSubmit={e=>{e.preventDefault();void run('check');}}>
         <fieldset disabled={busy||!!report?.saved}>
           {fields.map(([name,caption,type])=>{
             const items=list(name,type),value=values[name]||'';
             return <label key={name}><span>{caption}</span>
-              {typeof type==='string'?<input type={type==='optional'?'text':type} value={value} onChange={e=>edit(name,e.target.value)}
+              {name==='tradeId'?<textarea rows={2} wrap="soft" spellCheck={false} value={value}
+                onChange={e=>edit(name,e.target.value.replace(/[\r\n]/g,''))}/>
+              :typeof type==='string'?<input type={type==='optional'?'text':type} value={value} onChange={e=>edit(name,e.target.value)}
                 min={type==='number'?name==='quantity'?1:0:undefined} step={type==='number'?name==='manDay'?'any':1:undefined} />
               :<select value={items.some(x=>x.id===value)?value:''} onChange={e=>edit(name,e.target.value)} disabled={!items.length||loading}>
                 <option value="">{loading?'불러오는 중…':items.length?'선택하세요':'선택 가능한 자료 없음'}</option>

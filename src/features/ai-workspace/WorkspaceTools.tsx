@@ -43,7 +43,8 @@ const checks:Partial<Record<Feature,(features:Feature[])=>boolean>>={
 const panels=new Set<Feature>([...operationKinds,...reviewKinds,...officeKinds,...Object.values(routines),
   'receipt','worker','receiptBatch','workerRequest','materialSlip']);
 export const canOpen=(feature:Feature,features:Feature[])=>features.includes(feature)&&(checks[feature]?.(features)??true);
-export type Selection={feature:Feature; command?:string; id?:string; data?:HubState};
+export const isReviewTool=(feature:Feature,features:Feature[])=>panels.has(feature)&&canOpen(feature,features);
+export type Selection={fromChat?:boolean;feature:Feature; command?:string; id?:string; data?:HubState};
 
 // Deep links may request a review pane. They never supply data or approval.
 export function requestedTask():Selection|undefined {
@@ -148,8 +149,8 @@ export function TaskMenu({features,question,disabled,choose,fill}:MenuProps){
   </>;
 }
 
-type Props={features:Feature[];client:WorkspaceClient;active:Selection;back:()=>void};
-export function TaskReview({features,client,active,back}:Props){
+type Props={features:Feature[];client:WorkspaceClient;active:Selection;onSummary?:(summary:string)=>void;back:()=>void};
+export function TaskReview({features,client,active,back,onSummary}:Props){
   const {feature,id,command='',data}=active;
   const [draft,setDraft]=useState(()=>data?.drafts.find(d=>d.id===id));
   const keep=async(values:Values,stamp:string)=>{
@@ -158,7 +159,7 @@ export function TaskReview({features,client,active,back}:Props){
   };
   if(!canOpen(feature,features))return <p role="alert">현재 직책과 사용 환경에서 열 수 없는 업무입니다. <button onClick={back}>돌아가기</button></p>;
   if(operationKinds.some(k=>k===feature))return <AgentOperations page={feature as Operation}
-    features={features} onOpen={back} continuation={{initial:data?.restored,stamp:data?.restoredStamp,hasCondition:!!draft,keep:data?.canKeep?keep:undefined}}/>;
+    features={features} onOpen={back} continuation={{onSummary,command:active.fromChat?command:undefined,initial:data?.restored,stamp:data?.restoredStamp,hasCondition:!!draft,keep:data?.canKeep?keep:undefined}}/>;
   if(reviewKinds.some(k=>k===feature))return <AgentReviews page={feature as ReviewPage} features={features} client={client} open={back}/>;
   if(officeKinds.some(k=>k===feature))return <AgentOfficeTools kind={feature as OfficeKind} close={back}/>;
   if(feature==='preclose')return <Preclose initial={command} close={back}/>;

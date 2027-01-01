@@ -12,8 +12,8 @@ import {buildSettlementEvidence} from './settlementEvidence';
 import * as balance from './balance/store';
 import {validate} from './balance/logic';
 import * as billing from './billingTransfer/store';
-import {catalog,clean,endOf,first,last,labels,nameOf} from './billingTransfer/model';
-import {planAsset} from './billingTransfer/logic';
+import {catalog,endOf,first,last,labels} from './billingTransfer/model';
+import {compareTransfer} from './billingTransfer/engine';
 
 type Tx=FirebaseFirestore.Transaction;
 type State<K>=Extract<WorkState,{kind:K}>;
@@ -136,15 +136,14 @@ async function transfer(tx:Tx,uid:string,q:string,today:string,old:State<'transf
   const missing=[!state.ids.length&&'대상(숙소·차량·법인카드)',!day&&'적용일('+first+' ~ '+last+')',!state.from&&'기존 팀(예시 1팀에서)',!state.to&&'새 팀(예시 2팀으로)'].filter(Boolean);
   if(missing.length)return ask(state,missing.join(', ')+'을 알려주세요.');
   const {kind,...criteria}=state;
-  const c=clean(criteria,a.ctx);
-  // Preview only. This path cannot create approval tickets, write history or update any invoice.
-  const {assets}=await billing.read(a,c.ids);
-  const views=assets.map(asset=>planAsset(asset,c,a.ctx).view);
-  const plan={day,from:nameOf(a.ctx,c.from),to:nameOf(a.ctx,c.to),views,reverse:false};
+  // Preview only. A separate user action may exchange this proof for a review.
+  const {plan,proof}=await compareTransfer(a,criteria);
+  const {views}=plan;
   const held=views.filter(v=>v.hold).length;
   const amount=views.flatMap(v=>v.totals).reduce((sum,t)=>sum+t.moved,0);
-  return answer(state,day+' · '+plan.from+' → '+plan.to+' 변경 가능 '+(views.length-held)+'건, 보류 '+held+
+  const result=answer(state,day+' · '+plan.from+' → '+plan.to+' 변경 가능 '+(views.length-held)+'건, 보류 '+held+
     '건입니다. 이동 예정 '+money(amount)+'이며 원장에는 반영하지 않았습니다.',{kind,plan});
+  return {...result,transferProof:!result.messageOnly&&held<views.length?proof:''};
 }
 
 async function scopeTeams(tx:Tx,access:WorkspaceAccess){

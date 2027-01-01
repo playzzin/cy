@@ -22,6 +22,9 @@ const examples=[
   {title:'일보 누락과 안내문',icon:FileText,needs:['notice'],text:'2026년 12월 29일 일보 누락 확인하고 팀별 안내문 작성해줘'},
   {title:'정산 근거 대조',icon:FileSearch,needs:['read'],text:'2026년 12월 1팀 확정 정산 근거 대조해줘'},
   {title:'미수금 추적',icon:ReceiptText,needs:['receivable','balanceWatch','schedule','save'],text:'2026-10-15 저장본과 2026-11-11 기준 미수금 재등장 원인 추적해줘'},
+  {title:'카드 명세 대조',icon:ReceiptText,needs:['cardCheck'],text:'2026년 11월 가상 청명건설 카드 끝자리 0102 명세와 청구를 대조해줘'},
+  {title:'견적서 버전 비교',icon:FileSearch,needs:['estimateDiff'],text:'가상 송림 설치 견적 v1과 현재 저장본을 비교해줘'},
+  {title:'자재 입고 검토',icon:FileText,needs:['material'],text:'2026년 11월 30일 가상 송림현장 가상 수평재 1,200 mm 입고 수량 5개 단가 1,200원 검토해줘'},
   {title:'청구팀 변경안',icon:GitCompareArrows,needs:['billingTransfer','lodging','cardCheck','save'],text:'12월 1일부터 숙소·차량·법인카드 청구팀을 1팀에서 2팀으로 바꾸는 변경안 보여줘'}
 ] as const;
 export function WorkExamples({features,fill}:{features:Feature[];fill:(s:string)=>void}){

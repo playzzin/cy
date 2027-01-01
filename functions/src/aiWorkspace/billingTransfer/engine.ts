@@ -40,13 +40,22 @@ function create(a:Owner,c:Conditions,now:number,version:string,before:Asset[],af
   a.tx.create(tickets(a).doc(id),d);
   return visible(d,id);
 }
-export async function preview(a:Owner,input:unknown,now:number,consult?:{id:string;deadline:number}){
+// Chat and the original editor must compute the same plan, including holds and month boundaries.
+export async function compareTransfer(a:Owner,input:unknown){
   const c=clean(input,a.ctx);
   const {assets,version}=await read(a,c.ids);
   const changes=assets.map(asset=>planAsset(asset,c,a.ctx));
-  return create(a,c,now,version,assets,changes.map(x=>x.next),{
-    from:nameOf(a.ctx,c.from),to:nameOf(a.ctx,c.to),day:c.day,reverse:false,views:changes.map(x=>x.view)
-  },consult);
+  const plan:Plan={from:nameOf(a.ctx,c.from),to:nameOf(a.ctx,c.to),day:c.day,reverse:false,views:changes.map(x=>x.view)};
+  return {c,assets,version,plan,after:changes.map(x=>x.next),proof:hash([a.scope,version,c,plan])};
+}
+export async function preview(a:Owner,input:unknown,now:number,consult?:{id:string;deadline:number}){
+  const {c,assets,version,plan,after}=await compareTransfer(a,input);
+  return create(a,c,now,version,assets,after,plan,consult);
+}
+export async function reviewFromChat(a:Owner,input:unknown,now:number,expected:string){
+  const {c,assets,version,plan,after,proof}=await compareTransfer(a,input);
+  if(!expected||proof!==expected||!plan.views.some(v=>!v.hold))return stale();
+  return create(a,c,now,version,assets,after,plan);
 }
 async function check(a:Owner,d:Draft,now:number):Promise<void>{
   if(d.status!=='pending'||now>=d.expires)return reject('failed-precondition','취소되었거나 검토 시간이 지났습니다. 다시 조회하세요.');

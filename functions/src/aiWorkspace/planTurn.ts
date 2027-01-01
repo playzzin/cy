@@ -1,3 +1,5 @@
+import {owner as billingOwner} from './billingTransfer/store';
+import {reviewFromChat} from './billingTransfer/engine';
 import type {https} from 'firebase-functions/v1';
 import {readWork} from './chatWorkRead';
 import * as admin from 'firebase-admin';
@@ -11,7 +13,7 @@ import {supportPreview} from './monthlySupport/preview';
 
 export type Access={scope:string;ids:TaskId[];canExport:boolean};
 type Authorize=(tx:FirebaseFirestore.Transaction)=>Promise<Access>;
-type Turn={key:string;expires:number;scope:string;revision:string;memory:Memory;fileProof?:string;checks?:number};
+type Turn={key:string;expires:number;scope:string;revision:string;memory:Memory;transferProof?:string;fileProof?:string;checks?:number};
 type History={minute:number;requests:number;turns:Turn[]};
 const expired=():never=>reject('aborted','대화가 만료됐거나 권한·원본이 바뀌었습니다. 새로 요청해 주세요.');
 const ttl=10*60*1000;
@@ -84,11 +86,31 @@ export async function planTurn(uid:string, input:{question:unknown;previous?:unk
     // One-use, per-user references. Retain no chat text, amounts, ERP rows, document images or approvals.
     const next=turns.filter(t=>t.key!==token).slice(-5);
     const fileProof=memory.excel&&monthly?.report.count&&monthly.desk.canExport?monthly.report.proof:'';
-    next.push({key,scope,revision,expires,memory:stored,...(fileProof?{fileProof,checks:0}:{})});
+    const transferProof=work&&'transferProof' in work&&work.transferProof;
+    next.push({key,scope,revision,expires,memory:stored,...(transferProof?{transferProof}:{}),...(fileProof?{fileProof,checks:0}:{})});
     tx.set(ref,{...state,turns:next});
     return {...base,task,feature:tasks[task][0],output:toolFor(task).output,token:key,
-      validForMs:ttl,...(work?{message:work.message,status:work.messageOnly?'clarify':'ready',
+      validForMs:ttl,...(transferProof?{transferReview:true}:{}),...(work?{message:work.message,status:work.messageOnly?'clarify':'ready',
         ...('workflow' in work?{workflow:work.workflow}:{})}:{}),...(monthly?{monthly}:{}),...(fileProof?{delivery:true}:{})};
+  });
+}
+
+// Opening an approval panel consumes exactly one verified preview. No conditions, account,
+// confirmation or plan from the browser are accepted. The ledger mutation is a separate RPC.
+export async function prepareTransferReview(uid:string,token:unknown,authorize:Authorize,clock=Date.now){
+  if(!inLab()||typeof token!=='string'||!/^[a-f0-9-]{36}$/.test(token))return expired();
+  const ref=historyRef(uid);
+  return admin.firestore().runTransaction(async tx=>{
+    const access=await authorize(tx);
+    const history=(await tx.get(ref)).data() as History|undefined;
+    const turn=history?.turns.find(t=>t.key===token);
+    const now=clock();
+    if(!access.ids.includes('A41')||!history||!turn||turn.expires<=now||turn.scope!==revisionOf(access)||
+      !turn.transferProof||turn.memory.task!=='A41'||turn.memory.work?.kind!=='transfer')return expired();
+    const {day,from,to,ids}=turn.memory.work;
+    const review=await reviewFromChat(await billingOwner(tx,uid),{day,from,to,ids},now,turn.transferProof);
+    tx.update(ref,{turns:history.turns.filter(t=>t.key!==token)});
+    return review;
   });
 }
 

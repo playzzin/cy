@@ -14,7 +14,7 @@
 .cy-ops h2 {font-size:18px;letter-spacing:-.02em;line-height:1.35;margin-bottom:12px}
 .cy-ops p {color:var(--muted);font-size:14px;line-height:1.55;margin-top:5px;word-break:keep-all}
 .cy-ops small {color:var(--accent);font-size:13px;font-weight:650}
-.cy-ops button,.cy-ops a,.cy-ops input,.cy-ops select {font:inherit;border-radius:10px;border:1px solid #c8d5de;background:white;
+.cy-ops button,.cy-ops a,.cy-ops input,.cy-ops textarea,.cy-ops select {font:inherit;border-radius:10px;border:1px solid #c8d5de;background:white;
   color:var(--ink);min-height:42px;padding:9px 13px}
 .cy-ops button,.cy-ops a {display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;font-size:14px;font-weight:650;text-decoration:none}
 .cy-ops button:disabled {opacity:.55;cursor:default}
@@ -34,6 +34,7 @@
 .cy-ops-box {margin-top:14px}
 .cy-ops fieldset {border:0;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr));gap:15px}
 .cy-ops fieldset label span {display:block;font-weight:650;margin-bottom:5px;font-size:14px}
+.cy-ops fieldset textarea {width:100%;max-width:100%;font-size:16px;line-height:1.4;overflow-wrap:anywhere;resize:vertical}
 .cy-ops fieldset select,.cy-ops fieldset input {width:100%;height:44px;max-width:100%;font-size:16px}
 .cy-ops-actions,.cy-ops-capture,.cy-ops-confirm {margin-top:18px;border-top:1px solid var(--rule);padding-top:16px}
 .cy-ops-actions {justify-content:flex-end}

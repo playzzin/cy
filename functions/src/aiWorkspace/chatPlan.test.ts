@@ -164,3 +164,15 @@ test('drafts require extra capabilities and never accept model-invented scope or
   assert.throws(()=>checkProposal({...params,ids:['A17'],question:'미수금 추적'},
     {...blank,task:'A17',steps:['read','compare','review']}),{code:'permission-denied'});
 });
+test('기존 업무는 할당된 도구에서 검토만 열고 모델이 생성한 승인, 입력값과 다른 권한을 거부한다',()=>{
+  const request:Input={...input,ids:['A19','A20'],question:'가상 건설 카드 명세와 청구 차이 비교'};
+  const tool={...blank,task:'A19',steps:['read','compare','review'],missing:'month'};
+  const result=checkProposal(request,tool);
+  assert.equal(result.inlineTool,true);
+  assert.equal(result.status,'review');
+  assert.equal(result.operation,'prepare');
+  assert.equal(result.memory?.task,'A19');
+  for(const invalid of [{confirmed:true},{values:{month:'2026-12'}},{steps:['approve','review']},{steps:['review','draft']}])
+    assert.throws(()=>checkProposal(request,{...tool,...invalid}),{code:'failed-precondition'});
+  assert.throws(()=>checkProposal(input,tool),{code:'permission-denied'});
+});
