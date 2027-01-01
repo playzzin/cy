@@ -33,7 +33,19 @@ export const examples=[
   ['거래명세표 초안','지난달 견적서로 거래명세표 초안을 만들어줘']
 ] as const;
 export const publicRequest=(s:string)=>/^(?:깃허브|github)?(?:에서)?(?:노드|node)(?:js|\.js)?(?:최신)?(?:버전|릴리스)(?:을|를)?(?:찾아줘|확인해줘|알려줘|조회|조회해줘|보여줘)?$/i.test(s.replace(/\s/g,''));
+// Delegate to the conversation handlers that own the statement template and
+// the unit-price ledger. The generic menu tables cannot replace these outputs.
+export function conversationTask(value:string){
+  const q=value.normalize('NFKC').replace(/\s/g,'').toLowerCase();
+  if(/영수증|신분증/.test(q))return 'intake';
+  if(/노무내역서|노무비내역서/.test(q))return 'statement';
+  if(/(?:공수|출역|출력일보|일보|현장별|팀별|소속팀)/.test(q)&&
+    /산출액|노무비|소속팀|단가|금액/.test(q)&&
+    !/숙소|차량|카드|경비|청구|정산|자재|지원|입출고/.test(q))return 'dailyAmounts';
+  return undefined;
+}
 export function planRequest(value:string){
+  if(conversationTask(value))return false;
   if(publicRequest(value))return true;
   if(/^지난번처럼/.test(value.replace(/\s/g,'')))return true;
   if(selectionRequest(value)||(/현장\s*(명단|목록|일람|리스트|대장)/.test(value)&&!/수정|삭제|전송|발송|변경|등록/.test(value)))return true;

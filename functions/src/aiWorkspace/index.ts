@@ -1,3 +1,4 @@
+import {checkDailyAnalysis} from './attendanceLedger';
 import { requireAgentRevision, requireFeature } from './positionPolicy';
 import { withGeminiUsageContext } from '../geminiUsageLogging';
 import * as admin from 'firebase-admin';
@@ -136,6 +137,9 @@ export async function handleAiWorkspace(input: any, context: functions.https.Cal
       : input.plan ? { plan: validatePlan(input.plan), inputTokens: 0, outputTokens: 0 }
       : await planQuestion(input.question.trim(), contextPlan || previous?.plan || null, await getServerGeminiSettings());
     let plan = planned.plan;
+    if(!savedItem&&!isSavedCommand(plan)&&inLab()&&access.uid.startsWith('cy-agent-demo-')){
+      plan=checkDailyAnalysis(input.question,plan,previous?.plan,!!access.canReadAmounts);
+    }
     if (isSavedCommand(plan)) {
       requireFeature(access, 'save');
       const items = readSavedAnalyses((await savedRef(access.uid).get()).data());

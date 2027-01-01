@@ -128,7 +128,8 @@ export async function planGoal(value:unknown,grant:Grant,now:number,prior?:Goal,
   if(/특정|일부|가까운|대충|몇개|몇팀|나머지|그쪽|어느|첫째|중순|말일|월초|작업반|지점만|이번주|첫주/.test(q))return ambiguous();
   if(/오늘/.test(q)&&!/할일|메모|마감/.test(q))return ambiguous();
   if(!intent||intent.length>500)return ambiguous();
-  const excel=/엑셀|excel|xlsx/.test(q),pdf=/pdf|피디에프|인쇄/.test(q);
+  let excel=/엑셀|excel|xlsx/.test(q);
+  const pdf=/pdf|피디에프|인쇄/.test(q);
   if((pdf||excel)&&!grant.output)return denied();
   const certificate=/재직|해촉|퇴사증명/.test(q);
   const previous=prior?.tools.filter(k=>!isFile(k)&&!isDraft(k))||[];
@@ -141,6 +142,18 @@ export async function planGoal(value:unknown,grant:Grant,now:number,prior?:Goal,
   const drillDown=follows&&explicitDaily&&!previous.includes('daily');
   if(drillDown&&(previous.length!==1||!['team','site'].includes(previous[0])||prior?.when!=='always'))return ambiguous();
   const sameGoal=follows&&!drillDown;
+  // The attendance summaries have no labor amount or worker affiliation
+  // column. Only the full ledger analysis may satisfy such a request.
+  if(/공수|일보|출역|소속팀/.test(q)&&/산출액|노무비|소속팀|단가|금액/.test(q)&&
+    !/숙소|차량|카드|청구|경비|지원|자재/.test(q))
+    return fail('공수와 금액은 일보 분석에서 단가와 공수를 대조해야 합니다. 일보 산출액 기준인지 확인해 주세요.');
+  const supportRefinement=sameGoal&&previous.length===1&&['external','incoming','internalOut','internalIn'].includes(previous[0])&&
+    prior?.tools.includes('excel')&&!prior.tools.some(isDraft)&&!destinations.length&&!pdf&&!excel&&
+    (!!local.team||!!local.site||!!range.teams.length||!!range.sites.length||/팀|현장|지난달|이번달|전월|\d+월/.test(q))&&!/화면|조회만|보기만|표만|파일|빼고|저장|다운로드|내려받|제외|안해/.test(q);
+  if(supportRefinement){
+    if(!grant.output)return denied();
+    excel=true;
+  }
   const join=!!(sameGoal&&previous.includes('teamCosts')||/팀별|팀마다/.test(q)&&/공수|팀별출력/.test(q)&&
     /숙소|월세|기숙사|차량|카드/.test(q)&&!/가장|제일|최고|최대/.test(q));
   const sum=/합치|합쳐|합산|총액|모두더|더해|합계/.test(q)||sameGoal&&previous.includes('charges');
@@ -161,13 +174,14 @@ export async function planGoal(value:unknown,grant:Grant,now:number,prior?:Goal,
   const bySite=!!(filter.site||range.sites.length||range.sitePins?.length);
   const headcount=/인원/.test(q)&&!/작업자별|팀별|현장별|일보|일지|비교|대조|가장|제일|지원/.test(q)&&byTeam!==bySite?
     (byTeam?'team':'site'):'';
-  const prompt=system+(drillDown?' 이전 집계에서 같은 범위의 작업자별 원본으로 바뀌었다. daily로 다시 조회한다.':'')+
+  const prompt=system+(supportRefinement?' 같은 월별 지원 명세서 조건 변경이다. 원본 조회 뒤 excel로 새 파일을 준비한다.':'')+(drillDown?' 이전 집계에서 같은 범위의 작업자별 원본으로 바뀌었다. daily로 다시 조회한다.':'')+
     (headcount?' 선택한 '+(byTeam?'팀':'현장')+'의 실인원은 '+headcount+' 집계로 확인한다.':'')+(sameGoal?' 이전 원본과 계산 도구를 모두 그대로 다시 호출한다. 필터는 서버에서 변경한다. 이전 도구를 생략할 수 없다.':'')+
     (join?' 팀별 공수와 청구를 함께 보는 경우 team과 각 청구 원본 뒤 teamCosts를 사용한다. 합산도 요청하면 charges도 필요하다.':'')+
     (destinations.length?' 결과를 넘길 destinations는 반드시 조회·계산·파일 뒤 마지막에 순서대로 배치한다. 읽기 도구로 대체하지 않는다.':'');
   const inherited=sameGoal?'이전 조회를 동일한 기간 또는 지정한 기간으로 다시 실행. '+previous.map(k=>names[k]).join(' · ')+
     (range.item?' 중 '+range.item+' 항목만 조회. 필터 적용은 서버가 담당. ':' '):'';
   const {tools,model}=await choose(prompt,{request:inherited+intent,previous,...(destinations.length?{destinations}:{})},[...candidates,...destinations],generate,boundaries({filter,range},excel,pdf));
+  if(supportRefinement&&!tools.includes('excel'))tools.push('excel');
   if(destinations.length&&tools.slice(-destinations.length).join()!==destinations.join())return ambiguous();
   if(sameGoal&&previous.some(k=>!tools.includes(k)))return ambiguous();
   const keys=tools.filter(k=>reads.includes(k));

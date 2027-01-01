@@ -10,7 +10,7 @@ const {taskIds}=require('../functions/lib/aiWorkspace/workCatalog');
 const cases=require('./agent-casebook.json');
 const now='2027-01-12';
 // A full rerun must not replace the baseline, previous misses or narrower retests.
-const session=process.argv.includes('--audit')?'audit-':'';
+const session=process.argv.includes('--verification')?'verification-':process.argv.includes('--audit')?'audit-':'';
 const fileFor=tag=>'.firebase/agent-evaluation-'+session+tag+'.json';
 const review={
   12:'A40',22:'A11',23:'A12 A34',30:'A33',31:'A33',34:'A41',38:'A36',39:'A36',45:'A37',

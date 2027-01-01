@@ -1,6 +1,9 @@
 import * as admin from 'firebase-admin';
 import { createHash } from 'crypto';
 import * as functions from 'firebase-functions/v1';
+import {isLabAttendance} from './attendanceLedger';
+import {inLab} from './monthlySupport/access';
+import {directAccess} from './office';
 import { currentAgent, Feature } from './positionPolicy';
 import { resolvedRoleNames } from '../teamExpenseRequests';
 import { readTeamScopedData } from '../teamScopedRead';
@@ -15,11 +18,11 @@ import { billOwner, missingTeams, MISSING_BILL_LIMIT, ScopedBill } from './missi
 
 const adminRoles = new Set(['admin', 'administrator', 'superadmin', 'owner', 'dev', 'developer', 'systemadmin', '관리자', '사장', '실장', '개발', '개발자', '시스템관리자']);
 export const isWorkspaceAdmin = (roles: string[]) => roles.some(role => adminRoles.has(role.toLowerCase().replace(/[\s_-]/g, '')));
-export type WorkspaceAccess = { uid: string; all: boolean; hash: string; runtimeRevision: number; positionId: string; policyRevision: number; features: Feature[]; teamCatalog?: { teams: SourceRow[]; workers: SourceRow[] } };
+export type WorkspaceAccess = { uid: string; all: boolean; hash: string; runtimeRevision: number; positionId: string; policyRevision: number; features: Feature[]; canReadAmounts?:boolean; teamCatalog?: { teams: SourceRow[]; workers: SourceRow[] } };
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export const authorizeWorkspace = async (context: functions.https.CallableContext): Promise<WorkspaceAccess> => {
   const { uid, actor, profile, menu, runtime } = await currentAgent(context);
-  const scope = { positionId: actor.position.id, policyRevision: actor.accessRevision, features: actor.features };
+  const scope = { canReadAmounts:directAccess({...profile,position:undefined},'finance'), positionId: actor.position.id, policyRevision: actor.accessRevision, features: actor.features };
   // Use current profile roles, never stale custom claims, when granting all-data access.
   const roles = resolvedRoleNames(profile, menu).map(String).sort();
   if (isWorkspaceAdmin(roles)) return { uid, ...scope, all: true, runtimeRevision: runtime.revision, hash: hash([uid, scope, roles, 'all', runtime.revision]) };
@@ -59,7 +62,8 @@ export async function loadReports(access: WorkspaceAccess, plan: AiPlan, context
       const response = await readTeamScopedData({ collection: 'daily_reports', filters: range }, context) as any;
       documents = response.rows;
     }
-    documents.forEach(row => rows.set(row.id, row));
+    const demo=inLab()&&access.uid.startsWith('cy-agent-demo-');
+    for(const row of documents)if(!demo||isLabAttendance(row.id,row))rows.set(row.id,row);
     if (rows.size > 5000) throw new WorkspaceError('resource-exhausted', '비교할 일보가 많습니다. 기간을 좁혀 주세요.');
   }
   return [...rows.values()];

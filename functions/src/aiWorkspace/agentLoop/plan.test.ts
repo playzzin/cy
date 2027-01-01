@@ -16,6 +16,26 @@ const fake=(tools:string[],observe?:(msg:string)=>void):Generate=>async make=>{
   return {model:'test',proposal:{tools,...(intent?{intent}:{})}};
 };
 const plan=async(q:string,keys:string[],g=grant,prior?:Goal)=>(await planGoal(q,g,now,prior,fake(keys))).goal;
+test('월별 지원 내역의 팀 조건만 변경하면 기존 파일 형식만 유지하고 방향과 권한을 재검증한다',async()=>{
+  const original=await plan('지난달 외부지원간 노무내역서를 엑셀로 저장해 줘',['external','excel']);
+  assert.equal(original.download,true);
+  for(const tools of [['external'],['external','excel']]){
+    const next=await plan('그중 1팀만',tools,grant,original);
+    assert.equal(next.filter.month,'2026-12');
+    assert.equal(next.filter.team,'1팀');
+    assert.deepEqual(next.tools,['external','excel']);
+    assert.equal(next.download,false);
+  }
+  await assert.rejects(plan('그중 1팀만',['incoming','excel'],grant,original));
+  await assert.rejects(plan('그중 1팀만',['external'],{...grant,output:false},original));
+  assert.deepEqual((await plan('그중 1팀만 화면으로만',['external'],grant,original)).tools,['external']);
+});
+test('금액 열이 없거나 대상이 특정인인 집계는 파일과 원장 실행 전에 거부한다',async()=>{
+  await assert.rejects(plan('지난달 현장별 공수와 일보 노무비를 비교해줘',['team','site','hours']));
+  await assert.rejects(plan('지난달 현장별 공수와 일보 금액을 보여줘',['site']));
+  await assert.rejects(plan('지난달 현장별 공수와 노무비를 엑셀로 만들어줘',['site','excel']));
+  await assert.rejects(plan('지난달 가상철수의 공수만 보여줘',['team']));
+});
 test('몇 명 질문은 인원을 집계하고 특정인의 공수는 조회나 엑셀 준비 전에 멈춘다',async()=>{
   const headcount=await plan('지난달 1팀에 몇 명이 출역했어?',['team']);
   assert.equal(headcount.filter.team,'1팀');

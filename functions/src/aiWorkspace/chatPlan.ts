@@ -179,6 +179,11 @@ const monthText=(q:string,anchor:string)=>{
 // A review screen must be able to review the requested source and operation.
 // Looking up an explicit menu remains possible without promising a data operation.
 function editorMismatch(task:TaskId,q:string):string|undefined{
+  if(task==='A08'&&/(?:달|월|주|어제|오늘)(?:에)?(?:저장한|저장된|보관한)/.test(q)&&!/다시실행/.test(q))
+    return '저장한 시점으로 조건을 찾고 계십니다. 보관 목록에서 조건을 선택하면 새로 조회할 수 있습니다.';
+  if(task==='A34'&&/누락|빠진|미제출|없는사람/.test(q)&&/서류|증빙/.test(q))
+    return '신규 등록과 재직자 서류 누락 점검은 대상이 다릅니다. 먼저 확인할 팀을 선택해 주세요.';
+  if(task==='A47'&&/장애접수|인수인계|출고확인서/.test(q))return '이 요청은 일반 메뉴로 완료할 수 없습니다. 관련 원본과 대상을 확인해 주세요.';
   if(task==='A35'&&/매주|격주|[월화수목금토일]요일/.test(q))
     return '미제출 일보 반복 점검은 매일, 평일, 월말 또는 변경 시에 할 수 있습니다. 어떤 주기로 확인할까요?';
   if((task==='A16'||task==='A47')&&/일보|출역표/.test(q)&&/양식|서식|작성법|엑셀.*초안|초안.*오류/.test(q))
@@ -412,7 +417,11 @@ export function shortReply({previous,question}:Input){
   const accepts=(part:string)=>new RegExp('^(?:'+part+')(?:만|도|으로|로)?$').test(detail);
   let task=previous.task;
   let steps:Step[]=['read','compare','show'];
-  if(previous.scope&&task==='A44'){
+  if(task==='A03'&&/^(?:보고용|보고서|pdf|피디에프|엑셀|xlsx|팀별|시트|각각|출력|와|과|로|을|를|도|및|그리고|따로|별로|나눠서|분리해서|,|·)+$/i.test(detail)&&/pdf|피디에프|xlsx|엑셀/.test(detail)){
+    steps=['read','group','sum','show'];
+    if(/엑셀|xlsx/.test(detail))steps.push('excel');
+    if(/pdf|피디에프/.test(detail))steps.push('pdf');
+  }else if(previous.scope&&task==='A44'){
     if(!accepts(team+'|'+month+'|[abc]현장|전체현장|모든현장|현장전체|받은곳|나간곳|지원받은곳|지원간곳|엑셀|xlsx|조회만|화면만|보기만|다시조회'))return undefined;
     steps=['read','group','sum','show'];
     if(/엑셀|xlsx/.test(detail))steps.push('excel');

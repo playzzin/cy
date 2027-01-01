@@ -9,7 +9,7 @@ import ReportDesk from './ReportDesk';
 import HandoffPanel,{useHandoff} from './HandoffPanel';
 import {explainFailure,recoveryReason,retryRead} from './recovery';
 import {screenSelection,Selection,selectionEvent} from './screenSelection';
-import {publicRequest,selectionRequest,accessible,advance,examples,fetchDocument,fileLabel,flowExample,flowExamples,PlanRun,Prepared,receiveFile,stopRun,verifyPlan} from './agentPlan';
+import {conversationTask,publicRequest,selectionRequest,accessible,advance,examples,fetchDocument,fileLabel,flowExample,flowExamples,PlanRun,Prepared,receiveFile,stopRun,verifyPlan} from './agentPlan';
 import {Dictation} from './Dictation';
 import {PublicRead} from './PublicRead';
 import {ReportStyle} from './ReportStyle';
@@ -208,7 +208,12 @@ export default function AgentPilot({initial='',back,features,intake}:Props){
   const submit=()=>{
     if(saving||repair)return;
     if(!paused&&canPause&&!save.current&&/^(잠깐|일단)?(멈춰|멈춰줘|일시정지|중지)$/.test(text.replace(/\s/g,''))){void pause();return;}
-    if(!busy&&!paused&&!repair&&intake&&/영수증|신분증/.test(text)){intake(text);return;}
+    if(!busy&&!paused&&!repair&&intake&&conversationTask(text)){
+      if(changedSelection.current||selectionRequest(text)||/^(?:그중|이중|그결과|같은조건)/.test(text.replace(/\s/g,''))){
+        fail('기존 표의 선택을 다른 원장에 옮길 수 없습니다. 새 요청에서 기간과 대상을 명시해 주세요.');return;
+      }
+      clear();intake(text.trim());return;
+    }
     if(!busy&&paused&&run&&!resumable)priorScope(describeScope(run));
     if(!busy)void start(text,carry,undefined,paused?(resumable?'resume':'revise'):undefined);
   };

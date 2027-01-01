@@ -34,7 +34,7 @@ import {retryRead} from './recovery';
 import {pcQuestion} from './pcModel';
 import {FileText,Monitor,Workflow} from 'lucide-react';
 import {Dictation} from './Dictation';
-import {planRequest} from './agentPlan';
+import {conversationTask,planRequest} from './agentPlan';
 import {reportCommand} from './reportCatalog';
 import { Batch, ChatPlan, ExecutionPlan } from './ExecutionPlan';
 import { MenuDesk } from './MenuDesk';
@@ -276,19 +276,39 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
       return {...prev,items:prev.items.map((item,i)=>i===prev.selected?{...item,state:'closed',summary}:item)};
     });
   };
-  const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis, recall?:Recall) => {
+  const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis, recall?:Recall, fresh=false) => {
     if (!value.trim() || inFlight.current || reportLock) return;
     const planning=automatic&&!saved&&!plan;
-    if(pcAvailable&&planning&&!recall&&!selected&&!driveOnly&&pcQuestion(value)){
+    const compact=value.normalize('NFKC').replace(/\s/g,'');
+    if(planning&&!recall&&!fresh&&/^(?:이|지금|현재|이대로|같은|현재이)?(?:형식|방식|보고서형식|분석조건|양식)(?:을|으로)?(?:저장|저장해줘|저장해|저장해주세요)[.!]?$/i.test(compact)){
+      if(!can('save')||!result||result.completeness!=='complete'||!execution||execution.operation!=='analysis'){
+        setError('저장 권한과 원본 대조를 마친 분석 결과가 필요합니다.');return;
+      }
+      setQuestion('');setShowSaved(true);setError('');
+      setMessages(prev=>[...prev.slice(-18),{role:'user',text:value.trim()},
+        {role:'assistant',text:'조회 조건과 보고서 형식을 불러왔습니다. 저장 이름과 기간을 확인하고 아래에서 직접 저장해 주세요. 이전 파일과 승인은 저장되지 않습니다.'}]);
+      return;
+    }
+    const specialist=conversationTask(value);
+    if(planning&&!recall&&specialist==='dailyAmounts'&&/노무비|금액/.test(compact)&&!/일보|산출액|단가/.test(compact)){
+      setError('금액 기준을 확인해 주세요. 일보 단가 × 공수 기준으로 보시려면 입력한 조건을 확인한 뒤 요청해 주세요.');
+      setQuestion(value.replace(/노무비|금액/g,'일보 산출액'));return;
+    }
+    if(planning&&!fresh&&result?.plan.dataset==='dailyReports'&&/팀별/.test(compact)&&!/소속팀|담당팀|시트/.test(compact)&&/^(그중|이중|그결과|팀별로|여기서)/.test(compact)){
+      setQuestion(value);setError('작업자 소속팀과 현장 담당팀 중 어느 기준인가요? 입력한 팀별 조건을 원하는 기준으로 바꿔 주세요.');return;
+    }
+    const followAnalysis=!fresh&&execution?.task==='A03'&&!!result&&
+      /^(그중|이중|그결과|여기서|같은조건|그걸|이걸|보고용|엑셀|pdf|팀별로|현장별로|작업자소속팀|소속팀)/i.test(value.replace(/\s/g,''));
+    if(!specialist&&!followAnalysis&&pcAvailable&&planning&&!recall&&!selected&&!driveOnly&&pcQuestion(value)){
       setPC(value.trim());setQuestion('');return;
     }
-    if(reportsAvailable&&planning&&!recall&&!selected&&!driveOnly&&planRequest(value)){
+    if(!followAnalysis&&reportsAvailable&&planning&&!recall&&!selected&&!driveOnly&&planRequest(value)){
       setPilot(value.trim());setQuestion('');return;
     }
-    if(reportsAvailable&&planning&&!recall&&!selected&&!driveOnly&&reportCommand(value)){
+    if(!specialist&&!followAnalysis&&reportsAvailable&&planning&&!recall&&!selected&&!driveOnly&&reportCommand(value)){
       setReportAsk(value.trim());setQuestion('');return;
     }
-    if(driveAvailable&&features&&planning&&!recall&&!selected&&shouldDrive(value,driveOnly)){
+    if((driveOnly||!specialist&&!followAnalysis)&&driveAvailable&&features&&planning&&!recall&&!selected&&shouldDrive(value,driveOnly)){
       const request=++sequence.current;
       inFlight.current=true;
       setError('');setBusy('Gemini가 사용 가능한 메뉴와 입력 항목을 찾고 있습니다.');
@@ -357,8 +377,8 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
       let nextPlan:ChatPlan|undefined;
       if (log && features) {
         initialRequest.current=value.trim();
-        nextPlan=await checkedRead(value.trim(),execution?.token,features,run,log,{
-          remember:memoryAllowed&&remember,recall,current:execution?.point,
+        nextPlan=await checkedRead(value.trim(),fresh?undefined:execution?.token,features,run,log,{
+          remember:memoryAllowed&&remember,recall,current:fresh?undefined:execution?.point,
           watch:memoryAllowed&&(remember||!!recall||!!intent)?watch:undefined
         });
         if(request!==sequence.current)return;
@@ -432,7 +452,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
         }
       }
       if(nextPlan&&nextPlan.operation!=='analysis')throw new Error('지원 범위를 확인해 주세요.');
-      const continuing=!nextPlan||(!recall&&!intent&&nextPlan.follow);
+      const continuing=!nextPlan||(!fresh&&!recall&&!intent&&nextPlan.follow);
       const resumeAnalysis=nextPlan?.resumedAnalysis;
       const analyze=()=>saved ? client.runSaved(saved.id, saved.revision)
         : client.analyze({ question: value.trim(), previousId: continuing ? result?.id : undefined,
@@ -585,7 +605,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
   const showManualExport=can('export')&&(!automatic||!result||(result.completeness==='complete'&&!!reportCount(result)));
   const showAmount = result?.plan.report.includeAmount !== false;
   if(reportsAvailable&&pilot!==undefined&&features)return <React.Suspense fallback={<p role="status">사용 가능한 도구 확인 중…</p>}>
-    <AgentPilot initial={pilot} features={features} intake={value=>{setPilot(undefined);void submit(value);}} back={()=>{setPilot(undefined);setReportAsk(undefined);}}/>
+    <AgentPilot initial={pilot} features={features} intake={value=>{setPilot(undefined);void submit(value,undefined,undefined,undefined,true);}} back={()=>{setPilot(undefined);setReportAsk(undefined);}}/>
   </React.Suspense>;
   if(reportsAvailable&&reportAsk!==undefined&&features)return <React.Suspense fallback={<p role="status">원본 메뉴 확인 중…</p>}>
     <ReportDesk initial={reportAsk} features={features} back={()=>setReportAsk(undefined)}/>

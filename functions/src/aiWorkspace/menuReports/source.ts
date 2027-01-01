@@ -5,7 +5,7 @@ import {context} from '../monthlySupport/access';
 import {criteria,Direction,teams as supportTeams,sites as supportSites} from '../monthlySupport/ledger';
 import {supportPreview} from '../monthlySupport/preview';
 import {practice as slipPractice} from '../materialSlips/samples';
-import {labName as payrollPractice} from '../payrollClose/store';
+import {isLabAttendance} from '../attendanceLedger';
 import {ReportKey,person,practice,documents,documentId,library} from './catalog';
 import {columns,table,check,number,text,Line,dayAt} from './table';
 import {hash} from '../routines/storage';
@@ -60,8 +60,8 @@ export async function readSource(tx:FirebaseFirestore.Transaction,uid:string,key
       if(scope!=='day')return r.companyId==='home';
       // Payroll-close exercises share this collection but have no job site.
       // Don't count them as site attendance or drop incomplete real attendance rows silently.
-      if(name==='daily_reports'&&r.practice===payrollPractice)return false;
-      return r.companyId==='home'||(!r.companyId&&(name==='daily_reports'?/^(r[123]|lab20\d\d-\d\d-\d\d)$/.test(d.id):d.id===r.date));
+      if(name==='daily_reports')return isLabAttendance(d.id,r);
+      return r.companyId==='home'||(!r.companyId&&d.id===r.date);
     }).map(d=>({id:d.id,data:d.data()}));
   };
   const rows:Line[]=[];

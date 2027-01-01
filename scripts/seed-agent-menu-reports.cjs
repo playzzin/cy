@@ -24,7 +24,7 @@ async function seed(now=Date.now()){
       const id='cy-demo-range-'+team+'-'+date;
       add('daily_reports/'+id,{id,date,teamId:'t'+team,teamName:team+'팀',siteId:'s'+site,
         siteName:'ABC'[site-1]+'현장',status:'confirmed',workers:[{workerId:'cy-demo-range-worker-'+team,
-          name:'가상 현장인 '+team,manDay:units,teamId:'t'+team,teamName:team+'팀'}]});
+          name:'가상 현장인 '+team,manDay:units,unitPrice:200000,teamId:'t'+team,teamName:team+'팀'}]});
     }
   }
   for(const [i,name] of ['가상 한가람','가상 이다온','가상 윤하늘'].entries()){
@@ -54,7 +54,15 @@ async function seed(now=Date.now()){
   return db.runTransaction(async tx=>{
     const prev=await tx.getAll(...records.map(([ref])=>ref));
     assert(prev.every(r=>!r.exists||(r.get('practice')===practice&&r.get('companyId')==='home')));
-    records.forEach(([ref,v],i)=>{if(!prev[i].exists)tx.create(ref,v);});
+    records.forEach(([ref,v],i)=>{
+      if(!prev[i].exists){tx.create(ref,v);return;}
+      // Upgrade only a matching, unedited synthetic time row in older labs.
+      if(!ref.path.startsWith('daily_reports/cy-demo-range-'))return;
+      const old=prev[i].data(),w=old.workers?.[0],next=v.workers[0];
+      if(old.date===v.date&&old.siteId===v.siteId&&old.teamId===v.teamId&&old.status==='confirmed'&&
+        old.workers?.length===1&&w?.workerId===next.workerId&&w.manDay===next.manDay&&w.unitPrice===undefined)
+        tx.update(ref,{workers:[{...w,unitPrice:next.unitPrice}]});
+    });
     return prev.filter(v=>!v.exists).length;
   });
 }

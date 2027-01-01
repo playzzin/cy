@@ -78,6 +78,18 @@ test('예시는 일반 채팅에서도 실행하며 기존 화면 조작, 확인
   for(const q of ['숙소 청구팀 변경해줘','차량 목록 화면 열어줘','카드 청구서 메일로 보내줘','영수증으로 경비 등록','1팀 일보 누락 검사','신분증으로 작업자 등록해줘','팀별 공수 메뉴 클릭','지난달 외부지원간 노무내역서를 엑셀로 저장해줘'])
     expect(planRequest(q)).toBe(false);
 });
+test.each(['지난달 외부지원간 노무내역서를 엑셀로 저장해 줘','지난달 현장별 공수와 일보 산출액을 보여줘'])('전용 양식과 원장 분석을 기존 대화로 넘기고 예전 받기 버튼을 지운다 %s',async q=>{
+  const intake=jest.fn();
+  api.mockImplementation(mockSteps);
+  render(<AgentPilot initial={examples[0][1]} features={['read','workHub','menuActions','export','save']} intake={intake} back={()=>undefined}/>);
+  await screen.findByText('실행 완료');
+  fireEvent.change(screen.getByRole('textbox'),{target:{value:q}});
+  click('실행');
+  expect(intake).toHaveBeenCalledWith(q);
+  expect(screen.queryByText('엑셀 받기')).toBeNull();
+  expect(api.mock.calls.filter(([k])=>k==='agentStart')).toHaveLength(1);
+  expect(saveAs).not.toHaveBeenCalled();
+});
 test('실제 계획 순서와 결과 표시, 파일 재검증 및 후속 지시에는 직전 번호만 전달한다',async()=>{
   api.mockImplementation(mockSteps);
   renderPilot(examples[0][1]);

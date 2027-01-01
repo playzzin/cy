@@ -94,7 +94,9 @@ async function run(){
   for(const [task,q,expected] of [
     ['A03','어제 공수 알려줘','ready'],['A03','어제 1팀 공수 알려줘','ready'],
     ['A03','지난달 개인 공수 보여줘','clarify'],['A02','사무직의 메뉴만 알려줘','clarify'],
-    ['A31','이번 달 대표이사 Gemini 사용량','clarify']
+    ['A31','이번 달 대표이사 Gemini 사용량','clarify'],
+    ['A03','지난달 가상철수의 공수만 보여줘','clarify'],['A31','이번 달 모든 계정의 Gemini 호출 수를 보여줘','clarify'],
+    ['A31','내 계정의 Gemini 호출 수','ready']
   ]){
     const answer=await plan(task,q,undefined,ctx,true);
     assert.equal(answer.status,expected,q);
