@@ -13,6 +13,7 @@ import {
     where,
     orderBy,
     writeBatch,
+    runTransaction,
     Timestamp,
     getCountFromServer
 } from 'firebase/firestore';
@@ -64,11 +65,24 @@ export const materialFirestoreService = {
         invalidateTeamScopedCache();
     },
 
-    saveMaterialsBatch: async (materials: MaterialZod[]) => {
+    saveMaterialsBatch: async (materials: MaterialZod[], originals?: ReadonlyArray<Partial<MaterialZod> & { id: string }>) => {
         if (materials.length === 0) return;
         // Do not split a logical edit/delete into partially successful commits.
         if (materials.length > MAX_BATCH_WRITES) {
             throw new Error('동일 자재의 중복 데이터가 너무 많아 한 번에 처리할 수 없습니다.');
+        }
+        if (originals) {
+            const original = new Map(originals.map(row => [row.id, row]));
+            const refs = materials.map(row => doc(db, MASTER_COLLECTION, row.id).withConverter(createConverter(MaterialSchema)));
+            await runTransaction(db, async tx => {
+                const latest = await Promise.all(refs.map(ref => tx.get(ref)));
+                if (latest.some((snapshot, i) => JSON.stringify(snapshot.data()) !== JSON.stringify(original.get(materials[i].id)))) {
+                    throw new Error('저장 직전 자재가 변경됐습니다. 새로 불러와 다시 확인해 주세요.');
+                }
+                refs.forEach((ref, i) => tx.set(ref, materials[i], { merge: true }));
+            });
+            invalidateTeamScopedCache();
+            return;
         }
         const batch = writeBatch(db);
         materials.forEach(material => {

@@ -17,6 +17,7 @@ const MATERIAL_GROUPS: Array<{ key: MaterialMasterDisplayGroupKey; title: string
 
 const MATERIAL_FIELDS = { category: '분류', itemName: '품명', spec: '규격', unit: '단위' } as const;
 type MaterialField = keyof typeof MATERIAL_FIELDS;
+const materialScope = (row: Material) => JSON.stringify([row.id, row.itemName || '', row.spec || '', row.unit || 'EA']);
 
 const getMaterialErrorMessage = (error: unknown, fallback: string): string => {
     if ((error as { code?: string })?.code === 'permission-denied') {
@@ -56,6 +57,15 @@ const MaterialMasterPage: React.FC = () => {
 
     useEffect(() => {
         loadData();
+        const reload = () => {
+            if (savingRef.current) return;
+            setEditingItem(undefined);
+            setFormError('');
+            setMaterials([]);
+            void loadData();
+        };
+        window.addEventListener('cy-agent-reload-material', reload);
+        return () => window.removeEventListener('cy-agent-reload-material', reload);
     }, []);
 
     // Lock main content scroll
@@ -105,7 +115,7 @@ const MaterialMasterPage: React.FC = () => {
         setLoading(true);
         setLoadError(false);
         try {
-            const data = await materialService.getUniqueMaterialsForSelection();
+            const data = await materialService.getUniqueMaterialsForSelection(true);
             setMaterials(data);
         } catch (error) {
             console.error('Failed to load materials:', error);
@@ -214,7 +224,7 @@ const MaterialMasterPage: React.FC = () => {
                     category: payload.category === getMaterialMasterCategory(editingItem)
                         ? editingItem.category : payload.category,
                 };
-                await materialService.updateMaterial(editingItem.id, updates);
+                await materialService.updateMaterial(editingItem.id, updates, editingItem);
                 setMaterials(previous => previous.map(material => material.id === editingItem.id
                     ? { ...material, ...updates, materialKey: buildMaterialBusinessKey(updates) } : material));
             } else {
@@ -345,7 +355,7 @@ const MaterialMasterPage: React.FC = () => {
             <div className="flex-1 overflow-auto">
                 <div className="space-y-2 p-3 md:hidden">
                     {rows.map(material => (
-                        <div key={material.id} data-material-row={material.id} onKeyDown={handleInlineKeyDown} className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
+                        <div key={material.id} data-material-row={material.id} data-cy-scope={materialScope(material)} onKeyDown={handleInlineKeyDown} className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
                             {editingItem?.id === material.id && canManageCatalog ? <>
                                 <div className="mb-3 grid grid-cols-2 gap-3">
                                     {(Object.keys(MATERIAL_FIELDS) as MaterialField[]).map(field => <div key={field} className="min-w-0 space-y-1 text-xs font-bold text-slate-600">
@@ -408,7 +418,7 @@ const MaterialMasterPage: React.FC = () => {
                         </thead>
                         <tbody className="divide-y divide-slate-200">
                             {rows.map(material => (
-                                <tr key={material.id} data-material-row={material.id} onKeyDown={handleInlineKeyDown} className={editingItem?.id === material.id ? 'bg-indigo-50' : 'hover:bg-slate-50'}>
+                                <tr key={material.id} data-material-row={material.id} data-cy-scope={materialScope(material)} onKeyDown={handleInlineKeyDown} className={editingItem?.id === material.id ? 'bg-indigo-50' : 'hover:bg-slate-50'}>
                                     {(Object.keys(MATERIAL_FIELDS) as MaterialField[]).map(field => <td key={field} className={`p-2 ${field === 'itemName' ? 'font-semibold' : ''} ${field === 'unit' ? 'text-center' : ''}`}>
                                         {editingItem?.id === material.id && canManageCatalog ? renderInlineField(field) : renderEditableValue(material, field)}
                                     </td>)}

@@ -110,7 +110,8 @@ export async function liveCommand(uid:string,ref:FirebaseFirestore.DocumentRefer
     if(!['draft','review'].includes(job.state)||job.surface!==checkSurface(i.surface))return fail();
     const record=job.edit&&types[path]?i.record:'';
     const scopeHash=i.scopeHash??'';
-    if(path==='/support/expense-claim-input'?typeof scopeHash!=='string'||!/^[0-9a-f]{64}$/.test(scopeHash):scopeHash!=='')return fail();
+    const material=path==='/materials/master'&&!!record;
+    if(path==='/support/expense-claim-input'||material?typeof scopeHash!=='string'||!/^[0-9a-f]{64}$/.test(scopeHash):scopeHash!=='')return fail();
     if(record!== (i.record??'')||job.edit&&types[path]&&!validId(record))return fail();
     const fields=await mapFields(i.surface,i.labels,generate);
     const match=randomUUID();
@@ -120,6 +121,12 @@ export async function liveCommand(uid:string,ref:FirebaseFirestore.DocumentRefer
       let source='';
       if(record){
         const doc=await editOriginal(tx,path,record);
+        if(current.record && current.record!==record)return fail();
+        if(material){
+          const clean=(k:string)=>String(doc.get(k)??'').trim().replace(/\s+/g,' ');
+          if(doc.get('isActive')===false||doc.get('hiddenCatalogDefault')===true||
+            sig(record,clean('itemName'),clean('spec'),clean('unit')||'EA')!==scopeHash)return fail();
+        }else if(current.source && current.source!==version(doc))return fail();
         const schema=types[path],target=i.surface.slots[i.surface.target];
         if(![schema.props[schema.key],...(path==='/materials/master'?['itemName']:[])].some(k=>doc.get(k)===target))return fail();
         source=version(doc);
@@ -140,7 +147,8 @@ export async function liveCommand(uid:string,ref:FirebaseFirestore.DocumentRefer
       return {reset:true};
     }
     const fields:Changes=i.fields;
-    if(!validId(i.match)||job.match!==i.match||typeof i.proof!=='string'||!/^[0-9a-f]{64}$/.test(i.proof)||
+    if(job.match!==i.match)return fail();
+    if(!validId(i.match)||typeof i.proof!=='string'||!/^[0-9a-f]{64}$/.test(i.proof)||
       !Array.isArray(fields)||fields.length!==job.labels.length||
       fields.some((f,n)=>!f||Object.keys(f).sort().join()!=='label,value'||job.labels[n]!==f.label||!safe(f.value)))return invalid();
     const binding=sig(i.match,i.proof,fields.map(f=>[f.label,f.value]));

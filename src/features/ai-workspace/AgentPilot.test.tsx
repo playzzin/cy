@@ -5,14 +5,14 @@ import {saveAs} from 'file-saver';
 import {hubRequest} from './workHubModel';
 import {library} from './reportCatalog';
 import {Report,empty} from './reportModel';
-import {PlanRun,examples,planRequest,verifyPlan} from './agentPlan';
+import {PlanRun,examples,flowExamples,planRequest,verifyPlan} from './agentPlan';
 import AgentPilot from './AgentPilot';
 
 jest.mock('./workHubModel',()=>({hubRequest:jest.fn(),describeError:(e:Error)=>e.message}));
 jest.mock('file-saver',()=>({saveAs:jest.fn()}));
 const api=hubRequest as jest.Mock;
 const menu=library.map(d=>({text:d.title,path:d.paths[0]}));
-let visible=menu;
+let visible:Array<{text:string;path:string}>=menu;
 const populate=(event:Event)=>(event as CustomEvent).detail.push(...visible);
 beforeEach(()=>{
   jest.clearAllMocks();api.mockReset();visible=menu;
@@ -39,9 +39,10 @@ const mockSteps=async(action:string,params:any)=>{
   if(action==='agentStart')return base;
   if(action==='agentStep')return at(params.turn+1);
   if(action==='agentFile')return file;
+  if(action==='agentCheck')return at(4);
 };
 test('예시는 일반 채팅에서도 실행하며 기존 화면 조작, 확인과 전송 지시는 가로채지 않는다',()=>{
-  for(const [,q] of examples)expect(planRequest(q)).toBe(true);
+  for(const [,q] of [...examples,...flowExamples])expect(planRequest(q)).toBe(true);
   for(const q of ['숙소 청구팀 변경해줘','차량 목록 화면 열어줘','카드 청구서 메일로 보내줘','영수증으로 경비 등록','1팀 일보 누락 검사','신분증으로 작업자 등록해줘','팀별 공수 메뉴 클릭','지난달 외부지원간 노무내역서를 엑셀로 저장해줘'])
     expect(planRequest(q)).toBe(false);
 });
@@ -54,7 +55,8 @@ test('실제 계획 순서와 결과 표시, 파일 재검증 및 후속 지시�
   expect(saveAs).not.toHaveBeenCalled();
   click('엑셀 받기');
   await waitFor(()=>expect(saveAs).toHaveBeenCalledTimes(1));
-  expect(api.mock.calls.filter(([k])=>k==='agentFile')).toHaveLength(2);
+  expect(api.mock.calls.filter(([k])=>k==='agentFile')).toHaveLength(1);
+  expect(api).toHaveBeenCalledWith('agentCheck',{id:base.id});
   const question='그중 1팀만 다시 보여줘';
   fireEvent.change(screen.getByRole('textbox'),{target:{value:question}});
   api.mockImplementation(async action=>action==='agentStart'?Promise.reject(new Error('가상 확인')):undefined);
@@ -97,6 +99,13 @@ test('순서·도구·합계·파일의 조건이 달라지면 표시 및 다운
   expect(await screen.findByRole('alert')).toHaveTextContent('진행 중 작업');
   expect(saveAs).not.toHaveBeenCalled();
 });
+test('파일 준비 후 원본이 달라지면 메모리에 보관한 파일을 내보내지 않는다',async()=>{
+  api.mockImplementation(async(k,p)=>k==='agentCheck'?{...at(4),reports:[{...all[0],proof:'new'},all[1]]}:mockSteps(k,p));
+  renderPilot(examples[0][1]);
+  fireEvent.click(await screen.findByRole('button',{name:'엑셀 받기'}));
+  await screen.findByRole('alert');
+  expect(saveAs).not.toHaveBeenCalled();
+});
 test('선행 집계와 다른 팀의 후속 조회 결과를 거부한다',()=>{
   const tools=['team','topTeam','vehicle'].map(tool=>({tool,title:tool}));
   const bills=summary('vehicle');
@@ -106,4 +115,42 @@ test('선행 집계와 다른 팀의 후속 조회 결과를 거부한다',()=>{
   expect(verifyPlan(run)).toBe(run);
   bills.rows[0].team=bills.scope.team='2팀';
   expect(()=>verifyPlan(run)).toThrow();
+});
+
+const flowRun=(done:boolean):PlanRun=>{
+  visible=[...menu,{text:'할 일',path:'/todo'},{text:'메모',path:'/memos'}];
+  const plan=['team','draftTodo','draftMemo'].map(tool=>({tool,title:tool}));
+  const items=[{page:'todo' as const,path:'/todo'},{page:'memo' as const,path:'/memos'}]
+    .map(target=>({...target,title:'가상 공수 확인',detail:'공수 5.5'}));
+  return {...base,plan,turn:done?1:0,done,when:'always',paths:[all[0].path,'/todo','/memos'],
+    results:done?plan.map(t=>({...t,count:1,state:'ok',summary:'실행 결과'})):[],reports:done?[all[0]]:[],
+    handoff:done?{items,proof:'f'.repeat(64)}:undefined};
+};
+test('승인 전에는 후속 업무가 없고 응답이 끊기면 저장하지 않고 원본 2건만 대조한다',async()=>{
+  api.mockImplementation(async(action:string)=>{
+    if(action==='agentStart'||action==='agentStep')return flowRun(action==='agentStep');
+    if(action==='agentCommit')throw Object.assign(Error(),{code:'unavailable'});
+    if(action==='agentReceipt')return {verified:true,proof:'f'.repeat(64),records:[
+      {page:'todo',id:'a',existing:false},{page:'memo',id:'b',existing:true}]};
+  });
+  renderPilot('지난달 팀별 공수를 할 일과 메모에 남겨줘');
+  const approve=await screen.findByRole('button',{name:'2건 승인하고 저장'});
+  expect(screen.getByText('승인 대기')).toBeVisible();
+  expect(api.mock.calls.some(([k])=>k==='agentCommit')).toBe(false);
+  fireEvent.click(approve);
+  expect(await screen.findByText(/2건 원본 대조 완료/)).toBeVisible();
+  expect(api.mock.calls.filter(([k])=>k==='agentCommit')).toEqual([['agentCommit',{id:'run',turn:1,proof:'f'.repeat(64),confirmed:true}]]);
+  expect(screen.getByRole('link',{name:/개인 스마트 메모/})).toHaveAttribute('href','/memos');
+  expect(screen.queryByRole('button',{name:/승인하고 저장/})).not.toBeInTheDocument();
+});
+test('후속 목적지나 원본이 다르면 승인을 닫고, 취소해도 저장하지 않는다',async()=>{
+  const altered=flowRun(true);
+  altered.handoff!.items[0].path='/memos';
+  expect(()=>verifyPlan(altered)).toThrow();
+  api.mockImplementation(async k=>flowRun(k==='agentStep'));
+  renderPilot('지난달 팀별 공수를 할 일과 메모에 남겨줘');
+  fireEvent.click(await screen.findByRole('button',{name:'저장 취소'}));
+  expect(api).toHaveBeenCalledWith('agentStop',{id:'run'});
+  expect(api.mock.calls.some(([k])=>k==='agentCommit')).toBe(false);
+  expect(screen.queryByText('가상 공수 확인')).not.toBeInTheDocument();
 });

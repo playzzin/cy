@@ -9,16 +9,19 @@ import {registrationCompany} from '../../teamWorkerRequests';
 import {library} from '../menuReports/catalog';
 import {check,invalid,denied,changed,dayAt} from '../menuReports/table';
 import {hash} from '../routines/storage';
-import {Generate,Goal,Grant,names,nextTools,Observation,planGoal,isFile} from './plan';
+import {Generate,Goal,Grant,names,nextTools,Observation,planGoal,isDraft,isFile,sourceKey} from './plan';
 import {mayExport,ready,replay,Result,Stamp,stamp,visible} from './execute';
+import {propose,Receipt,saveBatch,verifyReceipt} from './handoff';
 
 export const agentKeys:Record<string,string[]>={
   agentStart:['question','previous'],agentStep:['id','turn'],agentFile:['id','turn','format'],
-  agentStop:['id'],agentCheck:['id']
+  agentStop:['id'],agentCheck:['id'],
+  agentCommit:['id','turn','proof','confirmed'],agentReceipt:['id','turn','proof']
 };
 type Session=Awaited<ReturnType<typeof currentAgent>>;
 type Tx=FirebaseFirestore.Transaction;
-type Stored={grant:string;goal:Goal;history:Stamp[];turn:number;expires:number;model:string;stopped:boolean};
+type Stored={grant:string;goal:Goal;history:Stamp[];turn:number;expires:number;model:string;stopped:boolean;
+  made?:string[];receipt?:Receipt};
 const ticket=(value:unknown)=>{
   if(typeof value!=='string'||!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value))return invalid();
   return value;
@@ -47,7 +50,7 @@ async function toolsFor(session:Session,tx:Tx,now:number):Promise<Grant>{
   if(!Object.keys(routes).length)return denied();
   const scope=hash([uid,dayAt(now),company,actor.position.id,actor.revision,actor.accessRevision,runtime.revision,
     actor.features,routes,profile.teamId,profile.companyId,profile.role,profile.roles,profile.systemRole]);
-  return {scope,routes,output:actor.features.includes('export'),
+  return {scope,routes,output:actor.features.includes('export'),save:actor.features.includes('save'),
     convert:actor.features.includes('save')&&hasMenu(list,'/transaction/manage')};
 }
 function validate(state:Stored|undefined,grant:Grant,now:number){
@@ -59,8 +62,11 @@ export function view(id:string,state:Stored,results:Result[],grant:Grant){
   const {goal,turn,history,model}=state;
   const done=!ready(goal,history).length;
   const reports=results.flatMap(r=>r.report?[r.report]:[]);
+  const joined=done&&results.find(r=>r.joined)?.joined;
+  const handoff=done&&propose(id,goal,grant,results);
   return {id,turn,model,done,scope:goal.filter,when:goal.when,download:goal.download,
-    paths:[...new Set(goal.tools.map(k=>grant.routes[k.startsWith('peak')?'daily':k]).filter(Boolean))],
+    ...(joined?{joined}:{}),...(handoff?{handoff}:{}),
+    paths:[...new Set(goal.tools.map(k=>grant.routes[sourceKey(k)]).filter(Boolean))],
     plan:goal.tools.map(tool=>({tool,title:names[tool]})),results:results.map(visible),
     reports:done?reports:[],files:done?history.filter(v=>v.state==='ok'&&isFile(v.tool)).map(v=>v.tool==='excel'?'xlsx':'pdf'):[]};
 }
@@ -78,6 +84,7 @@ export async function agentCommand(session:Session,input:Record<string,any>,cloc
       if(!prev)return {grant,prior:undefined};
       const old=validate((await tx.get(records().doc(prev))).data() as Stored,grant,clock());
       if(ready(old.goal,old.history).length||old.goal.tools.includes('review'))return invalid();
+      await replay(tx,session,grant,old.goal,old.history,[],clock());
       return {grant,prior:old.goal};
     });
     const {goal,model}=await planGoal(input.question,grant,clock(),prior,generate);
@@ -97,8 +104,8 @@ export async function agentCommand(session:Session,input:Record<string,any>,cloc
     return {grant,state};
   };
   if(action==='agentStop')return db.runTransaction(async tx=>{
-    await load(tx);
-    tx.delete(ref);
+    const {state}=await load(tx);
+    if(!state.receipt)tx.delete(ref);
     return {stopped:true};
   });
   const inspect=()=>db.runTransaction(async tx=>{
@@ -111,6 +118,26 @@ export async function agentCommand(session:Session,input:Record<string,any>,cloc
     return view(ref.id,state,results,grant);
   }
   if(!Number.isInteger(input.turn)||input.turn<0||input.turn>10)return invalid();
+  if(action==='agentCommit'||action==='agentReceipt'){
+    return db.runTransaction(async tx=>{
+      const {state,grant}=await load(tx);
+      if(!grant.save||state.turn!==input.turn||ready(state.goal,state.history).length||
+        !state.goal.tools.some(isDraft)||action==='agentCommit'&&input.confirmed!==true)return denied();
+      if(state.receipt){
+        if(state.receipt.proof!==input.proof)return changed();
+        return verifyReceipt(tx,state.receipt,session.uid,grant);
+      }
+      if(action==='agentReceipt')return {verified:false};
+      if(state.goal.tools.some(t=>isFile(t)&&!state.made?.includes(t)))return invalid('먼저 요청한 파일을 만들어 주세요.');
+      const results=await replay(tx,session,grant,state.goal,state.history,[],clock());
+      const batch=propose(ref.id,state.goal,grant,results);
+      if(!batch||batch.proof!==input.proof)return changed();
+      const receipt=await saveBatch(tx,batch,session.uid,session.profile.displayName||'가상 사용자',clock());
+      if(state.expires<=clock())return changed();
+      tx.update(ref,{receipt});
+      return {accepted:true};
+    });
+  }
   if(action==='agentFile'){
     const {state,grant,results}=await inspect();
     const {format}=input;
@@ -120,8 +147,13 @@ export async function agentCommand(session:Session,input:Record<string,any>,cloc
     const {combine}=await import('./files');
     const bytes=await combine(results,format);
     check(bytes.length>0&&bytes.length<=5*1024*1024,'파일이 너무 큽니다. 범위를 줄여 주세요.');
-    const latest=await inspect();
-    if(latest.state.turn!==state.turn||!latest.grant.output)return changed();
+    await db.runTransaction(async tx=>{
+      const latest=await load(tx);
+      if(latest.state.turn!==state.turn||!latest.grant.output)return changed();
+      await replay(tx,session,latest.grant,state.goal,state.history,[],clock());
+      if(state.goal.tools.some(isDraft))tx.update(ref,{made:admin.firestore.FieldValue.arrayUnion(tool)});
+      return true;
+    });
     return {id:ref.id,turn:state.turn,format,size:bytes.length,base64:bytes.toString('base64')};
   }
   const {state:before}=await db.runTransaction(load);
@@ -135,7 +167,7 @@ export async function agentCommand(session:Session,input:Record<string,any>,cloc
   const feedback:Observation[]=before.history.map(({tool,state,count})=>({tool,state,count}));
   // The first read is picked by the initial plan. On every later turn Gemini
   // chooses from currently runnable nodes using observed counts and states.
-  const hold=available.every(isFile)&&!mayExport(before.goal,before.history);
+  const hold=available.every(k=>isFile(k)||isDraft(k))&&!mayExport(before.goal,before.history);
   const choices=hold?['hold']:available;
   const selected=before.turn===0?[before.goal.tools[0]]:(await nextTools(before.goal,feedback,choices,generate)).tools;
   // A failed condition cannot be bypassed by asking for a file with a new name.

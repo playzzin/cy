@@ -54,6 +54,12 @@ export default function SurfaceDrive({trip}:{trip:Trip}){
     const init=async()=>{
       try{
         await verifyMenu(request(trip));live();
+        if(revision && opened.current && trip.mode==='edit' && trip.path==='/materials/master'){
+          opened.current=false;
+          note('최신 자재 목록을 읽고 변경 전 값을 다시 확인합니다.');
+          window.dispatchEvent(new Event('cy-agent-reload-material'));
+          await delay(100);live();
+        }
         let found=editors(trip,opened.current);
         for(let i=0;!found.length&&i<36;i++){
           live();
@@ -190,7 +196,12 @@ export default function SurfaceDrive({trip}:{trip:Trip}){
     }catch(e){
       if(epoch.current!==n)return;
       if(sent.current){change('sent');note('저장 완료를 확인하지 못했습니다. 원본을 확인하세요.');}
-      else if(review){item.unlock();draft.cancel();state.current=undefined;change('paused');note('저장 요청을 중단했습니다. 새로 요청하세요.');}
+      else if(review||String((e as {code?:string})?.code||'').split('/').pop()==='aborted'){
+        item.unlock();draft.cancel();state.current=undefined;fill([]);change('paused');
+        note(trip.mode==='edit'&&trip.path==='/materials/master'
+          ?'저장을 중단했습니다. 양식 다시 찾기를 누르면 최신 자재를 불러옵니다.'
+          :'저장 요청을 중단했습니다. 원본을 다시 확인하세요.');
+      }
       else {change('draft');note('입력값을 확인한 뒤 다시 검토하세요.');}
       fail(issue(e));
     }finally{lock.current=false;}

@@ -7,10 +7,18 @@ import {reportCommand} from './reportCatalog';
 export type Outcome='ok'|'empty'|'skip'|'tie'|'match'|'different';
 export type Node={tool:string;title:string};
 export type Step=Node&{summary:string;state:Outcome;count:number};
+export type Handoff={proof:string;items:{page:'todo'|'memo';path:string;title:string;detail:string}[]};
 export type PlanRun={
   id:string;turn:number;model:string;done:boolean;scope:Filter;when:'match'|'different'|'always';download:boolean;
-  paths:string[];plan:Node[];results:Step[];reports:Report[];files:FileKind[];
+  paths:string[];plan:Node[];results:Step[];reports:Report[];files:FileKind[];joined?:Report;handoff?:Handoff;
 };
+export const flowExample='지난달 팀별 공수와 숙소·차량 청구액을 한 표로 정리해서 엑셀로 만들고 결과를 할 일과 스마트 메모에 남겨줘';
+export const flowExamples=[
+  ['공수와 청구 연결',flowExample],
+  ['공수가 맞을 때만','지난달 팀별 공수와 현장별 공수를 대조하고 맞으면 결과를 할 일로 등록해줘'],
+  ['최다 공수 팀 보고','지난달 공수가 가장 많은 팀의 숙소와 차량 청구액을 합산해서 PDF로 만들고 스마트 메모에 남겨줘'],
+  ['입출고 후속 업무','지난달 자재 입출고 차액을 계산하고 결과를 스마트 메모에 남겨줘']
+] as const;
 export const examples=[
   ['공수 대조 후 엑셀','지난달 팀별 공수와 현장별 공수를 대조하고 맞으면 엑셀로 만들어줘'],
   ['가장 바쁜 팀','지난달 공수가 가장 많은 팀의 상세 일보를 보여줘'],
@@ -22,6 +30,8 @@ export const examples=[
 ] as const;
 export function planRequest(value:string){
   const q=value.normalize('NFKC').replace(/\s/g,'');
+  if(/(?:공수|팀별출력|일정|일보|청구액|청구합계|입출고|자재입고|지원간곳|견적서|거래명세표).*(?:할일|메모).*(?:남겨|등록|저장|기록|추가|작성|생성|적어|만들어)/.test(q)&&
+    !/["“”‘’'「」『』]|변경|수정|삭제|발송|전송|보내|공유|영수증|신분증|열어|카톡|메일/.test(q))return true;
   // Preserve the ordinary approval, document intake, legacy conversations and PC tools.
   if(/["“”‘’'「」『』]|영수증|신분증|등록|일괄|수정|삭제|청구팀|변경|메모추가|확정해|전송|발송|보내|시켜|누락|안내문|원본화면|화면조작|열어|바로가기|이동|급여|정산|미수|대납|노무내역서|지급|미제출|이전조건|인쇄해|검색해|내역서|공유|저장한분석|버전/.test(q))return false;
   if(/클릭|직접조작|추가해|배정해|신청해|취소해|자동차등록증|메일|카톡/.test(q))return false;
@@ -57,6 +67,27 @@ export function verifyPlan(run:PlanRun,prior?:PlanRun){
     const tool=format==='xlsx'?'excel':format==='pdf'?'pdf':'';
     if(!run.done||!run.results.some(s=>s.tool===tool&&s.state==='ok'))return reject();
   }
+  const drafts=run.plan.filter(s=>s.tool==='draftMemo'||s.tool==='draftTodo');
+  const expected=run.done&&drafts.length>0&&drafts.every(d=>run.results.some(s=>s.tool===d.tool&&s.state==='ok'));
+  if(expected!==!!run.handoff)return reject();
+  if(run.handoff){
+    const first=run.handoff.items[0];
+    if(!/^[a-f0-9]{64}$/.test(run.handoff.proof)||run.handoff.items.length!==drafts.length||
+      run.handoff.items.some(({page,path,title,detail},i)=>!title||!detail||!run.paths.includes(path)||
+        title!==first.title||detail!==first.detail||
+        (drafts[i].tool==='draftTodo'?page!=='todo'||path!=='/todo':page!=='memo'||path!=='/memos')))return reject();
+  }
+  if((run.done&&run.results.some(r=>r.tool==='teamCosts'))!==!!run.joined)return reject();
+  if(run.joined){
+    const j=run.joined;
+    if(!run.done||!run.results.some(r=>r.tool==='teamCosts')||j.key!=='team'||!run.paths.includes(j.path))return reject();
+    validate(j,j.path,run.scope);
+    const source=[run.reports.find(r=>r.key==='team'),...['room','vehicle','card'].flatMap(k=>run.reports.filter(r=>r.key===k))];
+    if(source.length<2||source.length+2!==j.columns.length||source.some((s,i)=>!s||s.totals.at(-1)!==j.totals[i+1]))return reject();
+    const total=(cells:(string|number)[])=>cells.reduce<number>((sum,n)=>sum+(n==='—'?0:Number(n)),0);
+    if(j.rows.some(r=>total(r.cells.slice(2,-1))!==total(r.cells.slice(-1)))||
+       j.totals.some((n,i)=>i>0&&Math.round(total(j.rows.map(r=>r.cells[i]))*1000)/1000!==n))return reject();
+  }
   return run;
 }
 export async function advance(run:PlanRun,guard:()=>void,progress:(text:string)=>void){
@@ -84,7 +115,15 @@ export function stopRun(id?:string){
   if(id)void hubRequest('agentStop',{id}).catch(()=>undefined);
 }
 export const fileLabel=(format:FileKind)=>format==='xlsx'?'엑셀':'PDF';
-export async function receiveFile(run:PlanRun,format:FileKind,guard:()=>void){
-  const file=await fetchDocument(run,format,guard);
+export type Prepared=Awaited<ReturnType<typeof fetchDocument>>;
+export async function receiveFile(run:PlanRun,format:FileKind,guard:()=>void,file?:Prepared){
+  guard();
+  if(!file||!accessible(run)||!run.done||!run.files.includes(format))return reject();
+  // Files stay in memory only while this result is open. Recheck every
+  // source proof instead of rendering the same multi-page PDF twice.
+  const current=verifyPlan(await hubRequest<PlanRun>('agentCheck',{id:run.id}));
+  const fingerprint=(r:PlanRun)=>JSON.stringify([r.id,r.turn,r.files,r.plan.map(s=>s.tool),
+    r.reports.map(d=>[d.key,d.path,d.proof]),r.joined?.proof,r.handoff?.proof]);
+  if(fingerprint(current)!==fingerprint(run))return reject();
   guard();downloadFile(file);return file.name;
 }

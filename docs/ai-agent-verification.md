@@ -410,3 +410,11 @@ aside repl --host local --agent codex --title "청연 가상 업무 대화 검�
 4. 직원의 직책과 사건기록의 가상 생년월일을 생략한다. 원본을 직접 보완하고 **양식 다시 찾기**로 검토를 이어 간다. 경비입력에서 기타청구와 가상 팀을 지정하고 16,200원을 입력한다. 다른 팀의 같은 금액과 내용을 완료로 표시하지 않는지 확인한다.
 5. 검토 취소, 직책·메뉴 회수, 승인 만료, 같은 검토의 동시 승인, 타 창 원본 변경, 숨김·중복 입력, 제출 URL, 잘못된 모델 응답을 검사한다. 저장 결과가 지연돼도 다시 제출하지 않는다. PC와 모바일 384px에서 승인 버튼과 취소 후 원상 복구를 확인한다.
 6. Functions 컴파일 후 `node --test functions/lib/aiWorkspace/screenSurface.test.js functions/lib/aiWorkspace/screenRoute.test.js`, `node scripts/test-agent-chat-work.cjs`, `node scripts/audit-agent-menu-actions.cjs --check`, `node scripts/react-scripts-test.cjs --watchAll=false --runInBand --runTestsByPath src/features/ai-workspace/SurfaceDrive.test.tsx src/features/ai-workspace/driveState.test.tsx src/pages/support/AccommodationManager.summary.test.tsx`를 실행한다. 격리 테스트는 모델 대역을 쓴다. 브라우저에서 실제 모델과 원본 양식을 별도로 확인한다.
+
+## 후속 작업 4. 가상 DEV의 메뉴 연결과 승인 검증
+
+1. 실습용 에뮬레이터에서 [복합 업무](http://localhost:3000/reports/ai-workspace?agentDemo=dev&hub=agent&flow=1)를 열고 **공수와 청구 연결**을 실행한다. 2026년 12월 기본 자료의 숙소 885,390원과 차량 600,100원을 대조한다. 서로 다른 메뉴의 팀 ID가 맞아야 한다. 한쪽에만 있는 팀의 빈칸, 초안·확정 합계와 엑셀 연결표·원본 시트를 확인한다.
+2. 승인 전과 취소 후에는 할 일과 메모가 생기지 않아야 한다. 다시 실행해 두 건을 승인한 뒤 할 일과 비공개 메모의 제목·요약을 읽고, 같은 요청을 재승인해도 건수가 늘지 않는지 확인한다. 한쪽에 같은 제목의 다른 내용이 있으면 다른 쪽도 추가하지 않는다. 승인 뒤 원본이 바뀌면 기존 영수증만 보고 완료로 표시하지 않는다.
+3. **공수가 맞을 때만**을 실행한다. ‘다르면’으로 바꾸면 같은 공수에서 저장이나 파일이 보류되어야 한다. **최다 공수 팀 보고**의 PDF와 메모에 선택 범위가 드러나야 한다. 동점일 때는 전체 청구로 확대하지 않는다. **입출고 후속 업무**에서 입고액과 출고액의 차액을 확인한다.
+4. 같은 실행에서 파일 준비 전 승인, 만료, 메뉴 제거, 조작한 요약·도구, 동시 승인, 원본 변경과 응답 유실을 검사한다. Functions 빌드 후 `node scripts/test-agent-chat-work.cjs`로 격리 검증하고 실제 Gemini는 실습 화면에서 별도로 확인한다.
+5. 자재가 비어 있는 가상 DB에서 첫 조회로 기본 자재 91건이 생성되지 않는지 본다. 기존 단위 BAG을 BOX로 수정 검토 중 별도 세션에서 PAIR로 바꾼 뒤 첫 승인이 차단되는지 확인한다. **양식 다시 찾기** 후 변경 전 값은 PAIR이어야 하며 새 승인 전까지 원본이 유지돼야 한다. PC와 384px에서 같은 절차를 확인한다.

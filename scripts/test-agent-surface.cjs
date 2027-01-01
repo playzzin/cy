@@ -11,6 +11,8 @@ module.exports=async function testSurface({db,ctx,now,handleWorkHub}){
   const model=proposal=>async()=>({model:'test',proposal});
   const proof='a'.repeat(64);
   const rec='surface-test-material';
+  const {digest}=require('../functions/lib/aiWorkspace/intakeFields');
+  let rematch;
   const spec='가상 원본 규격 QA-11';
   const ref=db.collection('materials').doc(rec);
   const abort={code:'aborted'};
@@ -22,8 +24,10 @@ module.exports=async function testSurface({db,ctx,now,handleWorkHub}){
       model({menu:'m0',mode:edit?'edit':'add',title:'',target:edit?'값칸1':'',priority:'',day:'',detail:'',query:'',category:''}));
     assert.equal(result.path,path);
     const {ticket,surface}=result;
-    const match=await driveCommand(session,{action:'surfaceMatch',path,ticket,surface,labels:['규격','단위'],...(edit?{record:rec}:{})},()=>now,
+    rematch=unit=>driveCommand(session,{action:'surfaceMatch',path,ticket,surface,labels:['규격','단위'],
+      ...(edit?{record:rec,scopeHash:digest(JSON.stringify([rec,'',spec,unit]))}:{})},()=>now,
       model({assignments:[edit?{label:'단위',slot:'값칸2'}:{label:'규격',slot:'값칸1'}]}));
+    const match=await rematch('EA');
     return {path,ticket,proof,...match};
   };
   const prepare=async p=>({...p,...await call('surfaceReview',p)});
@@ -57,16 +61,18 @@ module.exports=async function testSurface({db,ctx,now,handleWorkHub}){
   assert.equal((await call('surfaceCheck',candidate)).state,'matched');
   await assert.rejects(prepare(await plan()),{code:'invalid-argument'});
   const edit=await prepare(await plan(true));
-  await ref.update({other:'previous tab'});
+  await ref.update({unit:'PAIR'});
   await assert.rejects(approve(edit),abort);
-  const latest=await prepare(await plan(true));
+  await assert.rejects(rematch('EA'),abort);
+  assert.equal((await ref.get()).get('unit'),'PAIR');
+  const latest=await prepare({path,ticket:edit.ticket,proof,...await rematch('PAIR')});
+  await assert.rejects(approve(edit),abort);
   assert.equal((await approve(latest)).verify,true);
   await ref.update({unit:'BOX'});
   assert.equal((await call('surfaceCheck',latest)).state,'unverified');
   await ref.update({unit:'SET'});
   assert.equal((await call('surfaceCheck',latest)).state,'matched');
   await assert.rejects(approve(latest),abort);
-  const {digest}=require('../functions/lib/aiWorkspace/intakeFields');
   const session=await currentAgent(ctx);
   const expense=await driveCommand(session,{action:'drivePlan',question:'이 화면에서 내용 “가상 배송”, 금액 “12,800” 등록해줘',
     current:'/support/expense-claim-input'},()=>now,model({menu:'m0',mode:'add',title:'',target:'',priority:'',day:'',detail:'',query:'',category:''}));

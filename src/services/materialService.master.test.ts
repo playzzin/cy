@@ -130,6 +130,28 @@ it('이전 자동 기본 목록을 제외하고 엑셀의 91개를 조회하되 
     expect(stored.get(legacy.id)).toEqual(legacy);
     expect(materialFirestoreService.saveMaterialsBatch).not.toHaveBeenCalled();
     expect(await getAllMaterials()).toHaveLength(91);
+    expect(materialFirestoreService.saveMaterial).not.toHaveBeenCalled();
+    expect(stored.size).toBe(2);
+});
+
+it('빈 원본에서 조회는 쓰지 않고 명시적으로 바꾼 기본 자재만 저장한다', async () => {
+    const rows = await getUniqueMaterialsForSelection(true);
+    expect(rows).toHaveLength(91);
+    expect(stored.size).toBe(0);
+    await updateMaterial(rows[0].id, { unit: 'BOX' }, rows[0]);
+    expect(stored.size).toBe(1);
+    expect((await getAllMaterials()).find(row => row.id === rows[0].id)?.unit).toBe('BOX');
+    await deleteMaterial(rows[1].id);
+    expect(stored.size).toBe(2);
+    expect((await getAllMaterials()).some(row => row.id === rows[1].id)).toBe(false);
+});
+
+it('다른 창에서 바뀐 자재는 오래된 입력 양식으로 저장하지 않는다', async () => {
+    const original = makeMaterial('qa-unit', { unit: 'BAG' });
+    seed({ ...original, unit: 'PAIR' });
+    await expect(updateMaterial(original.id, { unit: 'BOX' }, original)).rejects.toThrow('다른 창');
+    expect(materialFirestoreService.saveMaterialsBatch).not.toHaveBeenCalled();
+    expect(stored.get(original.id)?.unit).toBe('PAIR');
 });
 
 it('직접 등록하거나 수정한 구형 품목은 추가 자재로 보존하고 삭제한 기본 품목을 복원하지 않는다', async () => {

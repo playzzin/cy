@@ -29,6 +29,17 @@
 .cy-pilot .ap-examples>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:7px}
 .cy-pilot .ap-examples .ap-btn{padding:9px 10px;justify-content:space-between;font-size:13px}
 .cy-pilot .ap-note{margin-top:20px;align-items:flex-start}
+.cy-pilot .ap-flows{color:var(--ap-accent);margin:0 0 12px}
+.cy-pilot .ap-flows .ap-btn{background:#f0faf6;border-color:#c9e7dd}
+.cy-pilot .ap-transfer{margin-top:16px;border:1px solid #b3dcd1;border-radius:14px;padding:clamp(12px,2cqi,20px);background:#eff9f6}
+.cy-pilot .ap-transfer h3,.cy-pilot .ap-targets,.cy-pilot .ap-targets span,.cy-pilot .ap-decide{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--ap-accent)}
+.cy-pilot .ap-targets,.cy-pilot .ap-decide{margin-top:14px}
+.cy-pilot .ap-targets span{font-size:13px;font-weight:650;border:1px solid #bee2d8;border-radius:20px;padding:4px 10px}
+.cy-pilot .ap-decide .ap-main{flex:1}
+.cy-pilot .ap-copy{margin:12px 0 0;background:white;border-radius:10px;padding:14px;font-size:14px}
+.cy-pilot .ap-copy p{white-space:pre-line;line-height:1.75;font-variant-numeric:tabular-nums}
+.cy-pilot .ap-joined h2{font-size:18px;font-weight:750}
+.cy-pilot .ap-joined>p{color:var(--ap-sub);font-size:14px;margin:5px 0 12px}
 .cy-pilot .ap-phase{font-size:13px;font-weight:650;border-radius:16px;color:var(--ap-accent);background:#e2f5ef;padding:5px 10px}
 .cy-pilot .ap-phase[data-warn=true]{color:#925000;background:#fff3d9}
 .cy-pilot .ap-empty{text-align:center;padding:16% 0 10%}

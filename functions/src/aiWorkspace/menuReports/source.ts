@@ -10,6 +10,10 @@ import {ReportKey,person,practice,documents,documentId} from './catalog';
 import {columns,table,check,number,text,Line,dayAt} from './table';
 import {hash} from '../routines/storage';
 
+// Only the separate billing-transfer lab uses BT-T* ids. This explicit fixture
+// crosswalk is confined to that lab. Unknown keys must not match by name.
+const billingLabTeams=new Map([['BT-T1','t1'],['BT-T2','t2'],['BT-T3','t3']]);
+
 type Data=FirebaseFirestore.DocumentData;
 type Doc=FirebaseFirestore.DocumentSnapshot;
 const db=()=>admin.firestore();
@@ -127,7 +131,9 @@ export async function readSource(tx:FirebaseFirestore.Transaction,uid:string,key
       check(team&&b.issuedToType==='team'&&['DRAFT','CONFIRMED'].includes(b.status));
       const lines=b.lineItems.filter(x=>!x.cancelled);
       check(lines.reduce((n,x)=>n+number(x.amount),0)===b.totalAmount,'청구서 합계와 세부 항목이 다릅니다. 원본에서 대조하세요.');
-      for(const line of lines)rows.push({id:b.id+'_'+line.id,team,cells:[a.name,team,text(line.label),
+      const teamId=billingLabTeams.get(b.teamId);
+      if(cross)check(teamId,'실습용 청구팀의 일보 연결 정보를 확인해 주세요.');
+      for(const line of lines)rows.push({id:b.id+'_'+line.id,team,...(cross?{teamId}:{}),cells:[a.name,team,text(line.label),
         b.status==='CONFIRMED'?'확정':'초안',line.sourceStartDate||'일자 확인 필요',line.amount]});
     }
     return done(table('해당 월 청구서의 팀 기준으로 초안과 확정을 함께 표시합니다. 취소 항목은 제외합니다.',

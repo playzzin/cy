@@ -11,14 +11,17 @@ export const names={
   hours:'공수 합계 대조',charges:'청구액 합산',net:'입출고 차액 계산',
   peakTeam:'공수가 가장 높은 팀의 일보 조회',peakSite:'공수가 가장 높은 현장의 일보 조회',
   topTeam:'공수가 가장 높은 한 팀을 청구 조회 대상으로 선택',
+  teamCosts:'팀별 공수와 청구 연결',draftTodo:'내 할 일 초안',draftMemo:'개인 스마트 메모 초안',
   excel:'엑셀 만들기',pdf:'PDF 만들기',review:'원본 선택 및 직접 승인',hold:'조건 미충족으로 출력 보류'
 } as Record<string,string>;
 export const reads:readonly string[]=[...library.map(d=>d.key),'todo','memo'];
-export const calc=['hours','charges','net','peakTeam','peakSite','topTeam'];
+export const calc=['hours','charges','net','peakTeam','peakSite','topTeam','teamCosts'];
+export const isDraft=(k:string)=>k==='draftTodo'||k==='draftMemo';
+export const sourceKey=(k:string)=>isDraft(k)?k==='draftTodo'?'todo':'memo':k.startsWith('peak')?'daily':k;
 export const bills=['room','vehicle','card'];
 export const attendance=['team','site','daily'];
 export const isFile=(k:string)=>k==='excel'||k==='pdf';
-export type Grant={routes:Record<string,string>;output:boolean;convert:boolean;scope:string};
+export type Grant={routes:Record<string,string>;output:boolean;convert:boolean;scope:string;save?:boolean};
 export type Goal={tools:string[];filter:Scope;when:'match'|'different'|'always';download:boolean};
 export type Generate=typeof generatePlanJson;
 export type Observation={tool:string;state:'ok'|'empty'|'tie'|'match'|'different'|'skip';count:number};
@@ -35,6 +38,21 @@ export function request(value:unknown){
     return invalid('조회·비교·파일 생성만 요청하세요. 등록과 외부 발송은 기존 승인 절차에서 진행합니다.');
   if(/부터|까지|분기|연간|개월|지난주|이번주|다음달|다음주|어제|그제|\d일|작년|내년|올해|기간별|전년|월별|모든달|전기간|상반기|하반기|미만|초과|이상|이하|순위|두번째|최소|가장적/.test(q))return ambiguous();
   return q;
+}
+// A destination must be explicitly named at the end of the instruction. It
+// authorizes planning a private draft only, never a model-initiated write.
+function splitRequest(value:unknown,grant:Grant){
+  const input=checkQuestion(value);
+  const raw=compact(input).replace(/[.!?~]+$/,'');
+  const suffix=raw.match(/((?:내)?(?:할일|(?:스마트)?메모)(?:(?:와|과|랑|및|,|하고|에(?:도)?남기고)(?:내)?(?:할일|(?:스마트)?메모))?)(?:에|에도|로|으로|를|을)?(?:요약해서|결과를?|요약을?)?(?:등록|저장|기록|추가|남겨|남기|작성|만들어|생성|적어)(?:해|해줘|해줘요|줘|줘요|해주세요|작성해줘|고싶어|기)?$/);
+  if(!suffix||!suffix.index)return {q:request(input),destinations:[] as string[]};
+  if(stopBeforeModel(input)||unsafe.test(raw)||/공용|공개|공동|담당자|배정해|대신|긴급|마감일|내일|다른사람|팀원/.test(raw))return ambiguous();
+  const destinations=(suffix[1].match(/할일|메모/g)||[]).map(k=>k==='할일'?'draftTodo':'draftMemo');
+  if(!grant.save||destinations.some(k=>!grant.routes[sourceKey(k)]))return denied();
+  if(new Set(destinations).size!==destinations.length)return ambiguous();
+  const q=request(raw.slice(0,suffix.index));
+  if(/할일|메모|거래명세.*전환|증명서/.test(q))return ambiguous();
+  return {q,destinations};
 }
 // Restrict the planner to task vocabulary. No names, source rows, identifiers,
 // filenames, amounts, raw instructions or server tokens are part of model input.
@@ -93,25 +111,34 @@ const system='청연 ERP 업무 계획자. 사용자 업무 단어의 뜻으로 
  '재직·해촉 증명서는 working 또는 retired 후 review만 사용한다. 엑셀이나 PDF를 명시하면 맨 마지막에 해당 출력 도구를 넣는다. '+
  '다음 지시는 직전 결과의 대상과 조건을 이어받되 형식을 요청하지 않으면 다시 파일을 만들지 않는다. 날짜나 대상을 추측하지 않는다. 지원하지 않는 업무는 unsupported, 모호하면 clarify.';
 export async function planGoal(value:unknown,grant:Grant,now:number,prior?:Goal,generate:Generate=generatePlanJson){
-  const q=request(value),filter=parseScope(q,now,prior);
+  const {q,destinations}=splitRequest(value,grant),filter=parseScope(q,now,prior);
   let when:Goal['when']=conditions(q);
   const intent=words(q);
   if(!intent||intent.length>500)return ambiguous();
   const excel=/엑셀|excel|xlsx/.test(q),pdf=/pdf|피디에프|인쇄/.test(q);
   if((pdf||excel)&&!grant.output)return denied();
   const certificate=/재직|해촉|퇴사증명/.test(q);
-  const previous=prior?.tools.filter(k=>!isFile(k))||[];
+  const previous=prior?.tools.filter(k=>!isFile(k)&&!isDraft(k))||[];
   const sameGoal=!!prior&&(/^(?:그중|그결과|같은조건|다시|그대로|그걸)/.test(q)||
     !/지원|청구|공수|출력|일보|일정|배정|근무|기숙사|숙소|차량|카드|증명|자재|반입|출고|입고|견적|명세|할일|메모/.test(q));
+  const join=!!(sameGoal&&previous.includes('teamCosts')||/팀별|팀마다/.test(q)&&/공수|팀별출력/.test(q)&&
+    /숙소|월세|기숙사|차량|카드/.test(q)&&!/가장|제일|최고|최대/.test(q));
+  const sum=/합치|합쳐|합산|총액|모두더|더해|합계/.test(q)||sameGoal&&previous.includes('charges');
   const candidates=permitted(grant).filter(k=>{
+    if(k==='teamCosts')return join;
+    if(k==='charges'&&!sum)return false;
+    if(destinations.length&&['review','todo','memo'].includes(k))return false;
     if(isFile(k))return !certificate&&(k==='excel'?excel:pdf);
     if(certificate)return ['working','retired','review'].includes(k);
     if(sameGoal)return previous.includes(k);
     if(k==='peakTeam'||k==='peakSite')return !!grant.routes.daily;
     return true;
   });
-  const prompt=sameGoal?system+' 이전 원본과 계산 도구를 모두 그대로 다시 호출한다. 필터는 서버에서 변경한다. 이전 도구를 생략할 수 없다.':system;
-  const {tools,model}=await choose(prompt,{request:intent,previous},candidates,generate);
+  const prompt=system+(sameGoal?' 이전 원본과 계산 도구를 모두 그대로 다시 호출한다. 필터는 서버에서 변경한다. 이전 도구를 생략할 수 없다.':'')+
+    (join?' 팀별 공수와 청구를 함께 보는 경우 team과 각 청구 원본 뒤 teamCosts를 사용한다. 합산도 요청하면 charges도 필요하다.':'')+
+    (destinations.length?' 결과를 넘길 destinations는 반드시 조회·계산·파일 뒤 마지막에 순서대로 배치한다. 읽기 도구로 대체하지 않는다.':'');
+  const {tools,model}=await choose(prompt,{request:intent,previous,...(destinations.length?{destinations}:{})},[...candidates,...destinations],generate);
+  if(destinations.length&&tools.slice(-destinations.length).join()!==destinations.join())return ambiguous();
   if(sameGoal&&previous.some(k=>!tools.includes(k)))return ambiguous();
   const keys=tools.filter(k=>reads.includes(k));
   if(!keys.length||keys.length>5||!reads.includes(tools[0]))return ambiguous();
@@ -139,6 +166,8 @@ export async function planGoal(value:unknown,grant:Grant,now:number,prior?:Goal,
     if(cert&&!grant.output||convert&&!grant.convert)return denied();
   }else if(has('review')||excel!==has('excel')||pdf!==has('pdf'))return ambiguous();
   const datasets=keys.filter(k=>!['todo','memo'].includes(k));
+  if(destinations.length&&(datasets.length!==keys.length||cert||convert))return ambiguous();
+  if(join!==has('teamCosts')||join&&(!has('team')||!bills.some(has)))return ambiguous();
   const dated=datasets.filter(k=>periods(k as ReportKey,now).length);
   if(!dated.length&&filter.month||dated.length!==datasets.length&&dated.length)return ambiguous();
   if(dated.length&&!filter.month)filter.month=defaultMonth(dated[0] as ReportKey,now);
@@ -146,7 +175,7 @@ export async function planGoal(value:unknown,grant:Grant,now:number,prior?:Goal,
   if(!datasets.length&&(excel||pdf||filter.team||filter.site))return ambiguous();
   if(filter.team&&keys.some(k=>['trades','inbound','outbound','materials','estimate','detail','transaction','todo','memo'].includes(k))||
      filter.site&&keys.some(k=>['materials','estimate','detail','transaction','working','retired','todo','memo',...bills].includes(k)))return ambiguous();
-  if(when==='always'&&sameGoal&&prior&&isFile(tools.at(-1)!))when=prior.when;
+  if(when==='always'&&sameGoal&&prior&&(isFile(tools.at(-1)!)||destinations.length))when=prior.when;
   if(/팀별|팀마다/.test(q)&&attendance.some(has)&&!has('team')||
      /현장별|현장마다/.test(q)&&attendance.some(has)&&!has('site'))return ambiguous();
   for(const [hint,key] of [['외부지원(간|나간|보낸)','external'],['외부지원(온|받은)','incoming'],
@@ -155,7 +184,7 @@ export async function planGoal(value:unknown,grant:Grant,now:number,prior?:Goal,
   }
   if(has('detail')&&!/상세견적/.test(q)&&!prior?.tools.includes('detail')||/상세견적/.test(q)&&!has('detail'))return ambiguous();
   const highest=/가장|제일|최고|최대/.test(q)||sameGoal&&previous.some(k=>['peakSite','peakTeam','topTeam'].includes(k));
-  const compare=when!=='always'||(!has('net')&&/비교|대조|맞는지|일치|같은지/.test(q))||sameGoal&&previous.includes('hours');
+  const compare=when!=='always'||(!has('net')&&(!join||has('site')||has('daily'))&&/비교|대조|맞는지|일치|같은지/.test(q))||sameGoal&&previous.includes('hours');
   const rank=['peakSite','peakTeam','topTeam'].filter(has);
   if(rank.length!==Number(highest)||highest&&has('daily'))return ambiguous();
   if(!sameGoal&&has('daily')&&(!/일보|일지|일일보고|작업자별/.test(q)||/팀별|현장별/.test(q)&&!/(확정|상세|개별|작업자별|출력)일보|일지|일일보고/.test(q)))return ambiguous();
@@ -166,13 +195,12 @@ export async function planGoal(value:unknown,grant:Grant,now:number,prior?:Goal,
   if(has('peakSite')&&(!has('site')||filter.site||!sameGoal&&!/현장/.test(q))||
      has('peakTeam')&&(!has('team')||filter.team||!sameGoal&&!/팀/.test(q)))return ambiguous();
   if(has('hours')!==compare||has('hours')&&attendance.filter(has).length<2||
-     when!=='always'&&!excel&&!pdf)return ambiguous();
-  const sum=/합치|합쳐|합산|총액|모두더|더해|합계/.test(q)||sameGoal&&previous.includes('charges');
+     when!=='always'&&!excel&&!pdf&&!destinations.length)return ambiguous();
   const costCount=bills.filter(has).length;
   const net=(/차액|차이|(?:입고.*출고|입출고).*비교/.test(q)&&/자재|자제|입출고|입고.*출고/.test(q))||sameGoal&&previous.includes('net');
   if(has('charges')!==(sum&&costCount>=2)||has('net')!==net||net&&!has('trades'))return ambiguous();
   if(when!=='always'&&datasets.some(k=>!attendance.includes(k)))return ambiguous();
-  if(tools.some((k,i)=>isFile(k)&&tools.slice(i+1).some(j=>!isFile(j))||
+  if(tools.some((k,i)=>isFile(k)&&tools.slice(i+1).some(j=>!isFile(j)&&!isDraft(j))||
     k!=='topTeam'&&calc.includes(k)&&tools.slice(i+1).some(j=>reads.includes(j))))return ambiguous();
   const goal:Goal={tools,filter,when,download:/다운로드|내려받|저장/.test(q)&&!cert};
   return {goal,model};

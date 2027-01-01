@@ -77,6 +77,15 @@ test('검토 취소 시 원래 값으로 복귀하고 원본 변경 이벤트를
   expect(onChange).not.toHaveBeenCalled();expect(submit).not.toHaveBeenCalled();
   expect(api).toHaveBeenCalledWith('surfaceCancel',{path:trip.path,ticket:trip.ticket});
 });
+test('검토 도중 원본 충돌은 이전 비교값을 지우고 새 검토를 기다린다',async()=>{
+  await mount();
+  api.mockRejectedValueOnce(Object.assign(Error('다른 창에서 변경됨'),{code:'functions/aborted'}));
+  fireEvent.click(await button('저장 전 검토'));
+  expect(await button('양식 다시 찾기')).toBeEnabled();
+  expect(panel().queryByText(/비어 있음/)).not.toBeInTheDocument();
+  expect(within(screen.getByRole('main')).getByLabelText('단위')).toHaveValue('EA');
+  expect(submit).not.toHaveBeenCalled();
+});
 test('검토 후 다른 필드가 변경되면 기존 승인 중단',async()=>{
   await mount();
   fireEvent.click(await button('저장 전 검토'));

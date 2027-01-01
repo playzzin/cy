@@ -4,12 +4,13 @@ import {readPersonal} from '../personalQueue';
 import {dataset} from '../menuReports';
 import {changed,check,Report,Scope} from '../menuReports/table';
 import {hash} from '../routines/storage';
-import {Goal,Grant,Observation,attendance,bills,calc,isFile,names,reads} from './plan';
+import {Goal,Grant,Observation,attendance,bills,calc,isDraft,isFile,names,reads} from './plan';
+import {teamCosts} from './teamCosts';
 
 type Tx=FirebaseFirestore.Transaction;
 type Session=Awaited<ReturnType<typeof currentAgent>>;
 export type Stamp=Observation&{proof:string};
-export type Result={summary:string;title:string;report?:Report;selectedTeam?:string}&Stamp;
+export type Result={summary:string;title:string;report?:Report;joined?:Report;selectedTeam?:string}&Stamp;
 const number=(v:number)=>v.toLocaleString('ko-KR');
 const quantity=(n:number)=>Math.round(n*1000)/1000;
 const total=(r:Report)=>Number(r.totals.at(-1));
@@ -26,10 +27,12 @@ export function ready(goal:Goal,done:Stamp[]){
   const unopened=remaining.filter(k=>reads.includes(k));
   if(unopened.length)return unopened;
   const calculations=remaining.filter(k=>calc.includes(k));
-  return calculations.length?calculations:remaining;
+  if(calculations.length)return calculations;
+  const files=remaining.filter(isFile);
+  return files.length?files:remaining;
 }
 export function mayExport(goal:Goal,done:Stamp[]){
-  if(done.some(d=>d.state==='tie'||d.state==='empty'))return false;
+  if(done.some(d=>d.state==='tie'||d.state==='empty'||d.state==='skip'))return false;
   const compare=done.find(d=>d.tool==='hours');
   if(goal.when!=='always')return compare?.state===goal.when;
   return !compare||compare.state==='match';
@@ -78,7 +81,12 @@ export async function replay(tx:Tx,session:Session,grant:Grant,goal:Goal,history
     if(goal.tools.includes('topTeam')&&(bills.includes(tool)||tool==='charges')){
       const team=status.find(s=>s.tool==='topTeam')?.selectedTeam;
       if(!team)return summary('대상 팀을 정할 수 없어 생략했습니다.',0,'skip');
-      if(bills.includes(tool))return reported(tool,await runReport(tool,{...goal.filter,team}));
+      if(bills.includes(tool)){
+        const bill=await runReport(tool,{...goal.filter,team});
+        const teamId=rows[0].rows.find(row=>row.team===team)?.id;
+        check(teamId&&bill.rows.every(row=>row.teamId===teamId),'최다 공수 팀과 청구팀의 ID가 일치하지 않습니다.');
+        return reported(tool,bill);
+      }
     }
     if(reads.includes(tool))return reported(tool,await runReport(tool,goal.filter));
     if(tool==='peakSite'||tool==='peakTeam'){
@@ -97,6 +105,11 @@ export async function replay(tx:Tx,session:Session,grant:Grant,goal:Goal,history
       const {summary:message,state}=compareHours(list);
       return summary(message,list.length,state);
     }
+    if(tool==='teamCosts'){
+      const joined=teamCosts(rows);
+      const message=joined.rows.length+'개 팀 · '+number(Number(joined.totals[1]))+'공수 · 청구 '+number(Number(joined.totals.at(-1)))+'원';
+      return {...summary(message,joined.rows.length,joined.rows.length?'ok':'empty'),joined};
+    }
     if(tool==='charges'){
       const list=rows.filter(r=>bills.includes(r.key));
       check(list.length>=2&&list.every(r=>r.columns.at(-1)?.sum==='원'));
@@ -112,6 +125,11 @@ export async function replay(tx:Tx,session:Session,grant:Grant,goal:Goal,history
       check(rows.length===1);
       return rows[0].rows.length?summary('원본 한 건을 직접 선택해 검토하세요. 저장하거나 발급하지 않았습니다.'):
         summary('선택할 자료가 없습니다.',0,'empty');
+    }
+    if(isDraft(tool)){
+      check(grant.save&&rows.length);
+      if(!mayExport(goal,status))return summary('대상이나 조건이 맞지 않아 초안을 만들지 않았습니다.',0,'skip');
+      return summary('검증한 결과를 연결했습니다. 승인 전에는 저장되지 않습니다.');
     }
     check(isFile(tool)&&grant.output&&!!rows.length);
     if(!mayExport(goal,status))return summary('조건이 충족되지 않아 파일을 만들지 않았습니다.',0,'skip');

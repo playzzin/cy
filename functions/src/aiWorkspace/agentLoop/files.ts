@@ -3,12 +3,12 @@ import {buildSheets,generateFile,reportSheets} from '../menuReports/formats';
 import {person} from '../menuReports/catalog';
 import {Report,check,Cell} from '../menuReports/table';
 import type {Result} from './execute';
-import {isFile} from './plan';
+import {isDraft,isFile} from './plan';
 
 export async function combine(results:Result[],format:'xlsx'|'pdf'){
-  const reports=results.flatMap(r=>r.report?[r.report]:[]);
+  const reports=[...results.flatMap(r=>r.joined?[r.joined]:[]),...results.flatMap(r=>r.report?[r.report]:[])];
   check(reports.length>0&&reports.length<=6&&reports.every(r=>!person(r.key)&&r.rows.length>0));
-  const detail=results.filter(r=>!isFile(r.tool)&&r.tool!=='review');
+  const detail=results.filter(r=>!isFile(r.tool)&&!isDraft(r.tool)&&r.tool!=='review');
   const summary:Report={...reports[0],key:'daily',path:'/reports/ai-workspace',title:'업무 결과',
     note:'가상 실습 자료입니다. 각 원본의 상세 조건과 합계는 이어지는 자료에서 확인하세요.',
     columns:[{label:'업무'},{label:'확인 결과'}],rows:detail.map(r=>({id:r.tool,cells:[r.title,r.summary]})),

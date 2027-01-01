@@ -3,7 +3,7 @@ import {monthAt,shift} from '../monthlySupport/ledger';
 import {person,ReportKey} from './catalog';
 
 export type Cell=string|number;
-export type Line={id:string;cells:Cell[];team?:string;site?:string;parts?:Cell[][];created?:boolean};
+export type Line={id:string;cells:Cell[];team?:string;teamId?:string;site?:string;parts?:Cell[][];created?:boolean};
 export type Column={label:string;sum?:string};
 export type Scope={month:string;team:string;site:string};
 export type Report={title:string;path:string;key:ReportKey;day:string;scope:Scope;note:string;proof:string;

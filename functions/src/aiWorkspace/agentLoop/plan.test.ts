@@ -19,6 +19,44 @@ const team='지난달 팀별 공수와 현장별 공수를 대조하고 맞으�
 const list=['team','site','hours','excel'];
 const status=(tool:string,state:Stamp['state']='ok'):Stamp=>({tool,state,count:2,proof:'mock'});
 
+test('팀별 연결표는 ID로 모으고 한쪽에 없는 자료는 0과 구별한다',()=>{
+  const {teamCosts}=require('./teamCosts');
+  const scope={month:'2026-12',team:'',site:''};
+  const team={key:'team',scope,columns:[{sum:'공수'}],totals:[1.5],
+    rows:[{id:'t1',team:'1팀',cells:[1.5]},{id:'t2',team:'2팀',cells:[0]}]};
+  const bill={key:'room',scope,title:'숙소 청구',columns:[{sum:'원'}],totals:[150],rows:[
+    {teamId:'t1',team:'1팀',cells:[50]},{teamId:'t3',team:'3팀',cells:[100]},{teamId:'t1',team:'1팀',cells:[0]}]};
+  const result=teamCosts([bill,team]);
+  assert.deepEqual(result.rows.map((r:{cells:unknown[]})=>r.cells),[['1팀',1.5,50,50],['2팀',0,'—','—'],['3팀','—',100,100]]);
+  assert.deepEqual(result.totals,['합계',1.5,150,150]);
+  assert.throws(()=>teamCosts([team,{...bill,totals:[151]}]));
+  assert.throws(()=>teamCosts([team,{...bill,scope:{...scope,month:'2026-11'}}]));
+  bill.rows[1].team='1팀';
+  assert.throws(()=>teamCosts([team,bill]));
+});
+
+test('명시한 목적지만 파일 이후 초안으로 연결하고 다음 대화가 승인을 상속하지 않는다',async()=>{
+  const access={...grant,save:true};
+  const question='지난달 팀별 공수와 숙소·차량 청구액을 한 표로 정리해서 엑셀로 만들고 결과를 할 일과 스마트 메모에 남겨줘';
+  const steps=['team','room','vehicle','teamCosts','excel','draftTodo','draftMemo'];
+  const g=await plan(question,steps,access);
+  assert.deepEqual(ready(g,steps.slice(0,4).map(k=>status(k))),['excel']);
+  assert.deepEqual(ready(g,steps.slice(0,5).map(k=>status(k))),steps.slice(-2));
+  await assert.rejects(plan(question,steps,grant));
+  await assert.rejects(plan(question,steps.slice(0,-1),access));
+  await assert.rejects(plan(question,steps.filter(s=>s!=='teamCosts'),access));
+  await assert.rejects(plan(question,steps,{...access,routes:{...access.routes,todo:''}}));
+  await assert.rejects(plan('지난달 팀별 공수', ['team','draftTodo'],access));
+  await assert.rejects(plan('지난달 팀별 공수를 승인 없이 메모에 저장해줘',['team','draftMemo'],access));
+  const follow=await plan('그 결과를 스마트 메모에 남겨줘',['team','room','vehicle','teamCosts','draftMemo'],access,g);
+  assert(!follow.tools.includes('draftTodo'));
+  assert.deepEqual(follow.filter,g.filter);
+  assert.deepEqual((await plan('그중 1팀만 다시 보여줘',steps.slice(0,4),access,g)).tools,steps.slice(0,4));
+  const conditional=await plan('지난달 팀별 공수와 현장별 공수를 대조하고 맞으면 할 일로 등록해줘',
+    ['team','site','hours','draftTodo'],access);
+  assert.equal(conditional.when,'match');
+});
+
 test('요청에서 이름, 팀 번호, 금액, 실제 행과 경로를 모델에 전달하지 않는다',async()=>{
   let raw='';
   const {goal}=await planGoal('가상사원 지난달 9팀 숙소와 차량 청구액 합산해줘',grant,now,undefined,
