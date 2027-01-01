@@ -1,3 +1,4 @@
+import {ChatWork,WorkExamples} from './ChatWork';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AI_GROUP_LABELS, AI_METRICS, AiPlan, AiResponse, AiResult, AiSavedAnalysis } from './contract';
 import type { WorkspaceClient, WorkspaceFile } from './service';
@@ -55,10 +56,10 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
   const [files, setFiles] = useState<PreparedFile[]>([]);
   const outcomeRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    if ((action || result || error) && !busy && !deliveries.length && window.innerWidth <= 850) {
+    if ((action || result || error || execution?.workflow) && !busy && !deliveries.length && window.innerWidth <= 850) {
       outcomeRef.current?.scrollIntoView?.({ block: 'start' });
     }
-  }, [action, result, busy, error,deliveries.length]);
+  }, [action, result, busy, error,deliveries.length,execution?.workflow]);
   const history = useRef<HTMLDivElement>(null);
   useEffect(() => { if (history.current) history.current.scrollTop = history.current.scrollHeight; }, [messages]);
   const sequence = useRef(0), urls = useRef<string[]>([]), inFlight = useRef(false);
@@ -128,7 +129,9 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
   const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis) => {
     if (!value.trim() || inFlight.current || reportLock) return;
     const planning=automatic&&!saved&&!plan;
-    if(planning&&/(?:\d[.\s()/-]*){9}|@|비밀번호|주민(등록)?번호|계좌번호|(?:메모|문자|메일)(?:내용|본문)/.test(value.normalize('NFKC').replace(/\s+/g,''))){
+    // Separate a calendar day followed by a numbered team before checking long digit runs.
+    const safeText=value.normalize('NFKC').replace(/(20\d\d-\d\d-\d\d)\s+(?=\d{1,2}\s*팀)/g,'$1일');
+    if(planning&&/(?:\d[.\s()/-]*){9}|@|비밀번호|주민(등록)?번호|계좌번호|(?:메모|문자|메일)(?:내용|본문)/.test(safeText.replace(/\s+/g,''))){
       setError('개인정보와 문서 원문을 제외하고 업무만 설명해 주세요. 증빙은 검토 화면에서 첨부할 수 있습니다.');
       return;
     }
@@ -154,7 +157,7 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
           !(nextPlan.intake==='receipt'?['A09','A10']:['A11','A12']).includes(nextPlan.task||'')))
           throw new Error('등록 업무와 권한을 다시 확인해 주세요.');
         setExecution(nextPlan);
-        if(nextPlan.status!=='ready'||nextPlan.operation==='report'){
+        if(nextPlan.workflow||nextPlan.status!=='ready'||nextPlan.operation==='report'){
           const monthly=nextPlan.monthly;
           const summary=monthly ? monthly.report.count
             ? monthly.report.filter.month+' · '+monthly.report.sheets.length+'개 현장 · '+monthly.report.days+'공수 · '+formatNumber(monthly.report.amount+monthly.report.extra)+'원입니다.'
@@ -306,6 +309,7 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
             {features && !isBusy && <TaskMenu key={menuVersion} features={features} disabled={isBusy} question={question} choose={choose} fill={changeText}/>}
           </RequestComposer>
           {automatic&&!messages.length&&<p className="ai-workspace__note">Gemini가 실행 순서를 정합니다. 개인정보 없이 업무만 입력해 주세요. 파일은 원본 대조 후 전달하고 등록과 변경은 직접 확인 후 진행합니다.</p>}
+          {automatic&&features&&!messages.length&&!isBusy&&<WorkExamples features={features} fill={changeText}/>}
           {(!automatic||!!result)&&<p className="ai-workspace__note">조회 범위는 현재 계정 권한을 따릅니다. 일보 산출액은 확정 정산액·실지급액과 다릅니다.</p>}
           {shownPlan?.monthly&&!busy&&!error&&<MonthlySupport key={shownPlan.token} prepared={shownPlan.monthly} close={reset}
             automaticFile={!!shownPlan.delivery} startManual={()=>{
@@ -320,6 +324,10 @@ export function AiWorkspace({ client, features, manage }: { client: WorkspaceCli
       <main ref={outcomeRef} className="ai-workspace__results" aria-label="업무 결과">
         {busy && busy!=='planning' && !shownPlan && <p role="status">{busy}</p>}
         {error && <p role="alert" className="ai-workspace__error">{error}</p>}
+        {execution?.workflow&&!busy&&!error&&<>
+          <ChatWork key={execution.token} work={execution.workflow}/>
+          <button type="button" className="cw-return" onClick={()=>document.getElementById('ai-workspace-question')?.focus()}>이어서 요청하기</button>
+        </>}
         {action ? <section className="cy-agent-outcome" aria-live="polite"><h2>{action.title}</h2><p>{action.description}</p>
           {action.items?.map((item, i) => <div key={i}>{item}</div>)}
           {action.links?.map(link => <a key={link.path} href={link.path}>{link.text} ↗</a>)}

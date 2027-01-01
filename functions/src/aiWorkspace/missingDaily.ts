@@ -4,7 +4,7 @@ import { authorizeWorkspace } from './data';
 
 type Entry = Record<string, unknown>;
 const text = (v: unknown) => typeof v === 'string' ? v.trim() : '';
-export function compareDailyBoard(value: unknown, reports: Entry[]) {
+export function compareDailyBoard(value: unknown, reports: Entry[], teamFilter?:string) {
   let rows = value;
   if (typeof rows === 'string') {
     try { rows = JSON.parse(rows); } catch { rows = null; }
@@ -14,16 +14,17 @@ export function compareDailyBoard(value: unknown, reports: Entry[]) {
   const submitted = new Set(reports.filter(r => !['cancelled','canceled','deleted','취소'].includes(text(r.status)))
     .map(r => key(text(r.siteId), text(r.responsibleTeamId) || text(r.teamId))));
   const checked = new Set<string>();
-  const missing: { team: string; site: string }[] = [];
+  const missing: { team: string; site: string; teamId?:string }[] = [];
   let uncertain = 0;
   for (const row of rows) {
     if (['휴무', '취소', 'cancelled', 'canceled', 'offDuty'].includes(text(row?.status)) || row?.offDuty === true) continue;
     const site = text(row?.siteId), team = text(row?.teamId);
+    if (teamFilter && teamFilter!=='all' && team && team!==teamFilter) continue;
     if (!site || !team) { uncertain++; continue; }
     const id = key(site, team);
     if (checked.has(id)) continue;
     checked.add(id);
-    if (!submitted.has(id)) missing.push({ site: text(row.siteName) || '현장명 미등록', team: text(row.teamName) || '팀명 미등록' });
+    if (!submitted.has(id)) missing.push({ ...(teamFilter?{teamId:team}:{}), site: text(row.siteName) || '현장명 미등록', team: text(row.teamName) || '팀명 미등록' });
   }
   return { checked: checked.size, missing, uncertain };
 }

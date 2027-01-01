@@ -280,3 +280,14 @@ node scripts/test-agent-reviews-lab.cjs
 - 실습 회사와 DEV 계정이 준비된 로컬 Auth·Firestore 에뮬레이터를 사용한다. GCLOUD_PROJECT는 `cy-erp-staging-9c1e4`이고 두 에뮬레이터 호스트는 각각 `127.0.0.1:9099`, `127.0.0.1:8080`이다. Functions 컴파일 후 `node scripts/seed-agent-monthly-support-lab.cjs`를 실행한다. 현재 월과 앞선 두 달 중 없는 문서만 추가한다.
 - 실습 경로는 `server_settings/ai_workspace/monthly_support_labs/monthly-support-v1`이다. 별도 로컬 API 중계기를 쓰면 `aiWorkspace/monthlySupport`의 `aiAgentMonthlySupport`를 연결한다. API는 실습용 프로젝트와 루프백 에뮬레이터를 확인한다.
 - `node scripts/test-agent-monthly-support.cjs`는 독립 프로젝트 `demo-cy-agent-monthly-support`에서 조회·출력·음성 권한, 원본 변경, 접근 중지와 실습 외 자료 보존을 확인한다. 화면 테스트는 `MonthlySupport.test.tsx`, `monthlySupportModel.test.ts`, `monthlySupportFile.test.ts`에 있다.
+
+## 채팅에서 일보·정산·미수금과 청구팀 변경안 검증
+
+Functions TypeScript를 빌드한 뒤 `node scripts/test-agent-chat-work.cjs`를 실행한다. 별도 프로젝트 `demo-cy-agent-chat`에서 인증과 원장 검증을 실제로 수행하고 Gemini의 도구 선택 응답만 고정한다. 부분 제출, 취소, 다른 담당 팀, 팀별 안내문, 미확정 정산, 거래처 동명, 월중 분할, 마감, 권한과 중복 요청을 점검한다. 시나리오 전후의 원장·승인 요청이 같아야 한다.
+
+3000번에서는 위에 설명한 가상 DEV 전용 Auth·Firestore 환경에 `node scripts/seed-agent-chat-work.cjs`를 실행한다. 기존 문서를 덮어쓰지 않는다. 가상 자료가 이미 변경되었다면 아래 초기값 대신 해당 원장과 비교한다. [가상 DEV 채팅](http://localhost:3000/reports/ai-workspace?agentDemo=dev)에서 ‘가상 업무 예시’를 열거나 직접 입력한다. 실제 Gemini 계획을 사용할 때도 가상 업무만 요청한다.
+
+1. **2026년 12월 29일 일보 누락 확인하고 팀별 안내문 작성해줘** → 가상 1팀 A현장과 2팀 B·C현장. **그중 2팀만** → 2팀 안내문 한 건에 B·C현장만 표시. 문구를 수정해 복사하고 새 대화에서 사라지는지 확인한다. 자동 발송은 없다.
+2. **2026년 12월 1팀 확정 정산 근거 대조해줘** → 내부지원 270,000원 일치, 외부지원 150,000원과 180,000원 차이 30,000원. 일보 금액은 근거 부족으로 표시한다.
+3. **2026-10-15 저장본과 2026-11-11 기준 미수금 재등장 원인 추적해줘** → 770,000원에서 1,815,000원, 재등장 후보 4건과 보류 1건. **한빛건설만** → ID 선택, **BW-01만** → 입금 취소 후보 한 건. 기준일 이후 수정된 거래도 포함하는 현재 원장과의 대조다.
+4. **12월 1일부터 숙소·차량·법인카드 청구팀을 1팀에서 2팀으로 바꾸는 변경안 보여줘** → 11월 이동 0원, 12월 이동 1,531,490원. **12월 15일로** → 12월 숙소 445,375원, 차량 335,216원, 카드 34,000원. **3팀으로** → 마감에 따라 보류한다. 이력·원장·승인 요청 변경이 없어야 한다.

@@ -135,3 +135,32 @@ test('문서 등록은 동의부터 직접 검토까지만 제안하며 다른 �
     assert.equal(checkProposal({...args,question:question+' 승인없이'},p).status,'blocked');
   }
 });
+
+test('chat comparisons keep only grounded dates and a single numbered team, including a year boundary',()=>{
+  const {readDays,readMonth,teamChoice}=require('./chatWork') as typeof import('./chatWork');
+  const today='2027-01-01';
+  assert.deepEqual(readDays('어제 일보 안 낸 팀 안내문',today).days,['2026-12-31']);
+  assert.deepEqual(readDays('12월 15일부터',today,true).days,['2026-12-15']);
+  assert.equal(readDays('2026-02-29',today).invalid,true);
+  assert.equal(readDays('지난주 미제출 일보',today).invalid,true);
+  assert.equal(readMonth('지난달',today),'2026-12');
+  assert.equal(readMonth('2026년 11월~12월',today),null);
+  assert.equal(teamChoice(checkQuestion('2026-12-29 1팀만'),''),'1팀');
+  assert.equal(teamChoice('2026-12 2팀 정산 근거',''),'2팀');
+  assert.equal(teamChoice('어제 일보 안 낸 팀에 안내문','all'),'all');
+  for(const s of ['1팀과 2팀','1팀 제외','다른팀','A현장만'])assert.equal(teamChoice(s,'1팀'),null);
+  assert.throws(()=>checkQuestion('010-0000-0001 1팀만'),{code:'invalid-argument'});
+});
+
+test('drafts require extra capabilities and never accept model-invented scope or an execution instruction',()=>{
+  const params:Input={...input,ids:['A04','A15'],question:'어제 미제출 일보 안내문 작성'};
+  const plan={...blank,task:'A04',steps:['read','compare','show']};
+  const answer=checkProposal(params,plan);
+  assert.equal(answer.memory?.task,'A15');
+  assert.equal(answer.memory?.work?.kind,'daily');
+  assert.throws(()=>checkProposal({...params,ids:['A04']},plan),{code:'permission-denied'});
+  assert.throws(()=>checkProposal(params,{...plan,team:'2팀'}),{code:'failed-precondition'});
+  assert.equal(checkProposal({...params,question:'어제 일보 안내문을 보내줘'},plan).status,'blocked');
+  assert.throws(()=>checkProposal({...params,ids:['A17'],question:'미수금 추적'},
+    {...blank,task:'A17',steps:['read','compare','review']}),{code:'permission-denied'});
+});

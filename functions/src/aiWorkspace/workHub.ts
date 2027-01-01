@@ -161,7 +161,7 @@ export async function handleWorkHub(input:any,context:functions.https.CallableCo
       return {ids:grant.ids,scope:digest(JSON.stringify([grant.scope,fresh.actor.revision,fresh.actor.features])),
         canExport:fresh.actor.features.includes('export')};
     };
-    return action==='plan'?planTurn(session.uid,input,authorize,generate,clock):verifyDelivery(session.uid,input,authorize,clock);
+    return action==='plan'?planTurn(session.uid,input,authorize,generate,clock,context):verifyDelivery(session.uid,input,authorize,clock);
   }
   if(action!=='suggest')return transact(session,input);
   const {items}=await transact(session,{action:'list'});

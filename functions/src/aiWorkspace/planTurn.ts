@@ -1,3 +1,5 @@
+import type {https} from 'firebase-functions/v1';
+import {readWork} from './chatWorkRead';
 import * as admin from 'firebase-admin';
 import {randomUUID} from 'node:crypto';
 import {askGemini,checkProposal,checkQuestion,Memory,stopBeforeModel,stopped,toolFor} from './chatPlan';
@@ -22,7 +24,7 @@ function authorizedCatalog(access:Access){
   return access.ids.filter(id=>id!=='A05'&&id!=='A06');
 }
 export async function planTurn(uid:string, input:{question:unknown;previous?:unknown}, authorize:Authorize,
-    generate=askGemini, clock=Date.now){
+    generate=askGemini, clock=Date.now,context?:https.CallableContext){
   if(!inLab())return reject('permission-denied','대화형 실행 계획은 검증 환경에서만 사용할 수 있습니다.');
   const question=checkQuestion(input.question);
   const token=input.previous;
@@ -76,14 +78,17 @@ export async function planTurn(uid:string, input:{question:unknown;previous?:unk
           report:supportPreview(a,filter)};
       }
     }
+    const work=memory.work&&await readWork(tx,uid,now,question,memory.work,context);
+    const stored=work?{...memory,work:work.state,gap:work.messageOnly?'scope' as const:'' as const}:memory;
     const expires=now+ttl;
     // One-use, per-user references. Retain no chat text, amounts, ERP rows, document images or approvals.
     const next=turns.filter(t=>t.key!==token).slice(-5);
     const fileProof=memory.excel&&monthly?.report.count&&monthly.desk.canExport?monthly.report.proof:'';
-    next.push({key,scope,revision,expires,memory,...(fileProof?{fileProof,checks:0}:{})});
+    next.push({key,scope,revision,expires,memory:stored,...(fileProof?{fileProof,checks:0}:{})});
     tx.set(ref,{...state,turns:next});
     return {...base,task,feature:tasks[task][0],output:toolFor(task).output,token:key,
-      validForMs:ttl,...(monthly?{monthly}:{}),...(fileProof?{delivery:true}:{})};
+      validForMs:ttl,...(work?{message:work.message,status:work.messageOnly?'clarify':'ready',
+        ...('workflow' in work?{workflow:work.workflow}:{})}:{}),...(monthly?{monthly}:{}),...(fileProof?{delivery:true}:{})};
   });
 }
 

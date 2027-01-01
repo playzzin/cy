@@ -13,7 +13,7 @@ export const bucket=(name:'sources'|'plans'|'reviews'|'reports'|'limits')=>root(
 export const deny=():never=>reject('permission-denied','미수금 점검 권한과 소속 사업자를 확인하세요.');
 export function inLab(){
   const env=process.env;
-  return ['cy-erp-staging-9c1e4','demo-cy-agent-balance'].includes(env.GCLOUD_PROJECT||'')&&
+  return ['demo-cy-agent-chat','cy-erp-staging-9c1e4','demo-cy-agent-balance'].includes(env.GCLOUD_PROJECT||'')&&
     [env.FIREBASE_AUTH_EMULATOR_HOST,env.FIRESTORE_EMULATOR_HOST].every(h=>/^127\.0\.0\.1:\d+$/.test(h||''))&&
     (!admin.app().options.projectId||admin.app().options.projectId===env.GCLOUD_PROJECT);
 }

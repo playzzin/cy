@@ -1,0 +1,32 @@
+.cw-samples summary{cursor:pointer;min-height:44px;padding-block:10px;color:var(--aw-accent);font-weight:600}
+.cw-samples summary:focus-visible,.cw-card summary:focus-visible{outline:2px solid var(--aw-accent)}
+.ai-workspace .cw-return{display:block;margin:14px auto 0;min-height:44px}
+.cw-examples{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.ai-workspace .cw-examples button,.ai-workspace .cw-line button{display:inline-flex;align-items:center;gap:7px;min-height:44px;background:var(--aw-bg);font-weight:600}
+.cw-examples svg,.cw-card summary,.cw-card b{color:var(--aw-accent)}
+.ai-workspace .cw-examples button:hover,.ai-workspace .cw-line button:hover{border-color:var(--aw-accent)}
+.cw-result{overflow-wrap:anywhere;min-width:0;font-variant-numeric:tabular-nums}
+.cw-card{padding:16px;border:1px solid var(--aw-line);border-radius:12px;margin-top:12px}
+.cw-line{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.cw-line span,.cw-result>p,.cw-card p,.cw-facts dt{color:var(--aw-muted)}
+.cw-card[data-issue=true]{border-inline-start:4px solid #e29c39}
+.cw-card summary{cursor:pointer;min-height:40px;line-height:1.6;padding-block:8px}
+.cw-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));margin:12px 0;gap:6px}
+.cw-facts>div{border-radius:10px;padding:12px;background:var(--aw-bg);display:flex;gap:4px;flex-direction:column}
+.cw-facts dd{margin:0;font-size:17px;font-weight:700}
+.ai-workspace .cw-card textarea{width:100%;border:1px solid var(--aw-line);background:var(--aw-bg);color:inherit;font:inherit;font-size:16px;line-height:1.6;padding:12px;border-radius:10px;resize:vertical;margin-bottom:8px}
+@media(max-width:540px){
+  .cw-card{padding:12px}
+  .cw-facts{grid-template-columns:1fr}
+  .cw-facts>div{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between}
+  .ai-workspace .cw-examples button{flex:1 1 145px;justify-content:space-between;padding:9px;font-size:13px;gap:4px}
+}
+/* The two shared ledger widgets have a light palette, including their unboxed headings. */
+.ai-workspace .cw-result.pc-lab{background:#f3f7fa;color:var(--pc-ink);border-radius:12px;padding:clamp(10px,2vw,20px)}
+.ai-workspace .cw-result.pc-lab>h2{font-size:19px;color:var(--pc-ink)}
+.ai-workspace .cw-result.pc-lab>p:not(.bt-warn){color:#42596d;margin:8px 0 14px}
+.cw-result.pc-lab button:not([aria-pressed=true]):not(:hover){color:var(--pc-ink);background:#fff;border-color:var(--pc-border)}
+.cw-result.pc-lab .bt-tabs button[aria-pressed=true]{color:#065f58;background:#e5f6f2;border-color:#178579}
+@media(max-width:540px){
+  .ai-workspace__results:has(.cw-result.pc-lab){padding:0;background:transparent;border:0}
+}

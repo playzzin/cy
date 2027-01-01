@@ -11,7 +11,7 @@ import {Asset,catalog,Context,key,order,practice,validDate} from './model';
 export const deny=():never=>reject('permission-denied','가상 청구팀 변경 권한과 소속을 확인하세요.');
 export function inLab(){
   const env=process.env;
-  return ['cy-erp-staging-9c1e4','demo-cy-agent-billing-transfer','demo-cy-agent-billing-consult'].includes(env.GCLOUD_PROJECT||'')&&
+  return ['demo-cy-agent-chat','cy-erp-staging-9c1e4','demo-cy-agent-billing-transfer','demo-cy-agent-billing-consult'].includes(env.GCLOUD_PROJECT||'')&&
     [env.FIREBASE_AUTH_EMULATOR_HOST,env.FIRESTORE_EMULATOR_HOST].every(h=>/^127\.0\.0\.1:\d+$/.test(h||''))&&
     (!admin.app().options.projectId||admin.app().options.projectId===env.GCLOUD_PROJECT);
 }

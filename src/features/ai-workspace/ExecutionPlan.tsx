@@ -1,3 +1,4 @@
+import type {Workflow} from './ChatWork';
 import React from 'react';
 import { ArrowRight, Check, CircleDashed, Download, FileCheck2, Loader2, Sparkles } from 'lucide-react';
 import type {Delivery} from './agentDelivery';
@@ -20,6 +21,7 @@ export type ChatPlan = {
   output?:string;
   delivery?:boolean;
   steps:{id:string;label:string}[];
+  workflow?:Workflow;
   monthly?:{desk:Desk;report:Report};
 };
 
@@ -52,7 +54,7 @@ export function ExecutionPlan({plan,loading,busy,pending,error,onReview,exported
   const automatic=plan.delivery||ready;
   const waitingExport=!automatic&&!!plan.monthly&&plan.steps.some(s=>s.id==='excel')&&!exported&&!empty;
   const state=error?'처리 중단':busy?'진행 중':plan.status==='blocked'?'실행 안 함':waiting?'추가 질문':
-    needsReview?'검토 필요':incomplete?'부분 결과':empty?'조회 0건':requested?'다운로드 요청됨':ready?'파일 준비 완료':waitingExport?'출력 확인 필요':exported?'다운로드 요청됨':'조회 완료';
+    needsReview?'검토 필요':incomplete?'부분 결과':empty?'조회 0건':requested?'다운로드 요청됨':ready?'파일 준비 완료':waitingExport?'출력 확인 필요':exported?'다운로드 요청됨':plan.workflow?.kind==='transfer'?'변경안 준비':plan.workflow?.kind==='daily'&&plan.workflow.rows.some(r=>r.draft)?'안내문 준비':'조회 완료';
   return <section className="cy-plan" aria-label="실행 계획" data-attention={!!(error||incomplete||waiting||needsReview||waitingExport)}>
     <div className="cy-plan__heading">
       <Sparkles size={17} aria-hidden="true"/>

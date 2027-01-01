@@ -208,6 +208,51 @@ describe('Gemini 실행 계획',()=>{
         filter:{direction:'external',month:'2026-12',team:'t1',sites:[],accounts:false}}
     }
   };
+  test('업무 예시는 입력만 하고 팀별 문구는 수정·복사 후에도 발송하거나 다음 질문으로 전송하지 않는다',async()=>{
+    window.history.replaceState({},'','/reports/ai-workspace');
+    const clipboard=Object.getOwnPropertyDescriptor(navigator,'clipboard');
+    const writeText=jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator,'clipboard',{value:{writeText},configurable:true});
+    try{
+      render(<AiWorkspace client={props.client} features={['workHub','read','notice']}/>);
+      fireEvent.click(screen.getByText(/가상 업무 예시/));
+      expect(screen.queryByRole('button',{name:'청구팀 변경안'})).toBeNull();
+      click('일보 누락과 안내문');
+      const box=screen.getByLabelText('업무 요청');
+      const question=(box as HTMLTextAreaElement).value;
+      expect(question).toMatch(/일보 누락/);
+      expect(api).not.toHaveBeenCalled();
+      const plan={title:'팀별 안내문',status:'ready',message:'팀별 안내문 준비 완료',task:'A15',feature:'notice',
+        steps:[{id:'draft',label:'초안 작성'}],operation:'lookup',token:'daily',workflow:{kind:'daily',subject:'2팀',
+          checked:3,missing:1,uncertain:0,notice:true,rows:[{team:'2팀',sites:['B현장'],draft:'제출 부탁드립니다.'}]}};
+      api.mockResolvedValueOnce(plan).mockResolvedValueOnce(gap);
+      click('요청하기');
+      const draft=await screen.findByLabelText('2팀 안내문');
+      fireEvent.change(draft,{target:{value:'직접 고친 안내문'}});
+      click('2팀 안내문 복사');
+      await screen.findByText('복사 완료');
+      expect(writeText).toHaveBeenCalledWith('직접 고친 안내문');
+      click('이어서 요청하기');
+      expect(box).toHaveFocus();
+      send('2026-12-29 1팀만');
+      await screen.findByText(gap.message);
+      expect(screen.queryByLabelText('2팀 안내문')).toBeNull();
+      expect(calls()).toEqual([{action:'plan',question},{action:'plan',previous:'daily',question:'2026-12-29 1팀만'}]);
+    }finally{
+      if(clipboard)Object.defineProperty(navigator,'clipboard',clipboard);
+      else Reflect.deleteProperty(navigator,'clipboard');
+    }
+  });
+  test('정산 근거가 없을 때는 금액 0원으로 단정하지 않는다',async()=>{
+    setup();
+    api.mockResolvedValueOnce({status:'ready',operation:'lookup',title:'정산',task:'A07',feature:'read',
+      message:'확정 근거가 없습니다.',steps:[],token:'settle',workflow:{kind:'settlement',subject:'1팀',
+        settlement:{totals:{documents:0}},evidence:{counts:{matched:0,difference:0},rows:[],absoluteDifference:0}}});
+    send('지난달 1팀 정산 근거 대조');
+    await screen.findByText('비교 불가');
+    expect(screen.queryByText('0원')).toBeNull();
+    expect(analyze).not.toHaveBeenCalled();
+  });
   test('한 요청란에서 추가 질문에 답하면 참조만 전달하고 결과 중복 조회와 이전 승인 재사용을 막는다',async()=>{
     api.mockResolvedValueOnce(gap).mockResolvedValueOnce(view).mockResolvedValueOnce(view);
     setup();
