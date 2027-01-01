@@ -108,7 +108,7 @@ function createConnector(root,{now=Date.now,tools=programs.tools,launch=programs
         }else{
           if(viewer==='browser')preview='browser';
           else await launch(viewer,target);
-          note=programName[viewer]+(viewer==='browser'?' 준비 완료':' 실행 요청됨 · 창 표시 여부는 PC에서 확인하세요.');
+          note=programName[viewer]+(viewer==='browser'?' 준비 완료':viewer==='aside'?' PC 작업 연결 확인':' 실행 요청됨 · 창 표시 여부는 PC에서 확인하세요.');
         }
         ids=files.map(f=>f.id);
       }else if(kind==='send'){

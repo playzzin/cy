@@ -7,6 +7,7 @@ const path=require('node:path');
 const {createConnector}=require('./connector.cjs');
 const {nameOf}=require('./storage.cjs');
 const {review,sendReviewed}=require('./operator.cjs');
+const {openAside}=require('./programs.cjs');
 const {sample,report}=require('../../functions/lib/aiWorkspace/monthlySupport/ledger.js');
 const filter={month:'2026-12',team:'all',direction:'external',accounts:false,sites:[]};
 const plan={kind:'report',filter,forms:['xlsx','pdf'],name:'정산',targets:['kakao','email']};
@@ -30,6 +31,18 @@ async function lab(t,readExcel){
   return {root,pc,call,propose,preview,execute,save,runs,age:()=>{clock+=180001;},change:()=>{proof='new';},
     revoke:()=>{current={...grant,revision:'two'};}};
 }
+test('Aside는 고정 로컬 REPL로만 연결하고 ERP 준비 응답이 없으면 완료로 보고하지 않는다',async()=>{
+  await openAside(async(bin,args,options)=>{
+    assert.equal(path.basename(bin),'aside.exe');
+    assert.deepEqual(args.slice(0,3),['repl','--host','local']);
+    assert.match(args.at(-1),/openOrAttachTab\('http:\/\/localhost:3000\/reports\/ai-workspace\?pc=1'\)/);
+    assert.equal(options.shell,false);
+    assert.ok(!Object.hasOwn(options.env,'GEMINI_API_KEY'));
+    return {stdout:'CY_PC_READY\r\n'};
+  });
+  await assert.rejects(openAside(async()=>({stdout:'unconfirmed'})),/확인되지 않았습니다/);
+  await assert.rejects(openAside(async()=>{throw Error('private');}),/실습 화면을 확인하지/);
+});
 test('계획과 취소는 쓰지 않고 동일 승인 두 번은 한 쌍만 생성한다',async t=>{
   const h=await lab(t),a=await h.propose();
   assert.match(a.detail,/935,000/);assert.equal((await h.call('pcHome')).files.length,0);
