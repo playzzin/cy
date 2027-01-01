@@ -18,6 +18,7 @@ import {styleCommand,styleQuestion} from './style';
 import {watch} from './watch';
 import {inquiry} from './inquiry';
 import {bench} from '../bench';
+import {compareDailyBoard} from '../missingDaily';
 import {exportReview} from '../bench/export';
 import {emptyRange} from './range';
 import {Selection,sitePath,selectRows,fromSelection,checkRows} from './selection';
@@ -70,6 +71,32 @@ async function toolsFor(session:Session,tx:Tx,now:number):Promise<Grant>{
     actor.features,routes,profile.teamId,profile.companyId,profile.role,profile.roles,profile.systemRole]);
   return {scope,siteMenu,routes,output:actor.features.includes('export'),save:actor.features.includes('save'),
     convert:actor.features.includes('save')&&hasMenu(list,'/transaction/manage')};
+}
+// Only the existing emulator scheduler can invoke this. No caller-supplied identity or date.
+export async function sweepPracticeInbox(now:number){
+  const uid='cy-agent-demo-dev',day=dayAt(now);
+  if(!inLab()||new Date(day+'T00:00:00Z').getUTCDay()!==1||new Date(now+32400000).getUTCHours()<9)return;
+  const db=admin.firestore();
+  return db.runTransaction(async tx=>{
+    const ref=db.doc('server_settings/ai_workspace/practice_sources/'+uid+'_weekly');
+    const state=await tx.get(ref);
+    if(!state.exists||state.get('uid')!==uid||state.get('company')!=='home')return;
+    const data=state.get('data');
+    if(!data.rules.some((r:any)=>r.owner===uid&&r.enabled===1&&r.from<=day)||data.inbox.some((r:any)=>r.day===day))return;
+    const pos=await readAgentPosition(uid,tx);
+    if(!pos.actor?.dev||!workspaceRuntimeAllows(pos.runtime,uid,true)||!pos.profile||pos.profile.disabled||pos.profile.status!=='active')return;
+    const g=await toolsFor({uid,...pos,actor:pos.actor},tx,now);
+    if(!g.save||!g.routes.daily||!g.routes.calendar||!g.routes.todo)return;
+    const board=(await tx.get(db.doc('schedule_confirmation_boards/'+day))).data();
+    if(!board||board.status!=='confirmed'||board.deletedAt||board.isDeleted||board.companyId&&board.companyId!=='home')return;
+    const rows=await tx.get(db.collection('daily_reports').where('date','==',day)
+      .select('siteId','teamId','responsibleTeamId','status','companyId','deletedAt','isDeleted').limit(501));
+    if(rows.size>500)return;
+    const {missing,uncertain,checked}=compareDailyBoard(board.assignments,rows.docs.map(x=>x.data())
+      .filter(x=>(!x.companyId||x.companyId==='home')&&!x.deletedAt&&!x.isDeleted));
+    const item={id:day,owner:uid,day,count:missing.length,uncertain,evidence:'확정 배정 '+checked+'쌍 · '+day+' 일보 대조'};
+    tx.update(ref,{'data.inbox':[item,...data.inbox].slice(0,52),revision:state.get('revision')+1});
+  });
 }
 function validate(state:Stored|undefined,grant:Grant,now:number){
   if(!state||state.grant!==grant.scope)return denied();

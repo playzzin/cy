@@ -17,6 +17,9 @@ const init=(day:string):Data=>{
       {id:'w3',from:month+'-01',before:'개인',after:'개인',reason:''},
       {id:'w4',from:'2099-12-01',before:'개인',after:'위임',reason:'위임장 없음'}],
     accounts:[{id:'D1',worker:'w1',type:'개인'},{id:'D2',worker:'w2',type:'개인'},{id:'D3',worker:'w2',type:'위임'},{id:'D4',worker:'w3',type:'개인'}],
+    links:[{id:'login1',name:'가상하나 · 로그인 연결',worker:'w1',applicant:'user1',proof:'link-proof1'},
+      {id:'login2',name:'가상두리 · 로그인 연결',worker:'w2',applicant:'user2',proof:'link-proof2'}],
+    identities:[{id:'link-proof1',worker:'w1',applicant:'user1'},{id:'link-proof2',worker:'w2',applicant:'user2'}],
     applications:[{id:'app1',name:'가상하나 · 신청 1',worker:'w1',proof:'proofA',from:'자료 A',to:'자료 B',applicant:'w1'},
       {id:'app2',name:'가상두리 · 신청 2',worker:'w2',proof:'proofB',from:'자료 C',to:'자료 D',applicant:'w2'}],
     proofs:[{id:'proofA',worker:'w1',value:'자료 B'},{id:'proofB',worker:'w2',value:'자료 E'}]
@@ -24,24 +27,31 @@ const init=(day:string):Data=>{
 };
 const hr=['working','daily'];
 const review=(mode:'worker'|'proof'|'login')=>build(hr,init,({data:d,f,narrow})=>{
-  const apps=d.applications.filter(r=>r.worker===r.applicant&&d.pays.some(p=>p.worker===r.worker));
-  const rows=apps.filter(a=>!f.source?!narrow:a.id===f.source).map(a=>{
+  const login=mode==='login';
+  const apps=(login?d.links:d.applications).filter(r=>d.pays.some(p=>p.worker===r.worker)&&
+    (login?d.identities.some(i=>i.applicant===r.applicant&&i.worker===r.worker&&i.id===r.proof):r.worker===r.applicant));
+  const rows=apps.filter(a=>!f.source?(!narrow||mode==='proof'):a.id===f.source).map(a=>{
+    if(login)return [a.id,a.name,a.worker,a.applicant,a.proof,'연결 미실행'];
     const proof=d.proofs.find(r=>r.id===a.proof&&r.worker===a.worker);
-    if(mode==='login')return [a.id,a.name,a.worker,a.applicant,proof?.id||'근거 누락','연결 미실행'];
     return [a.id,a.name,a.from,a.to,proof?.id||'없음',proof?.value===a.to?'일치':'불일치'];
   });
-  return table(mode==='login'?'계정 연결 승인센터 · 검토 전용':'계좌 변경 검토함','가상 식별자만 표시합니다. 신청 절차와 계좌를 변경하지 않습니다.',
+  return table(mode==='login'?'계정 연결 승인센터 · 검토 전용':'계좌 변경 검토함',narrow&&!f.source&&mode!=='proof'?'신청 한 건을 선택해 주세요.':'가상 식별자만 표시합니다. 신청 절차와 계좌를 변경하지 않습니다.',
     mode==='login'?'신청|신청인|작업자|사용자 연결 근거|증빙|처리':'신청|작업자|변경 전|변경 후|증빙|대조',
     rows.filter(r=>mode!=='proof'||!narrow||r[5]==='불일치'),[pick('source','신청 선택',apps)]);
 });
 export const payroll:Tasks={
   S053:build(hr,init,({day,data:d,narrow})=>{
-    const rows=d.pays.filter(p=>p.month===day.slice(0,7)).flatMap(p=>{
-      const logs=d.logs.filter(r=>r.worker===p.worker&&r.month===p.month);
-      const count=sum(logs,'hours');
-      return count===p.hours?[]:[[p.worker,p.hours,count,Number(p.hours)-count,[p.id,...logs.map(x=>x.id)].join(', ')]];
+    const valid=(k:string)=>d[k].filter(r=>r.month===day.slice(0,7)&&!r.cancelled&&!r.deletedAt&&r.status!=='취소');
+    const pay=valid('pays'),logs=valid('logs');
+    const rows=group([...pay,...logs],'worker').flatMap(({id})=>{
+      const a=pay.filter(r=>r.worker===id),b=logs.filter(r=>r.worker===id);
+      const left=sum(a,'hours'),right=sum(b,'hours'),proof=[...a,...b].map(x=>x.id).join(', ');
+      if(distinct(a.map(r=>r.id))!==a.length||distinct(b.map(r=>r.id))!==b.length)return [[id,'검토','검토','중복 확인',proof]];
+      if(!a.length||!b.length)return [[id,a.length?left:'누락',b.length?right:'누락','한쪽 누락',proof]];
+      return left===right?[]:[[id,left,right,Math.round((left-right)*1000)/1000,proof]];
     });
-    if(narrow)rows.sort((a,b)=>Math.abs(+b[3])-Math.abs(+a[3]));
+    const size=(v:string|number)=>typeof v==='number'?Math.abs(v):-1;
+    if(narrow)rows.sort((a,b)=>size(b[3])-size(a[3]));
     return table('급여 공수 차이',day.slice(0,7)+' · 급여 공수에서 실제 공수를 뺀 값','작업자|급여|일보|차이|근거',rows);
   }),
   S054:build(hr,init,({day,data:d,narrow})=>{
@@ -58,6 +68,8 @@ export const payroll:Tasks={
     return table('과태료 공제 대조','작업자와 귀속월, 과태료 ID가 같은 공제 행만 계산합니다.','작업자|근거|과태료|공제|판정|공제 행',result.filter(r=>!narrow||r[4]==='누락'));
   }),
   S055:build(hr,init,({data:d,f,narrow})=>{
+    const repeated=group(d.costs,'id').filter(g=>g.items.length>1);
+    if(repeated.length)return table('공제 ID 중복 확인','동일 원본이 반복되어 파일 생성을 중단했습니다.','중복 근거|행 수',repeated.map(g=>[g.id,g.items.length]));
     const list=d.costs.filter(r=>f.company?r.builder===f.company:!narrow);
     const rows=group(list.map(r=>({...r,k:JSON.stringify([r.builder,r.site,r.team])})),'k').map(({items:b})=>[
       d.builders.find(r=>r.id===b[0].builder)!.name,b[0].site,b[0].team,sum(b,'amount'),b.map(v=>v.id).join(', ')]);

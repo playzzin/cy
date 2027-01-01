@@ -18,7 +18,7 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
     return verify;
   };
   const root=db.doc('server_settings/ai_workspace').collection('practice_sources');
-  const ref=p=>root.doc(ctx.auth.uid+'_'+require('../functions/lib/aiWorkspace/bench').sourceName(p.job)+'_'+p.day);
+  const ref=p=>root.doc(ctx.auth.uid+'_'+require('../functions/lib/aiWorkspace/bench').sourceName(p.job)+(p.job==='S004'?'':'_'+p.day));
   const data=async p=>(await ref(p).get()).data().data;
   await assert.rejects(open('S999'));
   await assert.rejects(call('agentBench',{job:'S025'},{},{auth:{uid:'cy-agent-demo-leader',token:{}}}));
@@ -153,11 +153,67 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
   assert.equal(letters.plan.rows.reduce((n,r)=>n+r[1],0),2);
   assert.deepEqual((await refine(await open('S058'))).plan.rows.map(r=>r[0]),['w2']);
   for(const job of ['S024','S060','S091']){
-    const panel=await refine(await field(await open(job),'source','app2'));
+    const selected=job==='S091'?'login2':'app2';
+    if(job==='S060')assert.deepEqual((await refine(await open(job))).plan.rows.map(r=>r[0]),['app2']);
+    if(job==='S091')await assert.rejects(field(await open(job),'source','app2'));
+    const panel=await refine(await field(await open(job),'source',selected));
     assert.equal(panel.plan.rows.length,1);
-    assert.equal(panel.plan.rows[0][0],'app2');
+    assert.equal(panel.plan.rows[0][0],selected);
     assert.equal(panel.plan.approval,undefined);
     await assert.rejects(approve(panel));
   }
   console.log('PASS 10 payroll scenarios, no payment or approval');
+  {
+    const due=await refine(await open('S005'));
+    assert.deepEqual(due.plan.rows.map(r=>r[5]),['F1']);
+    assert.deepEqual((await refine(await open('S006'))).plan.rows.map(r=>r[0]),['R0','R2']);
+    const review=await refine(await open('S008'));
+    assert.deepEqual(review.plan.rows.map(r=>r[0]),['r1']);
+    await assert.rejects(approve(review));
+    assert.deepEqual((await refine(await open('S007'))).plan.rows.map(r=>r[2]),['기한 경과','오늘 마감','내일 이후']);
+    assert.deepEqual((await refine(await open('S073'))).plan.rows.map(r=>r[4]),['M1','M2']);
+    const todo=await refine(await field(await open('S074'),'source','M1'));
+    const memos=(await data(todo)).memos;
+    await save(todo);
+    const actual=await data(todo);
+    assert.deepEqual(actual.memos,memos);
+    assert.deepEqual(actual.todos.map(t=>[t.memo,t.due]),[['M1','2027-01-13']]);
+    assert(!(await field(await open('S074'),'source','M1')).plan.approval);
+    const reply=await refine(await field(await open('S075'),'source','R0'));
+    assert.equal(reply.plan.rows[0][2],'팀장님, 영수증을 첨부해 주세요.');
+    const sweep=require('../functions/lib/aiWorkspace/agentLoop').sweepPracticeInbox;
+    const start=await field(await refine(await open('S004')),'action','start');
+    const readRule=async()=>((await root.doc(ctx.auth.uid+'_weekly').get()).get('data'));
+    await save(start);
+    assert.equal((await readRule()).rules[0].from,'2027-01-18');
+    const tick=async date=>sweep(Date.parse(date+'T09:11:00+09:00'));
+    const prepare=async date=>{
+      await db.doc('schedule_confirmation_boards/'+date).set({status:'confirmed',companyId:'home',assignments:[
+        {siteId:'a',teamId:'t1'},{siteId:'b',teamId:'t1'},{siteId:'b',teamId:'t1'}]});
+      await db.doc('daily_reports/week-'+date).set({date,companyId:'home',siteId:'a',teamId:'t1'});
+    };
+    await prepare('2027-01-18');
+    await tick('2027-01-17');
+    assert.equal((await readRule()).inbox.length,0);
+    await Promise.all([tick('2027-01-18'),tick('2027-01-18')]);
+    assert.deepEqual((await readRule()).inbox.map(r=>[r.day,r.count]),[['2027-01-18',1]]);
+    const user=db.doc('users/'+ctx.auth.uid);
+    const original=(await user.get()).data();
+    await prepare('2027-01-25');
+    await user.update({disabled:true});
+    try{await tick('2027-01-25');}finally{await user.set(original);}
+    assert.equal((await readRule()).inbox.length,1);
+    const stop=await field(await open('S004'),'action','stop');
+    assert.equal(stop.plan.rows.length,1);
+    await save(stop);
+    await tick('2027-01-25');
+    assert.equal((await readRule()).inbox.length,1);
+    assert.equal((await refine(await open('S069'))).plan.rows[0][2],'일정 8');
+    const certificate=await open('S070');
+    assert(certificate.plan.rows[0][4].includes('2027-01-08'));
+    assert.deepEqual((await refine(certificate)).plan.rows.map(r=>r[0]),['doc2']);
+    assert.deepEqual((await refine(await open('S071'))).plan.rows.map(r=>r[0]),['doc2']);
+    assert.deepEqual((await refine(await open('S072'))).plan.rows.map(r=>r[4]),[-2]);
+  }
+  console.log('PASS 12 desk jobs, approved todo, background weekly inbox / stop / revoked / double claim');
 };

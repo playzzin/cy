@@ -251,6 +251,10 @@ export async function sweepWorkspaceReports(now = new Date()): Promise<{ process
   // The local agent lab calls this same sweep every minute. No new production trigger.
   if (process.env.FUNCTIONS_EMULATOR === 'true' && process.env.FIRESTORE_EMULATOR_HOST) {
     try {
+      const { sweepPracticeInbox } = await import('./agentLoop');
+      await sweepPracticeInbox(now.getTime());
+    } catch { functions.logger.warn('practice-inbox-lab-sweep-failed'); }
+    try {
       const { sweepDailyRoutines } = await import('./routines/engine');
       await sweepDailyRoutines(now.getTime());
     } catch { functions.logger.warn('daily-routine-lab-sweep-failed'); }
