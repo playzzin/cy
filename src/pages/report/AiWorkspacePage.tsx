@@ -11,6 +11,6 @@ export default function AiWorkspacePage({screen}: {screen?: ScreenContext}) {
   if (!currentUser) return <p>로그인이 필요합니다.</p>;
   if (!access?.enabled || (screen && !access.features.includes('workHub'))) return <AgentAccessNotice loading={loading} failed={failed} />;
   const key = [currentUser.uid, access.positionId, access.revision, access.runtimeRevision, access.scopeRevision].join(':');
-  return <AiWorkspace key={key} screen={screen}
+  return <AiWorkspace key={key} screen={screen} pcDev={access.dev&&currentUser.uid==='cy-agent-demo-dev'}
     client={workspaceClient} features={access.features} manage={access.manage} />;
 }

@@ -377,3 +377,11 @@ aside repl --host local --agent codex --title "청연 가상 업무 대화 검�
 4. 편집 화면이 열린 스마트 메모의 제목을 AI로 바꾼다. 2초 이상 지나고 다시 열어도 제목과 본문이 유지돼야 한다. 기존 입력과 충돌하면 자동 저장이 멈추고 사용자에게 선택지를 표시한다. 검토 응답 전 탭 전환과 업무 중단 후 늦은 응답이 승인이나 다음 실행으로 이어지면 안 된다.
 5. 회사 등록과 통합 엑셀등록의 원본 버튼은 도우미가 닫힌 뒤 정확히 한 번 실행돼야 한다. 외부지원 엑셀·할 일·메모 예시에서 ‘가상 계좌 포함 여부 직접 선택’의 글자와 배경을 확인한다.
 6. `recovery.test.ts`, `driveState.test.tsx`, `AgentIntakePanel.test.tsx`, `WorkHubPage.test.tsx`에서 실패한 단계만 재실행하는지, 취소·권한 회수·변경·접수번호 불일치 시 중단되는지 확인한다. `node scripts/test-agent-chat-work.cjs`는 격리된 원장에서 중복 요청, 만료, 이전 값 변조, 동시 수정과 복원 후 재조회까지 확인한다.
+
+## 추가 개발 5. 로컬 PC 파일과 앱 검증
+
+1. [PC 실행 안내](../desktop/agent-pc/README.md)에 따라 격리된 로컬 실습을 준비한다. 일반 대화에서 **PC에서 “외부지원” 파일 찾아줘**를 요청하고 [PC 작업](http://localhost:3000/reports/ai-workspace?agentDemo=dev&pc=1)도 확인한다. 가상 DEV 이외의 직책·다른 출처·연결 해제 상태에서는 목록과 승인 API가 차단되어야 한다.
+2. **원장 대조 후 전달**을 요청해 저장 승인 전에는 파일이 없고 승인 뒤에는 엑셀과 PDF가 생기는지 확인한다. 같은 이름은 번호를 붙인다. 12월 가상 자료 3행의 전체 합계는 4공수, 노무비 920,000원, 경비 15,000원, 총액 935,000원이다. 월이나 가상 원장을 변경했다면 해당 원장으로 다시 비교한다.
+3. Windows에서 **Excel 원장 대조**를 승인한다. 전체와 현장별 시트를 확인한 뒤 두 첨부가 가상 이메일 검토에 모두 표시되는지 본다. PDF 미리보기, 선택한 문서의 복사·이동·이름 변경, 취소·재승인·권한 회수·창 전환·파일 변경·3분 만료를 확인한다. 주의가 필요한 경우 재실행하지 않고 중단한다.
+4. **저장하고 전달**에서 카카오톡 나에게 요약과 첨부 없는 링크, 이메일 수신자와 첨부 두 개를 확인한다. 체크 전에는 가상 발송이 불가능해야 한다. 취소 후 건수 유지와 승인 후 가상 수신함 두 건을 대조한다. 실제 OAuth 토큰과 외부 발송은 사용하지 않는다.
+5. `node --test desktop/agent-pc/connector.test.cjs`, `node --test functions/lib/aiWorkspace/pcPlan.test.js`, `node scripts/react-scripts-test.cjs --watchAll=false --runInBand --runTestsByPath src/features/ai-workspace/PCDesk.test.tsx`를 실행한다. 데스크톱 테스트는 임시 폴더와 가짜 프로그램 및 서비스 응답을 사용한다.

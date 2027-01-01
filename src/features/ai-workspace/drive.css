@@ -5,6 +5,8 @@
 .cy-drive-ask>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,104px),1fr));gap:6px}
 .cy-drive-ask>div button{min-height:42px;text-align:center;white-space:normal;line-height:1.5;padding:8px 4px;border:1px solid #406373;border-radius:9px;font-size:14px;color:#f1fafc;background:#132737;word-break:keep-all;overflow-wrap:anywhere}
 .cy-drive-ask>div button:hover{background:#195256}
+.cy-drive-ask.cy-pc-entry{width:100%;display:flex;align-items:center;gap:8px;color:#f2fffe;font-weight:700;flex-wrap:wrap}
+.cy-pc-entry small{margin:0 0 0 auto;color:#bfeee6}
 .cy-drive-editor,.cy-drive-hint{font-family:var(--cy-font-family,Pretendard,sans-serif);box-sizing:border-box;color:#172d40;border-radius:21px;border:1px solid #d6e5e8;box-shadow:0 20px 78px #0e263936;line-height:1.5;font-size:15px;word-break:keep-all;overflow-wrap:anywhere;background:white;max-width:calc(100vw - 22px);padding:0}
 .cy-drive-editor[open]{position:fixed;inset:0;margin:auto;width:566px;display:flex;flex-direction:column;max-height:calc(100dvh - 24px);overflow:hidden}
 .cy-drive-editor::backdrop{background:#0b1c3091;backdrop-filter:blur(2px)}

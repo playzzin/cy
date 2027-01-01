@@ -24,12 +24,14 @@ import {saveLocal,verifyLocal,LocalResult} from './localDelivery';
 import { isReviewTool, canOpen, clearTaskUrl, requestedTask, TaskMenu, TaskReview, Selection } from './WorkspaceTools';
 import { ActionResult, handleAgentAction } from './agentActions';
 import { isLab } from './operations';
-import {agentOptions,enabled as canDrive,initialDrive,shouldDrive,startDrive} from './driveState';
+import {agentOptions,driveLab,enabled as canDrive,initialDrive,shouldDrive,startDrive} from './driveState';
 import {currentMenu} from './menuCommands';
 import './drive.css';
 import { hubRequest } from './workHubModel';
 import {checkMonthlySource,createRun,Delivery,prepareAnalysisDelivery,prepareMonthlyDelivery,requestFile,Run,wantsDownload} from './agentDelivery';
 import {retryRead} from './recovery';
+import {pcQuestion} from './pcModel';
+import {Monitor} from 'lucide-react';
 import { Batch, ChatPlan, ExecutionPlan } from './ExecutionPlan';
 import { MenuDesk } from './MenuDesk';
 import { contextualRequest, ScreenContext } from './menuWork';
@@ -45,7 +47,8 @@ const reportCount=(r:AiResult)=>r.evidence?.rows.length??r.missingBilling?.teams
   r.settlement?.rows.length??(r.plan.operation==='search'?r.records.length:r.rows.length);
 const fileUrl = (file: WorkspaceFile) => URL.createObjectURL(new Blob([Uint8Array.from(atob(file.base64), char => char.charCodeAt(0))], { type: file.contentType }));
 
-export function AiWorkspace({ client, features, manage, screen }: { client: WorkspaceClient; features?: Feature[]; manage?: boolean; screen?: ScreenContext }) {
+const PCDesk=React.lazy(()=>import('./PCDesk'));
+export function AiWorkspace({ client, features, manage, screen, pcDev }: { client: WorkspaceClient; features?: Feature[]; manage?: boolean; screen?: ScreenContext; pcDev?:boolean }) {
   const [active, setActive] = useState<Selection | undefined>(() => features && !screen ? requestedTask() : undefined);
   const [billing,setBilling]=useState<FollowUp>();
   const receipt=useRef<Receipt>();
@@ -59,6 +62,8 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
   const automatic = isLab && !!features?.includes('workHub') && features.includes('read');
   const memoryAllowed=automatic&&can('save');
   const driveAvailable=automatic&&canDrive(features);
+  const pcAvailable=driveLab&&pcDev&&driveAvailable&&can('monthlySupport')&&can('support')&&can('export')&&can('save');
+  const [pc,setPC]=useState<string|undefined>(()=>pcAvailable&&!screen&&new URLSearchParams(window.location.search).get('pc')==='1'?'':undefined);
   const [driving,setDriving]=useState(initialDrive);
   const {enabled:remember,toggle:toggleMemory}=useMemoryChoice();
   const [selected,setSelected]=useState<ChatPoint>();
@@ -263,6 +268,9 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
   const submit = async (value: string, plan?: AiPlan, saved?: AiSavedAnalysis, recall?:Recall) => {
     if (!value.trim() || inFlight.current || reportLock) return;
     const planning=automatic&&!saved&&!plan;
+    if(pcAvailable&&planning&&!recall&&!selected&&!driveOnly&&pcQuestion(value)){
+      setPC(value.trim());setQuestion('');return;
+    }
     if(driveAvailable&&features&&planning&&!recall&&!selected&&shouldDrive(value,driveOnly)){
       const request=++sequence.current;
       inFlight.current=true;
@@ -559,6 +567,9 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
   const intake=automatic&&!busy&&(!batch||attach)&&shownPlan?.intake;
   const showManualExport=can('export')&&(!automatic||!result||(result.completeness==='complete'&&!!reportCount(result)));
   const showAmount = result?.plan.report.includeAmount !== false;
+  if(pcAvailable&&pc!==undefined)return <React.Suspense fallback={<p role="status">PC 연결 확인 중…</p>}>
+    <PCDesk initial={pc} back={()=>{setPC(undefined);setDriving(false);}}/>
+  </React.Suspense>;
   const rows = result?.rows || [], largest = Math.max(...rows.map(row => row.manDay), 1);
   if(features&&(active?.fromChat||billing)){
     return <section className="cy-chat-tool" aria-label="대화에서 업무 검토">
@@ -579,6 +590,10 @@ export function AiWorkspace({ client, features, manage, screen }: { client: Work
       {features && <span className="cy-agent-label">{automatic?'Gemini · 가상 자료 전용':process.env.REACT_APP_AGENT_LAB === 'true' ? '가상 자료 전용' : '내 직책 권한 적용'}</span>}</div><button type="button" onClick={reset} disabled={managing||!!intake}>새 대화</button></header>
     <div className={'ai-workspace__layout'+(batch&&!intake&&!screen?' cy-series-layout':'')}>
       <aside className="ai-workspace__conversation" aria-label="대화">
+        {pcAvailable&&!active&&!intake&&!batch&&!selected&&!driveOnly&&
+          <button type="button" className="cy-drive-ask cy-pc-entry" disabled={isBusy} onClick={()=>setPC('')}>
+            <Monitor size={18}/> PC 작업 <small>폴더 · 엑셀 · PDF · 가상 발송</small>
+          </button>}
         {driveAvailable&&!active&&!intake&&!batch&&!selected&&<section className="cy-drive-ask" aria-label="화면 직접 조작">
           <button type="button" aria-pressed={driving} disabled={isBusy} onClick={()=>{setDriving(!driving);setError('');setShowSaved(false);}}>
             <span>화면 직접 조작</span><strong>{driving?'일반 대화로':'체험하기'}</strong></button>
