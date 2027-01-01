@@ -120,6 +120,18 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
   const changedMemo=await refine(memo);
   await save(changedMemo);
   assert.deepEqual((await data(memo)).settlements,prev.map(r=>r.team==='t1'?{...r,memo:'가상 검수'}:r));
+  {
+    const doc=ref(memo),orig=await data(memo);
+    for(const extra of [{month:'2026-12'},{team:'t2'}]){
+      const bad={...orig,settlements:[{...orig.settlements[0],...extra,amount:211111},...orig.settlements]};
+      await doc.update({data:bad});
+      await assert.rejects(read(changedMemo));
+      const target=await field(await open('S047'),'source','t1');
+      await assert.rejects(field(target,'memo','추가 요청'));
+      assert.deepEqual(await data(memo),bad);
+    }
+    await doc.update({data:orig});
+  }
   console.log('PASS 10 accounting scenarios, fee start month, preserved status and amount');
   const wageRows=await refine(await open('S053'));
   assert.deepEqual(wageRows.plan.rows.map(r=>r[3]),[1.5,-0.5]);
@@ -172,11 +184,15 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
     await assert.rejects(approve(review));
     assert.deepEqual((await refine(await open('S007'))).plan.rows.map(r=>r[2]),['기한 경과','오늘 마감','내일 이후']);
     assert.deepEqual((await refine(await open('S073'))).plan.rows.map(r=>r[4]),['M1','M2']);
-    const todo=await refine(await field(await open('S074'),'source','M1'));
+    const originalMemo=await field(await open('S074'),'source','M1');
+    assert(!originalMemo.plan.approval);
+    const todo=await refine(originalMemo);
     const memos=(await data(todo)).memos;
     await save(todo);
     const actual=await data(todo);
     assert.deepEqual(actual.memos,memos);
+    assert.equal((await open('S005')).plan.rows.filter(r=>r[5]==='todo-M1').length,1);
+    assert.equal((await refine(await open('S007'))).plan.rows.filter(r=>r[5]==='todo-M1'&&r[2]==='내일 이후').length,1);
     assert.deepEqual(actual.todos.map(t=>[t.memo,t.due]),[['M1','2027-01-13']]);
     assert(!(await field(await open('S074'),'source','M1')).plan.approval);
     const reply=await refine(await field(await open('S075'),'source','R0'));
@@ -248,7 +264,9 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
     assert.equal(pagesB.length,2);
     assert(pagesB.every(p=>p.includes('B현장')&&!p.includes('A현장')&&p.includes('4,600')));
     await assert.rejects(call('agentBenchFile',pack));
-    assert.deepEqual((await refine(await open('S066'))).plan.rows.map(r=>r[5]),[30000]);
+    const progress=await open('S066');
+    assert.deepEqual(progress.plan.rows.find(r=>r[6]==='B4').slice(3,6),['기성 근거 미연결',20000,'확인 필요']);
+    assert.deepEqual((await refine(progress)).plan.rows.map(r=>r[5]),[30000]);
     assert.deepEqual((await refine(await open('S062'))).plan.rows.map(r=>r.slice(0,2)),[['N1','p1']]);
     const m=await refine(await field(await field(await open('S063'),'source','X1'),'memo','실습 메모'));
     const old=await data(m);
@@ -258,4 +276,36 @@ module.exports=async({db,ctx,handleWorkHub,now})=>{
     assert.deepEqual(await data(m),{...old,sales:old.sales.map(x=>x.id==='X1'?{...x,memo:'실습 메모'}:x)});
   }
   console.log('PASS 8 sales and materials flows, PDF page order and actual amounts, sales links and supplier fields');
+  {
+    const diff=await refine(await open('S077'));
+    assert.deepEqual(diff.plan.rows.map(r=>r[5]),['A1, B1']);
+    assert.deepEqual((await refine(await open('S080'))).plan.rows.map(r=>r[0]),['CR1']);
+    const photos=await refine(await open('S078'));
+    assert.equal(photos.plan.approval,undefined);
+    assert.deepEqual(photos.plan.rows.map(r=>r[0]),['P3']);
+    const classified=await field(photos,'phase_P3','정리');
+    const original=(await data(classified)).photos;
+    await save(classified);
+    const after=await data(classified);
+    assert.deepEqual(after.photos,original);
+    assert.deepEqual(after.records.map(r=>[r.source,r.phase]),[['P3','정리']]);
+    assert.deepEqual((await open('S078')).plan.rows.map(r=>r[0]).sort(),['P1','P2']);
+    const bundle=await refine(await open('S079'));
+    await assert.rejects(field(bundle,'source','D2'));
+    const report=await field(bundle,'source','D1');
+    const pages=await pdfText(report);
+    assert.equal(pages.length,2);
+    assert(pages[0].includes('P1-A')&&pages[0].includes('출입구남측'));
+    assert(pages[1].includes('RV1')&&!pages.some(r=>r.includes('RV2')||r.includes('RV3')||r.includes('비공개')));
+    const changes=await refine(await open('S085'));
+    assert.deepEqual(changes.plan.rows.map(r=>r[6]),['E2']);
+    const edited=await refine(await open('S086'));
+    assert.deepEqual(edited.plan.rows.map(r=>r[2]),['IMG2']);
+    assert(!edited.plan.approval);
+    const overdue=await open('S087');
+    assert.equal(overdue.plan.rows.length,2);
+    assert.deepEqual((await refine(overdue)).plan.rows.map(r=>r[0]),['W1']);
+    assert.deepEqual((await refine(await open('S088'))).plan.rows.map(r=>r[4]),['검토 가능','승인·판본 확인']);
+  }
+  console.log('PASS 8 lab records, confirmed photo metadata, approved version PDF and role checks');
 };

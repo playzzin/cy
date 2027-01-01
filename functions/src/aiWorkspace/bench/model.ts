@@ -8,7 +8,7 @@ export type Option={key:string;title:string;options?:[string,string][];multi?:bo
 export type Page={title:string;note:string;columns:string[];rows:Cell[][];total:Cell[]};
 export type Plan={pages?:Page[];title:string;note:string;columns:string[];rows:Cell[][];controls?:Option[];
   change?:{table:string;rows:Row[];replace?:boolean;description:string};file?:'xlsx'|'pdf'};
-export type Context={data:Data;f:Fields;narrow:boolean;day:string;uid:string};
+export type Context={asOf?:string;data:Data;f:Fields;narrow:boolean;day:string;uid:string};
 export type Task={space?:string;access:string[];init:(day:string,uid:string)=>Data;run:(ctx:Context)=>Plan;write?:boolean};
 export type Tasks=Record<string,Task>;
 export const table=(title:string,note:string,cols:string,rows:Cell[][],controls?:Option[]):Plan=>({

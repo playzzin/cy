@@ -25,7 +25,10 @@ const init=(day:string,uid:string):Data=>{
 };
 const personal=['todo'];
 const queue=(transfer:boolean)=>build(personal,init,({day,data:d,uid,narrow})=>{
-  const tasks=d.work.filter(t=>t.owner===uid&&t.state==='미결'&&(transfer||!narrow||String(t.due).startsWith(day)));
+  const personal=d.todos.filter(t=>!t.done&&!t.deletedAt&&!t.cancelled&&!['완료','취소','처리'].includes(String(t.state||t.status)))
+    .map(t=>({...t,state:'미결',todo:t.memo+' 메모에서 추가'}));
+  const combined:Data[string]=[...d.work,...personal];
+  const tasks=combined.filter(t=>t.owner===uid&&t.state==='미결'&&(transfer||!narrow||String(t.due).startsWith(day)));
   const items=group(tasks,'id').map(g=>g.items[0]).sort((a,b)=>String(a.due).localeCompare(String(b.due)));
   return table(transfer?'인수인계 미결 목록':'내 미결 업무',day+' · 본인 담당 건만 표시합니다.','기한|업무|구분|상태|다음 할 일|근거',
     items.map(t=>[t.due,t.name,t.due<day?'기한 경과':String(t.due).startsWith(day)?'오늘 마감':narrow?'내일 이후':'예정',t.state,t.todo,t.id]));
@@ -51,9 +54,10 @@ export const desk:Tasks={
   S074:build(['memo','todo'],init,({day,data:d,f,uid,narrow})=>{
     const memos=d.memos.filter(m=>m.owner===uid&&!m.done),m=memos.find(r=>r.id===f.source);
     const prior=m&&d.todos.find(t=>t.owner===uid&&t.memo===m.id),due=narrow?plus(day,1):m?.deadline;
-    const p=table('메모에서 내 할 일 만들기',prior?'이미 등록된 할 일입니다.':'메모와 기한을 확인하세요. 원본은 유지됩니다.','할 일|기한|원본',
+    const expired=!!m&&(!due||due<day);
+    const p=table('메모에서 내 할 일 만들기',prior?'이미 등록된 할 일입니다.':expired?'원본 기한이 지났거나 없습니다. 기한을 내일로 바꿔 달라고 요청하세요.':'메모와 기한을 확인하세요. 원본은 유지됩니다.','할 일|기한|원본',
       m?[[m.name,prior?.due||due!,m.id]]:[],[pick('source','미완료 메모',memos)]);
-    if(m&&!prior)p.change={table:'todos',rows:[{id:'todo-'+m.id,owner:uid,memo:m.id,due:due!,name:m.name}],description:m.id+' · '+due+'까지 내 할 일 1건 추가'};
+    if(m&&!prior&&!expired)p.change={table:'todos',rows:[{id:'todo-'+m.id,owner:uid,memo:m.id,due:due!,name:m.name}],description:m.id+' · '+due+'까지 내 할 일 1건 추가'};
     return p;
   },true),
   S075:build(personal,init,({data:d,uid,narrow,f})=>{

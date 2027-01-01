@@ -91,6 +91,11 @@ export const sales:Tasks={
       const total=sum(items,'amount'),billed=sum(b,'amount');
       return [site(d,r.site),r.month,r.contract,total,billed,total-billed,[...items,...b].map(x=>x.id).join(', ')];
     });
+    const orphan=d.issued.filter(c=>!d.progress.some(r=>c.site===r.site&&c.month===r.month&&c.contract===r.contract));
+    for(const {items} of group(orphan.map(c=>({...c,k:JSON.stringify([c.site,c.month,c.contract])})),'k')){
+      const [r]=items;
+      rows.push([site(d,r.site),r.month,r.contract,'기성 근거 미연결',sum(items,'amount'),'확인 필요',items.map(x=>x.id).join(', ')]);
+    }
     return table('기성과 청구액 대조','계약·현장·기간이 같은 청구를 합산했습니다.','현장|월|계약|기성|누적 청구|미청구|근거',rows.filter(r=>!narrow||+r[5]>0));
   }),
   S062:build(billing,seed,({data:d,narrow})=>{

@@ -12,8 +12,9 @@ import {accounting} from './accounting';
 import {payroll} from './payroll';
 import {desk} from './desk';
 import {sales} from './sales';
-const tasks:Tasks={...registry,...sales,...desk,...payroll,...accounting,...operations};
-export const sourceName=(job:string)=>tasks[job]?.space||(Object.hasOwn(registry,job)?'registry':Object.hasOwn(operations,job)?'operations':Object.hasOwn(accounting,job)?'accounting':Object.hasOwn(payroll,job)?'payroll':Object.hasOwn(desk,job)?'desk':Object.hasOwn(sales,job)?'sales':job);
+import {records} from './records';
+const tasks:Tasks={...registry,...records,...sales,...desk,...payroll,...accounting,...operations};
+export const sourceName=(job:string)=>tasks[job]?.space||(Object.hasOwn(registry,job)?'registry':Object.hasOwn(operations,job)?'operations':Object.hasOwn(accounting,job)?'accounting':Object.hasOwn(payroll,job)?'payroll':Object.hasOwn(desk,job)?'desk':Object.hasOwn(sales,job)?'sales':Object.hasOwn(records,job)?'records':job);
 type Tx=FirebaseFirestore.Transaction;
 type Request=Record<string,unknown>;
 const token=(id:unknown):id is string=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id);
@@ -37,6 +38,7 @@ function writePlan(data:Data,change:NonNullable<Plan['change']>){
   const {table,rows,replace}=change;
   if(!Array.isArray(data[table])||!rows.length||new Set(rows.map(r=>r.id)).size!==rows.length)return invalid();
   const current=data[table];
+  if(current.some(r=>!r.id)||new Set(current.map(r=>r.id)).size!==current.length)return invalid('원장 식별자가 중복되었거나 비어 있습니다. 원본을 구분한 뒤 다시 검토하세요.');
   if(rows.some(r=>!!replace!==current.some(c=>r.id===c.id)))return changed();
   return {...data,[table]:replace?current.map(r=>rows.find(n=>n.id===r.id)||r):current.concat(rows)};
 }
@@ -59,17 +61,20 @@ export async function bench(tx:Tx,uid:string,g:Grant,q:Request,now:number){
   const sourceRev=snapshot.exists?snapshot.get('revision'):1;
   if(snapshot.exists&&(snapshot.get('uid')!==uid||snapshot.get('company')!=='home'))return denied();
   const run=(f:Fields,narrow:boolean)=>{
-    const plan=task.run({day,uid,data,f,narrow});
+    const asOf=new Date(now+32400000).toISOString().slice(0,16).replace('T',' ');
+    const plan=task.run({day,uid,data,f,narrow,asOf});
     checkForm(plan,f);
     if(plan.file&&!g.output)return denied();
     if(plan.change&&!task.write)return denied();
+    if(plan.change)writePlan(data,plan.change);
     return plan;
   };
   if(prior?.receipt){
     if(action!=='agentBenchRead'&&!(action==='agentBenchApprove'&&q.confirmed===true))return changed();
     const r=prior.receipt;
     if(r.related&&r.related!==hash(canon(data.links)))return changed();
-    if(!r.rows.every((row:{id:string})=>data[r.table]?.some(x=>x.id===row.id&&same(row,x))))return changed();
+    const saved=data[r.table];
+    if(!saved||new Set(saved.map(x=>x.id)).size!==saved.length||!r.rows.every((row:{id:string})=>saved.some(x=>x.id===row.id&&same(row,x))))return changed();
     return {job,id:previous,day,revision:sourceRev,fields:prior.fields,plan:JSON.parse(prior.review),receipt:r.code,
       evidence:r.rows.map((r:{id:string})=>r.id),verified:action==='agentBenchRead'};
   }
