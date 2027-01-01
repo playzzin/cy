@@ -25,10 +25,18 @@ export function eligible(uid:string,profile:any,dev:boolean){
 }
 export async function seed(now=Date.now()){
   const collection=lab().collection('months');
+  const received=lab().collection('receiving_submissions');
   const month=monthAt(now);
   return admin.firestore().runTransaction(async tx=>{
     const docs=await tx.getAll(...[-2,-1,0].map(n=>collection.doc(shift(month,n))));
+    const partners=await tx.getAll(...docs.map(d=>received.doc(d.id)));
     docs.forEach((d,i)=>{if(!d.exists)tx.create(d.ref,sample(d.id,i));});
+    // Manually entered receiving-side statements, not derived from the outgoing view.
+    for(const item of partners)if(!item.exists)tx.create(item.ref,{companyId:'home',month:item.id,practice,
+      submissions:[
+        {id:'IN1',day:8,site:'s3',sender:'t1',recipient:'t2',submittedBy:'t2',units:0.5},
+        {id:'IN2',day:14,site:'s1',sender:'t3',recipient:'t2',submittedBy:'t2',units:1}
+      ]});
     return docs.filter(d=>!d.exists).length;
   });
 }

@@ -6,6 +6,7 @@ import {visibleMenus} from './menuWork';
 import {downloadFile,FileKind} from './reportModel';
 import {ReportTable} from './ReportTable';
 import ReportDesk from './ReportDesk';
+import {PracticeMenu} from './PracticeMenu';
 import HandoffPanel,{useHandoff} from './HandoffPanel';
 import {explainFailure,recoveryReason,retryRead} from './recovery';
 import {screenSelection,Selection,selectionEvent} from './screenSelection';
@@ -209,7 +210,10 @@ export default function AgentPilot({initial='',back,features,intake}:Props){
     if(saving||repair)return;
     if(!paused&&canPause&&!save.current&&/^(잠깐|일단)?(멈춰|멈춰줘|일시정지|중지)$/.test(text.replace(/\s/g,''))){void pause();return;}
     if(!busy&&!paused&&!repair&&intake&&conversationTask(text)){
-      if(changedSelection.current||selectionRequest(text)||/^(?:그중|이중|그결과|같은조건)/.test(text.replace(/\s/g,''))){
+      // A fresh practice request picks its source from its own authorized form.
+      // Never carry over selections (including a cleared one) from report tables.
+      const newReview=!run&&!native.current&&!choice.current&&!screenSelection()?.ids.length&&conversationTask(text)==='bench';
+      if(changedSelection.current||(selectionRequest(text)&&!newReview)||/^(?:그중|이중|그결과|같은조건)/.test(text.replace(/\s/g,''))){
         fail('기존 표의 선택을 다른 원장에 옮길 수 없습니다. 새 요청에서 기간과 대상을 명시해 주세요.');return;
       }
       clear();intake(text.trim());return;
@@ -242,6 +246,7 @@ export default function AgentPilot({initial='',back,features,intake}:Props){
           </div>
         </form>
         <Dictation key={speechSession} disabled={saving||repair||(!!busy&&!canPause)} receive={edit} interrupt={canPause&&!selectionChanged&&!save.current?()=>void pause():undefined}/>
+        {intake&&!run&&!busy&&!external&&!paused&&<PracticeMenu disabled={saving} choose={q=>{edit(q);input.current?.focus();}}/>}
         {intake&&!run&&!busy&&!external&&<div className="ap-files">
           <button className="ap-btn" type="button" onClick={()=>intake('영수증으로 경비 등록해줘')}>영수증 검토</button>
           <button className="ap-btn" type="button" onClick={()=>intake('신분증으로 작업자 등록해줘')}>신분증 검토</button>

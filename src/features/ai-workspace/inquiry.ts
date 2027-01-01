@@ -1,3 +1,6 @@
+import {understood} from './practiceScope';
+import {practiceText,prohibitedRevision} from './practiceText';
+
 export type Kind='workerDays'|'externalSides'|'internalMatch'|'savedList'|'savedMonth'|'weekUsage'|'roleMenu';
 export type Sheet={title:string;columns:string[];rows:(string|number)[][];note:string;choices?:{value:string;label:string}[]};
 export interface Inquiry {id:string;kind:Kind;month:string;sheet:Sheet}
@@ -28,9 +31,11 @@ const refinements:Partial<Record<Kind,[RegExp,string]>>={
   roleMenu:[/^팀장만(?:볼수있는|보이는|사용하는)?(?:것|거|항목|메뉴)?(?:만|을|를)?$/,'leaderOnly']
 };
 export function inquiryRequest(value:string,last?:Inquiry,waiting?:Waiting):Request|undefined{
-  const q=value.normalize('NFKC').toLowerCase().replace(/\s/g,'').replace(/[?!.~]+$/,'');
+  const q=practiceText(value);
   if(!q||/메일|카톡|보내|발송|송금|승인|권한변경|등록|취소|삭제|화면열|직접입력|전체계정|모든계정/.test(q))return;
   const month=period(q);
+  if(last?.kind==='savedMonth'&&month===monthFor(0)&&/^같은(?:양식|형식)으로이번달만다시만들어줘$/.test(q))
+    return {kind:last.kind,previous:last.id,month};
   let kind:Kind|undefined;
   const reply=waiting&&month&&/^(?:지지난달|지난달|저번달|전월|이번달|이달|금월|(?:20\d\d년)?\d+월|20\d\d-\d\d)(?:로|로해줘|만|자료로)?$/.test(q);
   const follow=last&&{kind:last.kind,previous:last.id};
@@ -69,6 +74,12 @@ export function inquiryRequest(value:string,last?:Inquiry,waiting?:Waiting):Requ
     kind='weekUsage';
   }else if(/팀장/.test(q)&&/매니저/.test(q)&&/메뉴/.test(q)&&/차이|비교|달라|다른|대조/.test(q))kind='roleMenu';
   if(!kind)return;
+  if(prohibitedRevision(q))return {error:'조회할 대상과 조건을 다시 확인해 주세요.'};
+  if(!reply&&kind!=='weekUsage'){
+    const rest=q.replace(/(?:20\d\d년)?\d{1,2}월|20\d\d-\d\d|지지난달|지난달|전월|이번달|금월|이달/,'').replace(/^에/,'');
+    const text=kind==='externalSides'?rest.replace(/\d+팀(?:만|의|은|이)?/,''):rest;
+    if(!understood(kind,text))return {error:'요청하신 사람·날짜·금액 조건을 확인할 수 없습니다. 범위를 다시 지정하세요.'};
+  }
   if(month==='invalid'||/제외|빼고|말고|제회|이외|부터|까지|아닌|미포함|주말|지난주|반기|분기|지난해|작년|다음달|사업자|특정현장|[가-힣a-z]\s*현장만|엑셀|pdf/.test(q)||
      teams.length>1||(teams.length&&kind!=='externalSides'))
     return {error:'해당 범위나 출력 조건은 이 조회에 적용할 수 없습니다. 먼저 한 달과 대상 기준을 확인해 주세요.'};

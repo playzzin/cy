@@ -1,0 +1,16 @@
+.cy-practice{min-width:0;margin:10px 0;color:#16354d;background:#f6f9fc;border:1px solid #c7d9e5;border-radius:12px;padding:0 12px;line-height:1.55;container-type:inline-size}
+.cy-practice summary{cursor:pointer;font-weight:700;padding:12px 0;min-height:44px;box-sizing:border-box}
+.cy-practice summary span,.cy-practice-list button span{background:#daf1ea;color:#135647;padding:3px 7px;border-radius:6px;font-size:12px;font-weight:600}
+.cy-practice summary span{margin-left:6px}
+.cy-practice p,.cy-practice output{display:block;font-size:13px;color:#425a6b;margin:4px 0 10px}
+.cy-practice .cy-practice-fields{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
+.cy-practice .cy-practice-fields :is(input,select){min-width:0;width:100%;box-sizing:border-box;flex:1 1 156px;min-height:44px;border-radius:8px;border:1px solid #a1baca;background:white;color:#16354d;padding:8px;font:inherit;font-size:16px}
+.cy-practice-list{max-height:min(340px,42dvh);overflow-y:auto;margin:0 -4px 10px;padding:4px;scroll-padding:5px}
+.cy-practice .cy-practice-list button{display:block;text-align:left;border:0;border-radius:8px;background:#fff;color:#143653;box-shadow:0 1px 2px #1b43531a;margin:0 0 6px;width:100%;min-height:44px;white-space:normal;overflow-wrap:anywhere;line-height:1.65;padding:10px;font-size:14px}
+.cy-practice-list button span{display:table;margin-bottom:4px}
+.cy-practice .cy-practice-list button:hover{background:#e4eff9}
+.cy-practice :focus-visible{outline:3px solid #2769ba;outline-offset:1px}
+.cy-lab .cy-lab-next{display:block;width:100%;margin:12px 0 4px;max-width:100%;text-align:left;border-style:dashed;white-space:normal}
+.cy-lab .cy-lab-next span{display:block;font-size:12px;margin-bottom:3px;color:#354d64}
+.cy-lab .cy-approve{background:#086653;color:white;border-color:#086653}
+.cy-lab .cy-approve:hover{background:#054739}

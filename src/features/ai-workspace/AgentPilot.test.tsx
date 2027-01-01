@@ -7,6 +7,7 @@ import {library} from './reportCatalog';
 import {Report,empty} from './reportModel';
 import {PlanRun,examples,flowExamples,planRequest,verifyPlan} from './agentPlan';
 import AgentPilot from './AgentPilot';
+import {practiceExamples} from './practiceExamples';
 import {ReportStyle} from './ReportStyle';
 import {AgentInbox} from './AgentInbox';
 
@@ -246,4 +247,31 @@ test('공개 정보 요청에는 이전 ERP 결과와 파일을 남기지 않고
   expect(screen.queryByText('엑셀 받기')).toBeNull();
   expect(screen.queryByText('실행 완료')).toBeNull();
   expect(api.mock.calls.some(([k])=>k==='agentPublicRelease')).toBe(false);
+});
+test('새 대화의 실습 80개를 제출할 때 이전 선택을 요구하지 않는다',()=>{
+  const intake=jest.fn();
+  render(<AgentPilot features={['read','workHub','menuActions','export','save']} intake={intake} back={()=>undefined}/>);
+  const request=screen.getByLabelText('업무 요청');
+  for(const {ask} of practiceExamples){
+    fireEvent.change(request,{target:{value:ask}});
+    fireEvent.keyDown(request,{key:'Enter'});
+  }
+  expect(intake.mock.calls.map(c=>c[0])).toEqual(practiceExamples.map(x=>x.ask));
+  expect(api).not.toHaveBeenCalled();
+});
+test('다른 표 선택과 선택 해제 후 모두 전환을 막고 새 요청에서만 원본을 다시 묻는다',async()=>{
+  api.mockImplementation(mockSteps);
+  const intake=jest.fn();
+  render(<AgentPilot initial={examples[0][1]} features={['read','workHub','menuActions','export','save']} intake={intake} back={()=>undefined}/>);
+  await screen.findByText('실행 완료');
+  const row=screen.getByRole('checkbox',{name:/1팀 1행 선택/,hidden:true});
+  const ask=()=>{
+    const box=screen.getByLabelText('업무 요청');
+    fireEvent.change(box,{target:{value:'선택한 메모에서 내 할 일을 만들어줘'}});
+    fireEvent.keyDown(box,{key:'Enter'});
+  };
+  fireEvent.click(row);ask();expect(intake).not.toHaveBeenCalled();
+  fireEvent.click(row);ask();expect(intake).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:'새 요청'}));ask();
+  expect(intake).toHaveBeenCalledTimes(1);
 });

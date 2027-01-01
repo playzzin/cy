@@ -3,9 +3,9 @@ import {randomUUID} from 'node:crypto';
 import {getPositions,readAgentPosition,requireFeature} from '../positionPolicy';
 import {hasMenu} from '../menuCommands';
 import {isLabAttendance} from '../attendanceLedger';
-import {monthAt,shift} from '../monthlySupport/ledger';
+import {monthAt,shift,teams,sites,practice} from '../monthlySupport/ledger';
 import {readSavedAnalyses} from '../savedAnalyses';
-import {context} from '../monthlySupport/access';
+import {context,lab} from '../monthlySupport/access';
 import {supportPreview} from '../monthlySupport/preview';
 import {changed,check,dayAt,denied,invalid} from '../menuReports/table';
 import {hash} from '../routines/storage';
@@ -40,7 +40,7 @@ export function workerDays(docs:Document[],pick:string,duplicates:boolean):Sheet
     rows:(duplicates?repeat:dates).flatMap(([date,lines])=>lines.map(r=>[date,r.site,r.id,r.days,lines.length>1?'확인 필요':'없음'])),
     note:'월 '+total(selected.map(r=>r.days))+'공수 · 중복 '+repeat.length+'일 · 같은 날짜의 일보를 임의로 합치거나 삭제하지 않습니다.'};
 }
-type SupportRow={date:string;site:string;teamName:string;target:string;manDay:number;billingAmount:number;expense:number};
+type SupportRow={id?:string;date:string;site:string;teamName:string;target:string;manDay:number;billingAmount:number;expense:number};
 export function supportSides(out:SupportRow[],incoming:SupportRow[],internal:boolean,pick:string,onlyDiff:boolean,direction=''):Sheet{
   if(!internal){
     const teams=Array.from(new Set([...out.map(x=>x.teamName),...incoming.map(x=>x.target)])).sort();
@@ -56,10 +56,12 @@ export function supportSides(out:SupportRow[],incoming:SupportRow[],internal:boo
   const rows=group(combined,x=>JSON.stringify([x.date,x.site,x.teamName,x.target])).map(([,lines])=>{
     const r=lines[0],left=lines.filter(x=>x.side==='out'),right=lines.filter(x=>x.side==='in');
     const a=total(left.map(x=>x.manDay)),b=total(right.map(x=>x.manDay));
-    return [r.date,r.site,r.teamName,r.target,a,b,total([a,-b]),!left.length?'간 곳 누락':!right.length?'온 곳 누락':a===b?'일치':'차이'];
+    return [r.date,sites.find(s=>s.id===r.site)?.name||r.site,r.teamName,r.target,left.length?a:'미제출',right.length?b:'미제출',
+      left.length&&right.length?total([a,-b]):'확인 필요',!left.length?'간 곳 누락':!right.length?'온 곳 누락':a===b?'일치':'차이',
+      lines.map(x=>x.id).filter(Boolean).sort().join(', ')];
   });
-  return {title:'내부지원 · 일자별 공수 대조',columns:['일자','현장','지원팀','상대팀','간 공수','온 공수','차이','판정'],
-    rows:onlyDiff?rows.filter(r=>r[7]!=='일치'):rows,note:'동일 원장의 양방향 보기입니다. 상대팀이 별도로 작성한 원장과의 일치 여부는 확인되지 않았습니다.'};
+  return {title:'내부지원 · 일자별 공수 대조',columns:['일자','현장','지원팀','상대팀','간 공수','온 공수','차이','판정','제출 근거'],
+    rows:onlyDiff?rows.filter(r=>r[7]!=='일치'):rows,note:'파견 일보와 수신팀이 따로 제출한 가상 공수표를 비교했습니다. 제출 누락은 0공수로 간주하지 않습니다.'};
 }
 export function usageWeek(logs:Document[],now:number,failures:boolean):Sheet{
   const first=dayAt(now-6*86400000),start=Date.parse(first+'T00:00:00+09:00');
@@ -114,7 +116,23 @@ async function read(tx:Tx,uid:string,g:Grant,q:Query,now:number){
     const access=await context(tx,uid,now);
     if(!access.months.includes(month))return invalid('지원 원장이 있는 월을 선택하세요.');
     const lines=(direction:typeof from|typeof to)=>supportPreview(access,{direction,month,sites:[],team:'all',accounts:false}).sheets.flatMap(s=>s.rows);
-    return supportSides(lines(from),lines(to),internal,pick,part==='differences',part);
+    if(internal){
+      const incoming=(await tx.get(lab().collection('receiving_submissions').doc(month))).data();
+      check(incoming?.companyId==='home'&&incoming.month===month&&incoming.practice===practice&&
+        Array.isArray(incoming.submissions)&&incoming.submissions.length<=300,'수신팀 제출 원장을 먼저 확인해 주세요.');
+      const seen=new Set<string>();
+      const received:SupportRow[]=incoming.submissions.map((e:Document)=>{
+        const fromTeam=teams.find(t=>t.id===e.sender),toTeam=teams.find(t=>t.id===e.recipient);
+        const date=month+'-'+String(e.day).padStart(2,'0');
+        check(fromTeam&&toTeam&&fromTeam.id!==toTeam.id&&e.submittedBy===toTeam.id&&sites.some(s=>s.id===e.site)&&
+          typeof e.id==='string'&&/^IN[0-9]+$/.test(e.id)&&!seen.has(e.id)&&Number.isInteger(e.day)&&e.day>=1&&e.day<=31&&
+          new Date(date+'T00:00:00Z').toISOString().startsWith(date)&&Number.isFinite(e.units)&&e.units>0&&e.units<=3&&Math.round(e.units*1000)/1000===e.units);
+        seen.add(e.id);
+        return {id:e.id,site:e.site,date,teamName:fromTeam.name,target:toTeam.name,manDay:e.units,billingAmount:0,expense:0};
+      });
+      return supportSides(lines('internalOut'),received,true,pick,part==='differences');
+    }
+    return supportSides(lines(from),lines(to),false,pick,false,part);
   }
   if(kind==='savedList'||kind==='savedMonth'){
     requireFeature(actor,'save');

@@ -1,3 +1,6 @@
+import {understood} from './practiceScope';
+import {practiceText,prohibitedRevision,revisionCue} from './practiceText';
+
 type Rule=[RegExp[],RegExp];
 const rules:Record<string,Rule>={
   S090:[[/통합메뉴/,/변경/,/영향|차이/,/직책/],/^접근이사라지는직책만정리해줘$/],
@@ -76,25 +79,18 @@ export type Review={id:string;job:string;day:string;revision:number;fields:Recor
     controls?:{key:string;title:string;options?:[string,string][];multi?:boolean;hint?:string}[];file?:'xlsx'|'pdf'};
   receipt?:string;verified?:boolean;evidence?:string[]};
 export function benchRequest(value:string,last?:Pick<Review,'id'|'job'>):JobRequest|undefined{
-  const q=value.normalize('NFKC').toLowerCase().replace(/\s/g,'').replace(/[.?!~]+$/,'');
-  if(!q||/승인해|삭제해|실제로|송금|보내줘|발송해/.test(q))return;
+  const q=practiceText(value);
+  if(!q)return;
+  if(/승인해|삭제해|실제로|송금|보내줘|발송해/.test(q))return last?{job:'hold'}:undefined;
   if(last&&rules[last.job]?.[1].test(q))return {job:last.job,previous:last.id,refine:true};
   if(/운영에서/.test(q))return;
   const matches=Object.keys(rules).filter(k=>rules[k][0].every(r=>r.test(q)));
-  if(matches.length!==1)return;
+  if(matches.length!==1)return last&&revisionCue(q)?{job:'hold'}:undefined;
+  if(prohibitedRevision(q))return {job:'hold'};
   const job=matches[0];
-  // A matched task does not imply support for extra predicates.
-  if(/(?:이상|이하|초과|미만|부터만|까지의|빼줘|외에|말구|제회|전월|익월|지난(?:달|해|주|분기)|올해|금주말|다다음|그저께)|(?:[0-9,]+|[일이삼사오육칠팔구십백천]+)(?:억|만|천|백)?원|(?:이번달|이달).*(?:어제|오늘)/.test(q))return {job:'hold'};
-  if(/(?:님|씨|가상하나|가상두리|가상철수|[a-z][0-9]+|[0-9]+번|[0-9]+건|한사람만)/.test(q))return {job:'hold'};
-  if((/어제/.test(q)&&job!=='S052')||/제외|말고|빼고|전체팀|모든팀|다른팀|[0-9]+팀|지난달|작년|지난주|[0-9]+(?:년|월|일)/.test(q))return {job:'hold'};
-  if(/오전|오후|정오|자정(?!보)|(?:[0-9]+|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)시|[0-9]+:[0-9]+/.test(q))return {job:'hold'};
-  if(/(?:월|화|수|목|금|토|일)요일/.test(q.replace(job==='S004'?'매주월요일':job==='S016'?'금요일':'','')))return {job:'hold'};
+  if(!understood(job,q))return {job:'hold'};
   if(job==='S021'&&!/^(?:우리팀|내팀|소속팀)(?:의)?(?:작업자|근로자)(?:들)?(?:중|중에서|의)?(?:서류|증빙)(?:가|이)?(?:빠진|누락된|미제출|누락)(?:사람|작업자|현황|목록)?(?:을|를)?(?:보여줘|확인해줘|찾아줘|알려줘)?$/.test(q))return {job:'hold'};
   if(job==='S016'&&!/^(?:내|본인|제)?(?:다음주|차주)금요일(?:에)?(?:내|본인|제)?휴무(?:를)?신청(?:해줘|해주세요|할래)?$/.test(q))return {job:'hold'};
-  if(/모레|그제|다음달|모든현장|전현장|전체현장|[a-z]현장|(?:\d+|한|두|세)명|[가-힣]+(?:님|씨)의|가상[가-힣]+의|안산|수원|서울|부천|경기|부산/.test(q))return {job:'hold'};
-  if(/오늘/.test(q)&&!['S018','S005','S007'].includes(job))return {job:'hold'};
-  if(/다음주|차주/.test(q)&&job!=='S016')return {job:'hold'};
   if(job==='S013'&&!/내일/.test(q))return {job:'hold'};
-  if(/내일/.test(q)&&!['S013','S014','S019'].includes(job))return {job:'hold'};
   return {job};
 }

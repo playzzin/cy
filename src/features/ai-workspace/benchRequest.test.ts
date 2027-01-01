@@ -6,7 +6,7 @@ test.each(cases)('%s retains its source and job for the follow-up',(job,q,follow
   expect(conversationTask(q)).toBe('bench');
   expect(benchRequest(q)).toEqual({job});
   expect(benchRequest(follow,{id:'ticket',job})).toEqual({job,previous:'ticket',refine:true});
-  expect(benchRequest('승인해줘',{id:'ticket',job})).toBeUndefined();
+  expect(benchRequest('승인해줘',{id:'ticket',job})).toEqual({job:'hold'});
 });
 test('일정·현장·사람의 미지원 조건은 재질문한다',()=>{
   for(const q of ['다음 주 금요일 가상철수의 휴무를 신청해줘','내일 B현장만 부족 인원을 계산해줘','오늘 선택한 현장 모집공고와 지원 요청서를 써줘','모레 협력팀별 요청 인원과 실제 출역을 대조해줘'])

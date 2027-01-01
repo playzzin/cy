@@ -1,32 +1,67 @@
+import {normalizeDailyReportStatus, normalizeSiteTypeValue, normalizePaymentMethodValue} from '../../utils/integratedDailyValues';
+import {understood} from './practiceScope';
+import {practiceText,prohibitedRevision} from './practiceText';
 import {dailyFields} from '../../utils/dailyImportFields';
 export type Stage='template'|'mapping'|'errors'|'draft';
-export type Command={stage:Stage;integrated?:boolean;only?:'missing'|'required'|'uncertain'|'valid'};
+export type Command={stage:Stage;blocked?:boolean;integrated?:boolean;only?:'missing'|'required'|'uncertain'|'valid'};
 export function workbookCommand(value:string,active=false):Command|undefined{
-  const q=value.normalize('NFKC').toLowerCase().replace(/\s/g,'');
+  const q=practiceText(value);
+  const gated=(req:Command):Command|undefined=>!prohibitedRevision(q)&&understood(req.stage,q)?req:undefined;
   if(/실제등록|결재|발송|저장해|승인|바로등록|급여|계좌|보내|전송|수정해/.test(q))return;
-  if(/일보|출역표/.test(q)&&/양식|템플릿/.test(q)&&/엑셀|작성법|샘플/.test(q))return {stage:'template'};
-  if(/엑셀/.test(q)&&/열|헤더|컬럼/.test(q)&&/필드|통합db|연결|대응/.test(q))return {stage:'mapping',integrated:/통합db/.test(q)};
-  if(/중복/.test(q)&&/누락/.test(q)&&/행/.test(q)&&/파일|엑셀/.test(q))return {stage:'errors'};
-  if(/출역표|출근표|엑셀/.test(q)&&/일보/.test(q)&&/초안/.test(q))return {stage:'draft'};
+  if(/일보|출역표/.test(q)&&/양식|템플릿/.test(q)&&/엑셀|작성법|샘플/.test(q))return gated({stage:'template'});
+  if(/엑셀/.test(q)&&/열|헤더|컬럼/.test(q)&&/필드|통합db|연결|대응/.test(q))return gated({stage:'mapping',integrated:/통합db/.test(q)});
+  if(/중복/.test(q)&&/누락/.test(q)&&/행/.test(q)&&/파일|엑셀/.test(q))return gated({stage:'errors'});
+  if(/출역표|출근표|엑셀/.test(q)&&/일보/.test(q)&&/초안/.test(q))return gated({stage:'draft'});
   if(!active)return;
-  if(/(?:꼭채울|필수|꼭입력)/.test(q))return {stage:'template',only:'required'};
-  if(/확실하지|미결|애매한|불확실/.test(q))return {stage:'mapping',only:'uncertain'};
-  if(/누락(?:된)?행만/.test(q))return {stage:'errors',only:'missing'};
-  if(/오류없는|정상행|유효한행/.test(q))return {stage:'draft',only:'valid'};
+  if(/(?:꼭채울|필수|꼭입력)/.test(q))return gated({stage:'template',only:'required'});
+  if(/확실하지|미결|애매한|불확실/.test(q))return gated({stage:'mapping',only:'uncertain'});
+  if(/누락(?:된)?행만/.test(q))return gated({stage:'errors',only:'missing'});
+  if(/오류없는|정상행|유효한행/.test(q))return gated({stage:'draft',only:'valid'});
+}
+export function unsupportedBook(text:string){
+  const q=practiceText(text);
+  return /출역표|출근표|일보기본양식|엑셀열|누락(?:된)?행|오류없는행|중복행|그양식|확실하지않은열/.test(q);
 }
 type Line={sheet:string;row:number;values:string[]};
 export type InputSheet={name:string;integrated:boolean;labels:string[];keys:string[];lines:Line[]};
 const clean=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/[\s_*]/g,'');
 export const required=dailyFields.filter(f=>f.required);
-const integratedFields=dailyFields.filter(f=>f.key!=='responsibleTeamName').map(f=>f.key==='teamName'?{
-  ...f,label:'현장담당팀',aliases:['현장소속팀','담당팀','팀명','팀','해당팀','현장담당','responsibleTeamName']
-}:f).concat([{key:'workerTeamName',label:'소속팀',aliases:['작업팀'],example:'2팀',required:false}]);
+// IntegratedMassUploader → 출력일보. Keep the site team and the worker's team independent.
+const integratedFields=[
+  {key:'reportId',label:'일보ID',aliases:['reportId'],required:false},
+  {key:'date',label:'날짜',aliases:['작업일', '일자', 'date'],required:true},
+  {key:'siteId',label:'현장ID',aliases:['siteId'],required:false},
+  {key:'siteName',label:'현장명',aliases:['현장', 'siteName'],required:true},
+  {key:'siteAddress',label:'현장주소',aliases:['siteAddress'],required:false},
+  {key:'teamName',label:'현장담당팀',aliases:['현장소속팀', '담당팀', '팀명', '팀', '해당팀', '현장담당', 'responsibleTeamName', 'teamName'],required:true},
+  {key:'teamId',label:'현장담당팀ID',aliases:['담당팀ID', '팀ID', 'responsibleTeamId', 'teamId'],required:false},
+  {key:'siteManagerName',label:'현장책임자',aliases:['현장소장', 'siteManagerName'],required:false},
+  {key:'siteManagerId',label:'현장책임자ID',aliases:['siteManagerId'],required:false},
+  {key:'clientCompanyName',label:'발주사',aliases:['발주처', 'clientCompanyName', 'companyName'],required:false},
+  {key:'constructorCompanyName',label:'시공사',aliases:['건설사', 'constructorCompanyName'],required:false},
+  {key:'partnerName',label:'협력사',aliases:['협력업체', 'partnerName'],required:false},
+  {key:'workerId',label:'작업자ID',aliases:['workerId'],required:false},
+  {key:'workerName',label:'이름',aliases:['성명', '작업자명', 'workerName'],required:true},
+  {key:'workerTeamName',label:'소속팀',aliases:['작업팀', 'workerTeamName'],required:false},
+  {key:'workerTeamId',label:'소속팀ID',aliases:['작업팀ID', 'workerTeamId'],required:false},
+  {key:'role',label:'직종',aliases:['역할', 'role'],required:false},
+  {key:'payType',label:'급여방식',aliases:['구분', '급여구분', '급여형태', '급여모델', 'payType', 'salaryModel'],required:false},
+  {key:'status',label:'상태',aliases:['출근상태', '근태', 'status'],required:false},
+  {key:'manDay',label:'공수',aliases:['품', 'M/D', 'manDay'],required:true},
+  {key:'unitPrice',label:'단가',aliases:['일당', '임금', '급여', 'unitPrice'],required:false},
+  {key:'amount',label:'금액',aliases:['amount'],required:false},
+  {key:'siteType',label:'현장구분',aliases:['siteType'],required:false},
+  {key:'paymentType',label:'결제구분',aliases:['결제방식', 'paymentType', 'paymentMethod'],required:false},
+  {key:'weather',label:'날씨',aliases:['weather'],required:false},
+  {key:'workContent',label:'작업내용',aliases:['비고', '내용', 'workContent'],required:false},
+  {key:'reportWorkContent',label:'일보작업내용',aliases:['공통작업내용','일보내용','reportWorkContent'],required:false}
+];
 export const fieldsFor=(integrated:boolean)=>integrated?integratedFields:dailyFields;
 function suggest(label:string,examples:string[],integrated:boolean){
   const field=fieldsFor(integrated).find(f=>[f.label,...f.aliases,f.key].some(a=>clean(a)===clean(label)));
   if(!field)return '';
   if(field.key==='date'&&examples.some(s=>!dateOf(s)))return '';
-  if(['unitPrice','manDay'].includes(field.key)&&examples.some(s=>!numberOf(s)))return '';
+  if(['unitPrice','manDay','amount'].includes(field.key)&&examples.some(s=>!Number.isFinite(numberOf(s))||(!integrated&&!numberOf(s))))return '';
   return field.key;
 }
 function dateOf(value:string){
@@ -36,7 +71,7 @@ function dateOf(value:string){
   const dt=Date.parse(date+'T00:00:00Z');
   return Number.isFinite(dt)&&new Date(dt).toISOString().slice(0,10)===date?date:'';
 }
-const numberOf=(s:string)=>/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(s)?Number(s.replace(/,/g,'')):0;
+const numberOf=(s:string)=>/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(s)?Number(s.replace(/,/g,'')):NaN;
 export async function parseDaily(bytes:ArrayBuffer,forceIntegrated=false){
   if(!bytes.byteLength||bytes.byteLength>2*1024*1024)throw Error('2MB 이하의 가상 출역표를 선택해 주세요.');
   const x=await import('xlsx');
@@ -84,21 +119,50 @@ export function checkDaily(sheets:InputSheet[]){
     const errors=fieldsFor(s.integrated).filter(f=>f.required&&!fields[f.key]).map(f=>f.label+' 누락');
     const day=dateOf(date),units=numberOf(manDay);
     if(date&&!day)errors.push('날짜 오류');
-    if(manDay&&(!units||units>3))errors.push('공수 오류');
-    if(unitPrice&&unitPrice!=='0'&&!Number.isSafeInteger(numberOf(unitPrice)||NaN))errors.push('단가 오류');
+    if(manDay&&(!Number.isFinite(units)||(!s.integrated&&(!units||units>3))))errors.push('공수 오류');
+    if(unitPrice&&!Number.isSafeInteger(numberOf(unitPrice)))errors.push('단가 오류');
+    if(s.integrated){
+      const {status,siteType,paymentType,amount}=fields;
+      if(status&&!normalizeDailyReportStatus(status))errors.push('상태 오류');
+      if(siteType&&!normalizeSiteTypeValue(siteType))errors.push('현장구분 오류');
+      if(paymentType&&!normalizePaymentMethodValue(paymentType))errors.push('결제구분 오류');
+      if(amount&&!Number.isSafeInteger(numberOf(amount)))errors.push('금액 오류');
+    }
     return {sheet:l.sheet,row:l.row,integrated:s.integrated,fields,day,siteName,teamName,workerName,units,errors};
   }));
+  // A conflict cannot be resolved by picking the first spelling or the most common value.
+  const identities=new Map<string, Map<string, typeof rows>>();
+  for(const r of rows){
+    if(!r.integrated)continue;
+    const identify=(label:string,key:string,value:string)=>{
+      if(!key||!value)return;
+      const index=label+' '+key;
+      const variants=identities.get(index)??new Map<string,typeof rows>();
+      const same=variants.get(value)??[];
+      same.push(r);variants.set(value,same);identities.set(index,variants);
+    };
+    const f=r.fields;
+    identify('현장',f.siteId,r.siteName);
+    identify('팀',f.teamId,r.teamName);
+    identify('팀',f.workerTeamId,f.workerTeamName);
+    identify('작업자',f.workerId,r.workerName);
+    identify('일보',f.reportId,JSON.stringify([r.day,f.siteId||r.siteName,f.teamId||r.teamName]));
+  }
+  identities.forEach((variants,key)=>{
+    if(variants.size>1)for(const r of new Set([...variants.values()].flat()))r.errors.push(key.split(' ')[0]+' ID 연결 충돌');
+  });
   const buckets=new Map<string,typeof rows>();
   for(const row of rows){
     if(!row.day||!row.siteName||!row.teamName||!row.workerName)continue;
-    const id=JSON.stringify([row.day,...[row.siteName,row.teamName,row.workerName].map(clean)]);
+    const identity=(key:string,label:string)=>key?['id',key]:['name',clean(label)];
+    const id=JSON.stringify([row.day,identity(row.fields.siteId,row.siteName),identity(row.fields.teamId,row.teamName),identity(row.fields.workerId,row.workerName)]);
     const b=buckets.get(id)||[];b.push(row);buckets.set(id,b);
   }
   for(const b of buckets.values())if(b.length>1)for(const r of b)r.errors.push('중복 후보 · '+b.length+'건 모두 확인');
   const valid=rows.filter(r=>!r.errors.length),errors=rows.filter(r=>r.errors.length);
   const groups=new Map<string,typeof rows>();
   for(const row of valid){
-    const key=JSON.stringify([row.day,row.siteName,row.teamName]);
+    const key=JSON.stringify([row.day,row.fields.siteId,row.siteName,row.fields.teamId,row.teamName,row.fields.reportId||'']);
     const g=groups.get(key)||[];g.push(row);groups.set(key,g);
   }
   return {valid,errors,groups:[...groups.values()]};

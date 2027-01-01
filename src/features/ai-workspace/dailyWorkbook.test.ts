@@ -1,5 +1,5 @@
 import * as x from 'xlsx';
-import {parseDaily,workbookCommand,required,makeDailyBook,issueRows,checkDaily} from './dailyWorkbook';
+import {parseDaily,workbookCommand,required,fieldsFor,unsupportedBook,makeDailyBook,issueRows,checkDaily} from './dailyWorkbook';
 const file=(sheets:(number|string)[][][])=>{
   const wb=x.utils.book_new();
   sheets.forEach((sheet,i)=>x.utils.book_append_sheet(wb,x.utils.aoa_to_sheet(sheet),'원장'+i));
@@ -59,4 +59,36 @@ test.each(['현장담당팀','담당팀'])('%s과 작업자 소속팀을 구별�
     expect(worker.teamName).toBe('1팀');
     expect(worker.fields.workerTeamName).toBe('2팀');
   }
+});
+
+test.each(['이 출역표에서 A현장만 일보 초안과 오류 행을 나눠줘','1팀만 오류 없는 행으로만 초안을 만들어 주세요','B현장 누락된 행만 보여 주세요'])('해석 못한 조건으로 전체 파일을 만들지 않는다 %s',q=>{
+  expect(workbookCommand(q,true)).toBeUndefined();
+  expect(unsupportedBook(q)).toBe(true);
+});
+test('통합DB 27열 전 행 검사와 원본행·ID 보존, 충돌 묶음 보류',async()=>{
+  const labels=fieldsFor(true).map(f=>f.label);
+  expect(labels).toHaveLength(27);
+  const rows=Array.from({length:12},(_,i)=>labels.map(key=>
+    ({'일보ID':'doc1','날짜':'2026-12-03','현장ID':'S1','현장명':'A현장','현장담당팀ID':'t1','현장담당팀':'1팀','이름':'가상','작업자ID':i===0?'w_a':i===1?'wa':'w'+i,
+      '공수':i===2?0:1,'금액':i===2?0:50000,'단가':50000,'상태':i===2?'결근':'출근','현장구분':'도급','결제구분':'계산서'} as Record<string,string|number>)[key]??''));
+  const edit=(row:number,key:string,v:string)=>{rows[row-2][labels.indexOf(key)]=v;};
+  edit(3,'상태','미정');edit(3,'현장구분','엉뚱');edit(3,'결제구분','미정');edit(12,'금액','확인중');
+  const load=()=>parseDaily(file([[labels,...rows]]),true);
+  const sheets=await load();
+  expect(sheets[0].keys).toEqual(fieldsFor(true).map(f=>f.key));
+  const state=checkDaily(sheets)!;
+  expect(state.valid.some(r=>r.row===4&&r.units===0)).toBe(true);
+  expect(state.errors.map(r=>[r.row,r.errors])).toEqual([[3,['상태 오류','현장구분 오류','결제구분 오류']],[12,['금액 오류']]]);
+  const issues=issueRows(sheets,false);
+  const reopened=x.read(await makeDailyBook('오류',issues),{type:'array'});
+  expect(x.utils.sheet_to_json(reopened.Sheets['확인 필요'],{header:1}).slice(1)).toEqual(issues);
+  edit(5,'현장명','B현장');edit(6,'현장담당팀','2팀');
+  const conflict=checkDaily(await load())!;
+  expect(conflict.groups).toHaveLength(0);
+  expect(conflict.errors.every(r=>r.errors.includes('현장 ID 연결 충돌')&&r.errors.includes('팀 ID 연결 충돌'))).toBe(true);
+});
+test('일반 일보의 0공수 제한은 유지된다',async()=>{
+  const [sheet]=await parseDaily(file([[title,[...first.slice(0,4),0]]]));
+  sheet.keys[4]='manDay';
+  expect(checkDaily([sheet])!.errors[0].errors).toContain('공수 오류');
 });

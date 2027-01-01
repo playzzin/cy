@@ -1,5 +1,5 @@
 import {benchRequest} from './benchRequest';
-import {workbookCommand} from './dailyWorkbook';
+import {workbookCommand,unsupportedBook} from './dailyWorkbook';
 import {hubRequest} from './workHubModel';
 import {validate,Report,Filter,FileKind,downloadFile} from './reportModel';
 import {visibleMenus} from './menuWork';
@@ -41,7 +41,7 @@ export const publicRequest=(s:string)=>/^(?:깃허브|github)?(?:에서)?(?:노�
 export function conversationTask(value:string){
   const q=value.normalize('NFKC').replace(/\s/g,'').toLowerCase();
   if(benchRequest(value))return 'bench';
-  if(workbookCommand(value))return 'workbook';
+  if(workbookCommand(value)||unsupportedBook(value))return 'workbook';
   if(inquiryRequest(value))return 'inquiry';
   if(/영수증|신분증/.test(q))return 'intake';
   if(/노무내역서|노무비내역서/.test(q))return 'statement';

@@ -38,3 +38,6 @@ test('직접 조회는 원본이 다른 표로 넘기지 않고 월을 먼저 �
   expect(inquiryRequest('가상철수 최근 일주일 Gemini 사용량')).toHaveProperty('error');
   expect(inquiryRequest('지난달 외부지원간 노무내역서를 엑셀로 저장해 줘')).toBeUndefined();
 });
+test.each(['지난달 8일 내부지원 간 곳의 공수와 상대팀 공수를 대조해줘',...['30만원 이상만','김민수만','대구만'].map(what=>'지난달 외부지원 간 곳과 온 곳을 팀별로 '+what+' 분리해줘')])('미지원 조건을 지운 채 월 전체를 조회하지 않는다 %s',value=>{
+  expect(inquiryRequest(value)).toHaveProperty('error');
+});

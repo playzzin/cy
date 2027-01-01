@@ -35,11 +35,12 @@ import {pcQuestion} from './pcModel';
 import {FileText,Monitor,Workflow} from 'lucide-react';
 import {Dictation} from './Dictation';
 import {InquiryPanel} from './InquiryPanel';
-import {Command as BookCommand,workbookCommand} from './dailyWorkbook';
+import {Command as BookCommand,workbookCommand,unsupportedBook} from './dailyWorkbook';
 import {BenchPanel} from './BenchPanel';
 import {benchRequest,JobRequest,Review as LabReview} from './benchRequest';
 import {DailyWorkshop} from './DailyWorkshop';
 import {Ask,Inquiry,Waiting,inquiryRequest} from './inquiry';
+import {PracticeMenu} from './PracticeMenu';
 import {conversationTask,planRequest} from './agentPlan';
 import {reportCommand} from './reportCatalog';
 import { Batch, ChatPlan, ExecutionPlan } from './ExecutionPlan';
@@ -287,6 +288,10 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
       return {...prev,items:prev.items.map((item,i)=>i===prev.selected?{...item,state:'closed',summary}:item)};
     });
   };
+  const example=(value:string)=>{
+    changeText(value);
+    document.getElementById('ai-workspace-question')?.focus();
+  };
   const workbench=async(value:string,request:JobRequest,action='agentBench')=>{
     if(inFlight.current||reportLock)return;
     const id=++sequence.current;
@@ -349,11 +354,24 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
     const planning=automatic&&!saved&&!plan;
     if(reportsAvailable&&planning&&!recall&&!selected&&!driveOnly){
       const job=benchRequest(value,fresh?undefined:review);
-      if(job?.job==='hold'){setReview(undefined);clearFiles();setError('이 요청에는 적용할 수 없는 대상이나 조건이 있습니다. 현재 소속과 조회 범위를 확인해 주세요.');return;}
+      if(job?.job==='hold'){
+        clearFiles();
+        setQuestion(value);
+        setError('요청한 대상이나 조건을 모두 확인할 수 없어 실행하지 않았습니다. 조건을 바꾸거나 검토를 닫고 새로 요청하세요.');
+        return;}
       if(job?.refine&&review?.receipt)return workbench(value,{job:review.job,previous:review.id},'agentBenchRead');
       if(job)return workbench(value,job);
-      setReview(undefined);
       const workbook=workbookCommand(value,!fresh&&!!book);
+      if(!workbook&&unsupportedBook(value)){
+        setBook(prev=>prev?{...prev,blocked:true}:prev);
+        setQuestion(value);setError('열과 행에 적용할 조건을 확인할 수 없어 전체 파일 처리를 멈췄습니다.');return;
+      }
+      if(review&&!fresh&&!workbook&&!conversationTask(value)){
+        setQuestion(value);
+        setError('이 조건을 앞선 검토에 적용할 수 없습니다. 이어서 물을 예시를 고르거나 검토를 닫고 다시 요청하세요.');
+        return;
+      }
+      setReview(undefined);
       if(workbook){
         clearPause();clearTrace();clearFiles();setExecution(null);setAction(null);setBatch(undefined);setShowSaved(false);
         setResult(null);setPending(null);setQuestion('');setError('');setAnswer(undefined);setWaiting(undefined);
@@ -794,13 +812,15 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
             setMessages(previous=>[...previous,{role:'assistant',text:outcome||'등록 검토를 닫았습니다.',ticket}]);
           }}/> : active ? <MonthlySupport command={active.command} close={back}
           onSend={value=>setMessages(prev=>[...prev.slice(-19),{role:'user',text:value}])}/> : <>
-          {reportsAvailable&&review&&<BenchPanel key={review.id} value={review} busy={isBusy}
-            close={()=>setReview(undefined)} change={(field,value)=>void workbench('검토 조건 변경',{job:review.job,previous:review.id,field,value})}
+          {reportsAvailable&&!driveOnly&&!review&&!book&&!answer&&!waiting&&!selected&&!screen&&<PracticeMenu disabled={isBusy} choose={example}/>}
+          {reportsAvailable&&review&&<BenchPanel key={review.id} value={review} busy={isBusy} choose={example}
+            pending={!!question.trim()||!!error}
+            close={()=>{setReview(undefined);setError('');}} change={(field,value)=>void workbench('검토 조건 변경',{job:review.job,previous:review.id,field,value})}
             output={()=>void workbench('원장 대조 후 파일 받기',{job:review.job,previous:review.id},'agentBenchFile')}
             approve={()=>void workbench('가상 반영 승인',{job:review.job,previous:review.id},'agentBenchApprove')}
             read={()=>void workbench('접수 결과 재확인',{job:review.job,previous:review.id},'agentBenchRead')}/>}
           {reportsAvailable&&book&&<DailyWorkshop cmd={book} close={()=>setBook(undefined)}/>}
-          {reportsAvailable&&(answer||waiting)&&<InquiryPanel answer={answer} waiting={waiting} busy={isBusy}
+          {reportsAvailable&&(answer||waiting)&&<InquiryPanel answer={answer} waiting={waiting} busy={isBusy||!!error}
             ask={q=>void submit(q)} pick={(value,label)=>{
               if(!answer||isBusy)return;
               if(answer.kind==='savedMonth'){

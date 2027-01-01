@@ -8,10 +8,11 @@ import './labWork.css';
 type Props={cmd:Command;close:()=>void};
 export function DailyWorkshop({cmd,close}:Props){
   const [sheets,set]=useState<InputSheet[]>([]);
-  const [error,warn]=useState(''),[busy,work]=useState(false);
+  const [error,warn]=useState(''),[active,work]=useState(false);
+  const busy=active||!!cmd.blocked;
   const [doc,name]=useState(''),[showMap,toggle]=useState(false);
   const seq=useRef(0),integrated=useRef(false);
-  useEffect(()=>{if(cmd.integrated)integrated.current=true;toggle(cmd.stage==='mapping');warn('');seq.current++;work(false);return ()=>{seq.current++;};},[cmd]);
+  useEffect(()=>{if(cmd.integrated!==undefined)integrated.current=cmd.integrated;toggle(cmd.stage==='mapping');warn('');seq.current++;work(false);return ()=>{seq.current++;};},[cmd]);
   const state=checkDaily(sheets),only=cmd.only;
   const activity=async(task:(current:()=>boolean)=>Promise<void>)=>{
     const key=++seq.current;
@@ -48,7 +49,7 @@ export function DailyWorkshop({cmd,close}:Props){
   const errors=state?issueRows(sheets,only==='missing'):[];
   const mapping=showMap||(!state&&!!doc);
   return <section className="cy-inquiry cy-lab" aria-label="출역표 검토">
-    <header><strong>출역표 검토</strong><button onClick={close} disabled={busy}>자료 닫기</button></header>
+    <header><strong>출역표 검토</strong><button onClick={close} disabled={active}>자료 닫기</button></header>
     <p>가상 자료 전용 · 원본과 연결한 값은 이 탭에서만 처리합니다. 등록되지 않습니다.</p>
     {cmd.stage==='template'&&<>
       <strong>일보 대량등록과 같은 필수 열 {required.length}개</strong>
@@ -90,7 +91,8 @@ export function DailyWorkshop({cmd,close}:Props){
           {lines.map(l=><p key={JSON.stringify([l.sheet,l.row])}>{l.sheet} {l.row}행 · {l.workerName} · {l.units}공수 {fieldsFor(l.integrated).filter(f=>!f.required&&l.fields[f.key]).map(f=>' · '+f.label+' '+l.fields[f.key])}</p>)}
         </details>)}</div></>}
     </>}
-    {busy&&<p role="status">권한과 파일 내용을 확인하고 있습니다.</p>}
+    {cmd.blocked&&<p role="status">원본을 유지했습니다. 지원되는 조건을 다시 입력하세요.</p>}
+    {active&&<p role="status">권한과 파일 내용을 확인하고 있습니다.</p>}
     {error&&<p role="alert">{error}</p>}
   </section>;
 }

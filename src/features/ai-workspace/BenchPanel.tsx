@@ -1,17 +1,21 @@
 import React,{useState} from 'react';
+import {practiceExamples} from './practiceExamples';
 import {Review} from './benchRequest';
 import './inquiry.css';
 import './labWork.css';
 
-type Props={value:Review;busy:boolean;change:(field:string,value:string)=>void;output:()=>void;approve:()=>void;read:()=>void;close:()=>void};
-export function BenchPanel({value,busy,change,approve,read,close,output}:Props){
+type Props={choose:(text:string)=>void;pending:boolean;value:Review;busy:boolean;change:(field:string,value:string)=>void;output:()=>void;approve:()=>void;read:()=>void;close:()=>void};
+export function BenchPanel({value,busy:working,change,approve,read,close,output,choose,pending}:Props){
+  const busy=working||pending;
+  const next=practiceExamples.find(r=>r.id===value.job)?.next;
   const {plan,fields,revision,day,receipt,evidence,verified}=value;
   const [draft,setDraft]=useState<Record<string,string>>({});
   const edited=Object.keys(draft).some(k=>draft[k]!==fields[k]);
   return <section className="cy-inquiry cy-lab" aria-label={plan.title}>
-    <header><strong>{plan.title}</strong><button type="button" disabled={busy} onClick={close}>검토 닫기</button></header>
+    <header><strong>{plan.title}</strong><button type="button" disabled={working} onClick={close}>검토 닫기</button></header>
     <p>DEV 실습 원장 · {day} · 버전 {revision}</p>
     <p>{plan.note}</p>
+    {pending&&<p role="status">현재 결과는 이전 조건입니다. 새 조건을 확인한 뒤 다시 조회하세요.</p>}
     {(plan.controls||[]).map(({key,title,options,multi,hint})=>{
       const current=fields[key]||'';
       if(options&&multi){
@@ -33,13 +37,15 @@ export function BenchPanel({value,busy,change,approve,read,close,output}:Props){
       <table><thead><tr>{plan.columns.map((h,i)=><th key={i} scope="col">{h}</th>)}</tr></thead>
         <tbody>{plan.rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j} data-label={plan.columns[j]}>{typeof v==='number'?v.toLocaleString('ko-KR'):v}</td>)}</tr>)}</tbody>
       </table></div>:<p>현재 선택에 해당하는 행이 없습니다.</p>}
+    {next&&!receipt&&<button type="button" className="cy-lab-next" disabled={working||edited} onClick={()=>choose(next)}>
+      <span>이어서 물어보기 · 입력란에 넣기</span>{next}</button>}
     {plan.file&&<button type="button" disabled={busy||edited||!plan.rows.length} onClick={output}>
       원장 대조 후 {plan.file==='xlsx'?'엑셀':'PDF'} 받기</button>}
     {plan.approval&&<div><strong>{plan.approval}</strong>
       <p>선택 대상을 확인한 뒤 승인하면 가상 원장에 한 번 반영합니다.</p>
-      <button type="button" disabled={busy||edited} onClick={approve}>확인 후 가상 원장에 반영</button></div>}
+      <button type="button" className="cy-approve" disabled={busy||edited} onClick={approve}>확인 후 가상 원장에 반영</button></div>}
     {receipt&&<div role="status"><strong>{verified?'원장 재조회 일치':'접수 결과를 다시 확인하세요.'}</strong>
       <p>접수번호 {receipt}</p>{evidence&&<p>반영 {evidence.length}건 · {evidence.join(', ')}</p>}
-      <button disabled={busy} onClick={read}>접수 결과 다시 확인</button></div>}
+      <button disabled={working} onClick={read}>접수 결과 다시 확인</button></div>}
   </section>;
 }

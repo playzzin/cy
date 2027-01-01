@@ -42,7 +42,15 @@ module.exports=async({db,ctx,handleWorkHub})=>{
   const sides=await run('internalMatch');
   assert(sides.sheet.rows.length>0);
   const diff=await run('internalMatch',{part:'differences',previous:sides.id});
-  assert(diff.sheet.rows.every(r=>r.at(-1)!=='일치'));
+  assert.deepEqual(new Set(diff.sheet.rows.map(r=>r[7])),new Set(['차이','간 곳 누락','온 곳 누락']));
+  assert.equal(diff.sheet.rows.find(r=>r[7]==='차이')[6],0.5);
+  const counterpart=require('../functions/lib/aiWorkspace/monthlySupport/access').lab().collection('receiving_submissions').doc(month);
+  const papers=(await counterpart.get()).get('submissions');
+  await counterpart.update({submissions:papers.map(r=>r.id==='IN1'?{...r,units:1}:r)});
+  await assert.rejects(run('internalMatch',{previous:diff.id,part:'differences'}));
+  const fresh=await run('internalMatch');
+  assert(fresh.sheet.rows.some(r=>r[7]==='일치'&&r[8].includes('IN1')));
+  await counterpart.update({submissions:papers});
   const ref=db.doc('server_settings/ai_workspace/saved_analyses/'+uid);
   const past=(await ref.get()).data();
   const plan={...fixturePlan(),comparison:null};
