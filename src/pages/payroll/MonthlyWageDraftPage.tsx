@@ -11,6 +11,7 @@ import PagePrimaryAccountCard from '../../components/accounts/PagePrimaryAccount
 import { statementOutputService } from '../../services/statementOutputService';
 import type { StatementOutputRecord } from '../../types/statementOutput';
 import { useAuth } from '../../contexts/AuthContext';
+import {useDeskRange} from '../../features/ai-workspace/LiveDeskLauncher';
 import { buildPayrollPreviewCandidates } from '../../features/bank-transfer/payrollTransferSource';
 import { buildPayrollTransferDetail } from '../../features/bank-transfer/payrollTransferDetail';
 import { storeTransferHandoff } from '../../features/bank-transfer/transferHandoff';
@@ -107,6 +108,7 @@ const MonthlyWagePaymentPage: React.FC<Props> = ({ hideHeader, transferPicker })
     const [selectedTeamId, setSelectedTeamId] = useState<string>(transferPicker?.batchJob?.teamId ?? '');
     const [teamDropdownOpen, setTeamDropdownOpen] = useState<boolean>(false);
     const [selectedWorkerId, setSelectedWorkerId] = useState<string>('');
+    useDeskRange(startMonth,selectedTeamId,endMonth,!!selectedWorkerId);
     
     // usePayrollData 훅 통합
     const { 

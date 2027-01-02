@@ -12,6 +12,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faUsers } from '@fortawesome/free-solid-svg-icons';
 import { resolveIcon } from '../../constants/iconMap';
 import { useAuth } from '../../contexts/AuthContext';
+import {useDeskRange} from '../../features/ai-workspace/LiveDeskLauncher';
 import { teamExpenseRequestService, validateRequestReceiptFiles } from '../../services/teamExpenseRequestService';
 import type { TeamExpenseRequest, TeamExpenseRequestData } from '../../types/teamExpenseRequest';
 import { prepareExpenseReceipt } from '../../utils/expenseReceiptPreparation';
@@ -47,6 +48,7 @@ export default function TeamExpenseRequestPage() {
   const cachedDraft = useMemo(() => readRequestDraft<ExpenseDraft>(currentUser?.uid, draftKey), [currentUser?.uid]);
   const [draftOwner, setDraftOwner] = useState(currentUser?.uid);
   const [yearMonth, setYearMonth] = useState(() => today().slice(0, 7));
+  useDeskRange(yearMonth);
   const [data, setData] = useState<TeamExpenseRequestData | null>(null);
   const tabs = useTeamRequestTabs('expense-request-history', data?.canReview === false, currentUser?.uid);
   const mobile = useTeamMobile();
