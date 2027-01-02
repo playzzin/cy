@@ -246,7 +246,7 @@ const mergeMaterialsForSelection = (rows: Material[]): Material[] => {
     return sortMaterialsForSelection(Array.from(deduped.values()));
 };
 
-const createPersistedCatalogMaterial = (material: Material, now: Date): Material => {
+const createVirtualCatalogMaterial = (material: Material): Material => {
     const normalized = normalizeMaterialForSelection(material);
     const materialKey = normalized.materialKey || buildMaterialBusinessKey(normalized);
     const id = getCatalogDocumentId(materialKey);
@@ -259,45 +259,34 @@ const createPersistedCatalogMaterial = (material: Material, now: Date): Material
         safetyStock: normalized.safetyStock ?? 0,
         isActive: true,
         isCatalogDefault: true,
-        createdAt: now as any,
-        updatedAt: now as any,
     };
 };
 
-const ensureCatalogMaterialsPersisted = async (rows: Material[], persist = true): Promise<Material[]> => {
+// Catalog defaults are virtual until a user explicitly edits or hides one.
+const missingCatalogMaterials = (rows: Material[]): Material[] => {
     const existingMaterialKeys = new Set(rows.filter(row =>
         row.id.startsWith(CATALOG_DOCUMENT_PREFIX) ||
         (row.isActive !== false && row.hiddenCatalogDefault !== true)
     ).map((row) => row.materialKey || buildMaterialBusinessKey(row)));
     const existingIds = new Set(rows.map((row) => row.id).filter(Boolean));
-    const now = new Date();
-    const missingCatalogRows = createCatalogMaterials()
-        .map((row) => createPersistedCatalogMaterial(row, now))
+    return createCatalogMaterials()
+        .map(createVirtualCatalogMaterial)
         .filter((row) => {
             const materialKey = row.materialKey || buildMaterialBusinessKey(row);
             return !existingMaterialKeys.has(materialKey) && !existingIds.has(row.id);
         });
-
-    if (persist && missingCatalogRows.length > 0) {
-        await Promise.all(
-            missingCatalogRows.map((row) => materialFirestoreService.saveMaterial(row.id, row as any))
-        );
-    }
-
-    return missingCatalogRows;
 };
 
-const getSelectableMaterials = async (): Promise<Material[]> => {
+const getSelectableMaterials = async (refresh = false): Promise<Material[]> => {
     const scoped = await usesTeamScopedReads();
     // Team readers must not inherit an administrator's price cache or write
     // shared catalog defaults just by opening a read-only screen.
-    if (!scoped && selectableMaterialsCache && selectableMaterialsCache.expiresAt > Date.now()) {
+    if (!refresh && !scoped && selectableMaterialsCache && selectableMaterialsCache.expiresAt > Date.now()) {
         return selectableMaterialsCache.rows;
     }
 
     const masterRows = await materialFirestoreService.getAllMaterials({ includeInactive: true }) as any[];
-    const persistedCatalogRows = await ensureCatalogMaterialsPersisted(masterRows, !scoped);
-    const rows = [...masterRows, ...persistedCatalogRows].filter(isSelectableMaterial);
+    const rows = [...masterRows, ...missingCatalogMaterials(masterRows)].filter(isSelectableMaterial);
 
     const selectableRows = mergeMaterialsForSelection(rows);
     if (!scoped) selectableMaterialsCache = {
@@ -353,18 +342,19 @@ const getMaterialFilterKey = (materialId: string | undefined, materialById: Map<
 // --- Material Master ---
 
 export const getAllMaterials = async (): Promise<Material[]> => {
-    const scoped = await usesTeamScopedReads();
     const rows = await materialFirestoreService.getAllMaterials({ includeInactive: true }) as any[];
-    const persistedCatalogRows = await ensureCatalogMaterialsPersisted(rows, !scoped);
-    return sortMaterialCatalogRows([...rows, ...persistedCatalogRows].filter(isSelectableMaterial));
+    return sortMaterialCatalogRows([...rows, ...missingCatalogMaterials(rows)].filter(isSelectableMaterial));
 };
 
-export const getUniqueMaterialsForSelection = async (): Promise<Material[]> => {
-    return getSelectableMaterials();
+export const getUniqueMaterialsForSelection = async (refresh = false): Promise<Material[]> => {
+    return getSelectableMaterials(refresh);
 };
 
 export const getMaterialById = async (id: string): Promise<Material | null> => {
-    return await materialFirestoreService.getMaterial(id) as any;
+    const current = await materialFirestoreService.getMaterial(id);
+    if (current || !id.startsWith(CATALOG_DOCUMENT_PREFIX)) return current as Material | null;
+    const rows = await materialFirestoreService.getAllMaterials({ includeInactive: true });
+    return missingCatalogMaterials(rows as Material[]).find(row => row.id === id) ?? null;
 };
 
 export const addMaterial = async (material: Omit<Material, 'id' | 'createdAt' | 'updatedAt'>): Promise<string> => {
@@ -391,17 +381,25 @@ export const addMaterial = async (material: Omit<Material, 'id' | 'createdAt' | 
 
 export const updateMaterial = async (
     id: string,
-    updates: Partial<Omit<Material, 'id' | 'createdAt' | 'updatedAt'>>
+    updates: Partial<Omit<Material, 'id' | 'createdAt' | 'updatedAt'>>,
+    expected?: Material
 ): Promise<void> => {
-    const current = await materialFirestoreService.getMaterial(id);
-    if (!current) {
+    const originals = await materialFirestoreService.getAllMaterials({ includeInactive: true });
+    const allRows = originals as Material[];
+    const current = allRows.find(row => row.id === id) ?? missingCatalogMaterials(allRows).find(row => row.id === id);
+    if (!current || !isSelectableMaterial(current)) {
         throw new Error('수정할 자재를 찾을 수 없습니다.');
     }
-
-    const allRows = await materialFirestoreService.getAllMaterials({ includeInactive: true }) as Material[];
+    if (expected) {
+        const fresh = normalizeMaterialForSelection(current);
+        if (expected.id !== id || (['category', 'itemName', 'spec', 'unit'] as const).some(k => fresh[k] !== expected[k])) {
+            throw new Error('다른 창에서 자재가 변경됐습니다. 최신 목록에서 다시 검토해 주세요.');
+        }
+    }
     const previousKey = getMaterialKey(current as Material);
     const data: MaterialZod = {
         ...current,
+        ...(!current.createdAt && current.isCatalogDefault ? { createdAt: new Date() } : {}),
         ...updates as any,
         category: normalizeMaterialCategory((updates as any).category ?? current.category),
         itemName: normalizeSpaces((updates as any).itemName ?? current.itemName),
@@ -436,7 +434,7 @@ export const updateMaterial = async (
             writes.push(createInactiveMaterial(allRows.find(row => row.id === catalog.id) ?? catalog));
         }
     }
-    await materialFirestoreService.saveMaterialsBatch(writes);
+    await materialFirestoreService.saveMaterialsBatch(writes, originals);
     clearMaterialSelectionCache();
     await logMaterialChange('updated', 'material', current as any, data as any);
 };
@@ -456,7 +454,7 @@ const createInactiveMaterial = (material: Material): MaterialZod => {
 
 export const deleteMaterial = async (materialOrId: string | Material): Promise<void> => {
     const id = typeof materialOrId === 'string' ? materialOrId : materialOrId.id;
-    const current = id ? await materialFirestoreService.getMaterial(id) as any : null;
+    const current = id ? await getMaterialById(id) : null;
     const target = current || (typeof materialOrId === 'string' ? null : materialOrId);
 
     if (!target) {

@@ -509,7 +509,7 @@ const SettlementTargetDatabase: React.FC<SettlementTargetDatabaseProps> = ({ hid
 
             {isModalOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-                    <form onSubmit={handleSave} className="max-h-[92vh] w-full max-w-5xl overflow-hidden rounded-xl bg-white shadow-2xl">
+                    <form data-cy-editor={currentTarget?'edit':'add'} data-cy-record={currentTarget?.id} onSubmit={handleSave} className="max-h-[92vh] w-full max-w-5xl overflow-hidden rounded-xl bg-white shadow-2xl">
                         <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-6 py-4">
                             <div>
                                 <h2 className="text-lg font-bold text-slate-800">{currentTarget ? '정산 대상자 수정' : '정산 대상자 등록'}</h2>

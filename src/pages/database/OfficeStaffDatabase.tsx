@@ -434,6 +434,7 @@ const OfficeStaffDatabase: React.FC<OfficeStaffDatabaseProps> = ({ hideHeader = 
         required: boolean = false
     ) => (
         <select
+            data-cy-manual={field==='role'&&!formData.role?'직책':undefined}
             value={formData[field]}
             required={required}
             onChange={(event) => handleInputChange(field, event.target.value)}
@@ -729,7 +730,7 @@ const OfficeStaffDatabase: React.FC<OfficeStaffDatabaseProps> = ({ hideHeader = 
 
             {isModalOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-                    <form onSubmit={handleSave} className="max-h-[92vh] w-full max-w-5xl overflow-hidden rounded-xl bg-white shadow-2xl">
+                    <form data-cy-editor={currentStaff?'edit':'add'} data-cy-record={currentStaff?.id} onSubmit={handleSave} className="max-h-[92vh] w-full max-w-5xl overflow-hidden rounded-xl bg-white shadow-2xl">
                         <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-6 py-4">
                             <div>
                                 <h2 className="text-lg font-bold text-slate-800">{currentStaff ? '사무실 직원 수정' : '사무실 직원 등록'}</h2>

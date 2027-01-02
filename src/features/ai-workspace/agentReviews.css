@@ -1,0 +1,46 @@
+.cy-review-notice {
+  grid-column:1/-1;background:#edfaf5;color:#114c48;border:1px solid #9dd8c9;
+  border-radius:12px;padding:14px 16px;font:500 14px/1.6 Pretendard,system-ui,sans-serif;
+  overflow-wrap:anywhere;margin:0 0 12px;max-width:100%;min-width:0
+}
+.cy-review-notice p {margin:4px 0}
+.cy-review-notice a {text-decoration:underline;color:#145d59;font-weight:650}
+.cy-review-notice button {border:0;border-radius:8px;padding:10px;background:#006b63;color:#fff;cursor:pointer}
+.cy-reviews .cy-ops-title {margin-bottom:14px}
+.cy-reviews .cy-ops-title>span {color:#11645e;background:#e8f7f0;padding:5px 10px;border-radius:8px;font-weight:600}
+.cy-ops .cy-review-words {grid-column:1/-1}
+.cy-reviews textarea,.cy-review-body {display:block;box-sizing:border-box;min-height:128px;width:100%;resize:vertical;
+  border:1px solid #c8d5de;background:#fff;border-radius:12px;padding:12px;white-space:pre-wrap;color:#163349;font:inherit}
+.cy-reviews .cy-review-body {min-height:0;border-color:#dbe4eb;margin-top:14px;padding:16px;background:#f8fafb}
+.cy-reviews .cy-ops-actions .cy-review-left {margin-right:auto}
+.cy-reviews .cy-review-alert {color:#8f3613;padding:12px;background:#fff4df;border-radius:10px}
+.cy-reviews button:disabled {cursor:not-allowed}
+.cy-reviews .ai-workspace {
+  --aw-bg:#fff;--aw-panel:#f6fafc;--aw-text:#163349;--aw-muted:#496275;--aw-line:#cbd9e1;--aw-accent:#006b63;
+  min-height:0;display:block;border-radius:16px;border:1px solid var(--aw-line);
+  padding:clamp(14px,2.6vw,26px);background:var(--aw-bg);color:var(--aw-text);color-scheme:light
+}
+.cy-reviews .ai-workspace__saved {max-width:none;margin:0;border:0;padding:0}
+.cy-reviews .ai-workspace p {color:var(--aw-muted)}
+.cy-reviews .ai-workspace .ai-workspace__error {color:#97232d}
+.cy-reviews .ai-workspace button {font-weight:600}
+.cy-reviews .ai-workspace__save-form {display:grid;grid-template-columns:minmax(0,1fr);margin:18px 0;gap:6px;
+  padding:clamp(12px,2vw,20px);border-radius:12px;background:#f5f9fc;border:1px solid var(--aw-line)}
+.cy-reviews .ai-workspace__save-form label {margin:6px 0 0;font-weight:650}
+.cy-reviews .ai-workspace__save-form>button[type=submit],
+.cy-reviews .ai-workspace__save-form .ai-workspace__conditions button {
+  background:var(--aw-accent);color:white;border:0;margin-top:8px;width:100%
+}
+.cy-reviews .ai-workspace__conditions {padding:14px;background:#e7f6f3;border-radius:12px;display:grid;gap:8px;margin-bottom:0}
+.cy-reviews .ai-workspace__conditions p {margin:0;color:#164e4d}
+.cy-reviews .ai-workspace__conditions p:nth-child(2) {font-weight:700}
+.cy-reviews .ai-workspace__conditions span {color:#164e4d;background:#d9f1e9}
+.cy-reviews .ai-workspace__saved-list h4 {margin:0}
+.cy-reviews .ai-workspace__schedule-panel {width:100%;max-height:none}
+.cy-reviews .ai-workspace__schedule-panel input,.cy-reviews .ai-workspace__schedule-panel select {max-width:100%}
+@media (max-width:760px){
+ .cy-reviews .cy-ops-actions .cy-review-left {margin:0}
+ .cy-reviews .cy-ops-title {gap:6px}
+ .cy-reviews .cy-ops-confirm {align-items:stretch}
+ .cy-reviews .ai-workspace__schedule-panel button {white-space:normal}
+}

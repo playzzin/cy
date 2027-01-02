@@ -1,0 +1,45 @@
+.cy-activity {
+  --accent-log:#83e5d2;
+  border-radius:14px;
+  margin:8px 0 12px;
+  color:#eff8ff;
+  background:#132a3b;
+  border:1px solid #365963;
+  font-size:14px;
+  line-height:1.45;
+  font-variant-numeric:tabular-nums;
+  min-width:0;
+  word-break:keep-all;
+  overflow-wrap:anywhere
+}
+.cy-activity:is([data-state=waiting],[data-state=attention]) {--accent-log:#ffda93}
+.cy-activity:is([data-state=failed],[data-state=stopped]) {--accent-log:#ffb5a7}
+.cy-activity summary {
+  display:grid;grid-template-columns:auto 1fr auto auto;gap:9px;align-items:center;
+  min-height:48px;cursor:pointer;list-style:none;padding:10px 14px;font-weight:650
+}
+.cy-activity summary::-webkit-details-marker {display:none}
+.cy-activity summary:focus-visible {outline:3px solid var(--accent-log);outline-offset:2px;border-radius:12px}
+.cy-activity summary>svg:first-child,.cy-activity summary>span {color:var(--accent-log)}
+.cy-activity details[open] .cy-activity-title,.cy-activity details:not([open]) .cy-activity-count {display:none}
+.cy-activity details[open] summary>svg:last-child {transform:rotate(180deg)}
+.cy-activity small,.cy-activity time {font-size:13px;color:#c0d2df;font-weight:500}
+.cy-activity summary small {display:inline-flex;gap:5px;align-items:center;white-space:nowrap}
+.cy-activity ol {list-style:none;padding:6px 0 10px;margin:0 14px;border-top:1px solid #345060}
+.cy-activity li {display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start;padding:6px 0}
+.cy-activity li[aria-current=step] {color:#99f1e2;font-weight:650}
+.cy-activity li>svg {margin-top:3px;color:#83e5d2}
+.cy-activity li:is([data-state=waiting],[data-state=attention])>svg {color:#ffda93}
+.cy-activity li:is([data-state=failed],[data-state=stopped])>svg {color:#ffb5a7}
+.cy-activity li small {display:block}
+.cy-chat-tool>.cy-activity {margin:12px clamp(12px,2.8vw,36px)}
+@media (prefers-reduced-motion:no-preference){
+  .cy-activity-spin {animation:cy-activity-turn 1.25s linear infinite}
+  @keyframes cy-activity-turn {to{transform:rotate(360deg)}}
+}
+@media (max-width:520px){
+  .cy-activity summary {grid-template-columns:auto 1fr auto;padding:10px;gap:4px 9px}
+  .cy-activity summary small {grid-row:2;grid-column:2}
+  .cy-activity summary>svg:last-child {grid-row:1 / span 2;grid-column:3}
+  .cy-activity ol {margin:0 10px}
+}

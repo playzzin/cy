@@ -16,6 +16,18 @@ interface TeamFormProps {
     onCancel: () => void;
 }
 
+export function TeamNameInput({value,onChange}:{value:string;onChange:(v:string)=>void}){
+    return (
+        <input
+            type="text"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            className="w-full border-slate-200 bg-white rounded focus:ring-1 focus:ring-brand-500 focus:border-brand-500 text-sm py-1.5 px-3 shadow-sm placeholder:text-slate-300"
+            placeholder="팀명을 입력하세요"
+        />
+    );
+}
+
 const TeamForm: React.FC<TeamFormProps> = ({ initialData, teams, workers, companies, onSave, onCancel }) => {
     const EXTERNAL_TEAM_COMPANY_NAME = '외부팀';
     const EXTERNAL_TEAM_COMPANY_VALUE = '__EXTERNAL_TEAM__';
@@ -250,13 +262,7 @@ const TeamForm: React.FC<TeamFormProps> = ({ initialData, teams, workers, compan
                                 팀명 <span className="text-red-500 ml-1">*</span>
                             </div>
                             <div className="col-span-9 md:col-span-10 p-2">
-                                <input
-                                    type="text"
-                                    value={currentTeam.name || ''}
-                                    onChange={(e) => setCurrentTeam({ ...currentTeam, name: e.target.value })}
-                                    className="w-full border-slate-200 bg-white rounded focus:ring-1 focus:ring-brand-500 focus:border-brand-500 text-sm py-1.5 px-3 shadow-sm placeholder:text-slate-300"
-                                    placeholder="팀명을 입력하세요"
-                                />
+                                <TeamNameInput value={currentTeam.name||''} onChange={name=>setCurrentTeam({...currentTeam,name})}/>
                             </div>
                         </div>
 

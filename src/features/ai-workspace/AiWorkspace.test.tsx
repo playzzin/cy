@@ -12,8 +12,8 @@ const result = (): AiResult => ({ id: 'synthetic-result', version: AI_WORKSPACE_
   plan: plan(), totals: { manDay: 1.5, workers: 2, reports: 1, amount: 320000 }, previousTotals: null, rows: [{ id: 's1', name: 'A현장', manDay: 1.5, workers: 2, reports: 1, amount: 320000, previous: null, manDayChangePercent: null, amountChangePercent: null }],
   records: [], details: [], warnings: [], completeness: 'complete', summary: '1.5공수 집계 완료' });
 const createClient = (): jest.Mocked<WorkspaceClient> => ({ analyze: jest.fn().mockResolvedValue({ status: 'complete', plan: plan(), result: result() }),
-  reports: { list: jest.fn(), save: jest.fn(), pause: jest.fn(), delete: jest.fn(), retry: jest.fn(), exportFile: jest.fn() },
-  listSaved: jest.fn().mockResolvedValue({ items: [] }), saveAnalysis: jest.fn().mockResolvedValue({ items: [] }),
+  reports: { prepare: jest.fn(), list: jest.fn(), save: jest.fn(), pause: jest.fn(), delete: jest.fn(), retry: jest.fn(), exportFile: jest.fn() },
+  verifyDelivery:jest.fn(),listSaved: jest.fn().mockResolvedValue({ items: [] }), saveAnalysis: jest.fn().mockResolvedValue({ items: [] }),
   deleteSaved: jest.fn().mockResolvedValue({ items: [] }), runSaved: jest.fn().mockResolvedValue({ status: 'complete', plan: plan(), result: result() }),
   exportFile: jest.fn().mockResolvedValue({ fileName: 'test.pdf', contentType: 'application/pdf', base64: 'cGRm' }) });
 const ask = (text: string) => { fireEvent.change(screen.getByLabelText('업무 요청'), { target: { value: text } }); fireEvent.click(screen.getByRole('button', { name: '요청하기' })); };
@@ -51,7 +51,7 @@ test('reset discards a late response and cannot restore old results', async () =
   fireEvent.click(screen.getByRole('button', { name: '새 대화' }));
   await act(async () => { finish({ status: 'complete', plan: plan(), result: result() }); });
   expect(screen.queryByRole('heading', { name: '현장별 분석' })).not.toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: '이렇게 질문해 보세요' })).toBeInTheDocument();
+  expect(screen.getByLabelText('업무 요청')).toHaveValue('');
 });
 
 test('natural report request prepares both formats and exposes export failure without losing analysis', async () => {
@@ -76,7 +76,10 @@ test('unknown account visibility is not presented as an unregistered account', a
 
 test('saving submits only current result identity, name and selected period', async () => {
   const client = createClient(), saved = savedItem(); client.saveAnalysis.mockResolvedValue({ items: [saved] });
-  render(<AiWorkspace client={client} />); ask('지난달 분석');
+  render(<AiWorkspace client={client} />);
+  expect(client.listSaved).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', {name:'저장한 분석'}));
+  ask('지난달 분석');
   fireEvent.click(await screen.findByText('현재 조건·보고서 저장'));
   fireEvent.change(screen.getByLabelText('저장 이름'), { target: { value: '월간 조회' } });
   fireEvent.change(screen.getByLabelText('다시 실행할 기간'), { target: { value: 'lastMonth' } });
@@ -89,7 +92,10 @@ test('saved rerun uses a fresh result ID and preserved report choices without pa
   const client = createClient(), fresh = result(); fresh.id = 'fresh-result'; fresh.plan.report.format = 'both'; fresh.plan.report.includeAmount = false;
   client.listSaved.mockResolvedValue({ items: [savedItem()] });
   client.runSaved.mockResolvedValue({ status: 'complete', plan: fresh.plan, result: fresh });
-  render(<AiWorkspace client={client} />); ask('이전 분석');
+  render(<AiWorkspace client={client} />);
+  expect(client.listSaved).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', {name:'저장한 분석'}));
+  ask('이전 분석');
   await screen.findByRole('heading', { name: '현장별 분석' });
   fireEvent.click(await screen.findByRole('button', { name: '월간 조회 다시 실행' }));
   await screen.findByRole('link', { name: 'XLSX 다운로드' });
@@ -101,7 +107,10 @@ test('saved rerun uses a fresh result ID and preserved report choices without pa
 test('replacing saved conditions carries revision and deletion requires its explicit confirmation', async () => {
   const client = createClient(); client.listSaved.mockResolvedValue({ items: [savedItem()] });
   client.saveAnalysis.mockResolvedValue({ items: [{ ...savedItem(), revision: 2 }] });
-  render(<AiWorkspace client={client} />); ask('최근 조건');
+  render(<AiWorkspace client={client} />);
+  expect(client.listSaved).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', {name:'저장한 분석'}));
+  ask('최근 조건');
   fireEvent.click(await screen.findByText('현재 조건·보고서 저장'));
   fireEvent.change(screen.getByLabelText('저장할 항목'), { target: { value: 'saved-one' } });
   fireEvent.click(screen.getByRole('button', { name: '현재 결과로 덮어쓰기' }));
@@ -116,7 +125,10 @@ test('replacing saved conditions carries revision and deletion requires its expl
 test('failed saved rerun removes stale results and download links', async () => {
   const client = createClient(); client.listSaved.mockResolvedValue({ items: [savedItem()] });
   client.runSaved.mockRejectedValue(new Error('저장한 조회 대상에 접근할 수 없습니다.'));
-  render(<AiWorkspace client={client} />); ask('이전 분석');
+  render(<AiWorkspace client={client} />);
+  expect(client.listSaved).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', {name:'저장한 분석'}));
+  ask('이전 분석');
   await screen.findByRole('heading', { name: '현장별 분석' });
   fireEvent.click(screen.getByRole('button', { name: '보고서' })); fireEvent.click(screen.getByRole('button', { name: 'PDF 만들기' }));
   await screen.findByRole('link', { name: 'PDF 다운로드' });
@@ -131,7 +143,10 @@ test('saved list errors can be retried and partial month queries disable rolling
   const client = createClient(), value = result(); value.plan.range.startDate = '2026-08-02';
   client.analyze.mockResolvedValue({ status: 'complete', plan: value.plan, result: value });
   client.listSaved.mockRejectedValueOnce(new Error('목록을 불러오지 못했습니다.')).mockResolvedValue({ items: [] });
-  render(<AiWorkspace client={client} />); await screen.findByRole('alert');
+  render(<AiWorkspace client={client} />);
+  expect(client.listSaved).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', {name:'저장한 분석'}));
+  await screen.findByRole('alert');
   fireEvent.click(screen.getByRole('button', { name: '목록 새로고침' }));
   await screen.findByText('저장 목록을 새로고침했습니다.'); ask('일부 기간');
   fireEvent.click(await screen.findByText('현재 조건·보고서 저장'));

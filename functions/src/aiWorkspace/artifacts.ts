@@ -82,15 +82,17 @@ const settlementCosts = (result: AiResult) => ({ headers: ['정산팀', '카드'
 const settlementComposition = (result: AiResult) => ({ headers: ['정산팀', '매출', '매입', '차감', '추가', '이월', '입금/정산조정'],
   rows: result.settlement!.rows.map(row => [row.name, row.sales, row.purchases, row.deductions, row.additions, row.prevCarryover, row.deposit] as CellValue[]),
 });
-export async function generateWorkspaceExcel(result: AiResult): Promise<Buffer> {
+export async function generateWorkspaceExcel(result: AiResult, verify = false): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'CY'; workbook.created = new Date(result.createdAt);
+  const expected: Array<{name:string;rows:CellValue[][]}> = [];
   const usedNames = new Set<string>();
   const sheet = (name: string, headers: string[], values: CellValue[][]) => {
     const base = name.replace(/[\\/?*[\]:]/g, '_').replace(/^'+|'+$/g, '').slice(0, 25) || '내역';
     let unique = base, count = 2;
     while (usedNames.has(unique.toLowerCase())) unique = `${base}_${count++}`;
     usedNames.add(unique.toLowerCase());
+    if (verify) expected.push({name:unique,rows:[headers,...values]});
     const ws = workbook.addWorksheet(unique, { views: [{ state: 'frozen', ySplit: 1 }], pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
     ws.addRow(headers); values.forEach(row => ws.addRow(row));
     ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
@@ -147,13 +149,20 @@ export async function generateWorkspaceExcel(result: AiResult): Promise<Buffer> 
   if (result.plan.report.includeDetails && result.details.length) { const detail = detailTable(result); sheet('상세', detail.headers, detail.rows); }
   if (result.plan.report.splitByGroup && result.details.length) {
     if (result.rows.length > 30) throw new WorkspaceError('resource-exhausted', '그룹별 시트는 최대 30개입니다. 대상을 좁혀 주세요.');
-    for (const group of result.rows) {
+    for (const [index, group] of result.rows.entries()) {
+      // A split sheet is not permission to restore rows excluded by the report format.
+      if (!result.plan.report.includeDetails) {
+        sheet(group.name, table.headers, [table.rows[index]]);
+        continue;
+      }
       const detail = detailTable(result, result.details.filter(row => detailGroup(row, result.plan).id === group.id));
       sheet(group.name, detail.headers, detail.rows);
     }
   }
   sheet('기준', ['항목', '내용'], resultMetadata(result));
-  return Buffer.from(await workbook.xlsx.writeBuffer());
+  const bytes = Buffer.from(await workbook.xlsx.writeBuffer());
+  if (verify) await verifyWorkspaceExcel(bytes,expected);
+  return bytes;
 }
 
 export async function generateWorkspacePdf(result: AiResult): Promise<Buffer> {
@@ -273,4 +282,42 @@ export async function generateWorkspacePdf(result: AiResult): Promise<Buffer> {
   }
   doc.end();
   return output;
+}
+
+export async function verifyWorkspaceExcel(bytes:Buffer,expected:Array<{name:string;rows:CellValue[][]}>){
+  const copy=new ExcelJS.Workbook();
+  const mismatch=()=>new WorkspaceError('failed-precondition','엑셀 재검사에서 시트 또는 값이 달라 파일을 전달하지 않았습니다.');
+  await copy.xlsx.load(bytes as unknown as ExcelJS.Buffer);
+  if(!expected.length||copy.worksheets.length!==expected.length)throw mismatch();
+  expected.forEach(({name,rows},i)=>{
+    const ws=copy.worksheets[i];
+    if(ws.name!==name||ws.rowCount!==rows.length||ws.columnCount!==rows[0].length)throw mismatch();
+    rows.forEach((row,r)=>row.forEach((value,c)=>{
+      const found=ws.getCell(r+1,c+1).value;
+      if((found??'')!==(value??''))throw mismatch();
+    }));
+  });
+}
+
+// Reopen the final bytes. Match the visible result ID and the summary fields for this particular dataset.
+export async function verifyWorkspacePdf(bytes:Buffer,result:AiResult){
+  const {PDFParse}=await import('pdf-parse');
+  const parser=new PDFParse({data:Uint8Array.from(bytes)});
+  try{
+    const parsed=await parser.getText();
+    const normalize=(text:string)=>text.replace(/\s/g,'');
+    const text=normalize(parsed.text);
+    const summary=result.evidence?evidenceSummary(result):result.missingBilling?missingSummary(result)
+      :result.reconciliation?auditSummary(result):result.settlement?settlementSummary(result):null;
+    const required=summary?summary.map(([label,n],i)=>{
+      if(result.settlement&&!result.evidence&&!result.missingBilling&&!result.reconciliation&&i===0)
+        return '확정 정산 '+result.settlement.totals.documents+'건';
+      return label+':'+(typeof n==='number'?n.toLocaleString('ko-KR'):n);
+    }):result.plan.operation==='search'?[result.summary]:[
+      '일보 '+result.totals.reports+'건','공수 '+result.totals.manDay,'고유 작업자 '+result.totals.workers+'명',
+      ...(result.plan.report.includeAmount?['일보 산출액 '+result.totals.amount.toLocaleString('ko-KR')+'원']:[])
+    ];
+    if(!parsed.total||!text.includes(normalize('결과 ID:'+result.id))||required.some(part=>!text.includes(normalize(part))))
+      throw new WorkspaceError('failed-precondition','PDF에 표시된 조회 번호와 합계를 확인하지 못했습니다. 파일을 전달하지 않았습니다.');
+  }finally{await parser.destroy();}
 }

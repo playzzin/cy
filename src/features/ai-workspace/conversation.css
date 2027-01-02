@@ -1,0 +1,29 @@
+.ai-workspace .cy-memory{margin:0 0 14px;min-width:0;word-break:keep-all;overflow-wrap:anywhere;container-type:inline-size}
+.cy-memory-bar,.cy-memory-list li>div,.cy-memory-confirm,.cy-memory-base,.cy-memory-paused{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.cy-memory .cy-memory-bar button,.cy-memory .cy-memory-list button,.cy-memory .cy-memory-base button,.ai-workspace .cy-memory-paused button{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:6px 10px;min-height:36px;font-size:13px;font-weight:600;line-height:1.4}
+.cy-memory .cy-memory-bar button:first-child{background:#123b46;color:#a7f3df;border-color:#29716e}
+.cy-memory button[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.cy-memory-bar label{display:flex;align-items:center;margin-left:auto;font-size:13px;min-height:36px;gap:6px;color:#c5dfed;cursor:pointer}
+.cy-memory-bar input{accent-color:#72e4ca;width:16px;height:16px;margin:0}
+.cy-memory small,.cy-memory-list>p{display:block;color:#c0cfe0;line-height:1.55;font-size:12px;margin:7px 0 0}
+.cy-memory-list,.cy-memory-base,.cy-memory-paused{margin-top:10px;border:1px solid #345463;background:#0f1e30;border-radius:12px;padding:12px}
+.cy-memory-list ol{padding:0;list-style:none;max-height:min(52vh,450px);overflow-y:auto;overscroll-behavior:contain;margin:6px 0 10px;scrollbar-color:#527384 transparent}
+.cy-memory-list li{padding:12px 2px;border-block-start:1px solid var(--aw-line)}
+.cy-memory-list li div:first-child strong{font-size:14px}
+.cy-memory-list time{color:#aabed4;font-size:12px;margin-inline-start:auto}
+.cy-memory-list li p,.cy-memory-base{color:#cfe0f0;font-size:13px}
+.cy-memory-list li p span{display:inline-block;font-size:11px;font-weight:700;background:#203c52;color:#badeff;border-radius:5px;padding:2px 6px;margin-right:7px}
+.cy-memory-list [data-state=paused],.cy-memory-list [data-state=planned]{background:#46351b;color:#ffe2a3}
+.cy-memory-list li button:first-child,.cy-memory-paused button:first-of-type{color:#b6f8e8;background:#164740;border-color:#2d776e}
+.cy-memory-list button[aria-label$="기억 삭제"]{margin-left:auto;color:#dbebff}
+.cy-memory-confirm{padding:8px 0;color:#ffe2a3}
+.cy-memory-confirm span{width:100%}
+.cy-memory-base>span,.cy-memory-paused>span{flex:1;min-width:135px}
+.cy-memory-paused{background:#283428;margin:10px 0;font-size:13px;border-color:#52694c;overflow-wrap:anywhere;word-break:keep-all;color:#edf8d9}
+@container (max-width:440px){
+  .cy-memory-bar label{font-size:12px}
+  .cy-memory .cy-memory-bar button,.cy-memory .cy-memory-list button,.cy-memory .cy-memory-base button,.cy-memory-bar label{min-height:42px;padding-inline:8px}
+  .cy-memory .cy-memory-list{padding:9px}
+  .cy-memory .cy-memory-list li button{padding-inline:7px;font-size:12px}
+  .cy-memory-list ol{max-height:55vh}
+}

@@ -339,7 +339,7 @@ export const VehicleForm: React.FC<VehicleFormProps> = ({ initialData, onClose, 
                     </button>
                 </div>
 
-                <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+                <form data-cy-record={initialData?.id} data-cy-editor={initialData?.id?'edit':'add'} onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
                     <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
                         <section className={sectionClassName}>
                             <div className="mb-4 flex items-center gap-2">
@@ -352,7 +352,7 @@ export const VehicleForm: React.FC<VehicleFormProps> = ({ initialData, onClose, 
                                     <input
                                         className={fieldClassName}
                                         placeholder="예: 12가 3456"
-                                        value={formData.licensePlate ?? ''}
+                                        data-cy-field="차량번호" value={formData.licensePlate ?? ''}
                                         onChange={(e) => setFormData((prev) => ({ ...prev, licensePlate: e.target.value }))}
                                         required
                                     />
@@ -362,7 +362,7 @@ export const VehicleForm: React.FC<VehicleFormProps> = ({ initialData, onClose, 
                                     <input
                                         className={fieldClassName}
                                         placeholder="예: 카니발"
-                                        value={formData.model ?? ''}
+                                        data-cy-field="차종" value={formData.model ?? ''}
                                         onChange={(e) => setFormData((prev) => ({ ...prev, model: e.target.value }))}
                                         required
                                     />
@@ -642,7 +642,7 @@ export const VehicleForm: React.FC<VehicleFormProps> = ({ initialData, onClose, 
                                         rows={3}
                                         className={`${fieldClassName} resize-none`}
                                         placeholder="정비 이력, 특이사항, 내부 참고사항"
-                                        value={formData.memo ?? ''}
+                                        data-cy-field="관리메모" value={formData.memo ?? ''}
                                         onChange={(e) => setFormData((prev) => ({ ...prev, memo: e.target.value }))}
                                     />
                                 </div>

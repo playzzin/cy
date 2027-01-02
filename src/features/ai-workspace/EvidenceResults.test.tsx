@@ -33,7 +33,8 @@ test('workspace routes evidence to its own table instead of settlement financial
   const value = result(); value.settlement = { rows: [], details: [], totals: {} as any, previousTotals: null };
   const client: any = { analyze: jest.fn().mockResolvedValue({ status: 'complete', plan: value.plan, result: value }), listSaved: jest.fn().mockResolvedValue({ items: [] }) };
   render(<AiWorkspace client={client} />);
-  fireEvent.click(screen.getByRole('button', { name: '지난달 확정 정산에 저장된 일보·지원비 근거를 점검해줘' }));
+  fireEvent.change(screen.getByLabelText('업무 요청'), {target:{value:'지난달 확정 정산에 저장된 일보·지원비 근거를 점검해줘'}});
+  fireEvent.click(screen.getByRole('button', { name: '요청하기' }));
   expect(await screen.findByRole('table', { name: '일보 지원비 저장 근거 점검' })).toBeInTheDocument();
   expect(screen.queryByText('정산 계산액')).not.toBeInTheDocument();
 });

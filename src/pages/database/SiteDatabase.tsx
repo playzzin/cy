@@ -1,3 +1,4 @@
+import { useSiteSelection } from '../../features/ai-workspace/screenSelection';
 import { deleteDatabaseRows, saveInline } from './databaseFeedback';
 import { notice } from '../../utils/toast';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
@@ -324,6 +325,25 @@ const SiteDatabase: React.FC<SiteDatabaseProps> = ({ hideHeader = false, highlig
         };
     }, []);
 
+    // Filter Logic
+    const filteredSites = sites.filter(site => {
+        // Status Filter
+        if (!showInactive && site.status === 'completed') return false;
+
+        // Search Filter
+        if (searchTerm) {
+            const searchLower = searchTerm.toLowerCase();
+            return (
+                site.name.toLowerCase().includes(searchLower) ||
+                site.address?.toLowerCase().includes(searchLower) ||
+                site.companyName?.toLowerCase().includes(searchLower)
+            );
+        }
+        return true;
+    });
+
+    useSiteSelection(isRestricted===false?selectedSiteIds:[], filteredSites.map(site => site.id), searchTerm, showInactive);
+
     if (isRestricted === true) {
         return (
             <div style={{ 
@@ -531,23 +551,6 @@ const SiteDatabase: React.FC<SiteDatabaseProps> = ({ hideHeader = false, highlig
         }
     };
 
-    // Filter Logic
-    const filteredSites = sites.filter(site => {
-        // Status Filter
-        if (!showInactive && site.status === 'completed') return false;
-
-        // Search Filter
-        if (searchTerm) {
-            const searchLower = searchTerm.toLowerCase();
-            return (
-                site.name.toLowerCase().includes(searchLower) ||
-                site.address?.toLowerCase().includes(searchLower) ||
-                site.companyName?.toLowerCase().includes(searchLower)
-            );
-        }
-        return true;
-    });
-
     return (
         <div className="flex flex-col h-full bg-slate-50">
             {/* Header & Toolbar */}
@@ -600,7 +603,7 @@ const SiteDatabase: React.FC<SiteDatabaseProps> = ({ hideHeader = false, highlig
                         )}
                     </div>
 
-                    <button onClick={() => setShowSiteModal(true)} className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors flex items-center gap-2 shadow-sm whitespace-nowrap">
+                    <button data-cy-open="add" onClick={() => setShowSiteModal(true)} className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors flex items-center gap-2 shadow-sm whitespace-nowrap">
                         <FontAwesomeIcon icon={faPlus} /> <span className="hidden sm:inline">현장 등록</span>
                     </button>
                 </div>

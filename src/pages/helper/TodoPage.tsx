@@ -1,3 +1,4 @@
+import { DriveForm } from '../../features/ai-workspace/DriveForm';
 // 요청 작성과 진행 확인에 집중한 간결한 개발 요청 화면입니다.
 import React, { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -36,6 +37,43 @@ import { ACTIVE_TASK_STATUSES as ACTIVE_STATUSES, REVIEW_TASK_STATUSES as REVIEW
 import { TaskReviewForm, TaskReviewGuide } from '../../components/tasks/TaskReviewGuide';
 import { formatTaskReview } from '../../utils/taskReview';
 import type { TaskReview } from '../../types/task';
+function TaskDraftFields({draft,setDraft,assigneeOptions,personal=false,editing=false}:{
+    draft:DraftTask;setDraft:React.Dispatch<React.SetStateAction<DraftTask>>;assigneeOptions:string[];personal?:boolean;editing?:boolean;
+}){
+    const prefix=personal?'drive-todo-':'todo-';
+    return <>
+    <div>
+        <label htmlFor={prefix+'title'} className="mb-2 block text-sm font-extrabold text-slate-700">요청 제목 <span className="text-rose-500">*</span></label>
+        <input id={prefix+'title'} value={draft.title} onChange={event => setDraft(current => ({ ...current, title: event.target.value }))} placeholder="예: 급여 페이지에서 엑셀 다운로드가 안 돼요" autoFocus={!personal} className="min-h-12 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm font-semibold outline-none transition placeholder:font-normal placeholder:text-slate-400 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100" />
+    </div>
+        {!editing&&<div>
+        <label htmlFor={prefix+'description'} className="mb-2 block text-sm font-extrabold text-slate-700">상세 내용 <span className="font-medium text-slate-400">선택</span></label>
+        <textarea id={prefix+'description'} value={draft.description} onChange={event => setDraft(current => ({ ...current, description: event.target.value }))} placeholder="어느 화면에서 문제가 생겼는지, 원하는 결과가 무엇인지 적어 주세요." rows={4} className="w-full resize-none rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm leading-6 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100" />
+        </div>}
+
+    <div className="grid gap-4 sm:grid-cols-3">
+        <div>
+            <label htmlFor={prefix+'assignee'} className="mb-2 block text-xs font-bold text-slate-500">담당자</label>
+            <select id={prefix+'assignee'} disabled={personal} value={draft.assignee} onChange={event => setDraft(current => ({ ...current, assignee: event.target.value }))} className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100">
+                <option value="">{personal?'본인':'자동 배정'}</option>
+                {assigneeOptions.map(name => <option key={name} value={name}>{name}</option>)}
+            </select>
+        </div>
+        <div>
+            <label htmlFor={prefix+'priority'} className="mb-2 block text-xs font-bold text-slate-500">중요도</label>
+            <select id={prefix+'priority'} value={draft.priority} onChange={event => setDraft(current => ({ ...current, priority: event.target.value as DraftTask['priority'] }))} className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100">
+                <option value="보통">보통</option>
+                <option value="긴급">긴급</option>
+            </select>
+        </div>
+        <div>
+            <label htmlFor={prefix+'due-date'} className="mb-2 block text-xs font-bold text-slate-500">희망 완료일</label>
+            <input id={prefix+'due-date'} type="date" value={draft.dueDate} onChange={event => setDraft(current => ({ ...current, dueDate: event.target.value }))} className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100" />
+        </div>
+    </div>
+    </>;
+}
+
 
 type ViewFilter = 'all' | 'mine' | 'active' | 'review' | 'done';
 
@@ -397,6 +435,14 @@ const TodoPage: React.FC = () => {
 
     return (
         <div className="min-h-full bg-slate-50 px-3 py-5 text-slate-900 sm:px-5 lg:px-8 lg:py-8">
+            <DriveForm path="/todo">{(fields,update)=>{
+                const values:DraftTask={...EMPTY_DRAFT,title:fields.title,description:fields.detail||'',
+                    dueDate:fields.date,priority:fields.priority==='긴급'?'긴급':'보통'};
+                return <TaskDraftFields personal editing={!('detail' in fields)} draft={values} assigneeOptions={[]} setDraft={next=>{
+                    const d=typeof next==='function'?next(values):next;
+                    update('title',d.title);update('detail',d.description);update('date',d.dueDate);update('priority',d.priority);
+                }}/>;
+            }}</DriveForm>
             <div className="mx-auto w-full max-w-6xl">
                 <header className="mb-6 flex flex-col gap-5 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7 lg:flex-row lg:items-center lg:justify-between">
                     <div className="flex min-w-0 items-start gap-4">
@@ -428,35 +474,7 @@ const TodoPage: React.FC = () => {
                             <p className="mt-1 text-xs leading-5 text-slate-500">제목만 입력해도 등록할 수 있습니다. 자세한 설명은 처리 시간을 줄여 줍니다.</p>
                         </div>
                         <div className="space-y-5 p-5 sm:p-7">
-                            <div>
-                                <label htmlFor="todo-title" className="mb-2 block text-sm font-extrabold text-slate-700">요청 제목 <span className="text-rose-500">*</span></label>
-                                <input id="todo-title" value={draft.title} onChange={event => setDraft(current => ({ ...current, title: event.target.value }))} placeholder="예: 급여 페이지에서 엑셀 다운로드가 안 돼요" autoFocus className="min-h-12 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm font-semibold outline-none transition placeholder:font-normal placeholder:text-slate-400 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100" />
-                            </div>
-                            <div>
-                                <label htmlFor="todo-description" className="mb-2 block text-sm font-extrabold text-slate-700">상세 내용 <span className="font-medium text-slate-400">선택</span></label>
-                                <textarea id="todo-description" value={draft.description} onChange={event => setDraft(current => ({ ...current, description: event.target.value }))} placeholder="어느 화면에서 문제가 생겼는지, 원하는 결과가 무엇인지 적어 주세요." rows={4} className="w-full resize-none rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm leading-6 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100" />
-                            </div>
-
-                            <div className="grid gap-4 sm:grid-cols-3">
-                                <div>
-                                    <label htmlFor="todo-assignee" className="mb-2 block text-xs font-bold text-slate-500">담당자</label>
-                                    <select id="todo-assignee" value={draft.assignee} onChange={event => setDraft(current => ({ ...current, assignee: event.target.value }))} className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100">
-                                        <option value="">자동 배정</option>
-                                        {assigneeOptions.map(name => <option key={name} value={name}>{name}</option>)}
-                                    </select>
-                                </div>
-                                <div>
-                                    <label htmlFor="todo-priority" className="mb-2 block text-xs font-bold text-slate-500">중요도</label>
-                                    <select id="todo-priority" value={draft.priority} onChange={event => setDraft(current => ({ ...current, priority: event.target.value as DraftTask['priority'] }))} className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100">
-                                        <option value="보통">보통</option>
-                                        <option value="긴급">긴급</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label htmlFor="todo-due-date" className="mb-2 block text-xs font-bold text-slate-500">희망 완료일</label>
-                                    <input id="todo-due-date" type="date" value={draft.dueDate} onChange={event => setDraft(current => ({ ...current, dueDate: event.target.value }))} className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100" />
-                                </div>
-                            </div>
+                            <TaskDraftFields draft={draft} setDraft={setDraft} assigneeOptions={assigneeOptions}/>
 
                             {draft.images.length > 0 && (
                                 <div className="flex flex-wrap gap-3">

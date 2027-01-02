@@ -1228,6 +1228,10 @@ const setupSnapshotListener = () => {
             getMenuDocRef(),
             (snapshot) => {
                 if (!snapshot.exists()) {
+                    // An empty local cache is not a missing menu. Installing the defaults here
+                    // can clear a manually selected DEV position before the emulator responds.
+                    if (snapshot.metadata?.fromCache && process.env.NODE_ENV === 'development' &&
+                        process.env.REACT_APP_AGENT_LAB === 'true' && process.env.REACT_APP_USE_EMULATORS === 'true') return;
                     currentRawConfig = deepClone(DEFAULT_MENU_CONFIG);
                     currentConfig = processIncomingConfig(currentRawConfig);
                     notifyListeners();

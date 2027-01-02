@@ -309,7 +309,7 @@ const AccommodationForm: React.FC<AccommodationFormProps> = ({ initialData, onSu
     return (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center z-50 overflow-y-auto py-10 fade-in">
             <div className="bg-white rounded-2xl shadow-2xl shadow-indigo-900/20 w-full max-w-5xl max-h-[90vh] overflow-y-auto transform transition-all scale-100">
-                <form onSubmit={handleSubmit}>
+                <form data-cy-record={initialData?.id} data-cy-editor={initialData?'edit':'add'} onSubmit={handleSubmit}>
                     {/* Header */}
                     <div className="p-6 border-b border-slate-100 flex justify-between items-center bg-gradient-to-r from-indigo-600 to-indigo-700 rounded-t-2xl">
                         <div className="flex items-center gap-3 text-white">
@@ -352,7 +352,7 @@ const AccommodationForm: React.FC<AccommodationFormProps> = ({ initialData, onSu
                                             <input
                                                 type="text"
                                                 required
-                                                value={name}
+                                                data-cy-field="숙소명" value={name}
                                                 onChange={(e) => setName(e.target.value)}
                                                 placeholder="예: 사동 502호"
                                                 className="w-full pl-10 p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-100 focus:border-indigo-400 outline-none transition-all font-medium text-slate-700 placeholder-slate-400"
@@ -367,7 +367,7 @@ const AccommodationForm: React.FC<AccommodationFormProps> = ({ initialData, onSu
                                             </div>
                                             <input
                                                 type="text"
-                                                value={address}
+                                                data-cy-field="주소" value={address}
                                                 onChange={(e) => setAddress(e.target.value)}
                                                 placeholder="상세 주소 입력"
                                                 className="w-full pl-10 p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-100 focus:border-indigo-400 outline-none transition-all font-medium text-slate-700 placeholder-slate-400"

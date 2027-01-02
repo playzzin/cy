@@ -188,6 +188,8 @@ const StatusGraphPage: React.FC = () => {
                         </select>
                         <button
                             onClick={fetchReports}
+                            aria-label="현황 그래프 조회"
+                            disabled={loading}
                             className="bg-white text-indigo-600 w-8 h-8 rounded-lg shadow-sm flex items-center justify-center hover:bg-indigo-50 transition-colors"
                         >
                             <FontAwesomeIcon icon={faSearch} spin={loading} />

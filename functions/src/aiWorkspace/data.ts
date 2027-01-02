@@ -1,7 +1,10 @@
 import * as admin from 'firebase-admin';
 import { createHash } from 'crypto';
 import * as functions from 'firebase-functions/v1';
-import { requireCallableAuth } from '../auth';
+import {isLabAttendance} from './attendanceLedger';
+import {inLab} from './monthlySupport/access';
+import {directAccess} from './office';
+import { currentAgent, Feature } from './positionPolicy';
 import { resolvedRoleNames } from '../teamExpenseRequests';
 import { readTeamScopedData } from '../teamScopedRead';
 import { queryByIds, queryRows } from '../teamScopedQuery';
@@ -11,27 +14,22 @@ import { settlementDocumentId } from './settlements';
 import { accommodationParent, AuditEntry, BILLING_COLLECTIONS, billingBelongsToEntry, billingKey } from './reconciliation';
 import { BillingOrigin, billingIsPosted } from './reconciliation';
 import { billOwner, missingTeams, MISSING_BILL_LIMIT, ScopedBill } from './missingBilling';
-import { requireWorkspaceRuntime } from './runtime';
+
 
 const adminRoles = new Set(['admin', 'administrator', 'superadmin', 'owner', 'dev', 'developer', 'systemadmin', '관리자', '사장', '실장', '개발', '개발자', '시스템관리자']);
 export const isWorkspaceAdmin = (roles: string[]) => roles.some(role => adminRoles.has(role.toLowerCase().replace(/[\s_-]/g, '')));
-export type WorkspaceAccess = { uid: string; all: boolean; hash: string; runtimeRevision: number; teamCatalog?: { teams: SourceRow[]; workers: SourceRow[] } };
+export type WorkspaceAccess = { uid: string; all: boolean; hash: string; runtimeRevision: number; positionId: string; policyRevision: number; features: Feature[]; canReadAmounts?:boolean; teamCatalog?: { teams: SourceRow[]; workers: SourceRow[] } };
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export const authorizeWorkspace = async (context: functions.https.CallableContext): Promise<WorkspaceAccess> => {
-  const { uid } = requireCallableAuth(context);
-  const runtime = await requireWorkspaceRuntime(uid);
-  if ((await admin.auth().getUser(uid)).disabled) throw new functions.https.HttpsError('permission-denied', '사용할 수 없는 계정입니다.');
-  const db = admin.firestore();
-  const profile = (await db.doc(`users/${uid}`).get()).data();
-  if (!profile || profile.status !== 'active') throw new functions.https.HttpsError('permission-denied', '활성 계정이 필요합니다.');
-  const menu = (await db.doc('settings/menus_v12').get()).data();
+  const { uid, actor, profile, menu, runtime } = await currentAgent(context);
+  const scope = { canReadAmounts:directAccess({...profile,position:undefined},'finance'), positionId: actor.position.id, policyRevision: actor.accessRevision, features: actor.features };
   // Use current profile roles, never stale custom claims, when granting all-data access.
   const roles = resolvedRoleNames(profile, menu).map(String).sort();
-  if (isWorkspaceAdmin(roles)) return { uid, all: true, runtimeRevision: runtime.revision, hash: hash([uid, roles, 'all', runtime.revision]) };
+  if (isWorkspaceAdmin(roles)) return { uid, ...scope, all: true, runtimeRevision: runtime.revision, hash: hash([uid, scope, roles, 'all', runtime.revision]) };
   const response = await readTeamScopedData({ requests: [{ collection: 'teams' }, { collection: 'workers' }] }, context) as any;
   if (response.results?.some((result: any) => result.error)) throw new functions.https.HttpsError('permission-denied', '연결된 팀의 조회 권한을 확인해 주세요.');
   const teams: SourceRow[] = response.results[0].rows, workers: SourceRow[] = response.results[1].rows;
-  return { uid, all: false, runtimeRevision: runtime.revision, teamCatalog: { teams, workers }, hash: hash([uid, roles,
+  return { uid, ...scope, all: false, runtimeRevision: runtime.revision, teamCatalog: { teams, workers }, hash: hash([uid, scope, roles,
     teams.map(row => row.id).sort(), workers.map(row => row.id).sort(), workers.map(row => text(row.teamId)).sort(), runtime.revision]) };
 };
 const collections = { worker: 'workers', team: 'teams', site: 'sites', company: 'companies' } as const;
@@ -64,7 +62,8 @@ export async function loadReports(access: WorkspaceAccess, plan: AiPlan, context
       const response = await readTeamScopedData({ collection: 'daily_reports', filters: range }, context) as any;
       documents = response.rows;
     }
-    documents.forEach(row => rows.set(row.id, row));
+    const demo=inLab()&&access.uid.startsWith('cy-agent-demo-');
+    for(const row of documents)if(!demo||isLabAttendance(row.id,row))rows.set(row.id,row);
     if (rows.size > 5000) throw new WorkspaceError('resource-exhausted', '비교할 일보가 많습니다. 기간을 좁혀 주세요.');
   }
   return [...rows.values()];

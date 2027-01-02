@@ -527,7 +527,7 @@ export const VehicleManagerPage: React.FC<VehicleManagerPageProps> = ({
                         <FontAwesomeIcon icon={faRotateRight} className={loading ? 'spin' : ''} />
                     </button>
                     <button
-                        type="button"
+                        type="button" data-cy-open="add"
                         onClick={() => {
                             setEditingVehicle(null);
                             setIsFormOpen(true);

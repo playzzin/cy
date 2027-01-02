@@ -1,3 +1,4 @@
+import {normalizeDailyReportStatus, normalizeSiteTypeValue, normalizePaymentMethodValue} from '../../utils/integratedDailyValues';
 import React, { useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -548,15 +549,6 @@ const parseDailyReportNumber = (value: unknown): number | undefined => {
     return Number.isFinite(parsed) ? parsed : undefined;
 };
 
-const normalizeDailyReportStatus = (value: unknown): DailyReportWorker['status'] | undefined => {
-    const raw = getCellString(value).replace(/\s+/g, '').toLowerCase();
-    if (!raw) return undefined;
-    if (['출근', '근무', '정상', 'attendance', 'present'].includes(raw)) return 'attendance';
-    if (['결근', '미출근', 'absent', 'absence'].includes(raw)) return 'absent';
-    if (['반차', '반일', '반공수', 'half', 'halfday'].includes(raw)) return 'half';
-    return undefined;
-};
-
 const getDailyReportWorkerIdentityFromRow = (row: any): string => {
     const workerId = getCellString(row?.['작업자ID'] ?? row?.['workerId']);
     if (workerId) return `id:${workerId}`;
@@ -594,23 +586,6 @@ const getPayTypeFromRow = (row: any): string => {
     if (numericOnly) return '';
 
     return maybePayType;
-};
-
-const normalizeSiteTypeValue = (value: unknown): Site['siteType'] | undefined => {
-    const raw = getCellString(value).replace(/\s+/g, '');
-    if (!raw) return undefined;
-    if (raw.includes('도급')) return '도급';
-    if (raw.includes('직영')) return '직영';
-    if (raw.includes('지원')) return '지원';
-    return undefined;
-};
-
-const normalizePaymentMethodValue = (value: unknown): Site['paymentMethod'] | undefined => {
-    const raw = getCellString(value).replace(/\s+/g, '');
-    if (!raw) return undefined;
-    if (raw.includes('계산서') || raw.includes('세금계산서')) return '계산서';
-    if (raw.includes('노무')) return '노무';
-    return undefined;
 };
 
 const getCellByHeaderIncludes = (row: any, includes: string[]): unknown => {

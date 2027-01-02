@@ -1,0 +1,25 @@
+.cy-lab{line-height:1.5;overflow-wrap:anywhere}
+.cy-lab .lab-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:8px;margin:10px 0}
+.lab-fields>div,.cy-lab details{padding:10px 12px;border-radius:10px;background:#f0f6fa;margin-bottom:5px}
+.cy-lab fieldset{min-width:0;margin:12px 0;border:1px solid #ccdce4;border-radius:10px}
+.cy-lab label{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;margin:6px 0}
+.cy-lab select,.cy-lab input,.cy-lab textarea{font:inherit;max-width:100%;box-sizing:border-box;min-width:0;min-height:44px;padding:8px;border:1px solid #a6baca;border-radius:8px;background:white;color:#182e45}
+.cy-lab summary{cursor:pointer;padding:8px;font-weight:600}
+.cy-lab [role=alert]{color:#942521}
+.cy-lab button:disabled{opacity:.65;cursor:default}
+.cy-lab .lab-picks{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-block:10px}
+.cy-lab :focus-visible{outline:3px solid #1163bc}
+.cy-lab .lab-picks label{min-width:0}
+.ai-workspace .cy-lab .cy-lab-inspect{margin:auto;box-sizing:border-box;width:min(92vw,30rem);max-height:85dvh;padding:1rem;border:1px solid #cbd5e1;border-radius:16px;color:#18334d;background:white;overflow:auto;overscroll-behavior:contain}
+.cy-lab-inspect::backdrop{background:#0b1d3666}
+.cy-lab-inspect header{display:flex;align-items:center;justify-content:space-between;position:sticky;top:-1rem;z-index:1;background:white;padding:.6rem 0}
+.cy-lab-inspect dl>div{display:grid;grid-template-columns:minmax(6rem,38%) 1fr;border-bottom:1px solid #e2e8f0;gap:.5rem;padding:.6rem 0}
+.cy-lab-inspect dt{color:#475569}.ai-workspace .cy-lab-inspect dd{color:#173657;margin:0;overflow-wrap:anywhere;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.cy-lab-proof{margin:16px 0;min-width:0}
+.ai-workspace .cy-lab-proof h4{margin:0;color:#173657;font-weight:750}
+.ai-workspace .cy-lab-proof p{color:#395671;margin:5px 0 12px}
+.cy-lab-proof>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.cy-lab-proof figure{display:flex;flex-direction:column;align-items:center;margin:0;border:1px solid #cbd9e3;border-radius:12px;overflow:hidden;background:#fff}
+.cy-lab-proof img{display:block;width:100%;height:auto;max-height:440px;object-fit:contain}
+.ai-workspace .cy-lab-proof figcaption{padding:9px 12px;color:#173657;line-height:1.55;overflow-wrap:anywhere;font-size:.9rem;font-weight:650}
+@media (max-width:580px){.cy-lab-proof>div{grid-template-columns:minmax(0,1fr)}}

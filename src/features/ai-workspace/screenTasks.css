@@ -1,0 +1,30 @@
+#cy-screen-tasks {flex:none}
+#cy-screen-tasks:empty {display:none}
+#main-header .cy-task-trigger {
+  display:grid;place-items:center;background:#e3f5f0;color:#005950;font:bold 14px Pretendard,system-ui,sans-serif;
+  padding:0;width:36px;height:36px;border-radius:11px;border:1px solid #a3d4cb;cursor:pointer;
+}
+@media print {#cy-screen-tasks {display:none!important}}
+@media(max-width:360px){#main-header .cy-task-trigger{width:32px;height:34px}}
+.cy-screen-panel{position:fixed;inset:0 0 0 auto;margin:0;padding:0;width:min(600px,100vw);max-width:100vw;height:100dvh;max-height:100dvh;background:#0f172a;color:#e8edf5;border:0;border-left:1px solid #344258;box-shadow:-20px 0 72px #02142644;font:14px/1.55 Pretendard,system-ui,sans-serif;overscroll-behavior:contain;overflow:hidden}
+.cy-screen-panel[open]{display:flex;flex-direction:column}
+.cy-screen-panel.is-wide{width:min(1100px,100vw)}
+.cy-screen-panel::backdrop{background:#0b152957}
+.cy-screen-bar{display:flex;align-items:center;gap:4px;padding:8px 12px;background:#15243a;border-bottom:1px solid #344258}
+.cy-screen-bar span{flex:1;color:#cbd9ee;font-weight:600}
+.cy-screen-bar b{margin-right:5px;color:#80e5d1;font-weight:800}
+.cy-screen-bar a,.cy-screen-bar button{display:grid;place-items:center;min-width:40px;height:40px;cursor:pointer;background:transparent;border:0;border-radius:10px;color:#dfedff}
+.cy-screen-bar :is(a,button):is(:hover,:focus-visible){background:#31465e}
+.cy-screen-content{flex:1;overflow:auto;overscroll-behavior:contain;min-height:0;padding-bottom:env(safe-area-inset-bottom);container-type:inline-size}
+.cy-screen-content>.ai-workspace{padding:12px;min-height:0}
+.cy-screen-content .ai-workspace__header{margin-bottom:12px}
+.cy-screen-content .ai-workspace__header h1{font-size:21px}
+.cy-screen-content :is(.ai-workspace__conversation,.ai-workspace__results){padding:14px}
+.cy-screen-content .ai-workspace__results{scroll-margin:12px}
+.cy-screen-content .ai-workspace__actions{gap:6px}
+.cy-screen-content .ai-workspace__actions button{padding:9px}
+.cy-screen-content .ai-workspace__metrics{grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr))}
+@media(max-width:620px){.cy-screen-bar .cy-screen-wide{display:none}.cy-screen-panel{border:0}.cy-screen-content>.ai-workspace{padding:8px}}
+@media(prefers-reduced-motion:no-preference){.cy-screen-panel[open]{animation:cy-screen-enter .2s ease-out}}
+@keyframes cy-screen-enter{from{transform:translateX(20px)}}
+@media print{.cy-screen-panel[open]{display:none}}

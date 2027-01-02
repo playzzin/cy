@@ -38,6 +38,24 @@ test('서버키 헤더·동적 경비 구분·이미지/PDF를 Gemini 구조화 
         assert.equal((await analyzeExpenseReceipt({ contentType, base64: 'test' }, categories, settings, fetcher as any)).amount, 12000);
     }
 });
+test('묶음 판독은 단일 원화 결제만 허용하고 취소, 혼합, 외화, 불명확한 사진을 구분한다', async () => {
+    const cases: [object, RegExp][] = [
+        [{}, /^$/], [{isCancelled:true}, /취소/], [{receiptCount:2}, /여러 거래/],
+        [{isMixedPayment:true}, /혼합/], [{currency:'OTHER'}, /원화/], [{amount:null}, /불명확/],
+    ];
+    for (const [patch,expected] of cases) {
+        const data = {...good, merchant:'가상가게 12345678', isMixedPayment:false, ...patch};
+        const fetcher = async (_url: any, init: any) => {
+            const schema = JSON.parse(init.body).generationConfig.responseJsonSchema;
+            assert.ok(schema.required.includes('isMixedPayment') && schema.required.includes('merchant'));
+            return {ok:true, status:200, json:async()=>({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(data)}]}}]})};
+        };
+        const result = await analyzeExpenseReceipt({contentType:'image/png',base64:'test'},categories,settings,fetcher as any,true);
+        assert.ok('problem' in result);
+        assert.match(result.problem, expected);
+        assert.equal(result.merchant,'');
+    }
+});
 test('설정 누락·할당량·잘못된 결과를 구분하고 API 응답 비밀을 오류에 노출하지 않는다', async () => {
     const file = { contentType: 'image/png', base64: 'test' };
     await assert.rejects(analyzeExpenseReceipt(file, categories, { ...settings, apiKey: '' }), (error: any) => error.code === 'failed-precondition');

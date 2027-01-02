@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><title>청연 ERP 가상 원장</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#16283a;font:16px "Malgun Gothic",sans-serif;line-height:1.4}
+header{display:flex;align-items:center;gap:20px;background:#142f43;color:#fff;padding:18px 28px}
+header b{font-size:20px}header span{margin-left:auto;color:#b5ebde}main{padding:20px 28px}
+nav,.line{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.line{margin:8px 0}.line strong{min-width:78px;font-size:15px}
+button{font:inherit;font-weight:600;border:1px solid #c7d3df;padding:7px 14px;border-radius:8px;background:white;color:#1f3c53}
+nav button{padding:10px 22px}button[aria-pressed=true],.primary{background:#06695c;color:white;border-color:#06695c}
+h2{font-size:23px;margin:15px 0}h2 small{font-size:15px;color:#43607a;margin-left:14px}
+section{background:white;padding:4px 14px;border-radius:12px;margin-bottom:12px;border:1px solid #dde4ee}
+table{width:100%;border-collapse:collapse;background:white;font-size:16px;font-variant-numeric:tabular-nums}
+td,th{text-align:left;border-bottom:1px solid #d9e3ee;padding:10px 8px;white-space:nowrap}
+th{background:#e1eaf2;font-size:15px}tfoot td{background:#d5f5ed;font-weight:700;color:#004843}
+.right{text-align:right}footer{margin-top:16px;display:flex;align-items:center;gap:12px}
+output{font-weight:bold;color:#006353}input,textarea{display:block;font:inherit;padding:14px;width:100%;margin:8px 0 18px;border:1px solid #9caec0;border-radius:6px}
+textarea{height:115px}article{padding:25px;background:#fff;border-radius:12px}p{white-space:pre-wrap}
+</style>
+<header><b>CY &nbsp; 청연 ERP</b>가상 업무 원장<span id="period"></span></header>
+<main><nav></nav><div id="body"></div></main>
+<script>
+'use strict';
+const nav=document.querySelector('nav'), panel=document.querySelector('#body');
+let data, current, filters={}, memo=null, mode='READ';
+window.result={};
+const fmt=v=>typeof v==='number'?v.toLocaleString('ko-KR'):String(v??'');
+function node(parent,tag,v){
+  const el=document.createElement(tag);
+  if(v!==undefined)el.textContent=fmt(v);
+  parent.append(el);
+  return el;
+}
+function button(parent,text,action,chosen=false,name=text){
+  const b=node(parent,'button',text);
+  b.onclick=action;b.setAttribute('aria-label',name);
+  b.setAttribute('aria-pressed',chosen?'true':'false');return b;
+}
+function openView(book){
+  current=book;filters={};memo=null;
+  if(book?.filters.includes('월'))filters.월=data.month;
+  render();
+}
+function render(){
+  nav.replaceChildren();panel.replaceChildren();
+  window.result={view:current?.title||'메모장',filters:{...filters}};
+  for(const book of data.books)button(nav,book.title,()=>openView(book),book===current);
+  button(nav,'메모장',()=>openView(null),!current);
+  if(!current)return compose();
+  const {title,rows,filters:keys,sums}=current;
+  const selected=rows.filter(row=>Object.entries(filters).every(([k,v])=>row[k]===v));
+  window.result.rows=selected;
+  const heading=node(panel,'h2',title);
+  node(heading,'small',(keys.includes('월')?'':data.month+'   ·   ')+selected.length+'건');
+  if(keys.length){
+    const bar=node(panel,'section');
+    for(const key of keys){
+      const line=node(bar,'div');line.className='line';node(line,'strong',key);
+      if(key!=='월')button(line,'전체',()=>{delete filters[key];render()},!filters[key],key+' 전체');
+      for(const v of new Set(rows.map(row=>row[key]))){
+        const caption=key==='월'?v+(v===data.last?' (지난달)':' (이번 달)'):v;
+        button(line,caption,()=>{filters[key]=v;render()},filters[key]===v,key+' '+caption);
+      }
+    }
+  }
+  const cols=Object.keys(rows[0]).filter(k=>k!=='월');
+  const table=node(panel,'table'),head=node(node(table,'thead'),'tr');
+  for(const k of cols)node(head,'th',k).className=typeof rows[0][k]==='number'?'right':'';
+  const body=node(table,'tbody');
+  for(const row of selected){
+    const tr=node(body,'tr');
+    for(const k of cols)node(tr,'td',row[k]).className=typeof row[k]==='number'?'right':'';
+  }
+  const foot=node(node(table,'tfoot'),'tr');
+  for(const [i,k] of cols.entries()){
+    const v=sums.includes(k)?selected.reduce((n,r)=>n+r[k],0):i===0?'합계':'';
+    node(foot,'td',v).className=typeof v==='number'?'right':'';
+  }
+  const actions=node(panel,'footer');
+  if(selected.length&&mode==='SHEET'){
+    const out=button(actions,'조회 결과 엑셀 만들기',()=>{
+      const sheet=XLSX.utils.json_to_sheet(selected);
+      sheet['!cols']=Object.keys(selected[0]).map(()=>({wch:22}));
+      const wb=XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb,sheet,title);
+      window.result.file=XLSX.write(wb,{type:'base64',bookType:'xlsx'});
+      out.disabled=true;
+      node(actions,'output','엑셀 생성됨 · '+title+' · '+selected.length+'건');
+    });
+    out.className='primary';
+  }
+  button(actions,'조회 조건 초기화',()=>openView(current));
+}
+function compose(){
+  node(panel,'h2','스마트 메모');
+  const box=node(panel,'article');
+  if(mode!=='DRAFT'){node(box,'p','조회 전용입니다. 메모를 작성하려면 대화에 제목과 내용을 요청하세요.');return;}
+  if(memo){
+    window.result.draft=memo;
+    node(box,'strong','초안 검토 대기 · 저장 전');
+    node(box,'h2',memo.title);node(box,'p',memo.body);
+    button(box,'초안 다시 작성',()=>{memo=null;render()});
+    return;
+  }
+  function field(label,tag){
+    const lab=node(box,'label',label);
+    const el=node(lab,tag);if(tag==='input')el.type='text';
+    el.setAttribute('aria-label',label);el.maxLength=150;return el;
+  }
+  const title=field('제목','input'),body=field('내용','textarea');
+  button(box,'초안 미리보기',()=>{
+    if(title.value.trim()&&body.value.trim()){memo={title:title.value.trim(),body:body.value.trim()};render()}
+  }).className='primary';
+  node(box,'p','가상 원장입니다. 검토 후 대화창에서만 저장할 수 있습니다.');
+}
+window.invalidate=(requested)=>{mode=requested;memo=null;render()};
+window.init=(seed)=>{data=seed;document.querySelector('#period').textContent='기준월 '+seed.month+'   /   가상 DEV';openView(seed.books[0])};
+</script></html>

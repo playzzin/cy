@@ -15,7 +15,8 @@ import { manpowerService, Worker } from '../../services/manpowerService';
 import { statisticsService } from '../../services/statisticsService';
 import { useColumnSettings } from '../../hooks/useColumnSettings';
 import { useMasterData } from '../../contexts/MasterDataContext';
-import CompanyForm from '../../components/company/CompanyForm';
+import CompanyForm,{CompanyNameInput,CompanyTypeInput} from '../../components/company/CompanyForm';
+import { DriveForm } from '../../features/ai-workspace/DriveForm';
 import { getCompanyTypeLabel } from '../../utils/companyTypeLabel';
 import { InputPopover } from '../../components/common/SingleSelectPopover';
 import { partnerRecognitionService } from '../../services/partnerRecognitionService';
@@ -340,6 +341,12 @@ const CompanyDatabase: React.FC<CompanyDatabaseProps> = ({
 
     return (
         <div className="flex flex-col h-full bg-slate-50 pb-[100px]">
+            <DriveForm path="/database/company-db" afterSave={()=>{void refreshCompanies();void loadData();}}>
+                {(fields,update)=><>
+                    <label>회사명<CompanyNameInput value={fields.title} onChange={e=>update('title',e.target.value)}/></label>
+                    <label>회사 구분<CompanyTypeInput value={fields.category} onChange={e=>update('category',e.target.value)}/></label>
+                </>}
+            </DriveForm>
             {/* Header / Tabs */}
             {!hideHeader && (
                 <div className="bg-white border-b border-slate-200 px-4 pt-2 flex-shrink-0">

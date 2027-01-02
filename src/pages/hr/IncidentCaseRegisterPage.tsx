@@ -559,7 +559,8 @@ const IncidentCaseRegisterPage: React.FC = () => {
             </div>
             <button
               type="button"
-              onClick={openCreate}
+              data-cy-open="add" data-cy-wait={isLoading||undefined}
+              data-cy-manual={!activeCategories.length?'사건 분류':undefined} onClick={openCreate}
               className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-black text-slate-950 transition hover:bg-indigo-50"
             >
               <Plus size={17} /> 행 추가
@@ -1124,7 +1125,7 @@ const InlineCreateRow: React.FC<{
   onSave: () => void;
   onCancel: () => void;
 }> = ({ rowRef, draft, categories, isSaving, onChange, onSave, onCancel }) => (
-  <tr ref={rowRef} className="incident-create bg-indigo-50/70 align-top">
+  <tr ref={rowRef} data-cy-editor="add" className="incident-create bg-indigo-50/70 align-top">
     <td className="px-4 py-3">
       <CategorySelect
         categories={categories}
@@ -1137,6 +1138,7 @@ const InlineCreateRow: React.FC<{
     <td data-label="이름" className="px-4 py-3">
       <input
         aria-label="이름"
+        data-cy-field="이름"
         required
         maxLength={40}
         value={draft.personName}
@@ -1153,6 +1155,7 @@ const InlineCreateRow: React.FC<{
     <td data-label="생년월일" className="px-4 py-3">
       <input
         aria-label="생년월일"
+        data-cy-manual={!draft.birthDate?'가상 생년월일':undefined}
         required
         maxLength={20}
         value={draft.birthDate}
@@ -1166,6 +1169,7 @@ const InlineCreateRow: React.FC<{
     <td data-label="기록" className="px-4 py-3">
       <input
         aria-label="기록"
+        data-cy-field="제목"
         required
         maxLength={120}
         value={draft.title}
@@ -1189,7 +1193,7 @@ const InlineCreateRow: React.FC<{
         <button
           type="button"
           disabled={isSaving}
-          onClick={onSave}
+          data-cy-submit="true" onClick={onSave}
           className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-60"
         >
           {isSaving && <Loader2 className="animate-spin" size={14} />}등록

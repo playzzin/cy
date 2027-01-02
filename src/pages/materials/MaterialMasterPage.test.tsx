@@ -128,7 +128,7 @@ it('기존 자재 수정 시 숨긴 값과 원래 분류를 덮어쓰지 않는�
     fireEvent.click(within(row).getByRole('button', { name: '저장' }));
     await waitFor(() => expect(materialService.updateMaterial).toHaveBeenCalledWith('2', {
         category: '시스템', itemName: '시스템 품목', spec: 'QA-2', unit: 'SET', isActive: true,
-    }));
+    }, expect.objectContaining({ id: '2' })));
     await screen.findByRole('status');
     expect(screen.queryByRole('form')).not.toBeInTheDocument();
 });
@@ -152,7 +152,7 @@ it('목록에서 네 항목을 수정하면 저장된 분류로 이동한다', a
     fireEvent.click(within(row).getByRole('button', { name: '저장' }));
     await waitFor(() => expect(materialService.updateMaterial).toHaveBeenCalledWith('0', {
         category: '비계', itemName: '비계 품목', spec: '5018', unit: '장', isActive: true,
-    }));
+    }, expect.objectContaining({ id: '0' })));
     await waitFor(() => expect(within(screen.getByRole('region', { name: '비계 자재' })).getByRole('row', { name: /5018/ })).toBeInTheDocument());
     expect(within(screen.getByRole('region', { name: '동바리 자재' })).queryByText('비계 품목')).not.toBeInTheDocument();
 });
@@ -174,7 +174,7 @@ it('Esc로 변경을 취소하고 Enter로 저장하며 한글 조합 중에는 
     fireEvent.keyDown(unit, { key: 'Enter', isComposing: true });
     expect(materialService.updateMaterial).not.toHaveBeenCalled();
     fireEvent.keyDown(unit, { key: 'Enter' });
-    await waitFor(() => expect(materialService.updateMaterial).toHaveBeenCalledWith('0', expect.objectContaining({ spec: 'QA-0', unit: 'EA' })));
+    await waitFor(() => expect(materialService.updateMaterial).toHaveBeenCalledWith('0', expect.objectContaining({ spec: 'QA-0', unit: 'EA' }), expect.objectContaining({ id: '0' })));
     await screen.findByRole('status');
 });
 
@@ -198,7 +198,7 @@ it('분류별 품명 목록을 중복 없이 제공하고 분류만 바꾸면 �
     expect(within(itemName).getByRole('option', { name: '소모품 품목' })).toBeInTheDocument();
     expect(within(itemName).queryByRole('option', { name: '비계 품목' })).not.toBeInTheDocument();
     fireEvent.click(within(row).getByRole('button', { name: '저장' }));
-    await waitFor(() => expect(materialService.updateMaterial).toHaveBeenCalledWith('0', expect.objectContaining({ category: '기타', itemName: '동바리 품목' })));
+    await waitFor(() => expect(materialService.updateMaterial).toHaveBeenCalledWith('0', expect.objectContaining({ category: '기타', itemName: '동바리 품목' }), expect.objectContaining({ id: '0' })));
     await screen.findByRole('status');
 });
 
@@ -212,7 +212,7 @@ it('품명 목록에서 직접 입력을 선택하면 새 이름을 입력하고
     await waitFor(() => expect(input).toHaveFocus());
     fireEvent.change(input, { target: { value: ' 새 수직재 ' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    await waitFor(() => expect(materialService.updateMaterial).toHaveBeenCalledWith('0', expect.objectContaining({ category: '동바리', itemName: '새 수직재', spec: 'QA-0' })));
+    await waitFor(() => expect(materialService.updateMaterial).toHaveBeenCalledWith('0', expect.objectContaining({ category: '동바리', itemName: '새 수직재', spec: 'QA-0' }), expect.objectContaining({ id: '0' })));
     await screen.findByRole('status');
 });
 
@@ -338,6 +338,6 @@ it('규격만 입력하면 빈 품명과 기본 분류·단위로 저장하고 �
     fireEvent.click(within(row).getByTitle('수정'));
     fireEvent.change(within(row).getByLabelText('품명'), { target: { value: '' } });
     fireEvent.click(within(row).getByRole('button', { name: '저장' }));
-    await waitFor(() => expect(materialService.updateMaterial).toHaveBeenCalledWith('0', expect.objectContaining({ itemName: '', spec: 'QA-0' })));
+    await waitFor(() => expect(materialService.updateMaterial).toHaveBeenCalledWith('0', expect.objectContaining({ itemName: '', spec: 'QA-0' }), expect.objectContaining({ id: '0' })));
     await screen.findByRole('status');
 });

@@ -465,7 +465,7 @@ const SiteForm: React.FC<SiteFormProps> = ({ initialData, teams, companies, onSa
     };
 
     return (
-        <div className="bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden max-w-3xl mx-auto">
+        <div data-cy-record={currentSite.id} data-cy-editor={currentSite.id?'edit':'add'} className="bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden max-w-3xl mx-auto">
             {/* Header */}
             <div className="bg-slate-50 px-6 py-4 border-b border-slate-200 flex justify-between items-center">
                 <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
@@ -504,7 +504,7 @@ const SiteForm: React.FC<SiteFormProps> = ({ initialData, teams, companies, onSa
                             <div className="col-span-9 md:col-span-10 p-2">
                                 <input
                                     type="text"
-                                    value={currentSite.name || ''}
+                                    data-cy-field="현장명" value={currentSite.name || ''}
                                     onChange={(e) => setCurrentSite({ ...currentSite, name: e.target.value })}
                                     className="w-full border-slate-200 bg-white rounded focus:ring-1 focus:ring-brand-500 focus:border-brand-500 text-sm py-1.5 px-3 shadow-sm placeholder:text-slate-300"
                                     placeholder="예: 대전 데이터센터 신축공사"
@@ -541,7 +541,7 @@ const SiteForm: React.FC<SiteFormProps> = ({ initialData, teams, companies, onSa
                             <div className="col-span-12 md:col-span-4 p-2 border-t md:border-t-0">
                                 <input
                                     type="text"
-                                    value={currentSite.address || ''}
+                                    data-cy-field="현장주소" value={currentSite.address || ''}
                                     onChange={(e) => setCurrentSite({ ...currentSite, address: e.target.value })}
                                     className="w-full border-slate-200 bg-white rounded focus:ring-1 focus:ring-brand-500 focus:border-brand-500 text-sm py-1.5 px-3 shadow-sm placeholder:text-slate-300"
                                     placeholder="현장 주소 입력"
@@ -966,7 +966,7 @@ const SiteForm: React.FC<SiteFormProps> = ({ initialData, teams, companies, onSa
                     취소
                 </button>
                 <button
-                    onClick={handleSave}
+                    data-cy-submit="true" onClick={handleSave}
                     className="px-8 py-2.5 rounded-lg text-sm font-bold text-white bg-brand-600 hover:bg-brand-700 shadow-lg hover:shadow-brand-500/30 transition-all transform hover:-translate-y-0.5"
                 >
                     {currentSite.id ? '변경사항 저장' : '현장 등록 완료'}

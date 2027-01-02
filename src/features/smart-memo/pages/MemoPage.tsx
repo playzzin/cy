@@ -1,3 +1,4 @@
+import { DriveForm } from '../../ai-workspace/DriveForm';
 import './MemoPage.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -8,6 +9,7 @@ import {
     doc,
     onSnapshot,
     query,
+    runTransaction,
     serverTimestamp,
     updateDoc,
     where,
@@ -280,6 +282,12 @@ const prepareChecklistItemsForSave = (items: ChecklistItemRecord[]) => {
 const checklistItemsEqual = (a: ChecklistItemRecord[], b: ChecklistItemRecord[]) => {
     return JSON.stringify(prepareChecklistItemsForSave(a)) === JSON.stringify(prepareChecklistItemsForSave(b));
 };
+
+// Compare only the fields the editor writes. A pin, priority or reminder can change independently.
+const sameEditableMemo = (a: MemoRecord, b: MemoRecord) =>
+    a.id === b.id && a.userId === b.userId && a.scope === b.scope && a.type === b.type &&
+    a.categoryId === b.categoryId && a.title === b.title && a.content === b.content &&
+    checklistItemsEqual(a.checklistItems, b.checklistItems);
 
 const isTransientChecklistRow = (item: ChecklistItemRecord) => (
     item.text.trim() === '' && !item.isChecked && !item.comments?.length
@@ -582,6 +590,52 @@ const writeLocalCategories = (items: CategoryRecord[]) => {
     );
 };
 
+function MemoTextInput({value,onChange,border,bodyOnly}:{value:string;onChange:(s:string)=>void;border?:string;bodyOnly?:boolean}){
+    return (
+        <textarea
+            value={value}
+            onChange={event => onChange(event.target.value)}
+            className="min-h-[420px] flex-1 resize-none rounded-lg border border-emerald-200 bg-white p-4 text-base leading-7 text-slate-800 outline-none transition focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-100 lg:min-h-0"
+            style={{ borderColor: border }}
+            placeholder={bodyOnly?'메모 내용을 입력하세요.':'제목을 첫 줄에 입력하세요.\n다음 줄부터 본문을 입력하세요.'}
+            aria-label={bodyOnly?'메모 본문':'메모 제목과 본문'}
+        />
+    );
+}
+
+// Reuse the editor without creating a blank record or arming its normal autosave.
+function MemoPreviewEditor() {
+    const [open, setOpen] = useState(false);
+    const [preview, setPreview] = useState(false);
+    const [title, setTitle] = useState('');
+    const [body, setBody] = useState('');
+    return <>
+        <button type="button" className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white"
+            onClick={() => setOpen(true)}>새 메모 초안</button>
+        {open && <div className="fixed inset-0 z-[9999] grid place-items-center bg-black/50 p-3">
+            <section aria-label="메모 초안" role="dialog" aria-modal="true"
+                className="flex max-h-full w-full max-w-xl flex-col gap-3 overflow-auto rounded-xl bg-white p-5 text-slate-900">
+                <h2 className="font-bold">{preview ? '메모 미리보기' : '새 메모'} · 저장 전</h2>
+                <p className="text-sm">가상 체험용입니다. 자동 저장되지 않습니다.</p>
+                {preview ? <article aria-label="메모 미리보기" className="break-words rounded-lg bg-emerald-50 p-4">
+                    <h3 className="font-bold">{title}</h3><p className="mt-2 whitespace-pre-wrap">{body}</p>
+                </article> : <>
+                    <input aria-label="메모 제목" placeholder="제목" className="rounded-lg border p-3" value={title}
+                        onChange={event => setTitle(event.target.value)} />
+                    <MemoTextInput value={body} onChange={setBody} bodyOnly />
+                </>}
+                <div className="flex justify-end gap-4">
+                    <button type="button" onClick={() => {setOpen(false);setPreview(false);setTitle('');setBody('');}}>초안 닫기</button>
+                    <button type="button" className="rounded-lg bg-emerald-700 px-4 py-2 text-white disabled:opacity-50"
+                        disabled={!title.trim() || !body.trim()} onClick={() => setPreview(!preview)}>
+                        {preview ? '초안 수정' : '초안 미리보기'}
+                    </button>
+                </div>
+            </section>
+        </div>}
+    </>;
+}
+
 export function MemoPage() {
     const { currentUser } = useAuth();
     const location = useLocation();
@@ -653,6 +707,8 @@ export function MemoPage() {
     const deleteUndoTimerRef = useRef<number | null>(null);
     const savingLockRef = useRef(false);
     const draftSourceMemoIdRef = useRef<string | null>(null);
+    const editorBase = useRef<MemoRecord | null>(null);
+    const pendingSave = useRef<MemoRecord | null>(null);
     const hasDraftChangesRef = useRef(false);
     const saveMemoRef = useRef<(mode?: 'manual' | 'auto') => Promise<boolean>>(async () => false);
     const checklistItemInputRefs = useRef(new Map<string, HTMLInputElement>());
@@ -720,6 +776,8 @@ export function MemoPage() {
         setCheckedMemoIds([]);
         setDeletedMemoSnapshots([]);
         draftSourceMemoIdRef.current = null;
+        editorBase.current = null;
+        pendingSave.current = null;
         hasDraftChangesRef.current = false;
         if (autoSaveTimerRef.current !== null) {
             window.clearTimeout(autoSaveTimerRef.current);
@@ -997,13 +1055,19 @@ export function MemoPage() {
                 !checklistItemsEqual(draftChecklistItems, memo.checklistItems))
     ), [draftCategoryId, draftChecklistItems, draftMemoType, draftTitle, parsedDraft.content, parsedDraft.title]);
 
-    const hasDraftChanges = Boolean(selectedMemo && canEditMemo(selectedMemo) && isDraftDirtyForMemo(selectedMemo));
+    // Compare typing against what we loaded, never against an incoming server update.
+    const base = editorBase.current;
+    const hasDraftChanges = Boolean(selectedMemo && base && base.id === selectedMemo.id && canEditMemo(selectedMemo) &&
+        isDraftDirtyForMemo(base) && isDraftDirtyForMemo(selectedMemo));
+    const receivedOwnSave = Boolean(selectedMemo && pendingSave.current && sameEditableMemo(pendingSave.current, selectedMemo));
+    const draftConflict = Boolean(hasDraftChanges && base && selectedMemo && !receivedOwnSave && !sameEditableMemo(base, selectedMemo));
     hasDraftChangesRef.current = hasDraftChanges;
 
 
     useEffect(() => {
         if (!selectedMemo) {
             draftSourceMemoIdRef.current = null;
+            editorBase.current = null;
             setDraftText(previous => previous === '' ? previous : '');
             setDraftMemoType(previous => previous === 'text' ? previous : 'text');
             setDraftTitle(previous => previous === '' ? previous : '');
@@ -1013,9 +1077,12 @@ export function MemoPage() {
         }
 
         const isSameMemo = draftSourceMemoIdRef.current === selectedMemo.id;
-        if (isSameMemo && canEditMemo(selectedMemo) && isDraftDirtyForMemo(selectedMemo)) {
+        if (receivedOwnSave) pendingSave.current = null;
+        if (isSameMemo && hasDraftChanges) {
+            if (receivedOwnSave) editorBase.current = selectedMemo;
             return;
         }
+        editorBase.current = selectedMemo;
 
         if (
             isSameMemo &&
@@ -1043,7 +1110,7 @@ export function MemoPage() {
                 : previous.length === 0 ? previous : []
         ));
         setDraftCategoryId(selectedMemo.categoryId ?? '');
-    }, [draftChecklistItems, draftMemoType, isDraftDirtyForMemo, selectedMemo]);
+    }, [draftChecklistItems, draftMemoType, hasDraftChanges, receivedOwnSave, selectedMemo]);
 
     const beginSaving = useCallback(() => {
         if (savingLockRef.current) return false;
@@ -1122,14 +1189,14 @@ export function MemoPage() {
                 : '#f97316';
     const listAccentTheme = buildAccentTheme(activeListCategoryColor);
     const draftAccentTheme = buildAccentTheme(getCategoryColor(draftCategoryId || null));
-    const autoSaveLabel = autoSaveState === 'saving'
+    const autoSaveLabel = draftConflict ? '충돌 · 미저장' : autoSaveState === 'saving'
         ? '저장 중…'
         : autoSaveState === 'pending'
             ? '자동 저장 대기'
             : autoSaveState === 'error'
                 ? '저장 실패'
                 : '저장됨';
-    const autoSaveTone = autoSaveState === 'error'
+    const autoSaveTone = draftConflict || autoSaveState === 'error'
         ? 'text-red-700'
         : autoSaveState === 'pending' || autoSaveState === 'saving'
             ? 'text-amber-700'
@@ -1473,6 +1540,8 @@ export function MemoPage() {
 
     const saveMemo = async (mode: 'manual' | 'auto' = 'manual'): Promise<boolean> => {
         if (!currentUser?.uid || !selectedMemo || !canEditMemo(selectedMemo)) return false;
+        if (draftConflict) return false;
+        if (!hasDraftChanges) return true;
         if (!beginSaving()) {
             if (mode === 'auto' && autoSaveTimerRef.current === null) {
                 setAutoSaveState('pending');
@@ -1499,6 +1568,11 @@ export function MemoPage() {
                 ? SHARED_CATEGORY_ID
                 : draftCategoryId || null;
             const nextScope: MemoRecord['scope'] = nextCategoryId === SHARED_CATEGORY_ID ? 'public' : 'private';
+            const fields = {
+                type: draftMemoType, title: nextTitle, content: nextContent,
+                checklistItems, scope: nextScope, categoryId: nextCategoryId
+            };
+            pendingSave.current = { ...selectedMemo, ...fields };
 
             if (isLocalMemoMode) {
                 const updatedAt = Date.now();
@@ -1517,26 +1591,22 @@ export function MemoPage() {
                     : memo
                 ));
             } else {
-                await updateDoc(doc(db, MEMO_COLLECTION, selectedMemo.id), {
-                    type: draftMemoType,
-                    title: nextTitle,
-                    content: nextContent,
-                    checklistItems: draftMemoType === 'checklist' ? checklistItems : [],
-                    scope: nextScope,
-                    categoryId: nextCategoryId,
-                    updatedAt: serverTimestamp()
+                const ref = doc(db, MEMO_COLLECTION, selectedMemo.id);
+                await runTransaction(db, async transaction => {
+                    const latest = await transaction.get(ref);
+                    if (!latest.exists() || !sameEditableMemo(selectedMemo, normalizeMemo(selectedMemo.id, latest.data()))) {
+                        throw new Error('memo-changed');
+                    }
+                    transaction.update(ref, { ...fields, updatedAt: serverTimestamp() });
                 });
             }
 
-            setDraftText(composeMemoText(nextTitle, nextContent));
-            setDraftTitle(nextTitle);
-            if (draftMemoType === 'text') {
-                setDraftChecklistItems([]);
-            }
+            // The subscription updates the editor. A late response must not overwrite newer typing.
             setAutoSaveState('saved');
             showStatus(mode === 'auto' ? '자동 저장됨' : '저장했습니다.');
             return true;
         } catch (error) {
+            pendingSave.current = null;
             console.error('Failed to save memo:', error);
             setAutoSaveState('error');
             setErrorMessage('메모를 저장하지 못했습니다.');
@@ -1554,6 +1624,10 @@ export function MemoPage() {
             autoSaveTimerRef.current = null;
         }
 
+        if (draftConflict) {
+            setAutoSaveState('idle');
+            return;
+        }
         if (!selectedMemo || !hasDraftChanges) {
             setAutoSaveState(previous => previous === 'pending' ? 'saved' : previous);
             return;
@@ -1562,7 +1636,7 @@ export function MemoPage() {
         setAutoSaveState('pending');
         autoSaveTimerRef.current = window.setTimeout(() => {
             autoSaveTimerRef.current = null;
-            void saveMemo('auto');
+            void saveMemoRef.current('auto');
         }, AUTO_SAVE_DELAY_MS);
 
         return () => {
@@ -1578,6 +1652,7 @@ export function MemoPage() {
         draftText,
         draftTitle,
         hasDraftChanges,
+        draftConflict,
         selectedMemo?.id
     ]);
 
@@ -2381,7 +2456,7 @@ export function MemoPage() {
                                                     <button
                                                         type="button"
                                                         onClick={() => void saveMemo()}
-                                                        disabled={isSaving || !hasDraftChanges}
+                                                        disabled={isSaving || !hasDraftChanges || draftConflict}
                                                         className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md bg-slate-950 px-3 text-xs font-bold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50 sm:h-9"
                                                     >
                                                         <Save className="h-3.5 w-3.5" />
@@ -2608,12 +2683,27 @@ export function MemoPage() {
 
     return (
         <main className="tm-page tm-memo-page min-h-[calc(100vh-var(--header-height))] bg-[#eef2f7] text-slate-900 lg:h-[calc(100vh-var(--header-height))] lg:overflow-hidden">
+            {/* Keep suggested text out of the normal autosave state until explicit approval. */}
+            <DriveForm path="/memos">{(fields,update)=><>
+                {'detail' in fields?<label>메모 제목과 본문
+                    <MemoTextInput value={fields.title+'\n'+fields.detail} onChange={text=>{
+                        const [title,...rest]=text.split('\n');
+                        update('title',title);update('detail',rest.join('\n'));
+                    }}/>
+                </label>:<label>제목<input value={fields.title} onChange={e=>update('title',e.target.value)}/></label>}
+                <label>중요도<select value={fields.priority} onChange={e=>update('priority',e.target.value)}>
+                    <option>낮음</option><option>보통</option><option>높음</option>
+                </select></label>
+            </>}</DriveForm>
             <div className="flex min-h-[calc(100vh-var(--header-height))] w-full flex-col gap-2 p-2 lg:h-full lg:min-h-0">
                 <header className="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-3 shadow-sm shadow-slate-200/60">
                     <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
                         <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
                                 <h1 className="text-2xl font-bold tracking-normal text-slate-950">스마트 메모</h1>
+                                {process.env.NODE_ENV === 'development' && process.env.REACT_APP_USE_EMULATORS === 'true' &&
+                                    process.env.REACT_APP_AGENT_LAB === 'true' && currentUser?.uid === 'cy-agent-demo-dev' &&
+                                    <MemoPreviewEditor />}
                                 {canViewAllMemos && (
                                     <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
                                         DEV · 전체 사용자 메모 조회
@@ -2730,6 +2820,17 @@ export function MemoPage() {
                     </div>
                 )}
 
+                {draftConflict && selectedMemo && (
+                    <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+                        다른 화면에서 메모가 변경되어 자동 저장을 멈췄습니다. 작성한 내용을 복사한 후 최신 메모를 불러오세요.
+                        <button type="button" className="ml-2 font-bold underline" onClick={() => {
+                            if (window.confirm('현재 작성 중인 내용을 버리고 최신 메모를 불러올까요?')) {
+                                setErrorMessage('');
+                                void selectStickyMemo(selectedMemo);
+                            }
+                        }}>최신 메모 불러오기</button>
+                    </div>
+                )}
                 {errorMessage && (
                     <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700" role="alert">
                         {errorMessage}
@@ -3066,7 +3167,7 @@ export function MemoPage() {
                                             <button
                                                 type="button"
                                                 onClick={() => void saveMemo()}
-                                                disabled={isSaving || !hasDraftChanges}
+                                                disabled={isSaving || !hasDraftChanges || draftConflict}
                                                 className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-emerald-700 px-3 text-sm font-bold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 sm:h-9"
                                             >
                                                 <Save className="h-4 w-4" />
@@ -3123,14 +3224,7 @@ export function MemoPage() {
                                             >
                                                 첫 줄은 제목, 다음 줄부터 내용
                                             </span>
-                                            <textarea
-                                                value={draftText}
-                                                onChange={event => setDraftText(event.target.value)}
-                                                className="min-h-[420px] flex-1 resize-none rounded-lg border border-emerald-200 bg-white p-4 text-base leading-7 text-slate-800 outline-none transition focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-100 lg:min-h-0"
-                                                style={{ borderColor: draftAccentTheme.border }}
-                                                placeholder={'제목을 첫 줄에 입력하세요.\n다음 줄부터 본문을 입력하세요.'}
-                                                aria-label="메모 제목과 본문"
-                                            />
+                                            <MemoTextInput value={draftText} onChange={setDraftText} border={draftAccentTheme.border}/>
                                         </label>
                                     ) : (
                                         <div className="flex min-h-[420px] flex-col gap-2 lg:h-full lg:min-h-0">

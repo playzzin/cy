@@ -132,7 +132,19 @@ export interface LaborStatementDocument {
   masterAccount: string;
 }
 
-export async function downloadLaborStatementWorkbook(documents: LaborStatementDocument[], filename: string) {
+export type LaborSheetCheck = { days: number; amount: number; total: number };
+export async function downloadLaborStatementWorkbook(documents: LaborStatementDocument[], filename: string,
+  beforeSave?: (checks: LaborSheetCheck[]) => Promise<void>,
+  verifyFile?: (data: ArrayBuffer) => Promise<void>) {
+  const buffer=await buildLaborStatementWorkbook(documents,beforeSave,verifyFile);
+  saveAs(new Blob([buffer]), filename);
+}
+
+// The assistant can verify and deliver a workbook without invoking the browser's save action.
+export async function buildLaborStatementWorkbook(documents: LaborStatementDocument[],
+  beforeSave?: (checks: LaborSheetCheck[]) => Promise<void>,
+  verifyFile?: (data: ArrayBuffer) => Promise<void>):Promise<ArrayBuffer> {
+  const checks: LaborSheetCheck[] = [];
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'Codex';
   workbook.lastModifiedBy = 'Codex';
@@ -693,7 +705,18 @@ export async function downloadLaborStatementWorkbook(documents: LaborStatementDo
         formula: `${amountLetter}${footerStartRow}+${amountLetter}${subtotal}`, result: grandTotalAmount + expenses,
       }, true);
     }
+    if (beforeSave) {
+      const result = (row: number, column: number) => Number((ws.getCell(row, column).value as ExcelJS.CellFormulaValue)?.result);
+      const last = document.showBillingColumns && document.expenses?.length ? ws.rowCount : footerStartRow;
+      checks.push({ days: result(footerStartRow, summaryStartCol), amount: result(footerStartRow, summaryStartCol + 2),
+        total: result(last, summaryStartCol + 2) });
+    }
   });
   const buffer = await workbook.xlsx.writeBuffer();
-  saveAs(new Blob([buffer]), filename);
+  if (verifyFile) await verifyFile(buffer);
+  if (beforeSave) {
+    if (checks.length !== workbook.worksheets.length) throw new Error('시트 수가 일치하지 않습니다.');
+    await beforeSave(checks);
+  }
+  return buffer;
 }

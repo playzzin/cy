@@ -89,13 +89,13 @@ export const validatePlan = (value: any): AiPlan => {
 };
 
 const normalize = (value: unknown) => text(value).replace(/\s+/g, '').toLowerCase();
-export const resolveFilters = (plan: AiPlan, catalog: Catalog): { plan: AiPlan; choices: AiChoice[]; message?: string } => {
+export const resolveFilters = (plan: AiPlan, catalog: Catalog, exactOnly=false): { plan: AiPlan; choices: AiChoice[]; message?: string } => {
   const resolved = { ...plan, filters: plan.filters.map(filter => ({ ...filter })) };
   for (let index = 0; index < resolved.filters.length; index++) {
     const filter = resolved.filters[index];
     const rows = catalog[filter.entity];
     const exact = rows.filter(row => filter.id ? row.id === filter.id || text(row.legacyId) === filter.id : normalize(row.name) === normalize(filter.name));
-    const matches = filter.id || exact.length ? exact : rows.filter(row => normalize(row.name).includes(normalize(filter.name)));
+    const matches = exactOnly || filter.id || exact.length ? exact : rows.filter(row => normalize(row.name).includes(normalize(filter.name)));
     if (matches.length !== 1) return { plan: resolved, choices: matches.slice(0, 12).map(row => ({ filterIndex: index, id: row.id,
       name: text(row.name), label: `${text(row.name)} · ${text(row.teamName) || text(row.code) || text(row.status) || '대상'} · ${row.id.slice(-8)}` })),
       message: matches.length ? '같은 이름의 후보가 있습니다. 조회할 대상을 선택해 주세요.' : '조회할 수 있는 대상이 없습니다. 이름과 접근 범위를 확인해 주세요.' };

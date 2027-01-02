@@ -571,7 +571,7 @@ const AccommodationManager: React.FC<AccommodationManagerProps> = ({
         oneMonthLater.setMonth(now.getMonth() + 1);
 
         return accommodations.filter(a => {
-            if (a.status !== 'active' || !a.contract.endDate) return false;
+            if (a.status !== 'active' || !a.contract?.endDate) return false;
             const alertKey = getExpirationAlertKey(a);
             if (alertKey && confirmedExpirationAlertKeySet.has(alertKey)) return false;
             const endDate = new Date(a.contract.endDate);
@@ -1475,7 +1475,7 @@ const AccommodationManager: React.FC<AccommodationManagerProps> = ({
                         </button>
                         <button
                             type="button"
-                            onClick={handleAddClick}
+                            data-cy-open="add" onClick={handleAddClick}
                             className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 font-bold text-white shadow-lg shadow-indigo-100 transition-all hover:bg-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 active:scale-95 sm:flex-none"
                         >
                             <FontAwesomeIcon icon={faPlus} />
@@ -2004,7 +2004,7 @@ const AccommodationManager: React.FC<AccommodationManagerProps> = ({
                                                         const billingModeBadge = getBillingModeBadge(acc, separatedBillingTarget, activeList.length > 0);
                                                         const tc = primaryTeamInfo?.color;
                                                         const tcText = tc ? getContrastingTextColor(tc) : undefined;
-                                                        const paymentDay = acc.contract.paymentDay || acc.contract.rentPayDate;
+                                                        const paymentDay = acc.contract?.paymentDay || acc.contract?.rentPayDate;
 
                                                         const needsWork = acc.status === 'active' && activeList.length === 0;
 
@@ -2174,7 +2174,7 @@ const AccommodationManager: React.FC<AccommodationManagerProps> = ({
                                                                 </td>
                                                                 <td className="px-4 py-3 text-center">
                                                                     <div className="flex flex-col items-center gap-1">
-                                                                        {acc.contract.isAutoTransfer && (
+                                                                        {acc.contract?.isAutoTransfer && (
                                                                             <span className="text-[10px] bg-indigo-50 text-indigo-600 px-1.5 py-0.5 rounded border border-indigo-100 flex items-center gap-1" title={`자동이체: 매월 ${acc.contract.transferDay}일 (${acc.contract.transferAccountInfo || '계좌정보 없음'})`}>
                                                                                 <FontAwesomeIcon icon={faFileInvoiceDollar} />
                                                                                 {acc.contract.transferDay}일
@@ -2185,12 +2185,12 @@ const AccommodationManager: React.FC<AccommodationManagerProps> = ({
                                                                                 {paymentDay}일
                                                                             </span>
                                                                         ) : (
-                                                                            !acc.contract.isAutoTransfer && <span className="text-xs text-slate-300">-</span>
+                                                                            !acc.contract?.isAutoTransfer && <span className="text-xs text-slate-300">-</span>
                                                                         )}
                                                                     </div>
                                                                 </td>
                                                                 <td className="px-4 py-3 text-center">
-                                                                    {acc.contract.endDate ? (
+                                                                    {acc.contract?.endDate ? (
                                                                         <span className={`text-xs ${shouldHighlightContractEndDate(acc.contract.endDate, todayDateKey) ? 'font-bold text-red-700' : 'font-medium text-slate-500'}`}>
                                                                             {acc.contract.endDate}
                                                                         </span>
@@ -2214,7 +2214,7 @@ const AccommodationManager: React.FC<AccommodationManagerProps> = ({
                                                                                 handleEditClick(acc);
                                                                             }}
                                                                             className="w-7 h-7 rounded-md bg-slate-50 hover:bg-amber-50 flex items-center justify-center text-slate-400 hover:text-amber-600 transition-colors"
-                                                                            title="숙소 정보 수정"
+                                                                            data-cy-edit={acc.name} title="숙소 정보 수정"
                                                                         >
                                                                             <FontAwesomeIcon icon={faPen} className="text-xs" />
                                                                         </button>
@@ -2330,7 +2330,7 @@ const AccommodationManager: React.FC<AccommodationManagerProps> = ({
                                                                         handleEditClick(acc);
                                                                     }}
                                                                     className="w-8 h-8 rounded-full bg-slate-50 group-hover:bg-amber-50 flex items-center justify-center text-slate-300 group-hover:text-amber-600 transition-colors z-10"
-                                                                    title="숙소 정보 수정"
+                                                                    data-cy-edit={acc.name} title="숙소 정보 수정"
                                                                 >
                                                                     <FontAwesomeIcon icon={faPen} className="text-xs" />
                                                                 </button>
@@ -2461,7 +2461,7 @@ const AccommodationManager: React.FC<AccommodationManagerProps> = ({
                                                                 </div>
                                                             )}
                                                             {(() => {
-                                                                const paymentDay = acc.contract.paymentDay || acc.contract.rentPayDate;
+                                                                const paymentDay = acc.contract?.paymentDay || acc.contract?.rentPayDate;
                                                                 return paymentDay ? (
                                                                     <div className="flex justify-between items-center text-sm">
                                                                         <span className="text-slate-400 font-medium text-xs">월세일</span>
@@ -2473,7 +2473,7 @@ const AccommodationManager: React.FC<AccommodationManagerProps> = ({
                                                             })()}
                                                         </div>
 
-                                                        {acc.contract.endDate && (
+                                                        {acc.contract?.endDate && (
                                                             <div className={`mt-4 pt-3 border-t border-dashed text-xs text-center
                                                             ${shouldHighlightContractEndDate(acc.contract.endDate, todayDateKey) ? 'font-bold text-red-700 bg-red-50 rounded-lg py-1.5' : 'font-medium text-slate-400'}
                                                         `}>
