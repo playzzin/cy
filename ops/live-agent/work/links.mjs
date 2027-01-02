@@ -134,16 +134,22 @@ export function linkReports(job,data,access,spec,analyze,file){
     const emptySources=source.sources.filter(k=>!d[k].length).map(k=>ledgers[k].name);
     if(['inventory','late'].includes(code)&&file)part.sources=[...source.sources.map(k=>ledgers[k].name),'선택한 실사·반납 확인표'];
     if(code==='documents'&&file)part.sources=['작업자','선택한 계약 확인표'];
-    if(!rows.length&&!part.emptyMessage)part.emptyMessage=emptySources.length?'조회한 원장에 자료가 없습니다.':'조건에 해당하는 항목이 없습니다.';
-    const detail=emptySources.length?'조회 0건 · '+emptySources.join(' · '):!rows.length?'해당 조건 결과 없음':'';
+    const sourceStatus=!emptySources.length?'':emptySources.length===source.sources.length&&!part.rows.length?'원장 0건':'일부 자료 없음';
+    const sourceCounts=source.sources.map(k=>ledgers[k].name+' '+d[k].length+'건').join(' · ');
+    const detail=sourceStatus?sourceCounts:!rows.length?'해당 조건 결과 없음':'';
+    if(!rows.length){
+      if(sourceStatus)part.emptyMessage=sourceStatus+' · '+sourceCounts;
+      else if(job.issues&&part.rows.length)part.emptyMessage='검토 후보에 해당하는 행이 없습니다.';
+      else if(!part.emptyMessage)part.emptyMessage='조건에 해당하는 항목이 없습니다.';
+    }
     const note=[part.note,detail,job.issues?'검토 후보만 표시':''].filter(Boolean).join(' ');
-    return {...meta,...part,...scope,code,rows,note,count,emptySources,controls:[],title:source.label,sources: part.sources||source.sources.map(k=>ledgers[k].name)};
+    return {...meta,...part,...scope,code,rows,note,count,emptySources,sourceStatus,sourceCounts,controls:[],title:source.label,sources: part.sources||source.sources.map(k=>ledgers[k].name)};
   });
   if(sections.reduce((n,p)=>n+p.rows.length,0)>20000)throw Error('limit');
   if(job.focus)return sections.find(x=>x.code===job.focus);
-  const rows=sections.map(s=>[s.title,s.rows.length,s.count,s.emptySources.length?'원장 0건':s.count?'검토 후보':s.review?'확인 필요':s.rows.length?'조회 완료':'조건 결과 없음',
-    s.emptySources.length?s.emptySources.join(' · '):s.summary||s.note||'상세표 참조']);
+  const rows=sections.map(s=>[s.title,s.rows.length,s.count,s.sourceStatus||(s.count?'검토 후보':s.review?'확인 필요':s.rows.length?'조회 완료':'조건 결과 없음'),
+    s.sourceStatus?s.sourceCounts:s.summary||s.note||'상세표 참조']);
   return {...meta,...table('점검 항목|결과 행|검토 후보|상태|확인 사항',rows,
-    [...notes,job.issues?'검토 후보만 표시합니다.':'','항목별 집계 기준이 다릅니다. 검토 후보는 중복될 수 있으며 오류로 확정되지 않았습니다.'].filter(Boolean).join('. ')),
+    [...notes,job.issues?'검토 후보만 표시합니다':'','항목별 집계 기준이 다릅니다. 검토 후보는 중복될 수 있으며 오류로 확정되지 않았습니다.'].filter(Boolean).join('. ')),
     title:spec.label,sources:[...new Set(sections.flatMap(s=>s.sources))],sections,separateCounts:true};
 }

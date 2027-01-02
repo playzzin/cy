@@ -69,7 +69,8 @@ function inspect(job,data,access,fields,sample,file){
   }
   return report;
 }
-export const reviewFields={S025:['name','현장 검색어'],S035:['amount','월 리스비(원)'],S065:['quantity','견적 수량'],
+export const reviewFields={S017:['region','지원 지역'],S014:['count','가용 인원'],'S014.split':['split','첫 현장 인원'],
+  S019:['count','모집 인원 변경'],S047:['memo','정산 제안 메모'],S025:['name','현장 검색어'],S035:['amount','월 리스비(원)'],S065:['quantity','견적 수량'],
   S067:['supplier','제안 상호'],S063:['memo','검토 메모']};
 export const sheetTasks=['S082','S084','S011','S026','S027','S022','S023','S024','S060','S072','S090'];
 function sheetFor(id,sheet){
@@ -129,10 +130,15 @@ export async function checkAll({access,read,base,day,signal,notify,timeout=32000
         if(!reason){
           try{
             const file=verify&&!replay?sheetFor(job.id,sheet):null;
-            const field=verify&&!replay&&reviewFields[job.id]?.[0];
-            const supplied=field&&typeof inputs[job.id]==='string'&&inputs[job.id].trim();
-            const fields=supplied?{[field]:supplied}:{};
+            const fields={};
+            if(verify&&!replay)for(const [key,[field]] of Object.entries(reviewFields)){
+              if(key.split('.')[0]===job.id&&typeof inputs[key]==='string'&&inputs[key].trim())
+                fields[field]=inputs[key].trim();
+            }
+            const supplied=Object.keys(fields).length>0;
             provided=replay?'보관 양식':file?'첨부':supplied?'직접 입력':'';
+            const revisedCount=job.id==='S019'?fields.count:undefined;
+            if(revisedCount)delete fields.count;
             const report=replay?refine(analyze(job,data,access,job.restore),job.tabular):inspect(job,data,access,fields,!!verify,file);
             if(report.rows.length&&!report.missing.length){
               const audit=reportChecks(report);checks=checkText(audit);
@@ -142,8 +148,8 @@ export async function checkAll({access,read,base,day,signal,notify,timeout=32000
             const empty=needed.filter(k=>work[job.id].sources.includes(k)&&!data[k].length);
             const gap=evidenceGap(job,report,data);
             if (empty.length&&!report.rows.length){
-              status='원장 0건';
-              reason=[names(empty),...report.missing].join(' · ');
+              status=report.partialSources?'부분 자료':'원장 0건';
+              reason=[names(empty)+' 0건',...report.missing].join(' · ');
             }
             else if (gap){status='근거 확인';reason=[gap,...report.missing].join(' · ');}
             else if (report.missing.length){status='입력 필요';reason=verify&&!replay&&sheet&&sheetTasks.includes(job.id)&&!file?
@@ -189,7 +195,7 @@ export async function checkAll({access,read,base,day,signal,notify,timeout=32000
                 if(job.id==='S040'&&report.controls[0]?.options.length<2)follow='두 번째 현장 없음';
                 else if(!next||!next.follow||next.id!==job.id||next.from!==job.from||next.to!==job.to)follow='조건 확인';
                 else{
-                  const revised=inspect(next,data,access,fields,true,file);
+                  const revised=inspect(next,data,access,revisedCount?{...fields,count:revisedCount}:fields,true,file);
                   selected=selected||revised.controls.some(x=>x.options&&x.selected);
                   follow=revised.missing.length?'입력 필요':revised.rows.length+'행';
                   if(follow==='0행')zeroReceipt=emptyReceipt(revised);

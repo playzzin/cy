@@ -12,7 +12,7 @@ import {previews} from './work/previews.mjs';
 import {makePlan,workflows,workflowSpec} from './work/planner.mjs';
 import {entryFor,rememberEntry,previousRequest,replayEntry} from './work/memory.mjs';
 import Briefing from './Briefing.jsx';
-import Desk,{usePreferences} from './Desk.jsx';
+import Desk,{QuickStarts,usePreferences} from './Desk.jsx';
 import {ChatLog,MobileTabs} from './Activity.jsx';
 import {clean} from './work/common.mjs';
 import { suggestionFor, supportChoices } from './work/recommend.mjs';
@@ -220,6 +220,7 @@ function Reports({ access, saved }) {
   const keep=()=>{const entry=entryFor(task,selections.current);if(entry)setTrail(items=>rememberEntry(items,entry));};
   const [templates, store] = useState(resumed?.templates||[]);
   const [turn, reset] = useState(0);
+  const [checkSession, clearChecks] = useState(0);
   const composer = useRef(null);
   const activeForm=useRef(null);
   const add = t => remember(h => [...h.slice(-6), t]);
@@ -452,12 +453,13 @@ function Reports({ access, saved }) {
           {i+1}. {title} · {q.from} – {q.to} {[q.direction,q.detail?'현장별':'',q.team|| (q.selectedTeamId?'선택 팀':''),q.basisOnly?'조회 근거':'',q.tabular?.action==='stats'?'요약':q.tabular?.action==='order'?'정렬':''].filter(Boolean).join(' · ')}
         </button>)}
       </details>}
-      {!job&&<CheckPanel key={from} access={access} base={filters} templates={templates} choose={go} assistant={assistant}/>}
-      <ChatLog history={history} messages={messages} clear={()=>{stop('');back();remember([]);setMessages([]);setTrail([]);store([]);finish(null);choose(initial(access.views[0]));}}/>
+      <CheckPanel key={checkSession} paused={!!job} access={access} base={filters} templates={templates} choose={go} assistant={assistant}/>
+      <ChatLog history={history} messages={messages} clear={()=>{stop('');back();clearChecks(n=>n+1);remember([]);setMessages([]);setTrail([]);store([]);finish(null);choose(initial(access.views[0]));}}/>
+      {!task&&!job&&!answer&&!warning&&!proposal&&<QuickStarts access={access} run={run} month={from.slice(0,7)}/>}
       <form onSubmit={e => { e.preventDefault(); void run(question); }}>
         {assistant ? <Sparkles size={21}/> : <ChartNoAxesColumn size={23}/>}
         <input ref={composer} value={question} maxLength={160} disabled={!!job} onChange={e => {offerPlan(null);write(e.target.value);}}
-          aria-label="조회할 내용" placeholder={answer||task ? '후속 질문 · 엑셀 · PDF' : hasDaily?'지난달 ' + labels[access.views[0]] + ' 보여줘':'업무 선택 또는 질문'} autoComplete="off" />
+          aria-label="조회할 내용" placeholder={answer||task ? '이어서 질문 · 엑셀과 PDF 둘 다 줘' : hasDaily?'지난달 ' + labels[access.views[0]] + ' 보여줘':'업무 선택 또는 질문'} autoComplete="off" />
         <button className="primary" aria-label="조회" disabled={!!job || !question.trim()}><ArrowUp size={21}/></button>
       </form>
       {job ? <div className="progress" role="status">

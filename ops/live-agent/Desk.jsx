@@ -39,6 +39,18 @@ export function usePreferences(access){
   return {value,change,storage,warning};
 }
 const label=key=>key==='margin'?'팀별 정산 수익률':workflows[key]?.name||work[key]?.label;
+export function QuickStarts({access,run,month}){
+  const quick=[['brief','오늘 브리핑'],['pay','급여 마감'],['margin','팀별 수익률'],['stock','자재 입출고']];
+  const actions=quick.filter(([key])=>canRun(key,access));
+  if(!actions.length)return null;
+  return <div className="quick-start" role="group" aria-label="자주 쓰는 분석">
+    {actions.map(([key,title])=><button type="button" key={key} onClick={()=>run(
+      key==='brief'?examplesForFlow.brief:month+' '+(key==='margin'?'전체 팀 수익률 보여줘':examplesForFlow[key])
+    )}>{title}</button>)}
+    {actions.some(([k])=>k!=='brief')&&<small>월별 분석 기준 {month}</small>}
+  </div>;
+}
+
 export default function Desk({access,trail,go,run,task,prefs,disabled,children}){
   const {value,change,storage,warning}=prefs;
   const {stars,audience}=value;

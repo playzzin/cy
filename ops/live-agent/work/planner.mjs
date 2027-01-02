@@ -47,9 +47,9 @@ export function planRequest(job,access){
   const spec=job.flow?workflowSpec(job,access):reportSpec(job.id,access,null,job);
   if(!job.flow&&!job.portfolio||!spec.sources.length||!spec.sources.every(k=>ledgers[k]&&permitted(access,k)))throw Error('permission');
   const steps=stepsFor(job,access);
-  const goal=job.portfolio?['팀별 정산',job.loss?'적자 팀':'수익률',job.compare?'전월 대비':'당월',job.mode==='why'?'비용 분석':'검토']: [spec.label];
+  const goal=job.portfolio&&job.mode==='sales'?['팀별 매출']:job.portfolio?['팀별 정산',job.loss?'적자 팀':'수익률',job.compare?'전월 대비':'당월',job.mode==='why'?'비용 분석':'검토']: [spec.label];
   const body={
-    systemInstruction:{parts:[{text:'청연 ERP 읽기 전용 분석 계획을 수립합니다. 목표에 맞춰 필수 점검의 코드를 모두 한 번씩 실행할 순서로 반환하세요. 원장 입력 확인 후 교차 대조와 계산, 마지막에 전월 및 비용 해석을 배치하세요. JSON steps 배열에 코드만 넣으세요.'}]},
+    systemInstruction:{parts:[{text:'청연 ERP 읽기 전용 분석 계획을 수립합니다. 목표에 맞춰 필수 점검의 코드를 모두 한 번씩 실행할 순서로 반환하세요. required의 code를 추가·생략·변경하지 마세요. 정산은 매출과 공제 확인, 교차 대조, 수익률 계산, 전월·비용 해석 순입니다. JSON 객체에 steps 배열 하나만 넣으세요.'}]},
     contents:[{role:'user',parts:[{text:JSON.stringify({goal,required:steps.map(code=>({code,name:stepLabel(code)}))})}]}],
     generationConfig:{temperature:0,maxOutputTokens:3000,responseMimeType:'application/json',
       responseJsonSchema:{type:'object',properties:{steps:{type:'array',items:{type:'string',enum:steps},minItems:steps.length,maxItems:steps.length}},required:['steps']}}
@@ -58,8 +58,11 @@ export function planRequest(job,access){
     const actual=answer?.steps;
     if(!Array.isArray(actual)||Object.keys(answer).length!==1||actual.length!==steps.length||new Set(actual).size!==steps.length||
       actual.some(k=>!steps.includes(k)))throw Error('plan');
-    if(job.portfolio&&job.mode!=='sales'&&['revenue','expenses'].some(k=>actual.indexOf(k)>actual.indexOf('rate')))throw Error('plan');
-    if(job.portfolio&&['prior','drivers'].some(k=>actual.includes(k)&&actual.indexOf(k)<actual.indexOf('rate')))throw Error('plan');
+    if(job.portfolio&&job.mode!=='sales'){
+      // Revenue and expenses can be interchanged, but both precede reconciliation.
+      if(actual.indexOf('cross')!==2||actual.indexOf('rate')!==3||
+          !['revenue','expenses'].every(k=>actual.indexOf(k)<2))throw Error('plan');
+    }
     return {...job,...(job.flow?{order:[...actual]}:{marginOrder:[...actual]}),planned:true};
   }};
 }
@@ -69,5 +72,13 @@ export async function makePlan(job,access,ask,signal){
   if(signal.aborted)throw Error('cancelled');
   const answer=await ask(access.uid,body,signal);
   if(signal.aborted)throw Error('cancelled');
-  return {...resolve(answer),elapsed:Math.max(0,Date.now()-start)};
+  const elapsed=Math.max(0,Date.now()-start);
+  try{return {...resolve(answer),elapsed};}
+  catch(error){
+    // Discard the whole invalid suggestion. Only use the same, locally requested
+    // checklist. A failed gateway call, denied access or cancellation never gets here.
+    if(error.message!=='plan')throw error;
+    const order=stepsFor(job,access);
+    return {...job,...(job.flow?{order}:{marginOrder:order}),planned:false,localPlan:true,elapsed};
+  }
 }

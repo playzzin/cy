@@ -415,3 +415,51 @@ header>div:last-child{min-width:0;overflow-wrap:anywhere}
  .page-docs.agent-desk{padding-top:3px}
  .page-docs .mobile-pages{margin:3px 0}
 }
+
+.quick-start{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.quick-start button{color:#174c77;background:#eff6fc;font-size:13px;min-height:38px;padding:5px 10px;border:1px solid #cddfed;border-radius:20px}
+.quick-start button:hover{background:#dbecfc}
+.quick-start small{font-size:12px;color:#536a80}
+@media(max-width:900px){
+  .quick-start button{min-height:44px}
+  /* Keep one composer and one draft across all three mobile views. */
+  .agent-desk:is(.page-result,.page-docs){display:flex;flex-direction:column;align-items:stretch;gap:0;padding-bottom:8px}
+  .agent-desk:is(.page-result,.page-docs)>.search{display:contents}
+  .agent-desk:is(.page-result,.page-docs)>.search>:not(form){display:none}
+  .agent-desk:is(.page-result,.page-docs)>.search>form{order:2;bottom:env(safe-area-inset-bottom,0px);margin:10px 0 0;min-width:0;z-index:4}
+  .agent-desk:is(.page-result,.page-docs)>.search>form input{min-width:0}
+  .agent-desk:is(.page-result,.page-docs)>.output{min-width:0;max-width:100%;width:100%}
+  .agent-desk:is(.page-result,.page-docs)>.output :is(input,select,button){scroll-margin-bottom:88px}
+}
+
+.work-plan>summary{cursor:pointer;color:#245780;font-size:14px;font-weight:650;align-content:center;min-height:40px}
+.work-plan[open]>summary{border-bottom:1px solid var(--line)}
+.plan-fallback{font-size:13px;color:#735217;background:#fff7e6;border-radius:10px;padding:8px 12px}
+.previous-month{margin:8px 0 16px}
+@media(max-width:900px){
+  .agent-desk:is(.page-result,.page-docs){padding-top:4px}
+  .agent-desk:is(.page-result,.page-docs)>.heading{display:none}
+  .agent-desk:is(.page-result,.page-docs)>.mobile-pages{margin:4px 0 8px}
+  .agent-desk .task-steps{margin:10px 0;gap:4px}
+  .agent-desk .task-steps li{padding:7px 3px;font-size:12px}
+  .agent-desk .task-steps li span{display:none}
+  .agent-desk .task-steps li b{font-size:13px}
+  .agent-desk .workbook>.work-bar{gap:6px 12px;margin:10px 0}
+  .agent-desk .workbook>.work-bar label{width:auto}
+  .agent-desk .workbook>.work-bar>span{font-size:13px}
+  .agent-desk .workbook>.work-bar>.source-refresh{order:-1;min-width:42px;min-height:42px}
+  .agent-desk .workbook>.work-bar>label:first-child{order:-2;margin-right:auto}
+  .agent-desk .rank-note>summary{cursor:pointer;align-content:center;min-height:40px;font-size:14px;color:#4b6075}
+  .agent-desk .workbook>.work-bar .style-select{margin-right:auto}
+  .agent-desk .work-plan>summary{min-height:44px}
+  .agent-desk.page-docs .work-plan,.agent-desk.page-docs .plan-fallback{display:none}
+  .agent-desk:is(.page-result,.page-docs)>.search>form{box-shadow:0 0 0 6px #f2f5f9,0 -7px 20px #113e6217}
+}
+@media(max-width:900px) and (max-height:500px){
+  .agent-desk:is(.page-result,.page-docs)>.output{padding:10px 14px}
+  .agent-desk .task-steps li div{display:flex;align-items:center;gap:5px}
+  .agent-desk .task-steps li b{margin:0}
+  .agent-desk .mobile-pages button{min-height:38px}
+  .agent-desk .search form{padding-block:3px}
+  .agent-desk .work-scroll{max-height:50dvh}
+}

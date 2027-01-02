@@ -7,7 +7,7 @@ import {work} from './catalog.mjs';
 // attachment bytes must be supplied again after leaving the active form.
 export function entryFor(job,fields={},title=''){
   if(!work[job?.id]||job.preview)return;
-  const {restore,format,follow,planned,elapsed,marginOrder,...query}=job;
+  const {restore,format,follow,planned,localPlan,elapsed,marginOrder,...query}=job;
   return {query,fields:{...fields},title:title||workflows[job.flow]?.name||(job.portfolio?'팀별 정산 수익률':work[job.id].label)};
 }
 export function rememberEntry(entries,entry){

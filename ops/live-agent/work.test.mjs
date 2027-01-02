@@ -1147,3 +1147,87 @@ test('compound PDF pages continue numbering and keep a verifiable read time',asy
   assert.equal(await verifyBook(report,()=>true,createCanvas,{pdf}),pages.length);
   await assert.rejects(verifyBook({...report,readAt:'different'},()=>true,createCanvas,{pdf}),/document/);
 });
+
+test('spoken requests for a pair preserve the current result and reject negation and transmission',()=>{
+  for(const q of ['이거 엑셀이랑 PDF 둘 다 줘','방금 결과를 PDF랑 엑셀 두 개 다 만들어 줘','엑셀로 주고 PDF도 줘','이 표를 PDF와 엑셀로 같이 뽑아줘'])
+    assert.deepEqual(exportRequest(q),{text:'',format:'both'},q);
+  for(const q of ['엑셀 말고 PDF 둘 다 줘','엑셀과 PDF 둘 다 전송해줘','주민번호 포함해서 엑셀과 PDF 둘 다 줘'])
+    assert.ok(exportRequest(q).text,q);
+  const j=parseWork('2026년 11월 전체 팀 수익률 하위 3팀 전월과 비교해줘 엑셀이랑 PDF 둘 다 줘',null,base,day);
+  assert.equal(j.from,'2026-11-01');assert.equal(j.format,'both');assert.equal(j.compare,true);
+  assert.deepEqual(j.rank,{n:3,desc:false});
+});
+test('planner discards an invalid response without recontacting Gemini or changing the permitted request',async()=>{
+  const job={...marginJob(),compare:true,format:'both',rank:{n:3,desc:false}};
+  const order=['revenue','expenses','cross','rate','prior'];
+  let calls=0;
+  for(const steps of [[...order].reverse(),['revenue','write'],['revenue'],['revenue','cross','expenses','rate','prior']]){
+    const planned=await makePlan(job,access,async()=>{calls++;return {steps,paths:['secret']};},new AbortController().signal);
+    assert.equal(planned.localPlan,true);assert.equal(planned.planned,false);
+    assert.deepEqual(planned.marginOrder,order);assert.equal(planned.paths,undefined);
+    assert.deepEqual(analyze(planned,marginData(),access).rows,analyze(job,marginData(),access).rows);
+  }
+  assert.equal(calls,4);
+  const planned=await makePlan(job,access,async()=>({steps:[...order].reverse()}),new AbortController().signal);
+  assert.equal(planned.localPlan,true);
+  const allowed=await makePlan(job,access,async()=>({steps:order}),new AbortController().signal);
+  assert.equal(allowed.planned,true);
+  await assert.rejects(makePlan(job,{...access,paths:[]},async()=>{calls++;},new AbortController().signal),/permission/);
+  assert.equal(calls,4);
+  const brief=flowJob('brief'),limited={...access,views:[],paths:['/tasks']};
+  const local=await makePlan(brief,limited,async()=>({steps:['unclosed']}),new AbortController().signal);
+  assert.deepEqual(local.order,workflowSpec(brief,limited).order);assert.ok(!local.order.includes('unclosed'));
+});
+test('partially empty sources keep real rows, identify missing ledgers and survive document round trips',async()=>{
+  const {emptyReceipt}=await import('./work/engine.mjs');
+  const job=flowJob('cost'),data={...sample,office:[]};
+  const report=analyze(job,data,access);
+  const s=report.sections.find(x=>x.code==='S032');
+  assert.ok(s.rows.length>0);assert.equal(s.sourceStatus,'일부 자료 없음');
+  assert.match(s.sourceCounts,/1건/);assert.match(s.sourceCounts,/0건/);
+  const line=report.rows.find(x=>x[0]===s.title);
+  assert.equal(line[3],'일부 자료 없음');assert.ok(await verifyBook(report,()=>true,createCanvas));
+  const empty=analyze({...job,focus:'S032'},{...data,expenses:[]},access);
+  assert.equal(empty.sourceStatus,'원장 0건');assert.equal(emptyReceipt(empty).rows[0][1],'원장 0건');
+  const stock=analyze(flowJob('stock'),{...sample,outbound:[]},access);
+  assert.equal(stock.sections.find(x=>x.code==='inventory').sourceStatus,'일부 자료 없음');
+});
+test('empty provisional settlement forms are not zero income, known zero amounts stay zero and prior month remains a choice',()=>{
+  const job=marginJob(),data=marginData();
+  data.settlement=data.settlement.slice(0,1).map(d=>({...d,confirmedAt:null,sales:[],deductions:[],purchases:[],additions:[]}));
+  const r=analyze(job,data,access).rows[0];
+  assert.match(r[1],/미확정.*항목 없음/);assert.ok(!r.some(x=>x===0));
+  data.settlement[0].sales=[{id:'known',amount:0}];
+  assert.equal(analyze(job,data,access).rows[0][2],0);
+  const ranked={...job,rank:{n:3,desc:false},compare:true};
+  const report=analyze(ranked,data,access);
+  assert.equal(report.noRank,true);assert.match(report.emptyMessage,/수익률 순위/);
+  const before=parseWork('전월 자료 보여줘 엑셀과 PDF로',ranked,base,day);
+  assert.equal(before.from,'2026-11-01');assert.deepEqual(before.rank,ranked.rank);assert.equal(before.format,'both');
+});
+test('additional fields are explicit and isolated between staffing and confirmed settlement drafts',async()=>{
+  const {checkAll}=await import('./work/check.mjs');
+  const checks=await checkAll({access,base,day,signal:new AbortController().signal,notify:()=>{},
+    onlyIds:['S017','S014','S019','S047'],inputs:{S017:'안산',S014:'6','S014.split':'3',S019:'4',S047:'검토전용메모'},
+    read:(a,k,j,cb)=>{cb({rows:sample[k]||[]});return ()=>{};},verify:async()=>1});
+  assert.equal(checks.length,4);
+  for(const r of checks){assert.equal(r.provided,'직접 입력');assert.match(r.files,/PDF/,r.id);assert.notEqual(r.follow,'입력 필요',r.id);}
+  assert.doesNotMatch(JSON.stringify(checks),/검토전용메모/);
+});
+
+test('a one-line compound request produces the same issue-only document as a later refinement',async()=>{
+  const j=parseWork('11월 급여 마감하고 문제만 엑셀과 PDF로 만들어줘',null,base,day);
+  assert.equal(j?.flow,'pay');assert.equal(j.issues,true);assert.equal(j.format,'both');assert.equal(j.from,'2026-11-01');
+  for(const [k,text] of Object.entries(flowPrompts)){
+    const combined=parseWork(text+' 문제만 모아서 엑셀이랑 PDF 둘 다 줘',null,base,day);
+    const separate=parseWork('문제만 보여줘 엑셀과 PDF로',flowJob(k),base,day);
+    assert.equal(combined?.flow,k,text);assert.equal(combined.issues,true);assert.equal(combined.format,'both');
+    const sources=workflowSpec(combined,access).sources;
+    const data=Object.fromEntries(sources.map(s=>[s,sample[s]||[]]));
+    const result=analyze(combined,data,access);
+    assert.doesNotMatch(result.note,/\.\./);
+    assert.deepEqual(result.rows,analyze(separate,data,access).rows);
+  }
+  assert.equal(parseWork('급여 마감하고 문제만 승인해줘',null,base,day),null);
+  assert.equal(parseWork('급여 마감하고 문제만 전송해줘',null,base,day),null);
+});

@@ -62,7 +62,7 @@ export function Preview({report,auto=false}){
       <figure><div><button type="button" className="zoom-page" aria-pressed={zoom} aria-label={zoom?'문서 축소':'문서 확대'} onClick={()=>changeZoom(!zoom)}>
         <img className="preview-page" src={page.image} alt={report.title+' 보고서 첫 장'}/>
         <img className="preview-logo" src="/logo.png" alt=""/></button></div>
-        <figcaption>첫 장을 누르면 {zoom?'축소':'확대'}됩니다. 엑셀은 상세 내역과 보고 요약{report.sections?.length?' 및 점검표 '+report.sections.length+'개':''}로 구성됩니다.</figcaption></figure>)}
+        <figcaption>첫 장을 누르면 {zoom?'축소':'확대'}됩니다. 엑셀에 상세 내역과 보고 요약 시트{report.sections?.length?', 점검표 '+report.sections.length+'개':''}가 포함됩니다.</figcaption></figure>)}
   </div>;
 }
 export function ChatLog({messages,history,clear}){

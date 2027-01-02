@@ -36,7 +36,9 @@ export function portfolioRequest(q,previous,base,day,range,format=''){
 const total=rows=>rows.length?sum(rows.map(r=>r.amount)):0;
 const kinds=['sales','purchases','deductions','additions'];
 const costTypes=['daily_wage_payroll','monthly_wage_payroll','service_team_payroll'];
+const unfilled=doc=>doc&&!doc.confirmedAt&&kinds.every(k=>Array.isArray(doc[k])&&!doc[k].length);
 function amounts(doc){
+  if(unfilled(doc))return;
   if(!doc||!kinds.every(k=>Array.isArray(doc[k])&&doc[k].every(x=>x&&Number.isSafeInteger(num(x.amount))&&num(x.amount)>=0)))return;
   if(kinds.some(k=>{const ids=doc[k].map(r=>r.id);return ids.some(id=>!id)||new Set(ids).size!==ids.length;}))return;
   const [sales,buy,minus,plus]=kinds.map(k=>total(doc[k]));
@@ -91,7 +93,7 @@ export function portfolio(c){
   let rows=c.missing.length?[]:options.filter(o=>!selected||selected.id===o.id).map(({id,name})=>{
     const docs=current.get(id),doc=docs.length===1?docs[0]:null;
     const a=amounts(doc),before=prior.get(id),b=before?.length===1?amounts(before[0]):null;
-    const status=!doc?'복수 원본':!a?'항목 확인':doc.confirmedAt?'확정':'미확정';
+    const status=!doc?'복수 원본':unfilled(doc)?'미확정 · 항목 없음':!a?'항목 확인':doc.confirmedAt?'확정':'미확정';
     if(a?.rate==null)unknown++;
     if(!doc?.confirmedAt)draft++;
     const refs=verify(id);
@@ -100,6 +102,9 @@ export function portfolio(c){
     return {name,a,b,status,refs,cost,check,oldStatus:!b?'비교 불가':before[0].confirmedAt?'확정':'미확정'};
   });
   if(c.loss)rows=rows.filter(r=>r.a?.net<0);
+  const noRank=!!c.rank&&rows.length>0&&!rows.some(r=>r.a?.rate!=null);
+  const result=(...args)=>noRank?{...table(...args),noRank:true,
+    emptyMessage:'매출이 양수이고 금액을 확인할 수 있는 팀이 없어 수익률 순위를 계산하지 않았습니다. 전월 자료나 정산 항목을 확인하세요.'}:table(...args);
   if(c.rank){
     rows=rows.filter(r=>r.a?.rate!=null).sort((x,y)=>(x.a.rate-y.a.rate)*(c.rank.desc?-1:1));
     const edge=rows[c.rank.n-1]?.a.rate;
@@ -112,7 +117,7 @@ export function portfolio(c){
   if(c.mode==='sales')return table('팀|상태|매출(원)',rows.map(r=>[r.name,r.status,r.a?.sales]),'정산서 매출 합계입니다. 미확정 상태를 확인하세요.');
   const compare=c.compare?'|전월 상태|전월(%)|증감(%p)':'';
   const last=r=>c.compare?[r.oldStatus,r.b?.rate,sub(r.a?.rate,r.b?.rate)]:[];
-  if(c.mode==='proof')return table('팀|상태|항목|정산 공제(원)|대조 원장(원)|공제−원장(원)|확인',
+  if(c.mode==='proof')return result('팀|상태|항목|정산 공제(원)|대조 원장(원)|공제−원장(원)|확인',
     rows.flatMap(r=>['급여 총액','숙소','차량','청구·정산 경비'].map((label,i)=>[r.name,r.status,label,r.cost[i],r.refs[i],sub(r.cost[i],r.refs[i]),r.check[i]])),
     '월 급여 총액, 확정 팀 청구서, 청구·정산 경비를 별도로 비교합니다. 공제 범위와 다를 수 있어 추가 차감하지 않습니다. 원장이 없으면 차액을 보류합니다.');
   const increase=r=>{
@@ -121,10 +126,10 @@ export function portfolio(c){
       .map(([k,label])=>[label,sub(r.a[k],r.b[k])]).filter(([,v])=>v>0).sort((x,y)=>y[1]-x[1]);
     return changes[0]||['증가 없음',0];
   };
-  if(c.mode==='why')return table('팀|상태|급여|숙소|차량|청구 경비|기타 공제|매입'+(c.compare?'|최대 증가 비용|증가액(원)':'')+'|최대 비용|수익률(%)'+compare,
+  if(c.mode==='why')return result('팀|상태|급여|숙소|차량|청구 경비|기타 공제|매입'+(c.compare?'|최대 증가 비용|증가액(원)':'')+'|최대 비용|수익률(%)'+compare,
     rows.map(r=>[r.name,r.status,...r.cost,r.a?.other,r.a?.buy,...(c.compare?increase(r):[]),topCost(r.a),r.a?.rate,...last(r)]),
     '단위 원. 정산서에서 금액이 가장 큰 비용 항목을 표시합니다. 원인을 단정하지 않습니다. '+(c.compare?'증가액은 전월 대비 가장 크게 오른 비용의 차액입니다. ':'')+note);
-  return table('팀|상태|매출(원)|매입(원)|공제(원)|가산(원)|정산 순액(원)|수익률(%)|원장 대조'+compare,
+  return result('팀|상태|매출(원)|매입(원)|공제(원)|가산(원)|정산 순액(원)|수익률(%)|원장 대조'+compare,
     rows.map(r=>[r.name,r.status,r.a?.sales,r.a?.buy,r.a?.minus,r.a?.plus,r.a?.net,r.a?.rate,
       r.check.every(x=>x==='일치')?'4개 일치':r.check.filter(x=>x==='일치').length+'개 일치 · 확인 필요',...last(r)]),note);
 }

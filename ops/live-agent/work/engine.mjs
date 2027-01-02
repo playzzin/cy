@@ -24,14 +24,18 @@ const exact=new Map(practiceExamples.flatMap(x=>[x.ask,work[x.id].label,x.id].ma
 const when=/지난달|이번달|전월|금월|(?:\d+년)?\d+월(?:\d+일(?!보))?|\d{4}[-.]\d{1,2}(?:[-.]\d{1,2}|월)?/;
 const output=/(?:[,\s]*(?:그리고|해서|하고|만들고|보여주고|정리하고|결과를|결과|그대로|이걸|이거|그걸|위표를|이표를|해당결과를|파일로)*)?\s*((?:엑셀|xlsx|excel|pdf)(?:과|와|및|랑|,|·|하고|\/|\s)*(?:엑셀|xlsx|excel|pdf)?)\s*(?:파일)?(?:로|으로|도|을|를)?\s*(?:추출|내보내|다운로드|저장|생성|만들어|뽑아|받기|출력)?(?:해)?(?:줘|주세요|줘요)?[.!~]*$/i;
 export function exportRequest(text) {
-  if (prohibitedRevision(practiceText(text))) return {text};
+  const request=spoken(text);
+  if (prohibitedRevision(request)||prohibitedRevision(practiceText(text))) return {text};
+  const filesOnly=/^(?:이거|이걸|지금표를?|방금결과를?|이결과를?|이표를?|현재결과를?|그대로)?(?:엑셀|xlsx|excel|pdf)(?:이?랑|과|와|및|하고|,|·|\/|\+|로주고|로받고)?(?:엑셀|xlsx|excel|pdf)(?:도|둘다|두개다|두가지다|한번에|같이|함께|모두|묶어서|파일|로|으로|을|를)*(?:줘|받기|다운로드|다운로드해줘|만들어줘|뽑아줘|저장해줘|부탁해줘)?$/;
+  if(filesOnly.test(request)&&/엑셀|xlsx|excel/.test(request)&&/pdf/.test(request))return {text:'',format:'both'};
   if(/^(?:사장님|대표님|대표)?보고용pdf(?:랑|와|하고|및|,)?(?:세부내역|상세|상세내역)?엑셀(?:로|을|도)?(?:만들어줘|생성해줘|뽑아줘)?$/.test(practiceText(text)))return {text:'',format:'both'};
   const q=text.trim().replace(/(저장|생성|다운로드|출력|추출)\s+해/g,'$1해').replace(/(해|만들어|내보내|뽑아)\s+(줘|주세요)/g,'$1$2')
     .replace(/(엑셀|xlsx|pdf|excel)\s*(?:이?랑|과|와|및|,|·|하고|\/|\s)\s*(엑셀|xlsx|pdf|excel)/gi,'$1·$2');
-  const m=output.exec(q);
+  const normalized=q.replace(/((?:엑셀|xlsx|excel|pdf)·(?:엑셀|xlsx|excel|pdf))\s*(?:둘\s*다|두\s*개\s*다|모두|같이|함께|한\s*번에)/i,'$1');
+  const m=output.exec(normalized);
   if (!m) return {text};
   const file=/pdf/i.test(m[1])?(/엑셀|xlsx|excel/i.test(m[1])?'both':'pdf'):'xlsx';
-  const prefix=q.slice(0,m.index).replace(/(?:이\s*결과를?|조회\s*결과를?|이\s*표를?|그\s*결과를?|^(?:이|그|위|조회))\s*$/,'').trim();
+  const prefix=normalized.slice(0,m.index).replace(/(?:이\s*결과를?|조회\s*결과를?|이\s*표를?|그\s*결과를?|^(?:이|그|위|조회))\s*$/,'').trim();
   return {text:prefix,format:file};
 }
 function dates(q,day) {
@@ -198,9 +202,10 @@ export function analyze(job, data, access, fields={}, file=null) {
   const result=job.portfolio&&job.id==='S046'?portfolio(c):handlers[job.id](c);
   if (result.rows.length>20000) throw Error('limit');
   const absent=(job.portfolio?['settlement']:work[job.id].sources).filter(k=>!data[k].length&&!['local','attachment','events','history','own'].includes(ledgers[k].filter));
+  const partialSources=absent.length>0&&work[job.id].sources.some(k=>data[k]?.length);
   const emptyMessage=result.emptyMessage||(absent.length?absent.map(k=>ledgers[k].name).join(' · ')+' 원장에 조회된 자료가 없습니다.':
     result.review?'근거를 확인할 수 있는 대상이 없습니다.':job.narrow?'추가 조건을 충족하는 행이 없습니다.':'현재 조건과 일치하는 행이 없습니다.');
-  const report={...result,emptyMessage,emptySources:absent.map(k=>ledgers[k].name),title:spec.label,draft:spec.draft,controls:c.controls,missing:c.missing,
+  const report={...result,emptyMessage,partialSources,emptySources:absent.map(k=>ledgers[k].name),title:spec.label,draft:spec.draft,controls:c.controls,missing:c.missing,
     sources:spec.sources.map(k=>ledgers[k].name),from:job.from,to:job.to};
   const basis=sourceAnalysis(c,report);
   if(job.basisOnly)return basis||{...report,rows:[],missing:['현재 근거 분석표가 없습니다. 원래 결과에서 조회 조건을 확인해 주세요.']};
@@ -211,7 +216,8 @@ export function analyze(job, data, access, fields={}, file=null) {
 // decision or zero amount, or issue a receipt for a failed or incomplete read.
 export function emptyReceipt(report){
   if(!report||report.error||report.missing?.length||report.rows?.length!==0||!report.emptyMessage)return null;
-  const state=report.review?'근거 확인':report.emptySources?.length?'원장 0건':'조건 일치 0건';
+  const state=report.review?'근거 확인':report.noRank?'수익률 미산출':report.sourceStatus||
+    (report.partialSources?'일부 자료 없음':report.emptySources?.length?'원장 0건':'조건 일치 0건');
   return {title:report.title+' · 조회 확인서',from:report.from,to:report.to,sources:report.sources,missing:[],
     ...table('업무|조회 상태|확인 내용',[[report.title,state,report.review||report.summary||report.emptyMessage]],
       '조회 결과가 비어 있어 상태와 근거만 표시합니다. 금액·공수·지급 여부는 확정하지 않습니다. '+(report.note||''))};

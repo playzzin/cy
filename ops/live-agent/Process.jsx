@@ -26,7 +26,7 @@ export function StylePicker({job,go,disabled}){
 }
 export function replySummary(r){
   if(r.sections)return r.sections.filter(s=>s.count||s.emptySources.length).slice(0,3)
-    .map(s=>s.title+' '+(s.count?s.count+'행 검토':'원장 0건')).join(' · ')||'점검 항목별 상세 결과를 확인하세요.';
+    .map(s=>s.title+' '+(s.count?s.count+'행 검토':'')+(s.emptySources.length?(s.count?' · ':'')+s.sourceStatus:'')).join(' · ')||'점검 항목별 상세 결과를 확인하세요.';
   const {headline}=highlights(r);
   if(!headline)return '';
   return headline.name+(headline.total!=null?' 합계 '+valueText(headline.total):

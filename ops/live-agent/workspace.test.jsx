@@ -393,3 +393,75 @@ test('the phone document tab can open a file, but stays disabled for previews',(
   view.rerender(<MobileTabs select={select} page="result" docs={true}/>);
   fireEvent.click(screen.getByRole('button',{name:'문서'}));expect(select).toHaveBeenCalledWith('docs');
 });
+
+test('both files can be verified and downloaded together without requesting either first',async()=>{
+  const xlsx=new Uint8Array([1]),pdf=new Uint8Array([2]),zip=new Uint8Array([3]);
+  excelBytes.mockResolvedValue(xlsx);pdfBytes.mockResolvedValue(pdf);
+  bundleFiles.mockResolvedValue(zip);verifyFiles.mockResolvedValue(1);
+  const report={title:'현장별 분석',rows:[[5]],missing:[]};
+  const view=render(<Exports report={report}/>);
+  const button=screen.getByRole('button',{name:/둘 다 받기/});
+  await act(async()=>fireEvent.click(button));
+  expect(verifyFiles).toHaveBeenCalledWith(report,expect.any(Function),undefined,{xlsx,pdf});
+  expect(bundleFiles).toHaveBeenCalledWith(report,{xlsx,pdf});
+  expect(saveBytes).toHaveBeenCalledWith(zip,report,'zip');
+  expect(screen.getByText(/엑셀·PDF 재열기 확인/)).toBeTruthy();
+  await act(async()=>fireEvent.click(button));
+  expect(excelBytes).toHaveBeenCalledTimes(1);expect(pdfBytes).toHaveBeenCalledTimes(1);
+  view.rerender(<Exports report={{...report,previewOnly:true}} format="both"/>);
+  expect(screen.queryByRole('button')).toBeNull();
+});
+test('an unverifiable pair or a superseded query never triggers a ZIP download',async()=>{
+  excelBytes.mockResolvedValue(new Uint8Array([1]));pdfBytes.mockResolvedValue(new Uint8Array([2]));
+  verifyFiles.mockRejectedValueOnce(Error('document'));
+  const report={title:'테스트',rows:[[2]],missing:[]};
+  const view=render(<Exports report={report}/>);
+  await act(async()=>fireEvent.click(screen.getByRole('button',{name:/둘 다 받기/})));
+  expect(screen.getByRole('alert')).toBeTruthy();
+  let finish;
+  excelBytes.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+  fireEvent.click(screen.getByRole('button',{name:/둘 다 받기/}));
+  view.rerender(<Exports report={{...report,rows:[[3]]}}/>);
+  await act(async()=>finish(new Uint8Array([1])));
+  expect(bundleFiles).not.toHaveBeenCalled();expect(saveBytes).not.toHaveBeenCalled();
+});
+test('the batch panel retains a completed check across a regular assistant turn',async()=>{
+  const p={access,base:range,choose:jest.fn(),templates:[]};
+  const view=render(<CheckPanel {...p}/>);
+  fireEvent.click(screen.getByText('내 계정으로 80개 업무 점검'));
+  fireEvent.change(screen.getByLabelText('점검할 업무 번호 또는 코드'),{target:{value:'1 3'}});
+  await act(async()=>fireEvent.click(screen.getByText('권한과 조회 점검 시작')));
+  expect(await screen.findByText(/2 \/ 2 확인 완료/)).toBeTruthy();
+  view.rerender(<CheckPanel {...p} paused/>);
+  expect(view.container.querySelector('details').hidden).toBe(true);
+  view.rerender(<CheckPanel {...p}/>);
+  expect(screen.getByText(/2 \/ 2 확인 완료/)).toBeTruthy();
+  expect(screen.getByLabelText('점검할 업무 번호 또는 코드').value).toBe('1 3');
+  expect(askGemini).not.toHaveBeenCalled();
+});
+test('shortcuts use the chosen month and hide unauthorized queries',()=>{
+  const {QuickStarts}=require('./Desk.jsx');
+  const run=jest.fn();
+  const view=render(<QuickStarts access={access} month="2026-11" run={run}/>);
+  for(const [label,flow] of [['팀별 수익률','margin'],['급여 마감','pay'],['자재 입출고','stock'],['오늘 브리핑','brief']]){
+    fireEvent.click(screen.getByRole('button',{name:label}));
+    const job=parseWork(run.mock.calls.at(-1)[0],null,range,day);
+    expect(job?.portfolio?'margin':job?.flow).toBe(flow);
+    expect(job?.from).toBe(flow==='brief'?range.from:'2026-11-01');
+  }
+  view.rerender(<QuickStarts access={{...access,views:[],paths:[]}} month="2026-11" run={run}/>);
+  expect(screen.queryByText('팀별 수익률')).toBeNull();expect(screen.queryByText('급여 마감')).toBeNull();
+});
+
+test('no income ranking offers a single deliberate move to the prior month with the same file choice',()=>{
+  const job={...parseWork('12월 전체 팀 수익률 하위 3팀 전월과 비교해줘',null,range,day),localPlan:true};
+  const doc={yearMonth:'2026-12',teamId:'t',teamName:'1팀',sales:[],purchases:[],deductions:[],additions:[]};
+  watchWorkSource.mockImplementation((a,k,r,cb)=>{cb({rows:k==='settlement'?[doc]:[]});return ()=>{};});
+  render(<Workspace {...props} job={job} format="pdf"/>);
+  expect(screen.getByText(/기본 순서로 분석/)).toBeTruthy();
+  expect(screen.getByText(/수익률 순위를 계산하지/)).toBeTruthy();
+  expect(props.go).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:'2026-11 같은 조건으로 보기'}));
+  expect(props.go).toHaveBeenCalledWith(expect.objectContaining({from:'2026-11-01',to:'2026-11-30',format:'pdf',rank:job.rank,compare:true,localPlan:false}));
+  expect(askGemini).not.toHaveBeenCalled();
+});

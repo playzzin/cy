@@ -40,7 +40,7 @@ const patterns={
 export function dialogue(q,prev,base,day,range,short,format){
   if(!q||noExecution(q))return;
   const wantsDoc=/(?:요약)?보고서(?:도|를|로)?(?:만들어줘|작성해줘|뽑아줘|줘)?$/;
-  const stripped=short.replace(/[·,]/g,'').replace(wantsDoc,'');
+  let stripped=short.replace(/[·,]/g,'').replace(wantsDoc,'');
   const output=format||(wantsDoc.test(short)?'both':'');
   const follow=overrides=>({...prev,follow:true,format:output,tabular:undefined,...overrides});
   if(prev?.flow){
@@ -62,6 +62,11 @@ export function dialogue(q,prev,base,day,range,short,format){
     if(n&&prev.rank)return follow({rank:{...prev.rank,n},compare:true});
   }
   if(range&&range.from===range.to)return;
+  // A complete request may specify the review subset and files in one turn.
+  // Match only an explicit trailing filter, never drop a date, team or negation.
+  const onlyIssues=/(?:하고|해서|한뒤|한후|중에서|중)?(?:문제|이상|확인필요|검토후보)(?:가있는|있는)?(?:항목|것|건)?만(?:모아서|모아줘|정리해줘|보여줘|골라줘)?$/;
+  const issues=onlyIssues.test(stripped);
+  if(issues)stripped=stripped.replace(onlyIssues,'');
   for(const [key,regexp] of Object.entries(patterns)){
     if(!regexp.test(stripped))continue;
     if(key==='site'&&!/손익|수익률|매출.*(?:인건비|노무비|경비)/.test(stripped))continue;
@@ -69,6 +74,6 @@ export function dialogue(q,prev,base,day,range,short,format){
       key==='stock'&&!/입출고|마감|입고.*출고/.test(stripped)||key==='people'&&!/계정|계약서/.test(stripped))continue;
     if(key==='brief'&&range)continue;
     return {flow:key,documentsOnly:key==='people'&&!/계정/.test(stripped),id:workflows[key].items[0],day,...(key==='brief'?monthRange(day.slice(0,7)):range||monthRange(base.from.slice(0,7))),
-      format:output,follow:false};
+      format:output,follow:false,...(issues?{issues:true}:{})};
   }
 }

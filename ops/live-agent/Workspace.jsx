@@ -54,7 +54,7 @@ export function Exports({report,format,documents=false}) {
   useLayoutEffect(()=>{latest.current=report;show(null);return ()=>{latest.current=null;};},[report]);
   useEffect(()=>{
     ready(null);
-    if(!format||!report?.rows?.length||report.missing?.length)return;
+    if(!format||!report?.rows?.length||report.missing?.length||report.previewOnly)return;
     let alive=true;
     const current=()=>alive&&latest.current===report&&!document.hidden&&navigator.onLine;
     const prepare=async()=>{
@@ -71,7 +71,7 @@ export function Exports({report,format,documents=false}) {
     const timer=setTimeout(prepare,300);
     return ()=>{alive=false;clearTimeout(timer);};
   },[format,report]);
-  if (!report?.rows?.length || report.missing?.length) return null;
+  if (!report?.rows?.length || report.missing?.length || report.previewOnly) return null;
   const current=()=>latest.current===report&&!document.hidden&&navigator.onLine;
   const result=prepared?.report===report&&prepared.format===format?prepared:null;
   const generating=format&&!result;
@@ -79,8 +79,15 @@ export function Exports({report,format,documents=false}) {
     if (busy||!current()) return;
     setBusy(kind);show(null);
     try {
-      const bytes=result?.files?.[kind]||(kind==='zip'?await bundleFiles(report,result.files):
-        kind==='xlsx'?await excelBytes(report):await pdfBytes(report,undefined,current));
+      const files={...result?.files};
+      if(kind==='zip'&&!(files.xlsx&&files.pdf)){
+        files.xlsx??=await excelBytes(report);
+        if(current())files.pdf??=await pdfBytes(report,undefined,current);
+        if(current())await verifyFiles(report,current,undefined,files);
+        if(current())ready({report,format,files});
+      }
+      const bytes=current()&&(files[kind]||(kind==='zip'?await bundleFiles(report,files):
+        kind==='xlsx'?await excelBytes(report):await pdfBytes(report,undefined,current)));
       if (current()) {
         saveBytes(bytes,report,kind);
         show({message:({xlsx:'엑셀',pdf:'PDF',zip:'엑셀과 PDF 묶음'})[kind]+' 다운로드를 요청했습니다.'});
@@ -92,12 +99,13 @@ export function Exports({report,format,documents=false}) {
   const fmt=format||'';
   return <div className="work-files">
     <span><Download size={16}/> {generating?'요청 파일 생성 중':result?.files?'요청 파일 준비 완료':'현재 결과 저장'} · {report.rows.length.toLocaleString('ko-KR')}행
-      {fmt==='both'&&result?.files?' · 엑셀·PDF 재열기 확인':''}</span>
+      {result?.files?.pdf&&result.files.xlsx?' · 엑셀·PDF 재열기 확인':''}</span>
     {['xlsx','pdf'].map(kind=><button key={kind} type="button" disabled={!!busy||!!generating}
       className={fmt===kind||fmt==='both'?'primary':''} onClick={()=>get(kind)}>
       {kind==='xlsx'?<FileSpreadsheet size={17}/>:<FileText size={17}/>}{busy===kind?'생성 중':kind==='xlsx'?'엑셀 다운로드':'PDF 다운로드'}
     </button>)}
-    {fmt==='both'&&result?.files&&<button type="button" disabled={!!busy} onClick={()=>get('zip')}>둘 다 받기 (ZIP)</button>}
+    {!generating&&<button type="button" disabled={!!busy} onClick={()=>get('zip')}>
+      {busy==='zip'?'두 파일 확인 중…':'둘 다 받기 (ZIP)'}</button>}
     {result?.error&&<small role="alert">자동 생성에 실패했습니다. 각 파일을 따로 받거나 조회 범위를 줄여 보세요.</small>}
     {state&&<small role={state.error?'alert':'status'}>{state.message}</small>}
     <Preview report={report} auto={documents}/>
@@ -143,7 +151,7 @@ function Sources({state,keys}) {
   }).join('　·　')}</p>;
 }
 const errors='원장의 형식과 필수 항목을 확인할 수 없어 분석을 보류했습니다.';
-function Result({documents,report,job,fields,edit,format,store,restore,preventSave}) {
+function Result({documents,report,job,fields,edit,format,store,restore,preventSave,go}) {
   const [limit,more]=useState(50);
   const audit=useMemo(()=>reportChecks(report),[report]);
   const ready=!report.missing.length;
@@ -156,7 +164,7 @@ function Result({documents,report,job,fields,edit,format,store,restore,preventSa
           {x.options.map(([v,name])=><option key={v} value={v}>{name}</option>)}
         </select>:<input type={x.type} maxLength={200} value={fields[x.key]||''} onChange={e=>edit(x.key,e.target.value)}/>}
       </label>)}</div>}
-    {report.note&&<p>{report.note}</p>}
+    {report.note&&(report.noRank?<details className="rank-note"><summary>정산 기준과 계산식</summary><p>{report.note}</p></details>:<p>{report.note}</p>)}
     {!ready?<p className="work-needed" role="status">{report.missing.join(' · ')}</p>:<>
       {job.id==='S003'&&<button onClick={restore} disabled={preventSave}>이 양식으로 다시 조회</button>}
       {!!report.rows.length?<><p className="result-quality">{checkText(audit)}
@@ -172,6 +180,9 @@ function Result({documents,report,job,fields,edit,format,store,restore,preventSa
         {report.rows.length>limit&&<button className="more" onClick={()=>more(limit+50)}>50행 더 보기</button>}
       </>:<>
         <p className="work-needed">{report.emptyMessage||'조건에 맞는 결과가 없습니다. 원본과 선택 기간을 확인해 주세요.'}</p>
+        {!preventSave&&!job.preview&&report.noRank&&<button className="primary previous-month" onClick={()=>go({
+          ...job,...shiftMonth(job.from,-1),follow:true,format,planned:false,localPlan:false,marginOrder:undefined,elapsed:undefined,
+        })}>{shiftMonth(job.from,-1).from.slice(0,7)} 같은 조건으로 보기</button>}
         {!preventSave&&!job.preview&&receipt&&<><small>조회 확인서에는 빈 결과의 사유만 기록합니다.</small>
           <Exports documents={documents} report={receipt} format={format}/></>}
       </>}
@@ -330,16 +341,20 @@ export function Workspace({documents,access,job,format,go,back,templates,save,ru
       }}/></label>}
       <span>{brief?brief+' 기준':from+' – '+to}</span>
       {!job.preview&&<StylePicker job={job} go={go} disabled={preventSave}/>}
-      <button aria-label="원장 새로고침" onClick={()=>retry(v=>v+1)}><RefreshCw size={16}/></button>
+      <button className="source-refresh" aria-label="원장 새로고침" onClick={()=>retry(v=>v+1)}><RefreshCw size={16}/></button>
     </div>
     {blocked?<p className="notice" role="alert">이 계정에서 {denied.map(k=>ledgers[k].name).join(' · ')} 조회 메뉴가 확인되지 않습니다. 이 업무의 원장을 불러오지 않았습니다.</p>:<>
-      {(job.flow||job.portfolio)&&<Process {...{job,report,access,state,go}} disabled={preventSave}/>}
-      <Sources state={state} keys={spec.sources}/>
+      {job.localPlan&&<p className="plan-fallback" role="status">Gemini가 제안한 순서를 확인할 수 없어 같은 범위를 기본 순서로 분석합니다. 추가 호출은 없습니다.</p>}
+      {(job.flow||job.portfolio)?<details className="work-plan" open={typeof window!=='undefined'&&window.matchMedia?.('(min-width: 901px)').matches}>
+        <summary>점검 순서와 원장 보기{job.flow?' · 항목별 상세 조회':''}</summary>
+        <Process {...{job,report,access,state,go}} disabled={preventSave}/>
+        <Sources state={state} keys={spec.sources}/>
+      </details>:<Sources state={state} keys={spec.sources}/>}
       {attach&&<Attach id={id} file={file} change={f=>{setFile(f);setFields({});}}/>}
       {problem||report?.error?<p className="notice" role="alert">{problem||report.error}</p>:
         waiting?<p className="waiting" role="status">허용된 원장을 확인하고 있습니다.</p>:<>
           {plan&&!events&&<p role="status">선택한 발행본의 이력을 확인하고 있습니다.</p>}
-          <Result {...{documents,report,job,fields,edit,store,restore,format}} preventSave={preventSave||(id==='S003'&&!replay)}/>
+          <Result {...{documents,report,job,fields,edit,store,restore,format,go}} preventSave={preventSave||(id==='S003'&&!replay)}/>
           {id==='S003'&&report?.rows?.length>0&&!replay&&<p role="alert">보관한 조건과 선택한 월의 날짜를 확인해 주세요.</p>}
           {saved&&<small>이 탭에 선택 조건을 보관했습니다. 첨부와 직접 입력한 값은 저장하지 않습니다.</small>}
         </>}
@@ -367,7 +382,7 @@ export function Workspace({documents,access,job,format,go,back,templates,save,ru
   </section>;
 }
 
-export function CheckPanel({access,base,choose,templates,assistant=true}) {
+export function CheckPanel({access,base,choose,templates,assistant=true,paused=false}) {
   const [rows,update]=useState([]);
   const [running,start]=useState(false);
   const [error,fail]=useState(false);
@@ -480,7 +495,7 @@ export function CheckPanel({access,base,choose,templates,assistant=true}) {
     [r.follow,r.unchanged?'첫 표와 동일':'',r.alternate].filter(Boolean).join(' · '),r.files,...(progress?[r.resumed?'이전 점검 · '+r.review:r.original?r.review+' · 최초 '+r.original:r.review]:[]),r.basisFiles,r.checks,r.extraFiles];
   const summary={title:(progress?'Gemini ':'')+'업무 '+total+'개 점검',...range,columns,rows:rows.map(line),sources:['로그인 계정 · 조회 전용'],
     note:audited?(progress?'Gemini는 기본 예문 두 개를 분류합니다. ':'')+'표본은 첫 선택지입니다. 다른 질문은 후속 칸에 표시합니다. 조회 확인서는 빈 사유만, 근거 분석표는 원장 범위와 제외 근거를 담습니다. 두 자료는 업무 결과 건수에서 제외합니다.':'조회와 첫 분석을 점검했습니다. 파일은 검사하지 않았습니다.'};
-  return <details className="work-check">
+  return <details className="work-check" hidden={paused&&!running}>
     <summary>내 계정으로 80개 업무 점검</summary>
     {!running&&assistant&&recovery&&!complete&&<div className="resume-check">
       <strong>{recovery.month} · 중단한 점검 {recovery.ids.length}개</strong>
@@ -505,8 +520,8 @@ export function CheckPanel({access,base,choose,templates,assistant=true}) {
     }}/>추가 검토값과 엑셀 첨부로 입력 업무도 점검</label>
     {supplement&&<fieldset className="review-fields" disabled={running}>
       <legend>검토에만 사용할 값</legend>
-      <div className="work-controls">{Object.entries(reviewFields).map(([k,[field,label]])=>
-        <label key={k}>{label}<input type={['amount','quantity'].includes(field)?'number':'text'} maxLength={120}
+      <div className="work-controls">{Object.entries(reviewFields).filter(([k])=>chosen.includes(k.split('.')[0])).map(([k,[field,label]])=>
+        <label key={k}>{label}<input type={['amount','quantity','count','split'].includes(field)?'number':'text'} maxLength={120}
           value={inputs[k]||''} onChange={e=>setInputs({...inputs,[k]:e.target.value})}/></label>)}</div>
       <small>첨부 한 개를 일보·등록·증빙·자산·메뉴 등 11개 업무에서 공통으로 검사합니다. 실제 개인정보는 넣지 마세요. 값과 파일은 이 탭에만 남습니다.</small>
       <Attach id="batch" label="일괄 점검 엑셀" file={sheet} change={attach}/>
