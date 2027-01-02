@@ -1,11 +1,12 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Download, FileSpreadsheet, FileText, RefreshCw, ChevronDown} from 'lucide-react';
-import {watchWorkSource} from './live.mjs';
-import {checkAll,checkJob} from './work/check.mjs';
+import {askGemini,watchWorkSource} from './live.mjs';
+import {batchCount,reviewExamples} from './work/review.mjs';
+import {checkAll,checkJob,reviewFields} from './work/check.mjs';
 import {monthRange,today} from './reports.mjs';
 import {work,permitted,ledgers} from './work/catalog.mjs';
 import {practiceExamples,practiceGroups} from './work/practiceExamples.ts';
-import {analyze,examples,refine,followUp,formReply} from './work/engine.mjs';
+import {analyze,examples,refine,followUp,formReply,emptyReceipt,restoredJob} from './work/engine.mjs';
 import {readAttachment,excelBytes,pdfBytes,saveBytes,verifyFiles,bundleFiles} from './work/files.mjs';
 
 export function Picker({access,pick,history,clear}) {
@@ -102,7 +103,7 @@ const attachmentHelp={
   S090:'직책, 경로',S024:'성명, 기존계좌, 변경계좌, 증빙계좌',S060:'성명, 기존계좌, 변경계좌, 증빙계좌',
   S079:'선택한 발행본 원본 PDF · 최대 20MB',
 };
-function Attach({id,file,change}) {
+function Attach({id,file,change,label='검토 파일'}) {
   const [msg,set]=useState('');
   const ref=useRef(0);
   const pdf=id==='S079';
@@ -120,7 +121,7 @@ function Attach({id,file,change}) {
     }
   };
   return <div className="work-attach">
-    <label>이 탭에서만 자료 대조 <input aria-label="검토 파일" type="file" accept={pdf?'.pdf':'.xlsx'} onChange={load}/></label>
+    <label>이 탭에서만 자료 대조 <input aria-label={label} type="file" accept={pdf?'.pdf':'.xlsx'} onChange={load}/></label>
     <small>{!pdf&&'XLSX · 5MB · 2,500행까지　'}{attachmentHelp[id]||'일자, 현장, 팀, 작업자, 공수, 단가'}</small>
     {file&&<button onClick={()=>change(null)}>{file.pdf?'PDF':file.rows.length+'행'} 첨부 해제</button>}
     {msg&&<small role="status">{msg}</small>}
@@ -137,6 +138,7 @@ const errors='원장의 형식과 필수 항목을 확인할 수 없어 분석�
 function Result({report,job,fields,edit,format,store,restore,preventSave}) {
   const [limit,more]=useState(50);
   const ready=!report.missing.length;
+  const receipt=useMemo(()=>emptyReceipt(report),[report]);
   return <>
     {!!report.controls.length&&<div className="work-controls">{report.controls.map(x=>
       <label key={x.key}>{x.label}{x.optional?' (선택)':''}
@@ -147,15 +149,19 @@ function Result({report,job,fields,edit,format,store,restore,preventSave}) {
       </label>)}</div>}
     {report.note&&<p>{report.note}</p>}
     {!ready?<p className="work-needed" role="status">{report.missing.join(' · ')}</p>:<>
-      {job.id==='S003'&&<button onClick={()=>restore(fields.template)}>이 양식으로 다시 조회</button>}
-      {!!report.rows.length?<>{!preventSave&&<Exports report={report} format={format}/>}
+      {job.id==='S003'&&<button onClick={restore} disabled={preventSave}>이 양식으로 다시 조회</button>}
+      {!!report.rows.length?<>{!preventSave&&job.id!=='S003'&&<Exports report={report} format={format}/>}
         <div className="work-scroll" tabIndex={0}><table>
           <thead><tr>{report.columns.map((h,i)=><th key={i}>{h}</th>)}</tr></thead>
           <tbody>{report.rows.slice(0,limit).map((row,i)=><tr key={i}>{row.map((v,j)=>
             <td key={j}>{typeof v==='number'?v.toLocaleString('ko-KR',{maximumFractionDigits:4}):v}</td>)}</tr>)}</tbody>
         </table></div>
         {report.rows.length>limit&&<button className="more" onClick={()=>more(limit+50)}>50행 더 보기</button>}
-      </>:<p className="work-needed">{report.emptyMessage||'조건에 맞는 결과가 없습니다. 원본과 선택 기간을 확인해 주세요.'}</p>}
+      </>:<>
+        <p className="work-needed">{report.emptyMessage||'조건에 맞는 결과가 없습니다. 원본과 선택 기간을 확인해 주세요.'}</p>
+        {!preventSave&&receipt&&<><small>조회 확인서에는 빈 결과의 사유만 기록합니다.</small>
+          <Exports report={receipt} format={format}/></>}
+      </>}
       {store&&<button type="button" className="work-store" onClick={store}>이 탭에 분석 조건 보관</button>}
     </>}
   </>;
@@ -223,10 +229,13 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
     };
     return ()=>{activeForm.current=null;};
   });
-  function restore(key) {
-    const t=templates.find(x=>x.id===key);
-    if(t) go({...t.job,restore:t.fields,day:today(),...monthRange(from.slice(0,7)),follow:false});
-  }
+  const replay=useMemo(()=>id==='S003'&&report?.rows?.length&&!report.missing.length?
+    restoredJob(templates.find(x=>x.id===fields.template),from,format):null,
+    [id,report,templates,fields.template,from,format]);
+  const restore=()=>{if(replay&&!preventSave)go(replay);};
+  useEffect(()=>{
+    if(replay&&format&&!preventSave)go(replay);
+  },[replay,format,go,preventSave]);
   const store=['S003','S001'].includes(id)?null:()=>{
     save({job:{...job,restore:undefined},fields:Object.fromEntries(report.controls.filter(x=>x.options).map(x=>[x.key,fields[x.key]])),
       from,to,label:spec.label,when:today(),id:crypto.randomUUID()});
@@ -254,7 +263,8 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
       {problem||report?.error?<p className="notice" role="alert">{problem||report.error}</p>:
         waiting?<p className="waiting" role="status">허용된 원장을 확인하고 있습니다.</p>:<>
           {plan&&!events&&<p role="status">선택한 발행본의 이력을 확인하고 있습니다.</p>}
-          <Result {...{report,job,fields,edit,store,restore,format,preventSave}}/>
+          <Result {...{report,job,fields,edit,store,restore,format}} preventSave={preventSave||(id==='S003'&&!replay)}/>
+          {id==='S003'&&report?.rows?.length>0&&!replay&&<p role="alert">보관한 조건과 선택한 월의 날짜를 확인해 주세요.</p>}
           {saved&&<small>이 탭에 선택 조건을 보관했습니다. 첨부와 직접 입력한 값은 저장하지 않습니다.</small>}
         </>}
       <div className="work-next"><small>이어서 물어보기</small>
@@ -272,54 +282,86 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
   </section>;
 }
 
-export function CheckPanel({access,base,choose,templates}) {
+export function CheckPanel({access,base,choose,templates,assistant=true}) {
   const [rows,update]=useState([]);
   const [running,start]=useState(false);
   const [error,fail]=useState(false);
   const controller=useRef(null);
   const [month,setMonth]=useState(base.from.slice(0,7));
   const [audited,mark]=useState(false);
+  const [progress,showProgress]=useState(null);
+  const [monthly,setMonthly]=useState(false);
+  const [inputs,setInputs]=useState({});
+  const [sheet,attach]=useState(null);
+  const [supplement,enableInputs]=useState(false);
   const range=monthRange(month);
-  useLayoutEffect(()=>{start(false);update([]);return ()=>{controller.current?.abort();};},[access,month]);
-  const stop=()=>{controller.current?.abort();start(false);};
-  const check=async(full)=>{
+  useLayoutEffect(()=>{
+    start(false);update([]);showProgress(null);fail(false);
+    return ()=>{controller.current?.abort();};
+  },[access,month,monthly,assistant,inputs,sheet,supplement]);
+  const stop=()=>{controller.current?.abort();start(false);showProgress(null);update([]);};
+  const check=async(full,live=false)=>{
     if(running)return;
     const c=new AbortController();
     controller.current=c;
-    update([]);fail(false);start(true);mark(full);
+    update([]);fail(false);start(true);mark(full);showProgress(null);
     try {
-      await checkAll({access,read:watchWorkSource,base:range,day:today(),signal:c.signal,templates,verify:full?verifyFiles:null,
+      const day=today();
+      const reviews=live&&assistant?await reviewExamples({signal:c.signal,day,
+        ask:(body,signal)=>askGemini(access.uid,body,signal),
+        progress:value=>{if(!c.signal.aborted)showProgress(value);}}):null;
+      if(c.signal.aborted)return;
+      await checkAll({access,read:watchWorkSource,base:range,day,signal:c.signal,templates,verify:full?verifyFiles:null,
+        reviews,monthly,...(supplement?{sheet,inputs}:{}),
         notify:list=>{if(!c.signal.aborted)update(list);}});
     }catch{if(!c.signal.aborted)fail(true);}
     finally{if(!c.signal.aborted)start(false);}
   };
   const counts=new Map();
   for(const r of rows) counts.set(r.status,(counts.get(r.status)||0)+1);
-  const columns=['업무','결과','확인 사항','조회 기간','첫 표','후속','파일 재검사'];
-  const line=r=>[r.label,r.status+(r.selected?' · 표본':''),r.reason,r.from+' ~ '+r.to,r.count==null?'—':r.count+'행',
-    r.follow+(r.unchanged?' · 첫 표와 동일':''),r.files];
-  const summary={title:'업무 80개 점검',...range,columns,rows:rows.map(line),sources:['로그인 계정 · 조회 전용'],
-    note:audited?'표본은 첫 선택지 기준입니다. 결과가 있는 표를 메모리에서 엑셀과 PDF로 만들고 다시 열었습니다. 업무 판정과 원본 정확성은 별도 확인이 필요합니다.':'조회와 첫 분석을 점검했습니다. 파일은 검사하지 않았습니다.'};
+  const columns=['업무','결과','확인 사항','조회 기간','첫 표','후속','파일 재검사',...(progress?['Gemini 분류']:[])];
+  const line=r=>[r.label,[r.status,r.provided,r.selected?'표본':''].filter(Boolean).join(' · '),r.reason,r.from+' ~ '+r.to,r.count==null?'—':r.count+'행',
+    r.follow+(r.unchanged?' · 첫 표와 동일':''),r.files,...(progress?[r.review]:[])];
+  const summary={title:progress?'Gemini 업무 80개 점검':'업무 80개 점검',...range,columns,rows:rows.map(line),sources:['로그인 계정 · 조회 전용'],
+    note:audited?(progress?'Gemini는 예문 두 개의 업무 분류만 검증합니다. ':'')+'표본은 첫 선택지입니다. 첨부·직접 입력과 원장을 구분합니다. 빈 결과는 사유만 담은 조회 확인서로 검사합니다. 파일 검사는 원본 정확성을 보증하지 않습니다.':'조회와 첫 분석을 점검했습니다. 파일은 검사하지 않았습니다.'};
   return <details className="work-check">
     <summary>내 계정으로 80개 업무 점검</summary>
     <p>월별 업무는 선택한 월로, 오늘·이번 주 등은 실제 날짜로 확인합니다. 대화·파일 점검은 필수 선택지의 첫 항목을 표본으로 사용합니다. 금액과 첨부는 임의로 채우지 않습니다.</p>
+    <label className="review-option"><input disabled={running} type="checkbox" checked={monthly} onChange={e=>setMonthly(e.target.checked)}/>부족 인원·대납·메모도 선택한 월 전체로 조회</label>
+    <label className="review-option"><input disabled={running} type="checkbox" checked={supplement} onChange={e=>{
+      enableInputs(e.target.checked);attach(null);setInputs({});
+    }}/>추가 검토값과 엑셀 첨부로 입력 업무도 점검</label>
+    {supplement&&<fieldset className="review-fields" disabled={running}>
+      <legend>검토에만 사용할 값</legend>
+      <div className="work-controls">{Object.entries(reviewFields).map(([k,[field,label]])=>
+        <label key={k}>{label}<input type={['amount','quantity'].includes(field)?'number':'text'} maxLength={120}
+          value={inputs[k]||''} onChange={e=>setInputs({...inputs,[k]:e.target.value})}/></label>)}</div>
+      <small>첨부 한 개를 일보·등록·증빙·자산·메뉴 등 11개 업무에서 공통으로 검사합니다. 실제 개인정보는 넣지 마세요. 값과 파일은 이 탭에만 남습니다.</small>
+      <Attach id="batch" label="일괄 점검 엑셀" file={sheet} change={attach}/>
+    </fieldset>}
+    {assistant&&<p>Gemini 포함 시 기본 예문과 후속 질문만 10개 업무씩 최대 {batchCount}회 분류합니다. AI 사용량과 로그가 기록됩니다. 원장과 입력값은 보내지 않습니다.</p>}
     <div className="work-bar">
       <label>점검 월 <input type="month" value={month} disabled={running} onChange={e=>{if(/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value))setMonth(e.target.value);}}/></label>
       <button type="button" onClick={running?stop:()=>check(false)}>{running?'점검 중지':'권한과 조회 점검 시작'}</button>
       {!running&&<button type="button" onClick={()=>check(true)}>대화·파일까지 점검</button>}
+      {!running&&assistant&&<button type="button" className="primary" onClick={()=>check(true,true)}>Gemini 포함 80개 점검</button>}
       <span role="status">{rows.length} / {practiceExamples.length} {rows.length===practiceExamples.length?'확인 완료':running?'점검 중':''}</span>
     </div>
+    {progress&&<p role="status">Gemini {progress.started} / {batchCount}회 요청 · 응답 {progress.answered}개 업무
+      {rows.length>0&&' · 두 질문 일치 '+rows.filter(r=>r.review==='두 질문 일치').length+'개'}</p>}
+    {progress?.error&&<p role="alert">{progress.error} 남은 Gemini 호출을 멈췄습니다. 원장과 파일은 별도로 검사합니다.</p>}
     {error&&<p role="alert">점검을 마치지 못했습니다. 연결 상태를 확인해 주세요.</p>}
     {!!rows.length&&<>
       <p>{[...counts.entries()].map(([k,n])=>k+' '+n).join(' · ')}</p>
       {audited&&<p>후속 결과 {rows.filter(r=>/^[1-9]\d*행$/.test(r.follow)).length}개
-        {' '}(첫 표와 동일 {rows.filter(r=>r.unchanged).length}개 포함) · 두 파일 재검사 {rows.filter(r=>r.files.includes('PDF')).length}개
+        {' '}(첫 표와 동일 {rows.filter(r=>r.unchanged).length}개 포함) · 결과표 두 파일 재검사 {rows.filter(r=>/^(후속|첫 표)/.test(r.files)).length}개
+        {' '}· 조회 확인서 {rows.filter(r=>r.files.startsWith('조회 확인서')).length}개
         {' '}· 파일 오류 {rows.filter(r=>r.files==='파일 확인 필요').length}개</p>}
       {!running&&rows.length===practiceExamples.length&&<Exports report={summary}/>}
       <div className="work-scroll"><table>
         <thead><tr>{columns.map(h=><th key={h}>{h}</th>)}</tr></thead>
         <tbody>{rows.map(r=><tr key={r.id}><td><button type="button" onClick={e=>{
-          stop();e.currentTarget.closest('details').open=false;choose({...checkJob(r.id,range,today()),from:r.from,to:r.to});
+          if(running)stop();e.currentTarget.closest('details').open=false;choose({...checkJob(r.id,range,today(),monthly),from:r.from,to:r.to});
         }}>{r.label}</button></td>
           {line(r).slice(1).map((v,i)=><td key={i}>{v}</td>)}</tr>)}</tbody>
       </table></div>

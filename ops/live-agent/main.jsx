@@ -370,7 +370,7 @@ function Reports({ access, saved }) {
         '질문을 이 브라우저에서만 해석합니다. 아래에서 기간과 조회 조건을 직접 고를 수 있습니다.'}</p>
       {!job&&<Picker access={access} history={history} pick={q=>{write(q);composer.current?.focus();}}
         clear={()=>{back();remember([]);store([]);finish(null);choose(initial(access.views[0]));}}/>}
-      {!job&&<CheckPanel key={from} access={access} base={filters} templates={templates} choose={go}/>}
+      {!job&&<CheckPanel key={from} access={access} base={filters} templates={templates} choose={go} assistant={assistant}/>}
       <form onSubmit={e => { e.preventDefault(); void run(question); }}>
         {assistant ? <Sparkles size={21}/> : <ChartNoAxesColumn size={23}/>}
         <input ref={composer} value={question} maxLength={160} disabled={!!job} onChange={e => write(e.target.value)}

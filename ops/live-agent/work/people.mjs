@@ -124,7 +124,10 @@ function taskList(c) {
   const source=distinct([...c.data.tasks,...c.data.requested].filter(r=>active(r)&&
     (r.assignee===c.access.uid||r.createdById===c.access.uid)&&!['검토','완료함','완료됨','최종','closed','done','complete','completed'].includes(r.status)),r=>r.id).sort(byDue);
   const rows=source.filter(r=>c.id!=='S005'||!c.narrow||due(r)===c.day);
-  return table('업무|기한|우선순위|상태|구분',rows.map(r=>[r.title,due(r),r.priority,r.status,!due(r)?'기한 없음':due(r)<c.day?'기한 지남':due(r)===c.day?'오늘':'내일 이후']),
+  const tag=r=>!due(r)?'기한 없음':due(r)<c.day?'기한 지남':due(r)===c.day?'오늘':'내일 이후';
+  if(c.id==='S007'&&c.narrow)return table('마감 구분|업무|기한|우선순위|상태',rows.map(r=>[tag(r),r.title,due(r),r.priority,r.status]),
+    '내일 이후 마감 '+rows.filter(r=>due(r)>c.day).length+'건입니다. 기한이 없는 업무는 별도로 표시합니다.');
+  return table('업무|기한|우선순위|상태|구분',rows.map(r=>[r.title,due(r),r.priority,r.status,tag(r)]),
     '요청자 또는 담당자에 내 계정 ID가 있는 미결 업무입니다. 표시명·부서명만으로 배정된 업무는 포함하지 않습니다.');
 }
 function rejections(c) {
@@ -141,9 +144,10 @@ function certificates(c) {
   if (c.id==='S071') return table('대상|팀|발급 목적|상태',w&&(!c.narrow||!purpose)?[[masked(w.name),w.teamName,purpose,purpose?'검토 전':'목적 누락']]:[],'직인 없이 표시하는 검토안입니다.');
   const last=w&&dailyRows(c.data).filter(x=>x.worker===w.id&&x.unit>0).map(x=>x.day).sort().at(-1);
   const retirement=dateOf(w?.retirementDate);
-  return table('대상|기간 내 마지막 출역|등록 해촉일|용도|검토 초안',w&&(!c.narrow||last!==retirement)?
-    [[masked(w.name),last,retirement,purpose,retirement&&last===retirement?'위 대상자의 등록 해촉일은 '+retirement+'입니다.':'일자 대조 필요']]:[],
-    '선택 기간의 마지막 출역일을 사용합니다. 공식 증명서로 발급되지 않습니다.');
+  const missing=w&&(!last||!retirement)?[!last?'기간 내 출역일':'',!retirement?'해촉일':''].filter(Boolean).join(' · ')+' 미확인':'';
+  return {...table('대상|기간 내 마지막 출역|등록 해촉일|용도|검토 초안',w&&(!c.narrow||(!missing&&last!==retirement))?
+    [[masked(w.name),last,retirement,purpose,missing||(last===retirement?'위 대상자의 등록 해촉일은 '+retirement+'입니다.':'일자 대조 필요')]]:[],
+    '선택 기간의 마지막 출역일을 사용합니다. 공식 증명서로 발급되지 않습니다. '+missing),review:missing};
 }
 export const desk={
   S005:taskList,S007:taskList,S006:rejections,S075:rejections,S070:certificates,S071:certificates,
@@ -157,9 +161,12 @@ export const desk={
       '사무실 요청센터의 가불 승인·일정 확정 대상 상태를 비교합니다. 실제 승인 권한과 처리 가능 여부는 원본에서 확인하세요.');
   },
   S073(c) {
-    return table('메모|기한|우선순위|구분',c.data.memos.filter(x=>x.userId===c.access.uid&&open(x)&&within(due(x),c))
+    const memos=c.data.memos.filter(x=>x.userId===c.access.uid&&open(x));
+    const dated=memos.filter(x=>within(due(x),c));
+    const summary='미결 메모 '+memos.length+'건 · 기한 미등록 '+memos.filter(x=>!due(x)).length+'건 · 기간 내 마감 '+dated.length+'건';
+    return {...table('메모|기한|우선순위|구분',dated
       .sort((a,b)=>c.narrow?byDue(a,b):Number(b.priority==='긴급')-Number(a.priority==='긴급')||byDue(a,b))
-      .map(x=>[x.title||'제목 없는 메모',due(x),x.priority,due(x)<c.day?'기한 지남':due(x)===c.day?'오늘':'기한 전']));
+      .map(x=>[x.title||'제목 없는 메모',due(x),x.priority,due(x)<c.day?'기한 지남':due(x)===c.day?'오늘':'기한 전']),summary),summary};
   },
   S074(c) {
     const m=choice(c,'memo','내 메모',c.data.memos.filter(r=>r.userId===c.access.uid),r=>r.title||dateOf(r.createdAt));

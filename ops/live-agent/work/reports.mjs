@@ -91,7 +91,7 @@ export const reports={
   },
   S003(c) {
     const prior=choice(c,'template','다시 조회할 양식',c.data.saved,x=>x.label+' · '+x.from);
-    return table('기존 양식|새 조회 월',prior?[[prior.label,c.month]]:[],'양식을 선택하면 같은 업무를 새 기간의 원장으로 다시 읽습니다.');
+    return table('기존 양식|새 조회 월',prior?[[prior.label,c.month]]:[],'양식을 선택하고 다시 조회하면 새 기간의 원장을 읽습니다. 엑셀이나 PDF를 요청하면 원본을 다시 조회해 파일을 만듭니다.');
   },
   S093(c) {
     const rows=c.data.usage.filter(x=>!c.narrow||x.status!=='success');

@@ -185,6 +185,12 @@ thead th{word-break:keep-all}
 .work-check{margin:-6px 0 15px;color:#47627d;font-size:14px}
 .work-check summary{cursor:pointer;width:fit-content;font-weight:600}
 .work-check p{margin-top:8px}
+.review-option{display:flex;align-items:center;gap:8px;margin:12px 0;line-height:1.45}
+.review-option input{flex:none;width:18px;height:18px;accent-color:#146c6b}
+.review-fields{min-width:0;margin:14px 0;padding:12px;border:1px solid var(--line);border-radius:12px}
+.review-fields input{max-width:100%}
+.review-fields .work-attach label{display:grid;min-width:0;gap:6px}
+.work-check .work-scroll td:last-child{min-width:112px}
 .work-check .work-scroll{max-height:360px}
 .work-check .work-scroll td button{padding:3px 6px;font-size:14px}
 .work-check .work-scroll td:nth-child(2){white-space:nowrap}

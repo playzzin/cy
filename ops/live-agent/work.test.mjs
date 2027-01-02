@@ -440,3 +440,96 @@ test('never expand a single day to a month or silently accept invalid and confli
   }
   for(const q of ['12월 3일 급여 공수 차이','13월 급여 공수 차이','2026-02-29 외부지원 내역','11월부터 12월까지 외부지원 내역','작년 11월 외부지원 내역','2026년 13월 외부지원 내역','1월 2월 급여 공수 차이'])assert.equal(ask(q),null,q);
 });
+
+test('Gemini batch uses only the 80 built-in conversations and matches both turns separately',async()=>{
+  const {reviewExamples,batchCount}=await import('./work/review.mjs');
+  const signal=new AbortController().signal;
+  let n=0;const sent=new Set();
+  const result=await reviewExamples({day,signal,ask:async(body,received)=>{
+    assert.equal(received,signal);
+    const {catalog,conversations}=JSON.parse(body.contents[0].parts[0].text);
+    assert.equal(catalog.length,80);
+    assert.equal(conversations.length,10);
+    const first=conversations.map(([q,f])=>{
+      const item=[...examples.values()].find(x=>x.ask===q);
+      assert.equal(f,item.next);assert.ok(!sent.has(q));sent.add(q);
+      return item.id;
+    });
+    assert.doesNotMatch(JSON.stringify(body),/가상테스트|가상도면|원장ID|qa-secret|customerId|workerId|accountId/);
+    n++;
+    return {first,next:[...first]};
+  }});
+  assert.equal(n,batchCount);assert.equal(n,8);
+  assert.equal(result.size,80);
+  for(const [id,v] of result)assert.equal(v,'두 질문 일치',id);
+});
+test('a model error or abort never silently succeeds, authorizes a read or spins on the gateway',async()=>{
+  const {reviewExamples}=await import('./work/review.mjs');
+  const c=new AbortController();let n=0;
+  const result=await reviewExamples({signal:c.signal,ask:async body=>{
+    n++;
+    const qs=JSON.parse(body.contents[0].parts[0].text).conversations;
+    const first=qs.map(([q])=>[...examples.values()].find(x=>x.ask===q).id);
+    if(n===1)return {first,next:first.map(()=> 'unknown')};
+    if(n===2)return {first,next:first,query:'another ledger'};
+    throw Error('quota');
+  }});
+  assert.equal(n,3);assert.equal(result.size,30);
+  assert.deepEqual(new Set(result.values()),new Set(['후속 보류','응답 형식 확인','호출 실패']));
+  const empty=await reviewExamples({signal:c.signal,ask:async()=>{c.abort();return {};}});
+  assert.equal(empty.size,0);
+});
+test('empty result receipts contain no fabricated business data and cannot be created on missing inputs',async()=>{
+  const {emptyReceipt}=await import('./work/engine.mjs');
+  const {verifyFiles}=await import('./work/files.mjs');
+  const empty=analyze(request('S036'),{cards:[]},access);
+  const result=emptyReceipt(empty);
+  assert.match(result.title,/조회 확인서/);assert.equal(result.rows[0][1],'원장 0건');
+  assert.ok(result.rows.flat().every(s=>typeof s==='string'));
+  assert.equal(await verifyFiles(result,()=>true,createCanvas),1);
+  assert.equal(emptyReceipt({...empty,error:'denied'}),null);
+  assert.equal(emptyReceipt({...empty,missing:['required']}),null);
+  assert.equal(emptyReceipt(run(request('S041'))),null);
+  assert.equal(emptyReceipt(analyze(request('S036'),{cards:[{amount:3}]},access)).rows[0][1],'조건 일치 0건');
+});
+test('supplementary inputs stay scoped to their forms, no other ledger or model is opened on a mismatch',async()=>{
+  const {checkAll,checkJob}=await import('./work/check.mjs');
+  const params={access,base,day,signal:new AbortController().signal,notify:()=>{},
+    monthly:true,verify:async()=>1,read:(a,k,j,cb)=>{cb({rows:sample[k]||[]});return ()=>{};}};
+  for(const id of ['S052','S013','S073'])assert.equal(checkJob(id,base,day,true).from,base.from);
+  assert.notEqual(checkJob('S016',base,day,true).from,base.from);
+  const rows=await checkAll({...params,inputs:{S035:'120000',S067:'qa-secret'},sheet:{headers:['성명','예금주'],rows:[sheet]},
+    reviews:new Map([['S022','후속 불일치']])});
+  const find=id=>rows.find(x=>x.id===id);
+  assert.equal(find('S022').provided,'첨부');assert.equal(find('S022').review,'후속 불일치');
+  assert.equal(find('S060').provided,'');assert.equal(find('S060').files,'—');
+  assert.equal(find('S035').provided,'직접 입력');assert.match(find('S035').files,/PDF/);
+  assert.equal(find('S079').files,'—');
+  assert.doesNotMatch(JSON.stringify(rows),/qa-secret|가상테스트|200000003/);
+});
+test('duplicate-bill evidence compares both windows and missing certificate dates do not imply a discrepancy',()=>{
+  const overlap=run({...request('S033'),narrow:true});
+  assert.equal(overlap.rows[0][5],5);
+  const w={id:'worker',name:'가상'};
+  const r=analyze({...request('S070'),narrow:true},{daily:[],workers:[w]},access,{worker:w.id});
+  assert.equal(r.rows.length,0);assert.match(r.review,/미확인/);
+  const missing=analyze({...request('S046'),narrow:true},{settlement:sample.settlement,office:[]},access);
+  assert.equal(missing.rows.length,0);assert.match(missing.review,/대조 가능 0건/);
+});
+
+test('one explicit workbook can cover all eleven attachment flows, isolated from the signed PDF workflow',async()=>{
+  const {checkAll,sheetTasks}=await import('./work/check.mjs');
+  const approved={...sheet,일자:day,팀:'샘플',공수:1};
+  const rows=[approved,{...approved,__line:3,현장명:'두번째',성명:'가상후보'}];
+  const sheetData={headers:Object.keys(approved),rows};
+  const calls=[];
+  const checks=await checkAll({access,base,day,signal:new AbortController().signal,notify:()=>{},
+    read:(account,key,j,cb)=>{calls.push(key);cb({rows:sample[key]||[]});return ()=>{};},
+    sheet:sheetData,verify:async()=>1});
+  const attached=checks.filter(r=>r.provided==='첨부');
+  assert.deepEqual(attached.map(r=>r.id).sort(),[...sheetTasks].sort());
+  for(const r of attached)assert.match(r.files,/PDF/,r.id);
+  assert.equal(calls.includes('events'),false);
+  assert.equal(checks.find(r=>r.id==='S079').provided,'');
+  assert.doesNotMatch(JSON.stringify(checks),/가상후보|20000000[123]/);
+});

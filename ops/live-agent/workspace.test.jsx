@@ -3,9 +3,9 @@ import {Workspace,CheckPanel,Exports} from './Workspace.jsx';
 import {examples,parseWork} from './work/engine.mjs';
 import {work,ledgers} from './work/catalog.mjs';
 import {monthRange} from './reports.mjs';
-import {watchWorkSource} from './live.mjs';
+import {askGemini,watchWorkSource} from './live.mjs';
 import {excelBytes,pdfBytes,saveBytes,bundleFiles,verifyFiles} from './work/files.mjs';
-jest.mock('./live.mjs',()=>({watchWorkSource:jest.fn()}));
+jest.mock('./live.mjs',()=>({watchWorkSource:jest.fn(),askGemini:jest.fn()}));
 jest.mock('./work/files.mjs',()=>({excelBytes:jest.fn(),saveBytes:jest.fn(),pdfBytes:jest.fn(),bundleFiles:jest.fn(),verifyFiles:jest.fn()}));
 const day='2026-12-22',range=monthRange('2026-12');
 const access={uid:'fixture',paths:Object.values(ledgers).flatMap(x=>x.paths),views:['daily'],bills:['room','vehicle']};
@@ -125,4 +125,51 @@ test('do not keep the previous item selection when a user changes the parent est
   expect(screen.getByLabelText('수량을 바꿀 품목').value).toBe('');
   expect(screen.queryByText('400')).toBeNull();
   expect(screen.queryByText('엑셀 다운로드')).toBeNull();
+});
+
+test('stored report export opens its underlying selection for the new period, never the template metadata',async()=>{
+  const job=start(examples.get('S003'));
+  const templates=[{id:'1',label:'외부지원 노무내역',from:'2026-07-01',fields:{team:'a'},job:{...start(examples.get('S041')),detail:true}}];
+  render(<Workspace {...props} job={job} templates={templates} format="both"/>);
+  expect(props.go).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('다시 조회할 양식'),{target:{value:'1'}});
+  expect(props.go).toHaveBeenCalledTimes(1);
+  expect(props.go).toHaveBeenCalledWith(expect.objectContaining({id:'S041',detail:true,from:job.from,format:'both',restore:{team:'a'}}));
+  expect(excelBytes).not.toHaveBeenCalled();
+  expect(screen.queryByText('엑셀 다운로드')).toBeNull();
+});
+test('only explicit batch opt-in calls Gemini, with no review values or ledger results in its requests',async()=>{
+  askGemini.mockImplementation(async(uid,body)=>{
+    expect(uid).toBe('fixture');
+    const qs=JSON.parse(body.contents[0].parts[0].text).conversations;
+    const first=qs.map(([q])=>[...examples.values()].find(x=>x.ask===q).id);
+    return {first,next:[...first]};
+  });
+  verifyFiles.mockResolvedValue(1);
+  const view=render(<CheckPanel access={access} base={range} choose={jest.fn()} templates={[]}/>);
+  fireEvent.click(screen.getByText('내 계정으로 80개 업무 점검'));
+  fireEvent.click(screen.getByLabelText(/추가 검토값/));
+  fireEvent.change(screen.getByLabelText('현장 검색어'),{target:{value:'PrivateSearch'}});
+  expect(askGemini).not.toHaveBeenCalled();
+  await act(async()=>fireEvent.click(screen.getByText('Gemini 포함 80개 점검')));
+  expect(askGemini).toHaveBeenCalledTimes(8);
+  expect(JSON.stringify(askGemini.mock.calls)).not.toContain('PrivateSearch');
+  expect(screen.getByText(/두 질문 일치 80개/)).toBeTruthy();
+  expect(screen.getAllByText('두 질문 일치').length).toBe(80);
+  expect(saveBytes).not.toHaveBeenCalled();
+  view.rerender(<CheckPanel access={access} base={range} choose={jest.fn()} templates={[]} assistant={false}/>);
+  expect(screen.queryByText('Gemini 포함 80개 점검')).toBeNull();
+  expect(view.container.querySelectorAll('tbody tr').length).toBe(0);
+});
+test('stop cancels later model batches, pending responses and every related read',async()=>{
+  let finish;
+  askGemini.mockImplementation(()=>new Promise(r=>{finish=r;}));
+  render(<CheckPanel access={access} base={range} choose={jest.fn()} templates={[]}/>);
+  fireEvent.click(screen.getByText('내 계정으로 80개 업무 점검'));
+  fireEvent.click(screen.getByText('Gemini 포함 80개 점검'));
+  fireEvent.click(screen.getByText('점검 중지'));
+  await act(async()=>finish({}));
+  expect(watchWorkSource).not.toHaveBeenCalled();
+  expect(askGemini).toHaveBeenCalledTimes(1);
+  expect(askGemini.mock.calls[0][2].aborted).toBe(true);
 });

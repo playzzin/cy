@@ -117,11 +117,14 @@ function chargeRows(c) {
       if (a.id===b.id||lo>hi) continue;
       const known=a.known&&b.known;
       const k=JSON.stringify([a.id,b.id,a.kind,lo,hi]);
-      result.set(k,[a.kind,a.teamName,a.label,known?lo+'~'+hi+'일':'기간 확인',known?'동일 자산·팀의 서로 다른 청구 기간 겹침':'같은 월에 복수 문서']);
+      const reason=known?'동일 자산·팀의 서로 다른 청구 기간 겹침':'같은 월에 복수 문서';
+      const period=r=>r.known?r.from+'~'+r.to+'일':'기간 미확인';
+      result.set(k,c.narrow?[a.kind,a.teamName,a.label,period(a),period(b),known?hi-lo+1:null,reason]:
+        [a.kind,a.teamName,a.label,known?lo+'~'+hi+'일':'기간 확인',reason]);
       if (result.size>2500) throw Error('limit');
     }
   }
-  return table('구분|팀|자산|겹치는 기간|후보 근거',[...result.values()],
+  return table(c.narrow?'구분|팀|자산|첫 문서 기간|둘째 문서 기간|겹친 일수|후보 근거':'구분|팀|자산|겹치는 기간|후보 근거',[...result.values()],
     '같은 문서의 세부 비용과 겹치지 않는 분할 기간은 제외합니다. 자산·팀 또는 기간 범위 미확인 '+(lines.length-valid.length)+'행입니다. 실제 이중 지급 여부는 원본을 대조하세요.');
 }
 const net=s=>num(s.sourceSnapshot?.totals?.net??s.summary?.net);
@@ -202,7 +205,10 @@ export const accounting={
       const paid=sum(c.data.office.filter(t=>t.relatedTeamId===r.teamId&&t.category==='TEAM_SETTLEMENT_PAYOUT').map(t=>t.amount));
       return [r.teamName,net(r),paid,sub(net(r),paid)];
     });
-    return table('팀|확정 원본 순액|사무실 정산 지급액|차액',c.narrow?rows.sort((a,b)=>Math.abs(b[3])-Math.abs(a[3])):rows,'확정 스냅샷의 순액과 정산지급 전표를 대조합니다. 전표가 없으면 차액을 계산하지 않습니다.');
+    const summary='확정 정산 '+rows.length+'건 · 대조 가능 '+rows.filter(r=>r[3]!=null).length+'건';
+    return {...table('팀|확정 원본 순액|사무실 정산 지급액|차액',c.narrow?rows.filter(r=>r[3]!=null&&r[3]!==0)
+      .sort((a,b)=>Math.abs(b[3])-Math.abs(a[3])):rows,summary+'. 전표가 없으면 차액을 계산하지 않습니다.'),
+      summary,review:!rows.length||rows.some(r=>r[3]==null)?summary:''};
   },
   S048(c) {
     return table('팀|마지막 수정|최근 점검|상태',c.data.settlement.map(r=>{

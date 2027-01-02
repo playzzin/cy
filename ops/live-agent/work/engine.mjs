@@ -139,8 +139,29 @@ export function analyze(job, data, access, fields={}, file=null) {
   const absent=spec.sources.filter(k=>!data[k].length&&!['local','attachment','events','history','own'].includes(ledgers[k].filter));
   const emptyMessage=result.emptyMessage||(absent.length?absent.map(k=>ledgers[k].name).join(' · ')+' 원장에 조회된 자료가 없습니다.':
     result.review?'근거를 확인할 수 있는 대상이 없습니다.':job.narrow?'추가 조건을 충족하는 행이 없습니다.':'현재 조건과 일치하는 행이 없습니다.');
-  return {...result,emptyMessage,title:spec.label,draft:spec.draft,controls:c.controls,missing:c.missing,
+  return {...result,emptyMessage,emptySources:absent.map(k=>ledgers[k].name),title:spec.label,draft:spec.draft,controls:c.controls,missing:c.missing,
     sources:spec.sources.map(k=>ledgers[k].name),from:job.from,to:job.to};
+}
+
+// A valid, empty read can be documented. Never create a business row, eligibility
+// decision or zero amount, or issue a receipt for a failed or incomplete read.
+export function emptyReceipt(report){
+  if(!report||report.error||report.missing?.length||report.rows?.length!==0||!report.emptyMessage)return null;
+  const state=report.review?'근거 확인':report.emptySources?.length?'원장 0건':'조건 일치 0건';
+  return {title:report.title+' · 조회 확인서',from:report.from,to:report.to,sources:report.sources,missing:[],
+    ...table('업무|조회 상태|확인 내용',[[report.title,state,report.review||report.summary||report.emptyMessage]],
+      '조회 결과가 비어 있어 상태와 근거만 표시합니다. 금액·공수·지급 여부는 확정하지 않습니다. '+(report.note||''))};
+}
+
+export function restoredJob(t,from,format,day=today()){
+  if(!t?.job||!examples.has(t.job.id)||['S001','S003'].includes(t.job.id))return null;
+  const range=monthRange(from.slice(0,7));
+  if(t.job.id==='S016'){
+    const chosen=range.from.slice(0,7)+t.job.from.slice(7);
+    if(chosen>range.to)return null;
+    range.from=range.to=chosen;
+  }
+  return {...t.job,...range,restore:t.fields,day,follow:false,format:format||''};
 }
 
 export function dailyOutput(filters, data, sources) {

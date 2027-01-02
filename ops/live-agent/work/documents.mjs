@@ -55,11 +55,13 @@ export const trade={
     const docs=c.data.estimates.filter(r=>active(r)&&siteName(r));
     const bySite=group(docs,nameKey).filter(([,v])=>v.some(x=>x.documentType==='transaction')&&v.some(x=>x.documentType!=='transaction'));
     const site=choice(c,'site','현장',bySite.map(([id,v])=>({id,name:siteName(v[0])})),r=>r.name,!c.narrow);
-    return table('현장|문서|문서 번호|일자|품목|수량|금액',bySite.filter(([k])=>!site||site.id===k).flatMap(([,v])=>
+    const tx=docs.filter(x=>x.documentType==='transaction').length;
+    const summary='현장명 있는 견적 '+(docs.length-tx)+'건 · 거래명세표 '+tx+'건 · 같은 현장 '+bySite.length+'곳';
+    return {...table('현장|문서|문서 번호|일자|품목|수량|금액',bySite.filter(([k])=>!site||site.id===k).flatMap(([,v])=>
       v.flatMap(d=>{
         const h=[siteName(d),d.documentType==='transaction'?'거래명세표':'견적서',d.estimateNo,d.issueDate];
         return [...arr(d.items).map(r=>[...h,r.label||r.description,r.quantity,r.amount]),[...h,'문서 합계','—',d.total]];
-      })),'견적 관리의 현장명과 거래명세표를 대조하여 품목 및 문서 합계를 묶습니다. 발행 원본의 복사본이 아닙니다.');
+      })),summary+'. 견적 관리에서 현장명이 같은 문서의 품목과 합계를 다시 구성합니다.'),summary};
   },
   S066(c) {
     const claims=group(c.data.progress.filter(active),nameKey);
@@ -113,9 +115,13 @@ function plans(c) {
       return [a.documentNo,a.title,version(a),b?version(b):null,a.revisionReason,b?a.id===b.id?'동일':'개정':'발행본 미확인'];
     }).filter(r=>!c.narrow||r[5]==='개정'),'도면의 개정 번호와 발행 기록을 비교하며 도면 픽셀 차이는 판정하지 않습니다.');
   }
-  if (c.id==='S080') return table('도면|개정|수정 근거|검토 상태',c.data.plans.filter(r=>r.revisionReason&&
-    (r.sourceRevisionNo!=null||r.supersedesPlanId)&&!/requested|rejected|반려/.test(r.status))
-    .map(r=>[r.title,version(r),r.revisionReason,r.status]),'개정 근거가 남은 후보입니다. 원본 도면을 함께 확인하세요.');
+  if(c.id==='S080'){
+    const linked=c.data.plans.filter(r=>r.revisionReason&&(r.sourceRevisionNo!=null||r.supersedesPlanId));
+    const revised=linked.filter(r=>!/requested|rejected|반려/.test(r.status));
+    const summary='도면 '+c.data.plans.length+'건 · 개정 근거와 연결 '+linked.length+'건 · 반영 후보 '+revised.length+'건';
+    return {...table('도면|개정|수정 근거|검토 상태',revised.map(r=>[r.title,version(r),r.revisionReason,r.status]),
+      summary+'. 실제 반영은 원본 도면에서 확인하세요.'),summary};
+  }
   const target=choice(c,'plan','발행본',c.data.plans.filter(p=>p.issuedExportId&&p.issuedExportSha256),r=>r.title+' · '+r.revision);
   const matching=target && c.file?.sha && c.file.sha===String(target.issuedExportSha256).toLowerCase();
   if (!matching) c.missing.push('선택한 발행본과 동일한 PDF 첨부');
