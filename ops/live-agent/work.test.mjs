@@ -1,0 +1,230 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createRequire} from 'node:module';
+import ExcelJS from 'exceljs/dist/exceljs.min.js';
+import {PDFDocument} from 'pdf-lib';
+import {handlers,examples,analyze,parseWork,exportRequest,dailyOutput,askTable,refine} from './work/engine.mjs';
+import {excelBytes,pdfBytes,readAttachment} from './work/files.mjs';
+import {ledgers,work,permitted} from './work/catalog.mjs';
+import {monthRange,initial,summarize,projectReport} from './reports.mjs';
+const require=createRequire(import.meta.url);
+const {createCanvas}=require('@napi-rs/canvas');
+const day='2026-12-22',base=monthRange('2026-12');
+const access={uid:'qa',paths:Object.values(ledgers).flatMap(x=>x.paths),views:['daily','team'],bills:['room','vehicle'],workerIds:['w'],companyId:'home'};
+const sheet={직책:'담당자',경로:'/old',성명:'가상테스트',예금주:'다른이름',기존계좌:'200000001',변경계좌:'200000002',증빙계좌:'200000003',
+  원장ID:'q',자산명:'가상',수량:5,현장명:'신규 현장',회사명:'회사A',상호:'회사B',__sheet:'가상',__line:2};
+const file={headers:['날짜','성명','미연결'],rows:[sheet],sha:'a',pdf:new Uint8Array()};
+const membership={teamId:'t',teamName:'1팀'};
+const site={siteName:'가상현장',siteId:'s',...membership,date:day};
+const a={...site,workerId:'w',manDay:1.5,unitPrice:200000,name:'가상테스트',workerTeamId:'t'};
+const b={...a,workerId:'b',workerTeamId:'u',manDay:1,unitPrice:130000};
+const bill={...membership,accommodationId:'room',startDate:'2026-12-11',endDate:'2026-12-19'};
+const estimate={...site,issueDate:day,estimateNo:'가',total:120,items:[{label:'강관',unit:'개',quantity:3,unitPrice:40,amount:120}]};
+const sample={
+  daily:[{...site,id:'r1',teamId:'u',constructorCompanyId:'other',constructorCompanyName:'가상지원사',workers:[a]},
+    {...site,siteId:'h',id:'r2',constructorCompanyId:'home',constructorCompanyName:'가상본사',workers:[b]}],
+  teams:[{id:'t',name:'1팀',companyId:'home',region:'안산'},{id:'u',name:'지원팀',companyId:'other'}],
+  companies:[{id:'other',name:'가상지원사',isMyCompany:false},{id:'home',name:'가상본사',isMyCompany:true}],
+  sites:[{id:'s',name:'가상현장',companyId:'other',companyName:'가상지원사',updatedAt:day,photos:[{approved:true}],approved:true,startDate:day,endDate:day},
+    {id:'h',name:'두번째',companyId:'home'}],
+  workers:[{id:'w',...membership,name:'가상테스트',laborStatementPayType:'delegate',directPayAccountNumber:'200000003',accountNumber:'200000003'}],
+  usage:[{status:'error',totalTokens:12}],menus:[{position:'팀장',path:'/one'},{position:'매니저',path:'/two'}],ownMenus:[{path:'/one'}],
+  saved:[{id:'first',when:'2026-11-30',label:'검토',...base}],
+  shifts:['s','h'].map(id=>({...site,id,siteId:id,siteAddress:'안산',requestedHeadcount:3})),
+  boards:[{date:day,assignments:[{...site,workerIds:['w']},{...site,siteId:'z',workerIds:['w']}]}],
+  expenses:[{...site,id:'q',status:'pending',chargeToTeamId:'t',chargeToTeamName:'1팀',amount:5000}],
+  office:[{...site,relatedTeamId:'t',category:'TEAM_SETTLEMENT_PAYOUT',amount:10}],
+  rooms:[{...bill,id:'l1'},{...bill,id:'l2',startDate:'2026-12-15'}],cars:[{...membership,vehicleId:'v'}],
+  roomLogs:[{createdAt:day,action:'edit',before:{totalAmount:15},after:{totalAmount:34}}],carLogs:[],
+  cards:[{date:day,originalAmount:4000,cancelAmount:1200}],vehicles:[{id:'v',name:'가상차량',leaseFee:10}],
+  income:[{...site,id:'sale',transactionType:'매출',description:'대납',totalAmount:150,paymentAmount:20}],
+  settlement:[{...membership,id:'q',confirmedAt:day,updatedAt:day,sourceSnapshot:{totals:{net:30},supportDetails:[
+    {...site,direction:'내부지원간곳',counterTeamId:'u',counterTeamName:'타팀',manDay:1}]}}],
+  alerts:[{...membership,updatedAt:'2026-12-23',status:'점검'}],
+  payroll:[{...membership,rows:[{workerId:'w',workerName:'가상테스트',totalManDay:2,totalDeduction:3200,
+    netAmount:4000,paymentSnapshot:{laborStatementPayType:'direct'}}]}],
+  freelancers:[{id:'w',retirementDate:day}],freelancePay:[{freelancerId:'w',month:12,amount:500,reportingBalance:200}],
+  advances:[{workerId:'w',...membership,fines:150}],links:[{id:'q',entityType:'worker',status:'pending',createdAt:day}],
+  tasks:[{title:'검토',assignee:'qa',approverUid:'qa',status:'review',dueDate:day}],
+  approvals:[{...membership,status:'requested',yearMonth:'2026-12',requestedAmount:1000}],fieldApprovals:[],requested:[],
+  applications:[{requesterUid:'qa',status:'반려',reviewMemo:'자료 보완',createdAt:day}],
+  memos:[{id:'m',userId:'qa',title:'메모',dueDate:day}],cases:[{createdByUid:'qa',caseType:'검토',dueDate:day}],
+  welfare:[{id:'q',quantity:12}],inbound:[{...site,quantity:4,materialId:'q'}],
+  outbound:['s','h'].map(siteId=>({...site,siteId,quantity:2,materialId:'q',unit:'개',returnDueDate:'2026-12-01'})),
+  estimates:[{id:'a',...estimate},{id:'b',...estimate,documentType:'transaction'}],progress:[{...site,billingAmount:200}],
+  invoices:[-500,500,500].map(supplyAmount=>({supplyAmount,issueDate:day,partnerId:'a'})),
+  plans:[{id:'p',issuedExportId:'test',issuedExportSha256:'a',revision:1,revisionReason:'개정',sourceRevisionNo:0,title:'가상도면'}],
+  events:[{planId:'p',at:day,type:'review'}],photos:[{transactionDate:day,photos:[{}]}],
+  homepage:[{title:'기한',dueDate:'2026-12-01'}],audit:[{action:'permission',createdAt:day}],
+  logs:['upload failed','sync timeout'].map(message=>({message,createdAt:day})),
+};
+
+function run(job) {
+  const data=Object.fromEntries(work[job.id].sources.map(k=>[k,sample[k]||[]]));
+  const fields={};
+  const invoke=()=>analyze(job,data,access,fields,file);
+  for(let i=0;i<4;i++){
+    for(const x of invoke().controls) if(!x.optional||x.key==='region') fields[x.key]=x.options?x.options[0]?.[0]:
+      x.type==='number'?x.key==='split'?'1':'4':x.key==='region'?'안산':'가상';
+  }
+  return invoke();
+}
+function request(id) {return parseWork(examples.get(id).ask,null,base,day);}
+test('catalog and implementations are one-to-one',()=>{
+  assert.equal(examples.size,80);
+  assert.deepEqual([...examples.keys()].sort(),Object.keys(handlers).sort());
+  assert.deepEqual(Object.keys(work).sort(),Object.keys(handlers).sort());
+});
+for (const [id,x] of examples) test(id+' '+work[id].label+' and follow-up',()=>{
+  const job=request(id);
+  assert.equal(job.id,id);
+  const next=parseWork(x.next,job,base,day);
+  assert.equal(next.id,id);assert.equal(next.follow,true);
+  const result=run(job);
+  assert.deepEqual(result.missing,[]);
+  assert.ok(result.rows.length>0,'no analysis rows');
+  for (const report of [result,run(next)]) {
+    assert.deepEqual(report.missing,[]);
+    for (const row of report.rows) {
+      assert.equal(row.length,report.columns.length);
+      assert.ok(row.every(v=>typeof v==='string'||Number.isFinite(v)));
+      assert.doesNotMatch(JSON.stringify(row),/가상테스트|20000000[123]|undefined/);
+    }
+  }
+  const blank=Object.fromEntries(work[id].sources.map(k=>[k,[]]));
+  assert.ok(analyze(job,blank,access).columns.length);
+  assert.throws(()=>analyze(job,blank,{...access,uid:null}),/permission/);
+  const empty={uid:'qa',views:[],bills:[],paths:[]};
+  if (work[id].sources.some(k=>!permitted(empty,k))) assert.throws(()=>analyze(job,blank,empty),/permission/);
+});
+
+test('from the same window, team, both directions, workbook and PDF',async()=>{
+  const j=parseWork('지난달 외부지원 간 곳과 온 곳을 팀별로 분리해줘',null,base,'2027-01-10');
+  assert.deepEqual([j.from,j.to],[base.from,base.to]);
+  const one=parseWork('그중 1팀만 양쪽을 보여줘',j,base,day);
+  const both=run(one);
+  assert.deepEqual(both.rows,[['1팀','간 곳',1,1.5,300000],['1팀','온 곳',1,1,130000]]);
+  const narrow=parseWork('간 곳만 보여줘',one,base,day);
+  assert.equal(narrow.direction,'간 곳');assert.equal(narrow.team,'1팀');
+  assert.deepEqual(run(narrow).rows,[both.rows[0]]);
+  const input=parseWork('2026년 11월',narrow,base,day);
+  assert.equal(input.from,'2026-11-01');assert.equal(input.direction,'간 곳');
+  assert.deepEqual(exportRequest('엑셀과 PDF로 만들어줘'),{text:'',format:'both'});
+  assert.deepEqual(exportRequest('이 결과를 PDF로 만들어 줘'),{text:'',format:'pdf'});
+  assert.equal(parseWork('지난달 외부지원간 노무내역서를 엑셀로 저장해 줘',null,base,day).format,'xlsx');
+  assert.equal(parseWork('외부지원 승인해줘',one,base,day),null);
+  const xlsx=await excelBytes(both);
+  const wb=new ExcelJS.Workbook();await wb.xlsx.load(xlsx);
+  assert.deepEqual(wb.worksheets[0].getRow(6).values.slice(1),both.rows[0]);
+  assert.equal(wb.worksheets[0].getRow(7).getCell(5).value,130000);
+  const pdf=await PDFDocument.load(await pdfBytes(both,createCanvas));
+  assert.equal(pdf.getPageCount(),1);assert.match(pdf.getTitle(),/외부지원/);
+});
+test('payroll differences, unassigned construction amounts and mixed sources',()=>{
+  assert.deepEqual(run(request('S053')).rows[0].slice(1,4),[1.5,2,0.5]);
+  assert.deepEqual(run(request('S055')).rows[0],['가상지원사','가상현장','1팀',1,3200]);
+  const result=analyze({...request('S055'),narrow:true},
+    {payroll:sample.payroll,daily:[{...site,workers:[a]}]},access,{co:'__unknown'});
+  assert.deepEqual(result.rows,[['귀속 확인','연결 확인','1팀',1,3200]]);
+  assert.deepEqual(run(request('S033')).rows[0].slice(3),['15~19일','동일 자산·팀의 서로 다른 청구 기간 겹침']);
+  assert.deepEqual(run(request('S065')).rows[0].slice(2),[3,4,40,160]);
+  assert.deepEqual(run(request('S013')).rows[0].slice(2),[3,1,2]);
+  assert.equal(run(request('S046')).rows[0][3],20);
+});
+test('filtered original report and unmatched bill team export',()=>{
+  const filters={...initial('team'),...base,bills:['room']};
+  const table=summarize(sample.daily.flatMap(r=>projectReport(r.id,r,base)),filters);
+  const report=dailyOutput(filters,table,{room:{sums:new Map([['unmatched',{amount:2000}]])}});
+  assert.equal(report.rows.at(-1).at(-1),2000);
+  assert.equal(report.rows.length,table.list.length+1);
+  assert.throws(()=>dailyOutput(filters,table,null),/incomplete/);
+  assert.doesNotMatch(JSON.stringify(report),/가상테스트|20000000/);
+});
+test('file values only, formulas rejected, missing controls cannot produce a document',async()=>{
+  const original=new ExcelJS.Workbook(),ws=original.addWorksheet('입력');
+  ws.addRow(['날짜','이름','공수']);ws.addRow([new Date('2026-12-01'),'가상',1.25]);
+  const read=async()=>readAttachment(new File([await original.xlsx.writeBuffer()],'입력.xlsx'));
+  const input=await read();assert.equal(input.rows[0].날짜,'2026-12-01');assert.equal(input.rows[0].공수,1.25);
+  ws.getCell('C2').value={formula:'1+1',result:2};
+  await assert.rejects(read(),/formula/);
+  const r=run(request('S041'));
+  await assert.rejects(excelBytes({...r,missing:['확인']}),/incomplete/);
+  await assert.rejects(pdfBytes(r,createCanvas,()=>false),/expired/);
+  const originalRow=['=1+1','@test','+cmd','-cmd',1.25];
+  const book=new ExcelJS.Workbook();await book.xlsx.load(await excelBytes({...r,rows:[originalRow]}));
+  assert.equal(book.worksheets[0].getCell('A6').value,"'=1+1");
+  assert.equal(book.worksheets[0].getCell('E6').value,1.25);
+});
+test('review history only for exact issued PDF, append report after signed source and paginate all rows',async()=>{
+  const original=await PDFDocument.create();original.addPage();original.addPage();
+  const bytes=await original.save();
+  const file=await readAttachment(new File([bytes],'원본.pdf'),true);
+  const data={events:sample.events,sealed:[],plans:sample.plans};
+  const before=analyze(request('S079'),data,access,{plan:'p'},file);
+  assert.ok(before.missing.length);assert.equal(before.pdf,undefined);
+  const ok=analyze(request('S079'),{...data,plans:[{...sample.plans[0],issuedExportSha256:file.sha}]},access,{plan:'p'},file);
+  assert.equal(ok.missing.length,0);
+  const doc=await PDFDocument.load(await pdfBytes({...ok,rows:Array(65).fill(ok.rows[0])},createCanvas));
+  assert.ok(doc.getPageCount()>5);
+});
+test('3018 lab host remains on loopback and keeps staging auth and token checks',()=>{
+  const {labHost}=require('./prepare-lab.cjs');
+  const raw="app.listen(5001,'127.0.0.1' projectId='cy-erp-staging-9c1e4' verifyIdToken FIRESTORE_EMULATOR_HOST:'127.0.0.1:8080' FIREBASE_AUTH_EMULATOR_HOST:'127.0.0.1:9099' ['http://localhost:3000','http://127.0.0.1:3000']";
+  const lab=labHost(raw);
+  assert.ok(lab.includes('localhost:3018'));assert.ok(!lab.includes('localhost:3000'));
+  assert.throws(()=>labHost(raw.replace('verifyIdToken','')));
+  assert.throws(()=>labHost(raw.replace('cy-erp-staging-9c1e4','production')));
+});
+
+test('calculation and filtering in the current conversation never combines incompatible values',()=>{
+  const r=run(request('S041'));
+  const stats=refine(r,askTable('그중 노무비 합계 알려줘'));
+  assert.deepEqual(stats.rows[0].slice(1),[2,0,430000,215000,130000,300000]);
+  const rank=refine(r,askTable('공수 상위 1팀만 보여줘'));
+  assert.equal(rank.rows.length,1);assert.equal(rank.rows[0][3],1.5);
+  const partial={...r,rows:[r.rows[0],['1팀','온 곳',2,'확인 필요',130000]]};
+  assert.ok(refine(partial,askTable('공수 상위 1팀만 보여줘')).missing.length);
+  assert.equal(refine(partial,askTable('공수 합계 알려줘')).rows[0][3],'—');
+  assert.equal(refine(r,askTable('원래 표 보여줘')),r);
+});
+
+test('Gemini recommends from a closed list without identifiers, raw messages or instructions',async()=>{
+  const {suggestionFor}=await import('./work/recommend.mjs');
+  const candidate=suggestionFor('가상테스트 010-0000-1234 공제 차이 급여 비교해봐');
+  assert.ok(candidate);assert.doesNotMatch(JSON.stringify(candidate.body),/가상테스트|1234|비교해봐/);
+  assert.ok(candidate.resolve({id:'S053'}));
+  assert.equal(candidate.resolve({id:'S053',url:'private'}),null);
+  assert.equal(candidate.resolve({id:'S100'}),null);
+  assert.equal(suggestionFor('급여 차이 송금해줘'),undefined);
+});
+
+test('all 80 account checks read only permitted sources, never count denied or missing evidence as verified',async()=>{
+  const {checkAll}=await import('./work/check.mjs');
+  const controller=new AbortController();
+  const requests=[],stopped=[];
+  const results=await checkAll({access:{...access,bills:[]},base,day,signal:controller.signal,
+    read:(a,k,j,cb)=>{
+      requests.push(k);
+      cb(null);
+      cb(k==='daily'?{error:'접근 거절'}:{rows:sample[k]||[]});
+      return ()=>stopped.push(k);
+    },notify:()=>{}});
+  assert.equal(results.length,80);
+  assert.deepEqual(stopped,requests);
+  assert.equal(requests.includes('events'),false);
+  assert.equal(requests.includes('rooms'),false);
+  assert.equal(requests.includes('cars'),false);
+  const status=id=>results.find(x=>x.id===id).status;
+  assert.equal(status('S033'),'메뉴 제한');
+  assert.equal(status('S041'),'조회 보류');
+  assert.equal(status('S022'),'입력 필요');
+  assert.equal(status('S036'),'분석 가능');
+  assert.doesNotMatch(JSON.stringify(results),/가상테스트|가상현장|130000|20000000/);
+});
+test('stopping the account check removes an outstanding listener at once',async()=>{
+  const {checkAll}=await import('./work/check.mjs');
+  const c=new AbortController();let closed=0;
+  const wait=checkAll({access,day,base,signal:c.signal,notify:()=>assert.fail(),read:()=>()=>closed++});
+  c.abort();
+  assert.deepEqual(await wait,[]);assert.equal(closed,1);
+});

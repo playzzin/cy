@@ -5,6 +5,10 @@ import { ArrowRight, ArrowUp, ArrowUpRight, CalendarDays, ChartNoAxesColumn, Che
   ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, X } from 'lucide-react';
 import { askGemini, login, logout, watchAccess, watchBill, watchReports } from './live.mjs';
 import { executePlan, prepare, validatePlan } from './agent.mjs';
+import { Workspace, Picker, Exports, CheckPanel } from './Workspace.jsx';
+import { parseWork, exportRequest, dailyOutput, askTable } from './work/engine.mjs';
+import { work } from './work/catalog.mjs';
+import { suggestionFor } from './work/recommend.mjs';
 import { initial, interpret, labels, billKinds, monthRange, monthlyTeamView, period, summarize, today } from './reports.mjs';
 
 const n = value => value.toLocaleString('ko-KR', { maximumFractionDigits: 4 });
@@ -48,7 +52,7 @@ function Login({ enter }) {
         <Brand/>
         <div className="caption"><ShieldCheck size={17}/> 운영 자료 조회 전용</div>
         <h1>Gemini에게<br/>현장 업무를 물어보세요.</h1>
-        <p>내 권한으로 출역일보와 팀 청구액을 조회합니다.<br/>로그인 후 직접 조회도 선택할 수 있습니다.</p>
+        <p>80개 업무에서 내 권한에 맞는 자료를 분석하고<br/>같은 대화에서 엑셀과 PDF로 받을 수 있습니다.</p>
         <svg viewBox="0 0 460 135" fill="none" stroke="currentColor" aria-hidden="true">
           <path d="M0 129h460M24 129V92l61-17v54m-48-3V99l36-10v37m27 3V49l64-22 38 15v87m-38-102v102M107 58l50-16M107 73l50-16M107 88l50-16M107 103l50-16M107 118l50-16M174 43l20 8m-20 8 20 8m-20 8 20 8m-20 8 20 8m-20 8 20 8m36 14V14h12v115m-12-6 12-12-12-12 12-12-12-12 12-12-12-12 12-12-12-12 12-12m-63 4h207l-12-8H179zm14-8 43-10 93 10m25 8v35m-7 5h14m-87 69V88l27-7 73 18v30m-73-48v48m87 0V68l46-9v70m-36-51 27-5m-27 18 27-5m-27 18 27-5m-27 18 27-5" />
         </svg>
@@ -186,15 +190,35 @@ function Reports({ access, saved }) {
   const [assistant, toggle] = useState(true);
   const [answer, finish] = useState(null);
   const [job, pending] = useState(null);
+  const resumed = saved.current?.scope===access.scope?saved.current:null;
+  const [task, selectTask] = useState(resumed?.task||null);
+  const [format, suggest] = useState('');
+  const [proposal, propose] = useState(null);
+  const [history, remember] = useState(resumed?.history||[]);
+  const [templates, store] = useState(resumed?.templates||[]);
+  const [turn, reset] = useState(0);
+  const composer = useRef(null);
+  const add = t => remember(h => [...h.slice(-6), t]);
+  function go(t) {
+    if (!t.follow) reset(i=>i+1);
+    add(work[t.id].label + (t.follow?' · 조건 변경':''));
+    suggest(t.format); write(''); explain(''); selectTask(t);
+  }
+  function back() {
+    propose(null);
+    selectTask(null); suggest(''); write(''); explain(''); retry(i=>i+1);
+  }
   const active = useRef(null);
   useEffect(() => () => active.current?.abort(), []);
   const plan = job?.plan || answer?.plan;
   const requested = plan?.query || base;
   const { from, to, view } = requested;
   const request = [from, to, reload].join('/');
-  useEffect(() => watchReports(access, { from, to }, value => receive({ request, value })),
-    [access, from, to, request]);
-  const result = response?.request === request ? response.value : null;
+  const hasDaily=access.views.length>0;
+  const working = !!task||!hasDaily;
+  useEffect(() => !working ? watchReports(access, { from, to }, value => receive({ request, value })) : undefined,
+    [access, from, to, request, working]);
+  const result = !task && response?.request === request ? response.value : null;
   const rows = result?.rows;
   const data = useMemo(() => {
     if (!rows) return {};
@@ -205,9 +229,11 @@ function Reports({ access, saved }) {
   const filters = data.query || requested;
   const table = data.table;
   const charges = useCharges(access, filters, request, !!table);
+  const documentData = useMemo(()=>table&&!charges.error&&!charges.waiting ?
+    dailyOutput(filters,table,charges.sources) : null,[table,filters,charges.sources,charges.error,charges.waiting]);
   useEffect(() => {
-    if (!job && data.query) saved.current = { scope: access.scope, filters: data.query };
-  }, [job, saved, access.scope, data.query]);
+    if (!job) saved.current = { scope: access.scope, filters: data.query||base, history, templates, task };
+  }, [job, saved, access.scope, data.query, base, history, templates, task]);
 
   function stop(message) {
     active.current?.abort();
@@ -225,7 +251,7 @@ function Reports({ access, saved }) {
     finish({ plan: job.plan, text: job.text });
     choose(job.plan.query);
     pending(null);
-    if (!problem) write('');
+    if (!problem) {write('');add(labels[job.plan.query.view]);}
   }, [job, problem, table, charges.waiting]);
   useEffect(() => {
     if (!job?.plan) return;
@@ -237,16 +263,38 @@ function Reports({ access, saved }) {
   const change = next => {
     if (active.current) return;
     if (from !== next.from || to !== next.to) next = { ...next, days: [] };
-    explain(''); finish(null);
+    explain(''); finish(null); suggest(''); if (task) back();
     choose(monthlyTeamView(next) ? next : { ...next, bills: [] });
   };
   async function run(text) {
     if (!text.trim() || active.current) return;
+    propose(null);
     explain('');
+    const output=exportRequest(text);
+    const nextTask=parseWork(text,task,task||filters);
+    const tabular=task && !nextTask && askTable(output.text);
+    if (tabular) {
+      selectTask({...task,tabular});suggest(output.format);write('');
+      add(tabular.action==='stats'?'결과 요약':tabular.action==='order'?'순위 정렬':'분석 전 표');
+      return;
+    }
+    if (nextTask) {go(nextTask);return;}
+    if (output.format && !output.text) {
+      if (!task && !documentData?.rows.length) {explain('먼저 조회할 자료를 선택해 주세요.');return;}
+      suggest(output.format); add(output.format==='both'?'엑셀 · PDF':output.format==='pdf'?'PDF':'엑셀');write('');
+      return;
+    }
+    text=output.text;
+    const context=task?{...initial(access.views[0]),from:task.from,to:task.to}:filters;
+    const checkContext=()=>{
+      if (!hasDaily) throw Error('가능한 업무를 목록에서 선택해 주세요. 이 계정에는 일보 조회 메뉴가 없습니다.');
+      if (task && !/공수|일보|실인원|출역|청구액/.test(text)) throw Error('이 업무에서 해석되지 않은 조건입니다. 이어서 물어보기나 업무 목록을 이용해 주세요.');
+    };
     if (!assistant) {
       try {
-        const next = interpret(text, filters, access.views, rows || [], today(), access.bills);
-        change(next); write('');
+        checkContext();
+        const next = interpret(text, context, access.views, rows || [], today(), access.bills);
+        change(next); write('');suggest(output.format);add(labels[next.view]);
         if (from === next.from && to === next.to && !rows) retry(i => i + 1);
       } catch (e) { explain(e.message); }
       return;
@@ -255,11 +303,27 @@ function Reports({ access, saved }) {
     const controller = new AbortController();
     active.current = controller;
     try {
-      const prepared = prepare(text, filters, access, rows || []);
+      let prepared;
+      try {
+        checkContext();
+        prepared = prepare(text, context, access, rows || []);
+      } catch (e) {
+        const candidate=suggestionFor(text);
+        if (!candidate) throw e;
+        pending({text,controller});
+        const reply=await askGemini(access.uid,candidate.body,controller.signal);
+        if (controller.signal.aborted) return;
+        const choice=candidate.resolve(reply);
+        if (!choice) throw e;
+        active.current=null;pending(null);propose(choice);
+        return;
+      }
+      suggest(output.format);
       pending({ text, controller });
       const raw = await askGemini(access.uid, prepared.body, controller.signal);
       if (controller.signal.aborted) return;
       const plan = validatePlan(prepared, raw, access);
+      selectTask(null);
       pending({ text, plan, controller });
       retry(i => i + 1);
     } catch (e) { if (!controller.signal.aborted) stop(e.message); }
@@ -280,7 +344,7 @@ function Reports({ access, saved }) {
 
   return <main className="report">
     <div className="heading">
-      <div><h1>운영 자료 조회</h1><p>내 계정으로 출역일보{team && access.bills.length > 0 && '와 월 청구서'}를 확인합니다.</p></div>
+      <div><h1>운영 자료 조회</h1><p>내 계정의 원장으로 분석하고 엑셀과 PDF를 만듭니다.</p></div>
       <span className="tag"><ShieldCheck size={16}/> 조회 전용</span>
     </div>
     <section className="panel search">
@@ -291,12 +355,15 @@ function Reports({ access, saved }) {
           직접 조회</button>
       </div>
       <p className="privacy">{assistant ?
-        'Gemini에는 이름을 가린 조회 문구와 조건만 보냅니다. 원장 집계는 이 화면에서 하며 ERP에 AI 사용량이 기록됩니다.' :
+        '원장과 첨부는 이 탭에서 분석합니다. 일보 질문과 업무 추천에는 지정된 업무 단어만 Gemini에 보내며 ERP에 AI 사용량이 기록됩니다.' :
         '질문을 이 브라우저에서만 해석합니다. 아래에서 기간과 조회 조건을 직접 고를 수 있습니다.'}</p>
+      {!job&&<Picker access={access} history={history} pick={q=>{write(q);composer.current?.focus();}}
+        clear={()=>{back();remember([]);store([]);finish(null);choose(initial(access.views[0]));}}/>}
+      {!job&&!task&&<CheckPanel key={from} access={access} base={filters} choose={q=>{write(q);composer.current?.focus();}}/>}
       <form onSubmit={e => { e.preventDefault(); void run(question); }}>
         {assistant ? <Sparkles size={21}/> : <ChartNoAxesColumn size={23}/>}
-        <input value={question} maxLength={130} disabled={!!job} onChange={e => write(e.target.value)}
-          aria-label="조회할 내용" placeholder={answer ? '이 결과에서 더 물어보세요' : '지난달 ' + labels[access.views[0]] + ' 보여줘'} autoComplete="off" />
+        <input ref={composer} value={question} maxLength={160} disabled={!!job} onChange={e => write(e.target.value)}
+          aria-label="조회할 내용" placeholder={answer||task ? '이어서 질문하거나 엑셀과 PDF를 요청하세요' : hasDaily?'지난달 ' + labels[access.views[0]] + ' 보여줘':'업무를 선택하거나 질문하세요'} autoComplete="off" />
         <button className="primary" aria-label="조회" disabled={!!job || !question.trim()}><ArrowUp size={21}/></button>
       </form>
       {job ? <div className="progress" role="status">
@@ -304,13 +371,18 @@ function Reports({ access, saved }) {
         <strong>{!job.plan ? 'Gemini가 조회 조건을 확인하고 있습니다.' : charges.waiting ?
           '월 청구서와 대조하고 있습니다.' : labels[job.plan.rank === 'none' ? job.plan.query.view : job.plan.rank] + ' 자료를 읽고 있습니다.'}</strong>
         <button onClick={() => stop('조회를 중지했습니다. 이미 보낸 질문은 사용량에 포함될 수 있습니다.')}>중지</button>
-      </div> : assistant && <div className="suggestions">
+      </div> : !working && assistant && <div className="suggestions">
+        <button type="button" onClick={()=>run('외부지원 간 곳과 온 곳을 팀별로 분리해줘')}>외부지원 간 곳과 온 곳 비교<ArrowUpRight size={14}/></button>
         {suggestions.map(q => <button type="button" key={q} onClick={() => run(q)}>{q}<ArrowUpRight size={14}/></button>)}
       </div>}
+      {proposal&&<div className="work-next"><small>Gemini 추천 · 아직 실행하지 않았습니다. 조건을 확인해 주세요.</small>
+        <button type="button" onClick={()=>{write(proposal.ask);propose(null);composer.current?.focus();}}>{proposal.ask}</button></div>}
       {warning && warning !== problem && <Notice>{warning}
         {!problem && table?.list.length > 0 && ' 아래 표는 이전 조회 조건입니다.'}</Notice>}
     </section>
-    {!job && <section aria-label="조회 결과" className="panel output">
+    {task&&<Workspace key={turn} access={access} job={task} format={format} go={go} back={back} preventSave={!!warning||!!job||!!proposal}
+      templates={templates} save={x=>store(ts=>[...ts.slice(-19),x])} run={run}/>}
+    {!job && !working && <section aria-label="조회 결과" className="panel output">
       {answer && !warning && table && !charges.waiting && !charges.error &&
         <Answer answer={answer} data={data} sources={charges.sources}/>}
       <div className="chips">
@@ -369,6 +441,7 @@ function Reports({ access, saved }) {
       </div>
       {charges.error && <Notice>{charges.error}</Notice>}
       {charges.waiting && <Waiting>월별 청구서를 대조하고 있습니다.</Waiting>}
+      {!warning&&!proposal&&documentData&&<Exports report={documentData} format={format}/>}
       {table && charges.sources && <TeamCharges sources={charges.sources} filters={filters} table={table}/>}
       {!result ? <Waiting>운영 원장에서 확인 중입니다.</Waiting> : result.error ? <Notice>{result.error}</Notice> :
         !table ? null : !table.list.length ? <div className="waiting">이 조건에 맞는 출역일보가 없습니다.</div> : <>

@@ -1,0 +1,262 @@
+import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {Download, FileSpreadsheet, FileText, RefreshCw, ChevronDown} from 'lucide-react';
+import {watchWorkSource} from './live.mjs';
+import {checkAll} from './work/check.mjs';
+import {monthRange,today} from './reports.mjs';
+import {work,permitted,ledgers} from './work/catalog.mjs';
+import {practiceExamples,practiceGroups} from './work/practiceExamples.ts';
+import {analyze,examples,refine} from './work/engine.mjs';
+import {readAttachment,excelBytes,pdfBytes,saveBytes} from './work/files.mjs';
+
+export function Picker({access,pick,history,clear}) {
+  const [group,choose]=useState('');
+  const [filter,set]=useState('');
+  const matches=practiceExamples.filter(x=>(!group||group===x.category)&&
+    [x.id,x.ask,work[x.id].label].join('').toLowerCase().replaceAll(' ','').includes(filter.toLowerCase().replaceAll(' ','')));
+  return <>
+    <details className="work-picker">
+      <summary>업무 {practiceExamples.length}개 찾아보기 <ChevronDown size={16}/></summary>
+      <p>예문을 골라 질문을 편집하고 조회하세요. 등록·변경·승인 요청은 검토용으로만 표시합니다.</p>
+      <div className="work-filter">
+        <select aria-label="업무 분류" value={group} onChange={e=>choose(e.target.value)}>
+          <option value="">모든 업무</option>{practiceGroups.map(g=><option key={g}>{g}</option>)}
+        </select>
+        <input aria-label="업무 검색" placeholder="급여, 견적, 미결…" value={filter} onChange={e=>set(e.target.value)}/>
+      </div>
+      <div className="work-list">
+        {matches.map(x=>{
+          const def=work[x.id], denied=def.sources.some(k=>!permitted(access,k));
+          return <button type="button" key={x.id} onClick={e=>{e.currentTarget.closest('details').open=false;pick(x.ask);}}>
+            <strong>{def.label}{def.draft?' · 초안':''}</strong>
+            <small>{denied?'메뉴 권한 필요':x.ask}</small>
+          </button>;
+        })}
+        {!matches.length&&<p>해당하는 업무가 없습니다.</p>}
+      </div>
+    </details>
+    {!!history.length&&<div className="work-history"><span>이 대화</span>
+      {history.map((x,i)=><span key={i}>{x}</span>)}<button type="button" onClick={clear}>새 대화</button>
+    </div>}
+  </>;
+}
+
+export function Exports({report,format}) {
+  const [busy,setBusy]=useState('');
+  const [state,show]=useState(null);
+  const latest=useRef(null);
+  useLayoutEffect(()=>{latest.current=report;show(null);return ()=>{latest.current=null;};},[report]);
+  if (!report?.rows?.length || report.missing?.length) return null;
+  const current=()=>latest.current===report&&!document.hidden&&navigator.onLine;
+  async function get(kind) {
+    if (busy||!current()) return;
+    setBusy(kind);show(null);
+    try {
+      const bytes=kind==='xlsx'?await excelBytes(report):await pdfBytes(report,undefined,current);
+      if (current()) {
+        saveBytes(bytes,report,kind);
+        show({message:(kind==='pdf'?'PDF':'엑셀')+' 다운로드를 요청했습니다.'});
+      } else if (latest.current) show({error:true,message:'조회가 갱신되어 저장을 중지했습니다. 결과를 확인하고 다시 눌러 주세요.'});
+    } catch (e) {
+      if (current()) show({error:true,message:e.message==='size'?'파일이 큽니다. 조회 대상을 좁혀 주세요.':'파일을 생성하지 못했습니다. 자료와 브라우저를 확인해 주세요.'});
+    } finally {if (latest.current) setBusy('');}
+  }
+  const fmt=format||'';
+  return <div className="work-files">
+    <span><Download size={16}/> {fmt?'요청하신 형식을 눌러 저장하세요':'현재 결과 저장'} · {report.rows.length.toLocaleString('ko-KR')}행</span>
+    {['xlsx','pdf'].map(kind=><button key={kind} type="button" disabled={!!busy}
+      className={fmt===kind||fmt==='both'?'primary':''} onClick={()=>get(kind)}>
+      {kind==='xlsx'?<FileSpreadsheet size={17}/>:<FileText size={17}/>}{busy===kind?'생성 중':kind==='xlsx'?'엑셀 다운로드':'PDF 다운로드'}
+    </button>)}
+    {state&&<small role={state.error?'alert':'status'}>{state.message}</small>}
+  </div>;
+}
+
+const attachmentHelp={
+  S026:'명함 회사, 사업자 회사',S027:'현장명',S022:'성명, 예금주',S023:'성명',S072:'원장ID, 자산명, 수량',
+  S090:'직책, 경로',S024:'성명, 기존계좌, 변경계좌, 증빙계좌',S060:'성명, 기존계좌, 변경계좌, 증빙계좌',
+  S079:'선택한 발행본 원본 PDF · 최대 20MB',
+};
+function Attach({id,file,change}) {
+  const [msg,set]=useState('');
+  const ref=useRef(0);
+  const pdf=id==='S079';
+  useEffect(()=>()=>{ref.current++;},[]);
+  const load=async e=>{
+    const f=e.target.files?.[0];if (!f) return;
+    const key=++ref.current;
+    e.target.value='';change(null);set('파일 확인 중…');
+    try {
+      const loaded=await readAttachment(f,pdf);
+      if (key===ref.current) {change(loaded);set('');}
+    } catch (err) {
+      if (key===ref.current) set(err.message==='size'?'크기 또는 행 수를 확인해 주세요.':
+        pdf?'PDF 형식을 확인해 주세요.':'첫 행에 중복 없는 열 이름을 넣고 수식과 링크를 값으로 바꿔 주세요.');
+    }
+  };
+  return <div className="work-attach">
+    <label>이 탭에서만 자료 대조 <input aria-label="검토 파일" type="file" accept={pdf?'.pdf':'.xlsx'} onChange={load}/></label>
+    <small>{!pdf&&'XLSX · 5MB · 2,500행까지　'}{attachmentHelp[id]||'일자, 현장, 팀, 작업자, 공수, 단가'}</small>
+    {file&&<button onClick={()=>change(null)}>{file.pdf?'PDF':file.rows.length+'행'} 첨부 해제</button>}
+    {msg&&<small role="status">{msg}</small>}
+  </div>;
+}
+
+function Sources({state,keys}) {
+  return <p className="work-src">{keys.map(k=>{
+    const t=state[k]?.at;
+    return ledgers[k].name+(t?' '+new Date(t).toLocaleTimeString('ko-KR',{hour12:false}):'');
+  }).join('　·　')}</p>;
+}
+const errors='원장의 형식과 필수 항목을 확인할 수 없어 분석을 보류했습니다.';
+function Result({report,job,fields,edit,format,store,restore,preventSave}) {
+  const [limit,more]=useState(50);
+  const ready=!report.missing.length;
+  return <>
+    {!!report.controls.length&&<div className="work-controls">{report.controls.map(x=>
+      <label key={x.key}>{x.label}{x.optional?' (선택)':''}
+        {x.options?<select value={fields[x.key]||''} onChange={e=>edit(x.key,e.target.value)}>
+          <option value="">{x.options.length?'선택하세요':'항목 없음'}</option>
+          {x.options.map(([v,name])=><option key={v} value={v}>{name}</option>)}
+        </select>:<input type={x.type} maxLength={200} value={fields[x.key]||''} onChange={e=>edit(x.key,e.target.value)}/>}
+      </label>)}</div>}
+    {report.note&&<p>{report.note}</p>}
+    {!ready?<p className="work-needed" role="status">{report.missing.join(' · ')}</p>:<>
+      {job.id==='S003'&&<button onClick={()=>restore(fields.template)}>이 양식으로 다시 조회</button>}
+      {!!report.rows.length?<>{!preventSave&&<Exports report={report} format={format}/>}
+        <div className="work-scroll" tabIndex={0}><table>
+          <thead><tr>{report.columns.map((h,i)=><th key={i}>{h}</th>)}</tr></thead>
+          <tbody>{report.rows.slice(0,limit).map((row,i)=><tr key={i}>{row.map((v,j)=>
+            <td key={j}>{typeof v==='number'?v.toLocaleString('ko-KR',{maximumFractionDigits:4}):v}</td>)}</tr>)}</tbody>
+        </table></div>
+        {report.rows.length>limit&&<button className="more" onClick={()=>more(limit+50)}>50행 더 보기</button>}
+      </>:<p className="work-needed">조건에 맞는 결과가 없습니다. 원본과 선택 기간을 확인해 주세요.</p>}
+      {store&&<button type="button" className="work-store" onClick={store}>이 탭에 분석 조건 보관</button>}
+    </>}
+  </>;
+}
+
+export function Workspace({access,job,format,go,back,templates,save,run,preventSave}) {
+  const {id,from,to}=job;
+  const spec=work[id];
+  const [fields,setFields]=useState(job.restore||{});
+  const [file,setFile]=useState(null);
+  const [results,receive]=useState({});
+  const [version,retry]=useState(0);
+  const [saved,note]=useState(false);
+  const [event,updateEvent]=useState(null);
+  const denied=spec.sources.filter(k=>!permitted(access,k));
+  const blocked=denied.length>0;
+  const keys=useMemo(()=>spec.sources.filter(k=>!['local','attachment','history','events'].includes(ledgers[k].filter)),[spec]);
+  const token=[id,from,to,version].join('/');
+  const state=results.token===token?results:{};
+  const plan=id==='S079'&&state.plans?.rows?.find(r=>r.id===fields.plan&&r.issuedExportId&&r.issuedExportSha256)?.id;
+  useEffect(()=>{
+    if (blocked) return;
+    let alive=true;
+    const stops=keys.map(k=>{
+      const next=value=>{if (alive) receive(prev=>({...prev.token===token?prev:{},token,[k]:value}));};
+      try {return watchWorkSource(access,k,{from,to},next);}
+      catch {next({error:errors});return ()=>{};}
+    });
+    return ()=>{alive=false;stops.forEach(stop=>stop());};
+  },[keys,token,from,to,access,blocked]);
+  useEffect(()=>{
+    if (blocked||!plan) return;
+    const next=value=>updateEvent({token,plan,value});
+    try {return watchWorkSource(access,'events',{plan,from,to},next);}
+    catch {next({error:errors});}
+  },[plan,token,access,blocked,from,to]);
+  const events=plan&&event?.plan===plan&&event.token===token?event.value:undefined;
+  const failed=keys.find(k=>state[k]?.error);
+  const problem=failed?ledgers[failed].name+' · '+state[failed].error:events?.error;
+  const waiting=keys.some(k=>!state[k]?.rows);
+  const report=useMemo(()=>{
+    if (waiting || blocked || problem) return null;
+    try {
+      const sources=Object.fromEntries(spec.sources.map(k=>[k,k==='saved'?templates:k==='events'?events?.rows||[]:results[k]?.rows||[]]));
+      return refine(analyze(job,sources,access,fields,file),job.tabular);
+    } catch (e) {return {error:e.message==='limit'?'건수가 많아 전체 분석을 보류했습니다. 기간이나 조건을 좁혀 주세요.':errors};}
+  },[job,access,spec,templates,fields,file,results,waiting,blocked,events,problem]);
+  function edit(k,value) {
+    note(false);
+    setFields(prev=>({...prev,[k]:value}));
+  }
+  function restore(key) {
+    const t=templates.find(x=>x.id===key);
+    if(t) go({...t.job,restore:t.fields,day:today(),...monthRange(from.slice(0,7)),follow:false});
+  }
+  const store=['S003','S001'].includes(id)?null:()=>{
+    save({job:{...job,restore:undefined},fields:Object.fromEntries(report.controls.filter(x=>x.options).map(x=>[x.key,fields[x.key]])),
+      from,to,label:spec.label,when:today(),id:crypto.randomUUID()});
+    note(true);
+  };
+  const attach=spec.sources.some(k=>['local','attachment'].includes(ledgers[k].filter));
+  return <section className="panel output workbook" aria-label="업무 분석 결과">
+    <div className="work-top"><div><small>{examples.get(id).category}　/　{spec.draft?'검토 초안 · 미반영':'조회 전용'}</small>
+      <h2>{report?.title||spec.label}</h2></div>
+      <button onClick={back}>{access.views.length?'출역일보로 돌아가기':'업무 목록으로'}</button></div>
+    <div className="work-bar">
+      <label>기준 월 <input aria-label="업무 기준 월" type="month" value={from.slice(0,7)}
+        onChange={e=>{if (e.target.value) go({...job,...monthRange(e.target.value),follow:true});}}/></label>
+      <span>{from} – {to}</span>
+      <button aria-label="원장 새로고침" onClick={()=>retry(v=>v+1)}><RefreshCw size={16}/></button>
+    </div>
+    {blocked?<p className="notice" role="alert">이 계정에서 {denied.map(k=>ledgers[k].name).join(' · ')} 조회 메뉴가 확인되지 않습니다. 이 업무의 원장을 불러오지 않았습니다.</p>:<>
+      <Sources state={state} keys={spec.sources}/>
+      {attach&&<Attach id={id} file={file} change={f=>{setFile(f);setFields({});}}/>}
+      {problem||report?.error?<p className="notice" role="alert">{problem||report.error}</p>:
+        waiting?<p className="waiting" role="status">허용된 원장을 확인하고 있습니다.</p>:<>
+          {plan&&!events&&<p role="status">선택한 발행본의 이력을 확인하고 있습니다.</p>}
+          <Result {...{report,job,fields,edit,store,restore,format,preventSave}}/>
+          {saved&&<small>이 탭에 선택 조건을 보관했습니다. 첨부와 직접 입력한 값은 저장하지 않습니다.</small>}
+        </>}
+      <div className="work-next"><small>이어서 물어보기</small>
+        {job.tabular&&job.tabular.action!=='reset'?<button onClick={()=>run('원래 표 보여줘')}>분석 전 표 보기</button>:
+          report?.rows?.some(r=>r.some(Number.isFinite))&&!report.missing.length&&<button onClick={()=>run('요약해줘')}>합계와 평균 요약</button>}
+        <button onClick={()=>run(examples.get(id).next)}>{examples.get(id).next}</button>
+        {id==='S041'&&['간 곳만 보여줘','온 곳만 보여줘','양쪽을 보여줘','현장별로 보여줘','전체 팀'].map(q=>
+          <button key={q} onClick={()=>{if(/전체/.test(q))edit('team','');run(q);}}>{q}</button>)}
+      </div>
+    </>}
+  </section>;
+}
+
+export function CheckPanel({access,base,choose}) {
+  const [rows,update]=useState([]);
+  const [running,start]=useState(false);
+  const [error,fail]=useState(false);
+  const controller=useRef(null);
+  useLayoutEffect(()=>{start(false);return ()=>{controller.current?.abort();};},[access]);
+  const stop=()=>{controller.current?.abort();start(false);};
+  const check=async()=>{
+    if(running)return;
+    const c=new AbortController();
+    controller.current=c;
+    update([]);fail(false);start(true);
+    try {
+      await checkAll({access,read:watchWorkSource,base,day:today(),signal:c.signal,
+        notify:list=>{if(!c.signal.aborted)update(list);}});
+    }catch{if(!c.signal.aborted)fail(true);}
+    finally{if(!c.signal.aborted)start(false);}
+  };
+  const counts=new Map();
+  for(const r of rows) counts.set(r.status,(counts.get(r.status)||0)+1);
+  return <details className="work-check">
+    <summary>내 계정으로 80개 업무 점검</summary>
+    <p>{base.from.slice(0,7)} 기준으로 각 예문의 허용 원장을 한 번씩 확인합니다. 예문에 정해진 기간이 있으면 해당 기간을 사용합니다. 파일이나 대상 선택이 필요한 업무는 따로 표시합니다.</p>
+    <div className="work-bar">
+      <button type="button" onClick={running?stop:check}>{running?'점검 중지':'권한과 조회 점검 시작'}</button>
+      <span role="status">{rows.length} / {practiceExamples.length} {rows.length===practiceExamples.length?'확인 완료':running?'점검 중':''}</span>
+    </div>
+    {error&&<p role="alert">점검을 마치지 못했습니다. 연결 상태를 확인해 주세요.</p>}
+    {!!rows.length&&<>
+      <p>{[...counts.entries()].map(([k,n])=>k+' '+n).join(' · ')}</p>
+      <div className="work-scroll"><table>
+        <thead><tr><th>업무</th><th>결과</th><th>원본·확인 사항</th></tr></thead>
+        <tbody>{rows.map(r=><tr key={r.id}><td><button type="button" onClick={()=>{stop();choose(examples.get(r.id).ask);}}>{r.label}</button></td>
+          <td>{r.status}</td><td>{r.reason}</td></tr>)}</tbody>
+      </table></div>
+      <small>조회와 첫 분석을 확인합니다. 원본 정확성, 첨부 내용과 승인 가능 여부는 점검에 포함되지 않습니다.</small>
+    </>}
+  </details>;
+}

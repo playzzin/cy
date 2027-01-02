@@ -61,7 +61,7 @@ export function account(profile, positions) {
   if (matches.length !== 1 || !matches[0].id || matches[0].disabled || matches[0].isActive === false) return null;
   return matches[0];
 }
-function visiblePaths(menu) {
+export function visiblePaths(menu) {
   const paths = new Set();
   function read(entries) {
     if (!Array.isArray(entries)) return;

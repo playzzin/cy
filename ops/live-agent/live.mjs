@@ -1,11 +1,12 @@
 import { initializeApp } from 'firebase/app';
 import { initializeAuth, inMemoryPersistence, browserPopupRedirectResolver, GoogleAuthProvider,
   signInWithEmailAndPassword, signInWithPopup, signOut } from 'firebase/auth';
-import { initializeFirestore, memoryLocalCache, doc, onSnapshot, collection, query, where, limit } from 'firebase/firestore';
+import { initializeFirestore, memoryLocalCache, doc, onSnapshot, collection, query, where, limit, documentId } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { getPositionMenuView, positionSiteKey } from '../../src/utils/linkedPositionMenus.ts';
 import { hasActiveOfficeRole, isRestrictedTeamLeader } from '../../src/utils/teamWorkflowPolicy.ts';
-import { account, allowedViews, allowedBills, billHeaders, billKinds, billTotals, projectReport, reportReadError } from './reports.mjs';
+import { account, allowedViews, allowedBills, billHeaders, billKinds, billTotals, projectReport, reportReadError, visiblePaths } from './reports.mjs';
+import { ledgers, permitted } from './work/catalog.mjs';
 
 const app = initializeApp(CY_READ_CONFIG, 'cy-personal-report-read');
 const auth = initializeAuth(app, { persistence: inMemoryPersistence });
@@ -71,7 +72,7 @@ export function watchAccess(uid, update) {
       const role = account(profile, positions);
       if (!role || typeof role.id !== 'string') return invalid();
       const site = role.id === 'full' ? 'admin' : positionSiteKey(role.id);
-      let views, bills;
+      let views, bills, paths;
       try {
         // Some older position records have a menu but no display name.
         const own = menu[site];
@@ -79,8 +80,9 @@ export function watchAccess(uid, update) {
         const items = typeof own.name === 'string' ? getPositionMenuView(menu, site) : own.menu;
         views = allowedViews(items);
         bills = allowedBills(items);
+        paths = Array.from(visiblePaths(items), path => path.split('?')[0]).sort();
       } catch { return invalid(); }
-      if (!views.length) return invalid();
+      if (!views.length && !paths.some(path=>Object.values(ledgers).some(s=>s.collection && s.paths.includes(path)))) return invalid();
       if (['roles', 'additionalPositions'].some(k => profile[k] != null && !Array.isArray(profile[k]))) return invalid();
       // As in TeamWorkflowGate, a current office role takes precedence over
       // legacy worker labels. Choose once, before any report or billing read.
@@ -89,8 +91,10 @@ export function watchAccess(uid, update) {
         isRestrictedTeamLeader(profile, activePositions) ||
         [role.name, profile.accountType, profile.role].some(v => /^(팀장|반장|작업자|일반|worker|foreman|team[_ -]?lead(er)?)$/i.test(v))
       );
-      update({ uid, title: role.name, views, scoped, bills,
-        scope: JSON.stringify([role.id, views, scoped, bills, profile.teamId, profile.companyId]) });
+      const teamId = profile.teamId || '';
+      const workerIds = [...new Set([profile.workerId,profile.linkedWorkerId,...(Array.isArray(profile.linkedWorkerIds)?profile.linkedWorkerIds:[])].filter(x=>typeof x==='string'&&x))];
+      update({ uid, title: role.name, views, scoped, bills, paths, teamId, workerIds,
+        scope: JSON.stringify([uid, role.id, views, scoped, bills, paths, teamId, workerIds]) });
     }, () => { delete current[key]; invalid(); }));
   return () => { stopped = true; stops.forEach(stop => stop()); };
 }
@@ -208,4 +212,134 @@ export function watchBill(access, kind, yearMonth, confirmed, update) {
     unsubscribe?.();
     details.forEach(stop => stop());
   };
+}
+
+// One subscription per requested ledger. Clear the composite result whenever one source
+// loses its authenticated snapshot. No cached or partial aggregate can be exported.
+export function watchWorkSource(access, key, range, notify) {
+  const source = ledgers[key];
+  if (!permitted(access, key)) {
+    notify({ error: '이 직책에서 조회할 수 없는 원장입니다.' });
+    return () => {};
+  }
+  const { from, to } = range;
+  const month = from.slice(0, 7);
+  const valid = () => alive && auth.currentUser?.uid === access.uid && !document.hidden && navigator.onLine;
+  let alive = true, unsubscribe, timer;
+  const fail = e => {
+    if (!valid()) return;
+    const code = String(e?.code).split('/').pop();
+    notify({ error: code === 'permission-denied' ? '이 계정의 원장 접근이 거절됐습니다.' :
+      code === 'unauthenticated' ? '본인 계정으로 다시 로그인해 주세요.' :
+      code === 'limit' ? '2,500건을 초과해 합계를 보류했습니다. 범위를 좁혀 주세요.' :
+      code === 'format' ? '응답 형식이 달라 집계를 중지했습니다.' :
+      '원장에 연결할 수 없습니다. 잠시 후 다시 조회해 주세요.' });
+  };
+  const send = records => {
+    if (!valid()) return;
+    if (!Array.isArray(records) || records.some(x => !x || typeof x !== 'object')) return fail({code:'format'});
+    if (records.length > maxReports) return fail({ code: 'limit' });
+    const rows = records.filter(x => !x.practice && !x.deletedAt && !x.isDeleted && !['deleted','삭제'].includes(x.status));
+    notify({ rows, at: Date.now() });
+  };
+  const release = () => { alive = false; clearTimeout(timer); unsubscribe?.(); };
+  const between = field => [where(field, '>=', from), where(field, '<=', to)];
+  function filters() {
+    switch (source.filter) {
+      case 'date': case 'transactionDate': return between(source.filter);
+      case 'yearMonth': return [where('yearMonth','==',month)];
+      case 'year': return [where('year','==',Number(month.slice(0,4)))];
+      case 'invoice': return between('issueDate');
+      case 'assignee': return [where('assignee','==',access.uid)];
+      case 'requester': return [where('createdById','==',access.uid)];
+      case 'memoOwner': return [where('userId','==',access.uid)];
+      case 'mine': return [where('requesterUid','==',access.uid)];
+      case 'caseOwner': return [where('createdByUid','==',access.uid)];
+      case 'welfare': return [where('participantUserIds','array-contains',access.uid)];
+      case 'recent': return [where('createdAt','>=',new Date(from+'T00:00:00+09:00')),
+        where('createdAt','<',new Date(Date.parse(to+'T00:00:00+09:00')+86400000))];
+      case 'settlement': {
+        const prefix = 'team_settlement_' + month + '__';
+        return [where(documentId(),'>=',prefix),where(documentId(),'<',prefix+'\uf8ff')];
+      }
+      case 'monthLog': return [where('yearMonth','==',month)];
+      default: return [];
+    }
+  }
+  async function refresh() {
+    if (!valid()) return;
+    try {
+      if (source.filter === 'usage') {
+        const list = httpsCallable(getFunctions(app, 'asia-northeast3'), 'listGeminiUsageLogs', {timeout:30000});
+        const logs = [];
+        let cursor;
+        do {
+          const {data} = await list({startDate:from, endDate:to, ...(cursor ? {cursor} : {})});
+          if (!valid()) return;
+          if (!Array.isArray(data?.logs)) return fail({code:'format'});
+          logs.push(...data.logs);
+          if (logs.length > maxReports) return fail({code:'limit'});
+          if (data.nextCursor && !data.logs.length) return fail({code:'format'});
+          cursor = data.nextCursor;
+        } while (cursor);
+        send(logs.filter(x=>x.actorUid === access.uid || x.actor?.uid === access.uid));
+      } else {
+        // The team service applies startDate to 'date' only. Material slips have
+        // transactionDate, so narrow the authorized rows here, after the read.
+        const args = source.filter === 'yearMonth' ? { yearMonth:month } :
+          source.filter==='date' ? {startDate:from, endDate:to} : {};
+        const response = await teamRead({collection:source.collection,filters:args});
+        const rows=response?.data?.rows;
+        send(source.filter==='transactionDate'&&Array.isArray(rows)?
+          rows.filter(r=>r.transactionDate>=from && r.transactionDate<=to):rows);
+      }
+      if (valid()) timer = setTimeout(refresh,60000);
+    } catch (e) { fail(e); }
+  }
+  if (!valid()) return release;
+  if (source.filter === 'own') send((access.paths || []).map(path => ({path})));
+  else if (['attachment','local','history'].includes(source.filter)) send([]);
+  else if (access.scoped || source.filter === 'usage') refresh();
+  else if (source.filter === 'menus') {
+    unsubscribe = onSnapshot(doc(db,'settings','menus_v12'),{includeMetadataChanges:true},snap=>{
+      if (!valid()) return;
+      if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return notify(null);
+      if (!snap.exists()) return fail({code:'format'});
+      const menu=snap.data();
+      try {
+        const positions = menu.admin.positionConfig.filter(p=>p && !p.disabled && p.isActive!==false);
+        send(positions.flatMap(p=>{
+          const site=p.id==='full'?'admin':positionSiteKey(p.id);
+          const conf=menu[site];
+          if (!conf || conf.disabled || conf.isActive===false) return [];
+          const paths=visiblePaths(typeof conf.name==='string'?getPositionMenuView(menu,site):conf.menu);
+          return Array.from(paths,path=>({position:p.name, path:path.split('?')[0]}));
+        }));
+      } catch { fail({code:'format'}); }
+    }, fail);
+  } else {
+    const events = source.filter === 'events';
+    if (events && (!range.plan || typeof range.plan!=='string' || range.plan.includes('/'))) {
+      fail({code:'format'}); return release;
+    }
+    const ref = events ? collection(db,source.collection,range.plan,'workflowEvents') : collection(db,source.collection);
+    const target = query(ref,...filters(),limit(maxReports+1));
+    unsubscribe = onSnapshot(target,{includeMetadataChanges:true},snap=>{
+      if (!valid()) return;
+      if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return notify(null);
+      try {
+        const rows = snap.docs.map(d=>{
+          let value=d.data();
+          if (source.filter==='settlement') {
+            value=typeof value.data==='string'?JSON.parse(value.data):value.data;
+            if (value?.yearMonth!==month || !value.teamId || d.id!=='team_settlement_'+month+'__'+value.teamId)
+              throw Error('settlement');
+          }
+          return {...value,id:d.id,...(events ? {planId:range.plan} : {})};
+        });
+        send(rows);
+      } catch { fail({code:'format'}); }
+    },fail);
+  }
+  return release;
 }

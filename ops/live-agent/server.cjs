@@ -17,6 +17,7 @@ const policy = [
   'connect-src https://identitytoolkit.googleapis.com https://securetoken.googleapis.com' +
     ' https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel' +
     ' https://asia-northeast3-' + project + '.cloudfunctions.net/getTeamScopedData' +
+    ' https://asia-northeast3-' + project + '.cloudfunctions.net/listGeminiUsageLogs' +
     ' https://asia-northeast3-' + project + '.cloudfunctions.net/geminiGateway',
 ].join('; ');
 

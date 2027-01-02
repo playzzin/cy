@@ -98,7 +98,7 @@ for (const port of [3017, 3000]) test('loopback viewer rejects writes, other hos
   assert.equal(ok.statusCode, 200);
   const csp = ok.headers['content-security-policy'];
   assert.match(csp, /Firestore\/Listen\/channel/);
-  assert.deepEqual(csp.match(/cloudfunctions\.net\/[^ ;]+/g), ['cloudfunctions.net/getTeamScopedData', 'cloudfunctions.net/geminiGateway']);
+  assert.deepEqual(csp.match(/cloudfunctions\.net\/[^ ;]+/g), ['cloudfunctions.net/getTeamScopedData', 'cloudfunctions.net/listGeminiUsageLogs', 'cloudfunctions.net/geminiGateway']);
   assert.doesNotMatch(csp, /Write|Commit|generativelanguage|aiAgentWorkHub/);
   assert.equal((await get('/reports/ai-workspace?agentDemo=dev')).statusCode, 404);
   assert.equal((await get('/app.js', 'GET', 'localhost:' + (port === 3017 ? 3000 : 3017))).statusCode, 403);
