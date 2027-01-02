@@ -1,10 +1,10 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Download, FileSpreadsheet, FileText, RefreshCw, ChevronDown} from 'lucide-react';
 import {askGemini,watchWorkSource} from './live.mjs';
-import {batchCount,requestCount,reviewExamples} from './work/review.mjs';
-import {checkAll,checkJob,reviewFields} from './work/check.mjs';
+import {requestCount,reviewExamples} from './work/review.mjs';
+import {checkAll,checkJob,reviewFields,selectChecks} from './work/check.mjs';
 import {monthRange,today} from './reports.mjs';
-import {work,permitted,ledgers} from './work/catalog.mjs';
+import {work,permitted,ledgers,reportSpec} from './work/catalog.mjs';
 import {practiceExamples,practiceGroups} from './work/practiceExamples.ts';
 import {analyze,examples,refine,followUp,formReply,emptyReceipt,restoredJob} from './work/engine.mjs';
 import {readAttachment,excelBytes,pdfBytes,saveBytes,verifyFiles,bundleFiles} from './work/files.mjs';
@@ -29,6 +29,7 @@ export function Picker({access,pick,history,clear}) {
           const def=work[x.id], denied=def.sources.some(k=>!permitted(access,k));
           return <button type="button" key={x.id} onClick={e=>{e.currentTarget.closest('details').open=false;pick(x.ask);}}>
             <strong>{def.label}{def.draft?' · 초안':''}</strong>
+            <small>#{practiceExamples.indexOf(x)+1} · {x.id}</small>
             <small>{denied?'메뉴 권한 필요':x.ask}</small>
           </button>;
         })}
@@ -199,7 +200,7 @@ function ExampleCheck({id,uid}){
 
 export function Workspace({access,job,format,go,back,templates,save,run,preventSave,activeForm,assistant}) {
   const {id,from,to}=job;
-  const spec=work[id];
+  const spec=useMemo(()=>reportSpec(id,access),[id,access]);
   const [fields,setFields]=useState(job.restore||{});
   const [file,setFile]=useState(null);
   const [results,receive]=useState({});
@@ -270,7 +271,7 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
   useEffect(()=>{
     if(replay&&format&&!preventSave)go(replay);
   },[replay,format,go,preventSave]);
-  const store=['S003','S001'].includes(id)?null:()=>{
+  const store=job.basisOnly||['S003','S001'].includes(id)?null:()=>{
     save({job:{...job,restore:undefined},fields:Object.fromEntries(report.controls.filter(x=>x.options).map(x=>[x.key,x.selected])),
       from,to,label:spec.label,when:today(),id:crypto.randomUUID()});
     note(true);
@@ -302,11 +303,17 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
           {saved&&<small>이 탭에 선택 조건을 보관했습니다. 첨부와 직접 입력한 값은 저장하지 않습니다.</small>}
         </>}
       <div className="work-next"><small>이어서 물어보기</small>
+        {job.basisOnly?<button onClick={()=>run('원래 결과 보여줘')}>원래 결과 보여줘</button>:report?.basis&&<>
+          <button onClick={()=>run('근거 분석해줘')}>근거 분석해줘</button>
+          <button onClick={()=>run('근거 분석해줘 엑셀과 PDF로 만들어줘')}>근거 분석표 엑셀·PDF</button>
+          <small>원본 결과가 비었거나 조건이 부족할 때, 조회된 자료와 제외 사유를 별도로 확인합니다.</small>
+        </>}
         {job.tabular&&job.tabular.action!=='reset'?<button onClick={()=>run('원래 표 보여줘')}>분석 전 표 보기</button>:
-          !!report?.rows?.length&&!report.missing.length&&<button onClick={()=>run('요약해줘')}>결과 요약</button>}
+          !!report?.rows?.length&&!report.missing.length&&!report.separateCounts&&<button onClick={()=>run('요약해줘')}>결과 요약</button>}
+        {report?.canGroupDays&&<button onClick={()=>run(job.basisDaily?'팀별로 보여줘':'일자별로 보여줘')}>{job.basisDaily?'팀별로 보여줘':'일자별로 보여줘'}</button>}
         {!!report?.controls?.some(c=>c.options?.length)&&<small>질문으로도 선택할 수 있습니다. 예시 “첫 번째 {report.controls.find(c=>c.options?.length).label} 선택해줘”</small>}
-        {multiSite?<small>선택 기간에 출고 현장이 한 곳입니다. 두 현장을 비교하려면 월을 변경하세요.</small>:
-          <button onClick={()=>run(suggestion)}>{suggestion}</button>}
+        {!job.basisOnly&&(multiSite?<small>선택 기간에 출고 현장이 한 곳입니다. 두 현장을 비교하려면 월을 변경하세요.</small>:
+          <button onClick={()=>run(suggestion)}>{suggestion}</button>)}
         {file&&['S082','S084','S011'].includes(id)&&['S082','S084','S011'].filter(k=>k!==id).map(k=>
           <button key={k} onClick={()=>run(examples.get(k).ask)}>같은 파일로 {work[k].label}</button>)}
         {id==='S041'&&['간 곳만 보여줘','온 곳만 보여줘','양쪽을 보여줘','현장별로 보여줘','전체 팀'].filter(q=>q!==suggestion).map(q=>
@@ -329,12 +336,15 @@ export function CheckPanel({access,base,choose,templates,assistant=true}) {
   const [inputs,setInputs]=useState({});
   const [sheet,attach]=useState(null);
   const [supplement,enableInputs]=useState(false);
+  const [numbers,setNumbers]=useState('');
+  const chosen=useMemo(()=>selectChecks(numbers),[numbers]);
+  const total=chosen.length;
   const range=monthRange(month);
   useLayoutEffect(()=>{
     start(false);update([]);showProgress(null);fail(false);
     return ()=>{controller.current?.abort();};
-  },[access,month,monthly,assistant,inputs,sheet,supplement]);
-  const complete=rows.length===practiceExamples.length;
+  },[access,month,monthly,assistant,inputs,sheet,supplement,numbers]);
+  const complete=total>0&&rows.length===total;
   const pending=complete&&progress?rows.filter(r=>r.review!=='두 질문 일치').map(r=>r.id):[];
   const stop=()=>{
     controller.current?.abort();
@@ -342,16 +352,16 @@ export function CheckPanel({access,base,choose,templates,assistant=true}) {
     if(!complete){showProgress(null);update([]);}
     else showProgress(p=>({...p,cancelled:true}));
   };
-  const classify=(signal,day,onlyIds)=>reviewExamples({signal,day,onlyIds,
+  const classify=(signal,day,onlyIds,retry=false)=>reviewExamples({signal,day,onlyIds,
     ask:(body,abort)=>askGemini(access.uid,body,abort),
-    progress:value=>{if(!signal.aborted)showProgress({...value,retry:!!onlyIds});}});
+    progress:value=>{if(!signal.aborted)showProgress({...value,retry});}});
   const retryUnmatched=async()=>{
     if(running||!assistant||!pending.length)return;
     const c=new AbortController();
     controller.current=c;
     start(true);fail(false);
     try{
-      const results=await classify(c.signal,today(),pending);
+      const results=await classify(c.signal,today(),pending,true);
       if(c.signal.aborted)return;
       // Never replay the ledger calls, change the checked period or overwrite
       // an earlier match when the gateway stops part way through a retry.
@@ -361,29 +371,37 @@ export function CheckPanel({access,base,choose,templates,assistant=true}) {
     finally{if(!c.signal.aborted)start(false);}
   };
   const check=async(full,live=false)=>{
-    if(running)return;
+    if(running||!total)return;
     const c=new AbortController();
     controller.current=c;
     update([]);fail(false);start(true);mark(full);showProgress(null);
     try {
       const day=today();
-      const reviews=live&&assistant?await classify(c.signal,day):null;
+      const reviews=live&&assistant?await classify(c.signal,day,chosen):null;
       if(c.signal.aborted)return;
       await checkAll({access,read:watchWorkSource,base:range,day,signal:c.signal,templates,verify:full?verifyFiles:null,
-        reviews,monthly,...(supplement?{sheet,inputs}:{}),
+        reviews,monthly,onlyIds:chosen,...(supplement?{sheet,inputs}:{}),
         notify:list=>{if(!c.signal.aborted)update(list);}});
     }catch{if(!c.signal.aborted)fail(true);}
     finally{if(!c.signal.aborted)start(false);}
   };
   const counts=new Map();
   for(const r of rows) counts.set(r.status,(counts.get(r.status)||0)+1);
-  const columns=['업무','결과','확인 사항','조회 기간','첫 표','후속','파일 재검사',...(progress?['Gemini 분류']:[])];
+  const columns=['업무','결과','확인 사항','조회 기간','첫 표','후속','파일 재검사',...(progress?['Gemini 분류']:[]),'근거 분석표'];
   const line=r=>[r.label,[r.status,r.provided,r.selected?'표본':''].filter(Boolean).join(' · '),r.reason,r.from+' ~ '+r.to,r.count==null?'—':r.count+'행',
-    [r.follow,r.unchanged?'첫 표와 동일':'',r.alternate].filter(Boolean).join(' · '),r.files,...(progress?[r.original?r.review+' · 최초 '+r.original:r.review]:[])];
-  const summary={title:progress?'Gemini 업무 80개 점검':'업무 80개 점검',...range,columns,rows:rows.map(line),sources:['로그인 계정 · 조회 전용'],
-    note:audited?(progress?'Gemini는 기본 예문 두 개를 분류합니다. ':'')+'표본은 첫 선택지입니다. 다른 질문으로 조회한 경우 후속 칸에 표시합니다. 빈 결과는 사유만 담은 확인서로 검사합니다. 파일 검사는 원본 정확성을 보증하지 않습니다.':'조회와 첫 분석을 점검했습니다. 파일은 검사하지 않았습니다.'};
+    [r.follow,r.unchanged?'첫 표와 동일':'',r.alternate].filter(Boolean).join(' · '),r.files,...(progress?[r.original?r.review+' · 최초 '+r.original:r.review]:[]),r.basisFiles];
+  const summary={title:(progress?'Gemini ':'')+'업무 '+total+'개 점검',...range,columns,rows:rows.map(line),sources:['로그인 계정 · 조회 전용'],
+    note:audited?(progress?'Gemini는 기본 예문 두 개를 분류합니다. ':'')+'표본은 첫 선택지입니다. 다른 질문은 후속 칸에 표시합니다. 조회 확인서는 빈 사유만, 근거 분석표는 원장 범위와 제외 근거를 담습니다. 두 자료는 업무 결과 건수에서 제외합니다.':'조회와 첫 분석을 점검했습니다. 파일은 검사하지 않았습니다.'};
   return <details className="work-check">
     <summary>내 계정으로 80개 업무 점검</summary>
+    <div className="work-controls">
+      <label>점검할 업무 번호 또는 코드
+        <input disabled={running} maxLength={500} autoComplete="off" value={numbers}
+          placeholder="비우면 전체 · 예시 2, 9, 10 또는 S041" onChange={e=>setNumbers(e.target.value)}/>
+      </label>
+    </div>
+    {!total?<p role="alert">1부터 80까지의 번호나 목록에 있는 업무 코드를 쉼표 또는 공백으로 구분해 주세요.</p>:
+      !!numbers.trim()&&<p>선택 {total}개 · {chosen.map(id=>work[id].label).join(' · ')}</p>}
     <p>월별 업무는 선택한 월로, 오늘·이번 주 등은 실제 날짜로 확인합니다. 대화·파일 점검은 필수 선택지의 첫 항목을 표본으로 사용합니다. 금액과 첨부는 임의로 채우지 않습니다.</p>
     {templates.length>0&&<p>이 탭에서 처음 보관한 양식도 현재 권한으로 다시 조회합니다. 첨부와 직접 입력은 양식에 적용하지 않습니다.</p>}
     <label className="review-option"><input disabled={running} type="checkbox" checked={monthly} onChange={e=>setMonthly(e.target.checked)}/>부족 인원·대납·메모도 선택한 월 전체로 조회</label>
@@ -398,13 +416,13 @@ export function CheckPanel({access,base,choose,templates,assistant=true}) {
       <small>첨부 한 개를 일보·등록·증빙·자산·메뉴 등 11개 업무에서 공통으로 검사합니다. 실제 개인정보는 넣지 마세요. 값과 파일은 이 탭에만 남습니다.</small>
       <Attach id="batch" label="일괄 점검 엑셀" file={sheet} change={attach}/>
     </fieldset>}
-    {assistant&&<p>Gemini 포함 시 기본 예문과 후속 질문만 10개 업무씩 최대 {batchCount}회 분류합니다. AI 사용량과 로그가 기록됩니다. 원장과 입력값은 보내지 않습니다.</p>}
+    {assistant&&!!total&&<p>Gemini 포함 시 기본 예문과 후속 질문만 10개 업무씩 최대 {requestCount(total)}회 분류합니다. AI 사용량과 로그가 기록됩니다. 원장과 입력값은 보내지 않습니다.</p>}
     <div className="work-bar">
       <label>점검 월 <input type="month" value={month} disabled={running} onChange={e=>{if(/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value))setMonth(e.target.value);}}/></label>
-      <button type="button" onClick={running?stop:()=>check(false)}>{running?'점검 중지':'권한과 조회 점검 시작'}</button>
-      {!running&&<button type="button" onClick={()=>check(true)}>대화·파일까지 점검</button>}
-      {!running&&assistant&&<button type="button" className="primary" onClick={()=>check(true,true)}>Gemini 포함 80개 점검</button>}
-      <span role="status">원장·조건 {rows.length} / {practiceExamples.length} {complete?'확인 완료':running?'점검 중':''}</span>
+      <button type="button" disabled={!total} onClick={running?stop:()=>check(false)}>{running?'점검 중지':'권한과 조회 점검 시작'}</button>
+      {!running&&<button type="button" disabled={!total} onClick={()=>check(true)}>대화·파일까지 점검</button>}
+      {!running&&assistant&&<button type="button" disabled={!total} className="primary" onClick={()=>check(true,true)}>Gemini 포함 {total}개 점검</button>}
+      <span role="status">원장·조건 {rows.length} / {total} {complete?'확인 완료':running?'점검 중':''}</span>
     </div>
     {progress&&<p role="status">Gemini {progress.retry?'재검사 ':''}{progress.started} / {progress.total}회 요청 · 유효 응답 {progress.answered}개 업무
       {progress.cancelled&&' · 재검사 중지, 이전 결과 유지'}
@@ -420,8 +438,9 @@ export function CheckPanel({access,base,choose,templates,assistant=true}) {
       {audited&&<p>후속 결과 {rows.filter(r=>/^[1-9]\d*행$/.test(r.follow)).length}개
         {' '}(첫 표와 동일 {rows.filter(r=>r.unchanged).length}개 포함) · 결과표 두 파일 재검사 {rows.filter(r=>/^(후속|첫 표)/.test(r.files)).length}개
         {' '}· 조회 확인서 {rows.filter(r=>r.files.startsWith('조회 확인서')).length}개
-        {' '}· 파일 오류 {rows.filter(r=>r.files==='파일 확인 필요').length}개</p>}
-      {!running&&rows.length===practiceExamples.length&&<Exports report={summary}/>}
+        {' '}· 근거 분석표 {rows.filter(r=>r.basisFiles.startsWith('엑셀')).length}개
+        {' '}· 파일 오류 {rows.filter(r=>r.files==='파일 확인 필요'||r.basisFiles==='파일 확인 필요').length}개</p>}
+      {!running&&complete&&<Exports report={summary}/>}
       <div className="work-scroll"><table>
         <thead><tr>{columns.map(h=><th key={h}>{h}</th>)}</tr></thead>
         <tbody>{rows.map(r=><tr key={r.id}><td><button type="button" onClick={e=>{

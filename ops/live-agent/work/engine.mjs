@@ -1,9 +1,10 @@
 import {period, today, monthRange, labels, billKinds} from '../reports.mjs';
-import {work, ledgers, rangeFor, permitted} from './catalog.mjs';
+import {work, ledgers, rangeFor, permitted,reportSpec} from './catalog.mjs';
 import {practiceExamples} from './practiceExamples.ts';
 import {practiceText, prohibitedRevision} from './practiceText.ts';
 import {benchRequest} from './benchRequest.ts';
 import {context, table} from './common.mjs';
+import {sourceAnalysis} from './evidence.mjs';
 import {reports,register} from './reports.mjs';
 import {operations,accounting} from './operations.mjs';
 import {people,desk} from './people.mjs';
@@ -41,6 +42,15 @@ function dates(q,day) {
 export function parseWork(text, previous, base, day=today()) {
   const raw=practiceText(text), out=exportRequest(text), q=practiceText(out.text);
   const next=previous && examples.get(previous.id);
+  if(next&&/^(?:(?:조회|원장|자료)?근거(?:분석표)?(?:도|를)?(?:분석|확인|분석해줘|확인해줘|보여줘)?|왜비었어|왜없어|빈이유알려줘)$/.test(q)){
+    return {...previous,follow:true,basisOnly:true,tabular:undefined,format:out.format||''};
+  }
+  if(next&&previous.basisOnly&&/^(?:업무결과|원래결과|기존조회)(?:로|로돌아가|보여줘|다시보여줘)?$/.test(q)){
+    return {...previous,follow:true,basisOnly:false,basisDaily:false,tabular:undefined,format:out.format||''};
+  }
+  if(previous?.basisOnly&&['S043','S052'].includes(previous.id)&&/^(?:일자별|날짜별|팀별)(?:로)?(?:다시)?(?:보여줘|묶어줘|정리해줘)?$/.test(q)){
+    return {...previous,follow:true,basisDaily:!q.startsWith('팀별'),tabular:undefined,format:out.format||''};
+  }
   let follow=!!next && [raw,q].includes(practiceText(next.next));
   let id=follow ? previous.id : exact.get(raw) || exact.get(q);
   if(!id&&['S082','S084','S011'].includes(previous?.id)&&/^같은파일로/.test(q)){
@@ -90,7 +100,7 @@ export function parseWork(text, previous, base, day=today()) {
   const window=range||follow?original:rangeFor(id,original,day);
   const direction=/양쪽|양방향|간곳.*온곳|온곳.*간곳/.test(q)?'':/간곳|지원간/.test(q)?'간 곳':
     /온곳|지원온/.test(q)?'온 곳':prev.direction||'';
-  return {...prev,...window,day,id,follow,tabular:changePeriod?prev.tabular:undefined,
+  return {...prev,...window,day,id,follow,basisOnly:!!(changePeriod&&prev.basisOnly),tabular:changePeriod?prev.tabular:undefined,
     narrow:follow && !teamScope && (!range || !!short && [raw,q].includes(practiceText(next?.next||''))) || !!prev.narrow,
     candidate:ordinal?(({첫:1,한:1,두:2,세:3,네:4})[ordinal]||Number(ordinal))-1:undefined,
     team:allTeams?'':team||prev.team||'',selectedTeamId:team||allTeams?'':prev.selectedTeamId,direction,
@@ -132,17 +142,21 @@ export function formReply(text,controls){
   return {key,value:String(value),label:control.label+' 검토'};
 }
 export function analyze(job, data, access, fields={}, file=null) {
-  const spec=work[job.id];
+  const spec=reportSpec(job.id,access,data);
   if (!examples.has(job.id)||!spec||!access?.uid||spec.sources.some(k=>!permitted(access,k))) throw Error('permission');
   if (spec.sources.some(k=>!Array.isArray(data[k]))) throw Error('incomplete');
-  const c=context(job.id,data,{...job,fields,file,access});
+  const scoped=Object.fromEntries(spec.sources.map(k=>[k,data[k]]));
+  const c=context(job.id,scoped,{...job,fields,file,access});
   const result=handlers[job.id](c);
   if (result.rows.length>20000) throw Error('limit');
-  const absent=spec.sources.filter(k=>!data[k].length&&!['local','attachment','events','history','own'].includes(ledgers[k].filter));
+  const absent=work[job.id].sources.filter(k=>!data[k].length&&!['local','attachment','events','history','own'].includes(ledgers[k].filter));
   const emptyMessage=result.emptyMessage||(absent.length?absent.map(k=>ledgers[k].name).join(' · ')+' 원장에 조회된 자료가 없습니다.':
     result.review?'근거를 확인할 수 있는 대상이 없습니다.':job.narrow?'추가 조건을 충족하는 행이 없습니다.':'현재 조건과 일치하는 행이 없습니다.');
-  return {...result,emptyMessage,emptySources:absent.map(k=>ledgers[k].name),title:spec.label,draft:spec.draft,controls:c.controls,missing:c.missing,
+  const report={...result,emptyMessage,emptySources:absent.map(k=>ledgers[k].name),title:spec.label,draft:spec.draft,controls:c.controls,missing:c.missing,
     sources:spec.sources.map(k=>ledgers[k].name),from:job.from,to:job.to};
+  const basis=sourceAnalysis(c,report);
+  if(job.basisOnly)return basis||{...report,rows:[],missing:['현재 근거 분석표가 없습니다. 원래 결과에서 조회 조건을 확인해 주세요.']};
+  return basis?{...report,basis}:report;
 }
 
 // A valid, empty read can be documented. Never create a business row, eligibility
@@ -204,6 +218,7 @@ export function askTable(text) {
 }
 export function refine(report,request) {
   if (!report?.rows?.length || report.missing?.length || !request || request.action==='reset') return report;
+  if(report.separateCounts&&request.action==='stats')return {...report,missing:['집계 범위가 서로 겹쳐 합계와 평균을 계산하지 않습니다. 원래 표에서 항목별 건수를 확인하세요.']};
   if (['stats','count'].includes(request.action)&&request.subset?.action==='order') {
     report=refine(report,request.subset);
     if(report.missing?.length)return report;

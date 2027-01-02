@@ -1,9 +1,7 @@
 import {buildWorkbookReceivableRows} from '../../../src/utils/workbookLedgerReceivables.ts';
-import {arr, choice, group, num, sub, sum, table, txt, evidence, active, input, proof, dateOf, within, closed, distinct} from './common.mjs';
+import {arr, choice, group, num, sub, sum, table, txt, evidence, active, input, proof, dateOf, within, closed, distinct, siteName, nameKey} from './common.mjs';
 
 const txKey=x=>JSON.stringify([x.siteId,x.materialId||x.materialKey,x.unit]);
-const siteName=x=>txt(x.siteName||x.projectName||x.siteSnapshot?.name||x.siteSnapshot?.siteName);
-const nameKey=x=>siteName(x).trim().toLowerCase().replace(/\s+/g,'');
 function estimate(c) {
   const list=c.data.estimates.filter(r=>r.documentType!=='transaction'&&active(r));
   const source=choice(c,'estimate','기준 견적',list,r=>[r.issueDate,r.estimateNo,r.projectName].filter(Boolean).join(' · '));

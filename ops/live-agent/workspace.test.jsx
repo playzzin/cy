@@ -1,7 +1,7 @@
 import {render,screen,act,fireEvent,cleanup,within} from '@testing-library/react';
 import {Workspace,CheckPanel,Exports} from './Workspace.jsx';
 import {examples,parseWork} from './work/engine.mjs';
-import {work,ledgers} from './work/catalog.mjs';
+import {work,ledgers,reportSpec} from './work/catalog.mjs';
 import {monthRange} from './reports.mjs';
 import {askGemini,watchWorkSource} from './live.mjs';
 import {excelBytes,pdfBytes,saveBytes,bundleFiles,verifyFiles} from './work/files.mjs';
@@ -24,7 +24,7 @@ test.each([...examples.keys()])('%s mounts the actual analysis panel and continu
   const next=parseWork(example.next,job,range,day);
   view.rerender(<Workspace {...props} job={next}/>);
   expect(screen.queryByRole('alert')).toBeNull();
-  const expected=work[id].sources.filter(k=>!['attachment','history','local','events'].includes(ledgers[k].filter));
+  const expected=reportSpec(id,access).sources.filter(k=>!['attachment','history','local','events'].includes(ledgers[k].filter));
   expect(watchWorkSource.mock.calls.map(x=>x[1])).toEqual(expected);
 });
 test('any missing permission prevents all reads for the task',()=>{
@@ -262,4 +262,47 @@ test('one report can check only the two public questions without resending its p
   expect(watchWorkSource).toHaveBeenCalledTimes(reads);
   view.rerender(<Workspace {...props} job={job} assistant={false}/>);
   expect(screen.queryByText('이 업무의 Gemini 분류 확인')).toBeNull();
+});
+
+test('the list validates a subset before invoking Gemini and before opening any ledger',async()=>{
+  verifyFiles.mockResolvedValue(1);
+  askGemini.mockResolvedValue({first:['S041'],next:['S041']});
+  render(<CheckPanel access={access} base={range} choose={jest.fn()} templates={[]}/>);
+  fireEvent.click(screen.getByText('내 계정으로 80개 업무 점검'));
+  const select=screen.getByLabelText('점검할 업무 번호 또는 코드');
+  fireEvent.change(select,{target:{value:'2, S999'}});
+  expect(screen.getByText('대화·파일까지 점검').disabled).toBeTruthy();
+  fireEvent.click(screen.getByText('Gemini 포함 0개 점검'));
+  expect(askGemini).not.toHaveBeenCalled();
+  expect(watchWorkSource).not.toHaveBeenCalled();
+  fireEvent.change(select,{target:{value:'2, S041'}});
+  await act(async()=>fireEvent.click(screen.getByText('Gemini 포함 1개 점검')));
+  expect(askGemini).toHaveBeenCalledTimes(1);
+  expect(screen.getByText(/두 질문 일치 1개/)).toBeTruthy();
+  expect(watchWorkSource.mock.calls.map(x=>x[1])).toEqual(work.S041.sources);
+  fireEvent.change(select,{target:{value:'S099'}});
+  expect(screen.queryByText(/두 질문 일치 1개/)).toBeNull();
+  expect(screen.queryByText('엑셀 다운로드')).toBeNull();
+});
+test('missing inputs can lead to a separate evidence export and back within the same account and month',()=>{
+  const first=start(examples.get('S016'));
+  const view=render(<Workspace {...props} job={first}/>);
+  expect(screen.queryByText('엑셀 다운로드')).toBeNull();
+  fireEvent.click(screen.getByText('근거 분석표 엑셀·PDF'));
+  const follow=props.run.mock.calls[0][0];
+  const basis=parseWork(follow,first,range,day);
+  expect(basis.format).toBe('both');
+  view.rerender(<Workspace {...props} job={basis}/>);
+  expect(screen.getByRole('heading').textContent).toContain('조회 근거 분석');
+  expect(screen.getByText('본인 작업자 연결')).toBeTruthy();
+  expect(screen.queryByText('결과 요약')).toBeNull();
+  expect(screen.getByText('엑셀 다운로드')).toBeTruthy();
+  expect(screen.getByText('PDF 다운로드')).toBeTruthy();
+  fireEvent.click(screen.getByText('원래 결과 보여줘'));
+  const restored=parseWork(props.run.mock.calls[1][0],basis,range,day);
+  view.rerender(<Workspace {...props} job={restored}/>);
+  expect(restored.from).toBe(first.from);
+  expect(screen.queryByText('PDF 다운로드')).toBeNull();
+  expect(watchWorkSource).toHaveBeenCalledTimes(2);
+  expect(askGemini).not.toHaveBeenCalled();
 });

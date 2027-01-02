@@ -23,6 +23,8 @@ export const dateOf = v => {
 export const plus = (d,n) => new Date(Date.parse(d)+86400000*n).toISOString().slice(0,10);
 export const monthAfter = m => new Date(Date.parse(m+'-01')+32*86400000).toISOString().slice(0,7);
 export const within = (x,c) => Boolean(x && x>=c.from && x<=c.to);
+export const siteName=x=>txt(x.siteName||x.projectName||x.siteSnapshot?.name||x.siteSnapshot?.siteName);
+export const nameKey=x=>siteName(x).toLowerCase().replace(/\s+/g,'');
 export const active = x => x && !x.deletedAt && !x.isDeleted && !x.cancelledAt && !x.practice &&
   !/^(취소|삭제|반려|cancelled|canceled|deleted|rejected)$/i.test(x.status);
 export const pending = x => /^(대기|신청|pending|requested|submitted|요청|open|검토중|미승인)$/i.test(x.status);
@@ -93,8 +95,14 @@ export const dailyRows = data => data.daily.filter(active).flatMap(r=>arr(r.work
   company:r.constructorCompanyId||r.companyId, companyName:r.constructorCompanyName||r.companyName,
   unit:num(w.manDay), price:num(w.unitPrice), amount:num(w.amount) ??
     (num(w.manDay)!=null && num(w.unitPrice)!=null ? Math.round(num(w.manDay)*num(w.unitPrice)):null),
-  support:/지원/.test(w.payType||w.salaryModel)
+  payType:txt(w.salaryModel)||txt(w.payType),support:/지원/.test(w.payType||w.salaryModel)
 })));
+export function masterLookup(rows){
+  const index=new Map(rows.filter(x=>x.id).map(r=>[r.id,r]));
+  const legacy=new Map();
+  for(const r of rows)if(r.legacyId&&!index.has(r.legacyId))legacy.set(r.legacyId,legacy.has(r.legacyId)?null:r);
+  return id=>index.get(id)||legacy.get(id);
+}
 export const parts = (x) => {
   const period = x.yearMonth || dateOf(x.date).slice(0,7);
   return {period,team:x.teamName||x.chargeToTeamName||'',site:x.siteName||''};

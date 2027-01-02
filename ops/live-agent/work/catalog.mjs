@@ -163,6 +163,17 @@ export function permitted(access, key) {
     (!access.scoped && access.paths?.includes('/support/team-resource-detail'));
   return source.paths.some(path => access.paths?.includes(path));
 }
+
+// A report may also have independent evidence, but only if every additional
+// ledger is already visible to the signed-in user. Never retry a denied read.
+export function reportSpec(id,access,data){
+  const base=work[id];
+  const extra=id==='S043'?['daily','teams','companies']:
+    id==='S052'&&access?.paths?.includes('/payroll/daily-advance-workbook')?['daily','workers','teams']:
+    id==='S054'?['payroll','workers','teams']:[];
+  if(!base||!extra.length||!access?.uid||!extra.every(k=>permitted(access,k)&&(!data||Array.isArray(data[k]))))return base;
+  return {...base,sources:[...base.sources,...extra]};
+}
 export function rangeFor(id, range, day) {
   const shift = n => new Date(Date.parse(day) + n * 86400000).toISOString().slice(0,10);
   const one = date => ({ from: date, to: date });

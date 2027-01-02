@@ -633,3 +633,121 @@ test('reopened template in a batch verifies actual restored rows, never the one-
   assert.equal(illegal.files,'—');assert.equal(illegal.status,'입력 필요');
   assert.ok(!reads.includes('events'));
 });
+
+test('selective checks allow only known catalog rows and skip all reads on invalid input',async()=>{
+  const {selectChecks,checkAll}=await import('./work/check.mjs');
+  assert.deepEqual(selectChecks(''),[...examples.keys()]);
+  assert.deepEqual(selectChecks('2, s041 2'),['S041']);
+  for(const text of ['2, 81','0','S999','2,','2-9','2;1','1,2,비공개'])assert.deepEqual(selectChecks(text),[]);
+  const logs=[];
+  const run=onlyIds=>checkAll({access,base,day,onlyIds,signal:new AbortController().signal,notify:()=>{},
+    read:(u,k,j,cb)=>{logs.push(k);cb({rows:sample[k]});}});
+  assert.deepEqual(await run(selectChecks('3 99')),[]);
+  assert.deepEqual(logs,[]);
+  const result=await run(selectChecks('2 S041'));
+  assert.deepEqual(logs,work.S041.sources);
+  assert.equal(result.length,1);
+  assert.equal(result[0].id,'S041');
+});
+test('a selected group of 20 uses two classifications without other examples or raw input',async()=>{
+  const {selectChecks}=await import('./work/check.mjs');
+  const {reviewExamples}=await import('./work/review.mjs');
+  const group=selectChecks('9,10,19,20,29,30,39,40,48,49,50,58,59,60,68,69,70,78,79,80');
+  const answers=[];
+  const result=await reviewExamples({day,onlyIds:group,signal:new AbortController().signal,ask:async body=>{
+    const asks=JSON.parse(body.contents[0].parts[0].text).conversations;
+    const first=asks.map(([q])=>[...examples.values()].find(x=>x.ask===q).id);
+    answers.push(first);
+    return {first,next:first};
+  }});
+  assert.deepEqual(answers.map(a=>a.length),[10,10]);
+  assert.deepEqual(answers.flat().sort(),[...group].sort());
+  assert.equal([...result.values()].filter(x=>x==='두 질문 일치').length,20);
+});
+test('advance day wages are secondary evidence only, with a reversible day grouping and no assumed payment',()=>{
+  const job={...request('S052'),...base},data={...sample,income:[],daily:[
+    {...site,workers:[{...a,salaryModel:'일급제'},b]},
+    {...site,date:'2026-12-23',workers:[{...a,salaryModel:'일당'}]},
+    {...site,date:'2026-11-30',workers:[{...a,salaryModel:'일당'}]},
+    {...site,cancelledAt:day,workers:[{...a,salaryModel:'일당'}]}]};
+  const primary=analyze(job,data,access);
+  assert.equal(primary.rows.length,0);
+  assert.deepEqual(primary.basis.rows,[['1팀','일급제',2,3,600000]]);
+  assert.match(primary.basis.note,/미확인 1행/);
+  const follow=parseWork('근거 분석해줘 엑셀과 PDF로 만들어줘',job,base,day);
+  assert.equal(follow.format,'both');
+  const split=parseWork('일자별로 보여줘',follow,base,day);
+  const basis=analyze(split,data,access);
+  assert.equal(basis.rows.length,2);
+  assert.deepEqual(basis.rows[0],['1팀','일급제',day,1,1.5,300000]);
+  assert.equal(analyze(parseWork('팀별로 보여줘',split,base,day),data,access).rows.length,1);
+  assert.equal(analyze(parseWork('원래 결과 보여줘',split,base,day),data,access).rows.length,0);
+  assert.equal(analyze({...follow,team:'9팀'},data,access).rows.length,0);
+  const limited=analyze(follow,data,{...access,paths:access.paths.filter(x=>x!=='/payroll/daily-advance-workbook')});
+  assert.deepEqual(limited.sources,[ledgers.income.name]);
+  assert.equal(limited.separateCounts,true);
+  assert.ok(refine(limited,{action:'stats'}).missing.length);
+});
+test('only different teams in the same verified company provide internal daily evidence',()=>{
+  const job={...request('S043'),basisOnly:true},data={...sample,settlement:[]};
+  assert.equal(analyze(job,data,access).canGroupDays,false);
+  data.teams=sample.teams.map(t=>({...t,companyId:'home'}));
+  data.daily=[sample.daily[0],{...sample.daily[0],date:'2027-01-01'},{...sample.daily[0],teamId:'t'}];
+  assert.deepEqual(analyze(job,data,access).rows,[['1팀','지원팀',1,1.5]]);
+  assert.equal(analyze(job,{...data,companies:[{id:'home',name:'청연'}]},access).canGroupDays,false);
+  assert.deepEqual(analyze(job,data,{...access,views:[]}).sources,[ledgers.settlement.name]);
+});
+test('salary allocations use the selected month and a masked worker, never inferring a filing or assigning an ambiguous payment',()=>{
+  const job=request('S054'),pay=mode=>({workerId:'old',manualInput:{allocationMode:mode},grossAmount:500});
+  const data={...sample,workers:[{...sample.workers[0],legacyId:'old'}],freelancers:[],freelancePay:[],
+    payroll:[{yearMonth:'2026-12',...membership,rows:[pay('labor')]},{yearMonth:'2026-11',teamId:'u',rows:[pay('labor')]}]};
+  const first=analyze(job,data,access);
+  assert.equal(first.rows.length,1);assert.doesNotMatch(JSON.stringify(first),/가상테스트/);
+  assert.match(first.rows[0][4],/노무 배분/);
+  assert.deepEqual(first.rows[0].slice(1,4),['확인 필요','확인 필요','확인 필요']);
+  assert.equal(analyze({...job,narrow:true},data,access).rows.length,0);
+  const retired={...data,workers:[{...data.workers[0],retirementDate:day}]};
+  assert.equal(analyze({...job,narrow:true},retired,access).rows.length,1);
+  const registeredOnly={...data,workers:[],payroll:[],freelancers:sample.freelancers};
+  assert.equal(analyze({...job,narrow:true},registeredOnly,access).rows.length,1);
+  const corp={...data,freelancePay:sample.freelancePay,payroll:['t','u'].map(teamId=>({teamId,rows:[pay('corporate')]}))};
+  const held=analyze(job,corp,access);
+  assert.equal(held.rows.length,1);assert.equal(held.rows[0][1],'확인 필요');assert.match(held.rows[0][4],/귀속 팀 확인/);
+  assert.equal(analyze(job,{...corp,payroll:corp.payroll.slice(0,1)},access).rows[0][1],500);
+  assert.equal(analyze(job,data,{...access,paths:ledgers.freelancers.paths}).rows.length,0);
+});
+test('unmatched trade documents are shown per site without fuzzy joins or totals across unlike metrics',()=>{
+  const job=request('S068');
+  const estimates=[estimate,{...estimate,siteName:'가상현장2',documentType:'transaction'}];
+  const report=analyze(job,{estimates},access);
+  assert.equal(report.rows.length,0);
+  assert.deepEqual(report.basis.rows.map(r=>r.slice(1,3)),[[1,0],[0,1]]);
+  assert.equal(analyze(job,{estimates},access,{site:'gone'}).basis,undefined);
+});
+test('30 selected workflows round-trip independent evidence and explicitly hold two denied ledgers',async()=>{
+  const {selectChecks,checkAll}=await import('./work/check.mjs');
+  const {verifyFiles}=await import('./work/files.mjs');
+  const ids=selectChecks('3,6,18,19,20,21,22,23,25,28,30,32,34,36,44,45,46,48,49,51,52,53,61,62,66,68,71,75,76,78');
+  const user={...access,workerIds:[],paths:access.paths.filter(p=>![...ledgers.usage.paths,...ledgers.homepage.paths].includes(p))};
+  const keys=[],reports=[];
+  const out=await checkAll({access:user,base,day,monthly:true,onlyIds:ids,signal:new AbortController().signal,notify:()=>{},
+    read:(u,k,j,cb)=>{keys.push(k);cb({rows:k==='menus'?user.paths.map(path=>({path})):[]});},
+    verify:async(report,active)=>{
+      if(report.basisOnly)reports.push(report);
+      return verifyFiles(report,active,createCanvas);
+    }});
+  assert.equal(out.length,30);
+  assert.deepEqual(out.filter(x=>x.status==='메뉴 제한').map(x=>x.id),['S093','S087']);
+  assert.ok(!keys.includes('homepage')&&!keys.includes('usage'));
+  assert.equal(reports.length,28);
+  assert.ok(out.every(x=>x.files==='—'||x.files.startsWith('조회 확인서')));
+  assert.equal(out.filter(x=>x.basisFiles.startsWith('엑셀')).length,28);
+  assert.deepEqual(reports.find(r=>r.title.startsWith('휴무')).rows.map(r=>r[0]),['본인 작업자 연결']);
+  assert.ok(reports.every(r=>!r.missing.length&&r.title.includes('조회 근거 분석')));
+});
+test('a failed or interrupted ledger cannot generate evidence or a report',async()=>{
+  const {checkAll}=await import('./work/check.mjs');
+  const results=await checkAll({access,base,day,onlyIds:['S043','S052'],signal:new AbortController().signal,notify:()=>{},
+    read:(u,k,j,cb)=>cb(k==='daily'?{error:'조회 거절'}:{rows:[]}),verify:()=>assert.fail('unexpected file')});
+  assert.ok(results.every(r=>r.status==='조회 보류'&&r.files==='—'&&r.basisFiles==='—'));
+});

@@ -1,4 +1,4 @@
-import {ledgers,work,permitted} from './catalog.mjs';
+import {ledgers,work,permitted,reportSpec} from './catalog.mjs';
 import {parseWork,analyze,examples,followUp,emptyReceipt,restoredJob,refine} from './engine.mjs';
 import {monthRange} from '../reports.mjs';
 
@@ -25,6 +25,20 @@ function snapshot(read,access,k,job,signal,ms) {
 }
 const keyFor=(k,j)=>[k,...['date','yearMonth','year','transactionDate','monthLog','permissionLog','settlement','usage','recent'].includes(ledgers[k].filter)?[j.from,j.to]:[]].join('/');
 const manual=k=>['history','local','attachment','events'].includes(ledgers[k].filter);
+// Only the static catalog determines tasks and sources. A typo must never
+// silently select the full catalog or reach the model as free text.
+export function selectChecks(text){
+  const ids=Array.from(examples.keys());
+  if(!text.trim())return ids;
+  const tokens=text.trim().toUpperCase().split(/[,\s]+/);
+  const chosen=new Set();
+  for(const token of tokens){
+    const id=/^\d{1,2}$/.test(token)?ids[Number(token)-1]:token;
+    if(!examples.has(id))return [];
+    chosen.add(id);
+  }
+  return ids.filter(id=>chosen.has(id));
+}
 export function checkJob(id,base,day,monthly=false){
   const job=parseWork(examples.get(id).ask,null,base,day);
   // A batch selected by month must not silently use this month from an example.
@@ -66,17 +80,18 @@ function sheetFor(id,sheet){
     S024:bank,S060:bank,S072:[['원장ID','자산ID'],['자산명'],['수량']],S090:[['직책'],['경로']]};
   return required[id].every(group=>group.some(h=>sheet.headers.includes(h)))?sheet:null;
 }
-export async function checkAll({access,read,base,day,signal,notify,timeout=32000,templates=[],verify,
+export async function checkAll({access,read,base,day,signal,notify,timeout=32000,templates=[],verify,onlyIds,
   monthly=false,inputs={},sheet=null,reviews=null}) {
   const remaining=new Map(),cache=new Map();
-  const jobs=Array.from(examples.values(),x=>{
+  const allowed=onlyIds===undefined?null:new Set(onlyIds);
+  const jobs=Array.from(examples.values()).filter(x=>!allowed||allowed.has(x.id)).map(x=>{
     const original=checkJob(x.id,base,day,monthly);
     // The first saved template is the same selection offered in the dialog.
     // Plan its sources up front so the *current* permissions, month and limits
     // apply, without issuing any extra cross-scope or per-document reads.
     const replay=verify&&x.id==='S003'&&restoredJob(templates[0],original.from,'',day);
     const job=replay||original;
-    const spec=work[job.id];
+    const spec=reportSpec(job.id,access);
     const denied=spec.sources.filter(k=>!permitted(access,k));
     const needed=denied.length?[]:spec.sources.filter(k=>!manual(k));
     for(const k of needed){
@@ -90,6 +105,7 @@ export async function checkAll({access,read,base,day,signal,notify,timeout=32000
     for (const {id,job,spec,denied,needed,replay} of jobs) {
       if(signal.aborted) break;
       let status='분석 가능',reason='',follow='—',files='—',count=null,selected=false,unchanged=false,provided='',alternate='';
+      let basisFiles='—';
       const names=keys=>keys.map(k=>ledgers[k].name).join(' · ');
       if(denied.length){
         status='메뉴 제한';reason=names(denied);
@@ -117,7 +133,7 @@ export async function checkAll({access,read,base,day,signal,notify,timeout=32000
             provided=replay?'보관 양식':file?'첨부':supplied?'직접 입력':'';
             const report=replay?refine(analyze(job,data,access,job.restore),job.tabular):inspect(job,data,access,fields,!!verify,file);
             selected=!!replay||report.controls.some(x=>x.options&&x.selected);
-            const empty=needed.filter(k=>!data[k].length);
+            const empty=needed.filter(k=>work[job.id].sources.includes(k)&&!data[k].length);
             const gap=evidenceGap(job,report,data);
             if (empty.length&&!report.rows.length){
               status='원장 0건';
@@ -131,6 +147,16 @@ export async function checkAll({access,read,base,day,signal,notify,timeout=32000
             else if (spec.sources.every(k=>manual(k)||k==='ownMenus')){status='안내·로컬';}
             if (!reason) reason=report.summary||(spec.draft?'초안 전용':names(spec.sources));
             if(!report.missing.length)count=report.rows.length;
+            if(verify&&report.basis&&!signal.aborted){
+              try{
+                const followJob=parseWork('근거 분석해줘 엑셀과 PDF로 만들어줘',job,job,day);
+                const basis=analyze(followJob,data,access,replay?job.restore:fields,file);
+                if(!basis.basisOnly||followJob.format!=='both')throw Error('scope');
+                const pages=await verify(basis,()=>!signal.aborted);
+                basisFiles='엑셀 '+basis.rows.length+'행 · PDF '+pages+'쪽';
+              }catch{basisFiles='파일 확인 필요';}
+              if(signal.aborted)break;
+            }
             const emptyResult=count===0;
             if(replay){
               reason=spec.label+' 재조회 · '+reason;
@@ -177,7 +203,7 @@ export async function checkAll({access,read,base,day,signal,notify,timeout=32000
       }
       // Retain names and outcomes only. Don't keep raw source data, selected people or files.
       if(signal.aborted)break;
-      result.push({id,label:work[id].label,status,reason,from:job.from,to:job.to,follow,files,count,selected,unchanged,provided,alternate,
+      result.push({id,label:work[id].label,status,reason,from:job.from,to:job.to,follow,files,basisFiles,count,selected,unchanged,provided,alternate,
         review:reviews?.get(id)||'미호출'});
       notify(result.slice());
     }

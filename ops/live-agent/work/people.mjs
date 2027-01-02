@@ -1,8 +1,8 @@
-import {arr, choice, dailyRows, distinct, group, masked, num, sub, sum, table, txt, evidence, active, input, proof, dateOf, within, plus, closed, pending, field} from './common.mjs';
+import {arr, choice, dailyRows, distinct, group, masked, num, sub, sum, table, txt, evidence, active, input, proof, dateOf, within, plus, closed, pending, field, masterLookup} from './common.mjs';
 
 function payouts(c) {
   return c.data.payroll.flatMap(p=>arr(p.rows).filter(r=>r.isValid!==false).map(r=>({
-    ...r,teamId:r.teamId||p.teamId,teamName:r.teamName||p.teamName,runStatus:p.runStatus
+    ...r,yearMonth:r.yearMonth||p.yearMonth,teamId:r.teamId||p.teamId,teamName:r.teamName||p.teamName,runStatus:p.runStatus
   })));
 }
 const workerKey=r=>JSON.stringify([r.teamId,r.workerId]);
@@ -87,15 +87,49 @@ function bank(c) {
 export const people={
   S053:wageGap,S055:deductions,S044:payReview,S057:payReview,S058:payReview,S024:bank,S060:bank,
   S054(c) {
-    const workers=new Map(c.data.freelancers.map(r=>[r.id,r]));
-    return table('대상|지급액|신고 대상액|신고 잔액|확인',c.data.freelancePay.filter(r=>r.month===Number(c.month.slice(-2)))
-      .flatMap((r,i)=>{
-        const worker=workers.get(r.freelancerId);
-        const exit=dateOf(worker?.retirementDate).slice(0,7)===c.month;
-        const gap=num(r.reportingBalance)>0||num(r.reportableAmount)==null;
-        return exit||(!c.narrow&&gap)?[[listName({...r,name:worker?.name},i),r.amount,r.reportableAmount,r.reportingBalance,
-          exit?'퇴사 월 확인':'신고 잔액 확인']]:[];
-      }),'신고 잔액을 확인하는 자료입니다. 제출 여부와 퇴사일이 없는 기록은 단정하지 않습니다.');
+    // Match the monthly status rules in freelancerYearlyData. The ERP's
+    // allocation label alone cannot establish whether a tax filing occurred.
+    const registered=masterLookup(c.data.freelancers),employee=masterLookup(arr(c.data.workers)),team=masterLookup(arr(c.data.teams));
+    const sources=new Map();
+    const bucket=(workerId,teamId)=>{
+      const record=registered(workerId),person=employee(workerId)||employee(record?.legacyId);
+      const worker=person||record;
+      const owner=team(teamId),key=JSON.stringify([worker?.id||workerId,owner?.id||teamId]);
+      if(!sources.has(key))sources.set(key,{id:worker?.id||workerId,worker,owner,paid:[],payroll:[]});
+      return sources.get(key);
+    };
+    if(c.data.payroll)for(const r of payouts(c)){
+      if(!r.workerId||!r.teamId||r.yearMonth&&r.yearMonth!==c.month||!['corporate','labor'].includes(r.manualInput?.allocationMode))continue;
+      bucket(r.workerId,r.teamId).payroll.push(r);
+    }
+    for(const r of c.data.freelancers)if(r.id)bucket(r.id,r.teamId);
+    const corporateTeams=new Map();
+    for(const row of sources.values()){
+      if(!row.payroll.some(r=>r.manualInput.allocationMode==='corporate'&&num(r.invoiceGrossAmount??r.grossAmount)>0))continue;
+      corporateTeams.set(row.id,corporateTeams.has(row.id)?null:row);
+    }
+    for(const r of c.data.freelancePay){
+      if(!r.freelancerId||Number(r.month)!==Number(c.month.slice(-2))||r.year&&Number(r.year)!==Number(c.month.slice(0,4)))continue;
+      const record=registered(r.freelancerId),person=employee(r.freelancerId)||employee(record?.legacyId)||record;
+      const candidate=corporateTeams.get(person?.id||r.freelancerId);
+      const ambiguous=!r.teamId&&candidate===null;
+      const row=r.teamId?bucket(r.freelancerId,r.teamId):candidate||bucket(r.freelancerId,ambiguous?'':person?.teamId);
+      if(ambiguous)row.unknownTeam=true;
+      row.paid.push(r);
+    }
+    const result=[...sources.values()].flatMap(({worker,owner,paid,payroll,unknownTeam},i)=>{
+      const retired=dateOf(worker?.retirementDate).slice(0,7);
+      const exit=retired===c.month,labor=payroll.some(r=>r.manualInput.allocationMode==='labor')&&(!retired||retired>=c.month);
+      const check=unknownTeam||paid.length>1||paid.some(r=>num(r.reportingBalance)>0||num(r.reportableAmount)==null);
+      if(!exit&&(c.narrow||(!labor&&!check)))return [];
+      const p=paid.length===1&&!unknownTeam?paid[0]:null;
+      const label=listName({name:worker?.name||payroll[0]?.workerName,teamName:owner?.name||payroll[0]?.teamName||p?.teamName},i);
+      const reason=[exit?'퇴사 월 확인':'',labor?'노무 배분 · 미신고 표시':'',check?'신고 잔액 확인':'',paid.length>1?'지급 원본 여러 건':'',unknownTeam?'귀속 팀 확인':''].filter(Boolean);
+      return [[label,p?.amount,p?.reportableAmount,p?.reportingBalance,reason.join(' / ')]];
+    });
+    return table('대상|지급 원본액|신고 대상액|신고 잔액|확인',result,
+      (c.data.payroll?'선택 월 급여의 노무 배분 및 퇴사 월 표시와 지급 원본을 확인합니다. ':'프리랜서 지급 원본을 확인합니다. ')+
+      '미신고 표시는 ERP의 검토 분류입니다. 실제 제출 여부를 판정하지 않으며 지급 원본이 없거나 여러 건이면 금액을 보류합니다.');
   },
   S049(c) {
     const rows=payouts(c);
