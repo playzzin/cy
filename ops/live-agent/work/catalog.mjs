@@ -32,14 +32,14 @@ export const ledgers = {
   office: ledger('사무실 전표', 'office_transactions', 'office/management office/dashboard ' + settle, 'date', true),
   rooms: ledger('숙소 청구', 'accommodation_billing_documents', rooms, 'yearMonth', true),
   cars: ledger('차량 청구', 'vehicle_billing_documents', cars, 'yearMonth', true),
-  roomLogs: ledger('숙소 이력', 'accommodation_billing_logs', rooms, 'monthLog'),
-  carLogs: ledger('차량 이력', 'vehicle_billing_logs', cars, 'monthLog'),
-  cards: ledger('카드 사용', 'cardTransactions', 'support/cards support/card-expense-audit', 'date', true),
+  roomLogs: ledger('숙소 이력', 'accommodation_billing_logs', 'support/accommodation/logs support/accommodation', 'monthLog'),
+  carLogs: ledger('차량 이력', 'vehicle_billing_logs', 'support/vehicles/logs support/vehicles', 'monthLog'),
+  cards: ledger('카드 사용', 'cardTransactions', 'support/cards support/card-audit support/team-resource-detail', 'yearMonth', true),
   vehicles: ledger('차량', 'vehicles', cars, '', true),
   advances: ledger('가불', 'advance_payments', 'payroll/advance-summary payroll/advance-payment ' + pay, 'yearMonth', true),
   income: ledger('대납·매입매출', 'sales_purchase_workbook_entries', finance + ' payroll/daily-advance-workbook', 'date'),
   settlement: ledger('팀 정산', 'system_configs', settle, 'settlement'),
-  alerts: ledger('정산 점검', 'settlement_alert_states', settle, 'yearMonth'),
+  alerts: ledger('정산 점검', 'settlement_alert_states', settle + ' settlement/alerts', 'yearMonth'),
   payroll: ledger('월별 급여', 'monthly_payroll_settlements', pay, 'yearMonth'),
   freelancers: ledger('프리랜서', 'freelancers', 'manpower/freelancer payroll/freelancer payroll/freelancers database/freelancer-db payroll/freelancer-management'),
   freelancePay: ledger('프리랜서 지급', 'freelancerPayments', 'manpower/freelancer payroll/freelancer payroll/freelancers database/freelancer-db payroll/freelancer-management', 'year'),
@@ -56,12 +56,12 @@ export const ledgers = {
   outbound: ledger('출고', 'materialOutbounds', stock + ' materials/outbound materials/outbound-certificate', 'transactionDate', true),
   estimates: ledger('견적', 'estimates', estimate),
   progress: ledger('기성 청구', 'progress_claims', 'payroll/progress-claims payroll/progress-claim-invoice', 'yearMonth'),
-  invoices: ledger('세금계산서', 'tax_invoices', 'payroll/taxinvoice/issue-list payroll/tax-invoice payroll/taxinvoice', 'invoice'),
+  invoices: ledger('세금계산서', 'tax_invoice_issues', 'payroll/taxinvoice/issue-list', 'yearMonth'),
   plans: ledger('시공계획', 'constructionPlans', construction),
   events: ledger('검토 이력', 'constructionPlans', construction, 'events'),
-  photos: ledger('자재 사진', 'materialPhotoBatches', 'materials/inbound materials/outbound materials/transactions', '', true),
+  photos: ledger('자재 사진', 'materialPhotoBatches', 'materials/inbound materials/outbound materials/transactions', 'transactionDate', true),
   homepage: ledger('홈페이지 요청', 'homepage_requests', 'homepage/requests homepage'),
-  audit: ledger('감사 기록', 'audit_logs', 'office/audit-log admin/audit-logs database/logs admin/system-logs', 'recent'),
+  audit: ledger('권한 변경 이력', 'audit_logs', 'admin/permission-change-logs office/audit-log admin/activity-logs', 'permissionLog'),
   logs: ledger('시스템 기록', 'system_logs', 'admin/system-logs admin/logs database/logs admin/system-status', 'recent'),
   saved: ledger('내 분석 조건', '', '', 'history'),
   bank: ledger('계좌 변경 검토', '', hr, 'attachment'),
@@ -159,7 +159,8 @@ export function permitted(access, key) {
   if (['local','own','history'].includes(source.filter)) return true;
   if (access.scoped && !source.scoped) return false;
   if (key === 'daily') return access.views.includes('daily');
-  if (key === 'rooms' || key === 'cars') return access.bills.includes(key === 'rooms' ? 'room' : 'vehicle');
+  if (key === 'rooms' || key === 'cars') return access.bills.includes(key === 'rooms' ? 'room' : 'vehicle') ||
+    (!access.scoped && access.paths?.includes('/support/team-resource-detail'));
   return source.paths.some(path => access.paths?.includes(path));
 }
 export function rangeFor(id, range, day) {

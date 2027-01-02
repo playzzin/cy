@@ -62,7 +62,7 @@ const sample={
 function run(job) {
   const data=Object.fromEntries(work[job.id].sources.map(k=>[k,sample[k]||[]]));
   const fields={};
-  const invoke=()=>analyze(job,data,access,fields,file);
+  const invoke=()=>analyze(job,data,access,fields,job.id==='S023'?{...file,rows:[sheet,{...sheet,__line:3}]}:file);
   for(let i=0;i<4;i++){
     for(const x of invoke().controls) if(!x.optional||x.key==='region') fields[x.key]=x.options?x.options[0]?.[0]:
       x.type==='number'?x.key==='split'?'1':'4':x.key==='region'?'안산':'가상';
@@ -202,7 +202,7 @@ test('all 80 account checks read only permitted sources, never count denied or m
   const {checkAll}=await import('./work/check.mjs');
   const controller=new AbortController();
   const requests=[],stopped=[];
-  const results=await checkAll({access:{...access,bills:[]},base,day,signal:controller.signal,
+  const results=await checkAll({access:{...access,bills:[],paths:access.paths.filter(p=>p!=='/support/team-resource-detail')},base,day,signal:controller.signal,
     read:(a,k,j,cb)=>{
       requests.push(k);
       cb(null);
@@ -227,4 +227,104 @@ test('stopping the account check removes an outstanding listener at once',async(
   const wait=checkAll({access,day,base,signal:c.signal,notify:()=>assert.fail(),read:()=>()=>closed++});
   c.abort();
   assert.deepEqual(await wait,[]);assert.equal(closed,1);
+});
+
+test('all 80 analysis and follow-up paths round-trip both formats with synthetic evidence',async()=>{
+  const {verifyFiles}=await import('./work/files.mjs');
+  const pdf=await PDFDocument.create();pdf.addPage();
+  const bytes=await pdf.save();
+  let n=0;
+  for(const [id,x] of examples){
+    const first=request(id);
+    const after=run(parseWork(x.next,first,base,day));
+    const report=after.rows.length?after:run(first);
+    if(id==='S079')report.pdf=bytes;
+    const pages=await verifyFiles(report,()=>true,createCanvas);
+    assert.ok(pages>=1,id);
+    n++;
+  }
+  assert.equal(n,80);
+  await assert.rejects(verifyFiles(run(request('S041')),()=>false,createCanvas),/expired/);
+});
+test('diagnostic month is consistent, unable to prove is distinct, file failure is visible',async()=>{
+  const {checkJob,checkAll}=await import('./work/check.mjs');
+  for(const id of ['S033','S053','S001','S003'])assert.equal(checkJob(id,base,'2027-01-06').from,base.from);
+  assert.equal(checkJob('S013',base,'2027-01-06').from,'2027-01-07');
+  const results=await checkAll({access,base,day,signal:new AbortController().signal,templates:sample.saved,notify:()=>{},
+    read:(a,k,j,cb)=>{cb({rows:sample[k]||[]});return ()=>{};},
+    verify:async report=>{if(report.title===work.S041.label)throw Error('fixture');return 1;}});
+  const row=id=>results.find(x=>x.id===id);
+  assert.equal(results.length,80);
+  assert.equal(row('S010').selected,true);
+  assert.equal(row('S078').status,'근거 확인');
+  assert.equal(row('S041').files,'파일 확인 필요');
+  assert.equal(row('S041').follow,'2행');
+  assert.equal(row('S003').selected,true);
+  assert.equal(row('S023').files,'—');
+  assert.match(row('S053').files,/PDF 1쪽/);
+  assert.doesNotMatch(JSON.stringify(results),/가상테스트|가상현장|130000|20000000/);
+});
+test('only real ledger menus permit these reads and scoped team reads still require their own bill entitlement',()=>{
+  const team={...access,bills:[],paths:['/support/team-resource-detail']};
+  assert.equal(permitted(team,'rooms'),true);
+  assert.equal(permitted({...team,scoped:true},'rooms'),false);
+  assert.equal(permitted({...team,paths:['/support/card-audit']},'cards'),true);
+  assert.equal(permitted({...team,paths:['/support/cards/logs']},'cards'),false);
+  assert.equal(permitted({...team,paths:['/admin/permission-change-logs']},'audit'),true);
+  assert.equal(ledgers.invoices.collection,'tax_invoice_issues');
+  assert.equal(ledgers.invoices.filter,'yearMonth');
+  assert.equal(ledgers.photos.filter,'transactionDate');
+});
+test('missing payroll does not mark everyone missing and missing proof never becomes an upcoming deadline',()=>{
+  assert.equal(analyze(request('S053'),{...sample,payroll:[]},access).rows.length,0);
+  assert.equal(analyze(request('S049'),{...sample,payroll:[]},access).rows.length,0);
+  const incident={createdByUid:access.uid,caseType:'검토',incidentDate:day};
+  const job={...request('S069'),narrow:true};
+  const check=record=>analyze(job,{cases:[{...incident,record}]},access);
+  assert.equal(check('기한 2027년 2월 30일').rows.length,0);
+  assert.match(check('').review,/기한 미확인/);
+  assert.equal(check('기일 2025-01-06 기한 2027년 1월 3일, 마감일 2027.01.02').rows[0][2],'2027-01-02');
+  assert.equal(check('발생일 2027-01-06').rows.length,0);
+});
+test('lease overrides, audit timestamps, draft charges and credit invoice pairs follow ERP schemas',()=>{
+  const vehicles=[{id:'v',type:'LEASE',contract:{monthlyFee:100,leaseFeeByStartMonth:{'2026-12':200,'2027-01':250}}}];
+  const lease=narrow=>analyze({...request('S035'),narrow},{...sample,vehicles},access,{car:'v',amount:'270'});
+  assert.deepEqual(lease(false).rows[0].slice(2),[200,270,70]);
+  assert.deepEqual(lease(true).rows[0].slice(2),[250,270,20]);
+  const audit=[{category:'PERMISSION',timestamp:'2026-12-19T15:01:00.000Z',action:'직인 변경',details:'{"reason":"검토","name":"테스트"}'}];
+  assert.deepEqual(analyze(request('S092'),{audit},access).rows,[['2026-12-20','도장','직인 변경','검토']]);
+  const expenses=['draft','charged','settled'].map(status=>({...sample.expenses[0],status}));
+  assert.equal(analyze(request('S029'),{expenses},access).rows[0][1],1);
+  const invoices=sample.invoices.map(({supplyAmount,issueDate},i)=>({supplyAmount,issueDate,recipient:'가상',issueStatus:i===2?'deferred':'issued'}));
+  assert.equal(analyze(request('S062'),{invoices},access).rows[0][2],1);
+});
+test('same chat preserves report scope and moves to the requested applicant or stops',()=>{
+  const j=request('S023'),second=parseWork(examples.get('S023').next,j,base,day);
+  assert.equal(run(second).rows[0][0],3);
+  const single=analyze(second,{...sample,uploads:[]},access,{person:JSON.stringify([sheet.__sheet,2])},file);
+  assert.ok(single.missing.length);
+  assert.equal(single.rows.length,0);
+  assert.equal(parseWork('저장한 분석 조건',null,base,day).from,base.from);
+  assert.equal(request('S001').from,'2026-11-01');
+  const outside=parseWork('현장별로 보여줘',request('S041'),base,day);
+  const detail=run(parseWork('간 곳만 보여줘',outside,base,day));
+  assert.match(refine(detail,askTable('공수 합계')).note,/간 곳 \/ 현장별/);
+  const missing=analyze(request('S084'),{uploads:[]},access,{},file);
+  assert.doesNotMatch(missing.rows[0][2],/날짜 형식/);
+});
+
+test('a summary of the ranked subset and the two files in its download agree',async()=>{
+  const source=run(request('S041'));
+  const report=refine(source,{...askTable('노무비 합계'),subset:askTable('공수 상위 1팀')});
+  assert.equal(report.rows[0][3],300000);
+  const {bundleFiles}=await import('./work/files.mjs');
+  const archive=await require('jszip').loadAsync(await bundleFiles(report,{
+    xlsx:await excelBytes(report),pdf:await pdfBytes(report,createCanvas),
+  }));
+  const names=Object.keys(archive.files);
+  assert.equal(names.length,2);
+  const book=new ExcelJS.Workbook();
+  await book.xlsx.load(await archive.file(names.find(n=>n.endsWith('.xlsx'))).async('uint8array'));
+  assert.equal(book.worksheets[0].getCell('D6').value,300000);
+  assert.equal((await PDFDocument.load(await archive.file(names.find(n=>n.endsWith('.pdf'))).async('uint8array'))).getPageCount(),1);
 });

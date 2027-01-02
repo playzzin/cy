@@ -200,7 +200,8 @@ function Reports({ access, saved }) {
   const composer = useRef(null);
   const add = t => remember(h => [...h.slice(-6), t]);
   function go(t) {
-    if (!t.follow) reset(i=>i+1);
+    const sheetFlow=['S082','S084','S011'];
+    if (!t.follow&&!(sheetFlow.includes(task?.id)&&sheetFlow.includes(t.id))) reset(i=>i+1);
     add(work[t.id].label + (t.follow?' · 조건 변경':''));
     suggest(t.format); write(''); explain(''); selectTask(t);
   }
@@ -272,8 +273,9 @@ function Reports({ access, saved }) {
     explain('');
     const output=exportRequest(text);
     const nextTask=parseWork(text,task,task||filters);
-    const tabular=task && !nextTask && askTable(output.text);
+    const tabular=task && (!nextTask||task.id==='S041'&&nextTask.follow) && askTable(output.text);
     if (tabular) {
+      if(tabular.action==='stats')tabular.subset=task.tabular?.action==='order'?task.tabular:task.tabular?.subset;
       selectTask({...task,tabular});suggest(output.format);write('');
       add(tabular.action==='stats'?'결과 요약':tabular.action==='order'?'순위 정렬':'분석 전 표');
       return;
@@ -359,7 +361,7 @@ function Reports({ access, saved }) {
         '질문을 이 브라우저에서만 해석합니다. 아래에서 기간과 조회 조건을 직접 고를 수 있습니다.'}</p>
       {!job&&<Picker access={access} history={history} pick={q=>{write(q);composer.current?.focus();}}
         clear={()=>{back();remember([]);store([]);finish(null);choose(initial(access.views[0]));}}/>}
-      {!job&&!task&&<CheckPanel key={from} access={access} base={filters} choose={q=>{write(q);composer.current?.focus();}}/>}
+      {!job&&<CheckPanel key={from} access={access} base={filters} templates={templates} choose={go}/>}
       <form onSubmit={e => { e.preventDefault(); void run(question); }}>
         {assistant ? <Sparkles size={21}/> : <ChartNoAxesColumn size={23}/>}
         <input ref={composer} value={question} maxLength={160} disabled={!!job} onChange={e => write(e.target.value)}

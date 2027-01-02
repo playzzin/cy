@@ -18,10 +18,11 @@ export async function excelBytes(r) {
   const sheet=book.addWorksheet('청연 분석',{views:[{state:'frozen',ySplit:5}],pageSetup:{orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0}});
   const size=r.columns.length;
   const title=[r.title+'    /    '+status(r),range(r)+'    ·    '+r.rows.length+'행','자료    '+source(r),r.note||'조회 시점 기준'];
+  const width=v=>Array.from(String(v)).reduce((n,c)=>n+(c.charCodeAt(0)>255?2:1),0);
   title.forEach((t,i)=>{
     const row=sheet.addRow([safe(t)]);
     if (size>1) sheet.mergeCells(i+1,1,i+1,size);
-    row.height=i===0?36:i===3?56:28;
+    row.height=Math.max(i===0?36:i===3?56:28,Math.ceil(width(t)/(i===0?54:89))*20);
     const cell=row.getCell(1);
     cell.font={name:'맑은 고딕',bold:i===0,size:i?10:16,color:{argb:i?'FF374961':'FFFFFFFF'}};
     cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:i?'FFF0F5FA':'FF142E51'}};
@@ -35,7 +36,6 @@ export async function excelBytes(r) {
     cell.alignment={vertical:'middle',horizontal:'center'};
   });
   sheet.autoFilter={from:{row:5,column:1},to:{row:5,column:size}};
-  const width=v=>Array.from(String(v)).reduce((n,c)=>n+(c.charCodeAt(0)>255?2:1),0);
   const widths=r.columns.map((name,i)=>Math.max(18,Math.ceil(108/size),Math.min(60,
     r.rows.reduce((w,row)=>Math.max(w,width(row[i])+5),width(name)+7))));
   widths.forEach((w,i)=>{sheet.getColumn(i+1).width=w;});
@@ -181,12 +181,34 @@ export async function pdfBytes(r,makeCanvas=(w,h)=>Object.assign(document.create
   return doc.save();
 }
 
+// Audit in memory only. No download, file transfer, model call or ERP write.
+export async function verifyFiles(report,valid,makeCanvas) {
+  if(!valid())throw Error('expired');
+  const book=new ExcelJS.Workbook();
+  await book.xlsx.load(await excelBytes(report));
+  const sheet=book.worksheets[0];
+  if(!valid()||sheet?.rowCount!==report.rows.length+5||
+    report.columns.some((h,i)=>sheet.getRow(5).getCell(i+1).value!==h)||
+    report.rows.some((line,j)=>line.some((v,i)=>sheet.getRow(j+6).getCell(i+1).value!==safe(v))))throw Error('workbook');
+  const doc=await PDFDocument.load(await pdfBytes(report,makeCanvas,valid));
+  const original=report.pdf?(await PDFDocument.load(report.pdf)).getPageCount():0;
+  if(!valid()||doc.getPageCount()<=original||doc.getTitle()!==report.title+' · '+status(report)||
+     doc.getPages().slice(original).some(p=>!p.node.Contents()))throw Error('document');
+  return doc.getPageCount();
+}
+
+const filename=(r,kind)=>'청연_'+clean(r.title).replace(/[\\/:*?"<>|]/g,'_').slice(0,90)+'_'+r.from+'_'+r.to+(r.draft?'_검토초안':'')+'.'+kind;
+export async function bundleFiles(report,files){
+  const zip=new JSZip();
+  for(const kind of ['xlsx','pdf'])zip.file(filename(report,kind),files[kind]);
+  return zip.generateAsync({type:'uint8array'});
+}
 export function saveBytes(bytes,r,kind) {
-  const type=kind==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const type=kind==='zip'?'application/zip':kind==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   const url=URL.createObjectURL(new Blob([bytes],{type}));
   const a=document.createElement('a');
   a.href=url;
-  a.download='청연_'+clean(r.title).replace(/[\\/:*?"<>|]/g,'_')+'_'+r.from+'_'+r.to+(r.draft?'_검토초안':'')+'.'+kind;
+  a.download=filename(r,kind);
   document.body.append(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),60000);
 }

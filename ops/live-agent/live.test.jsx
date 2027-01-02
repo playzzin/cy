@@ -2,7 +2,7 @@ import { act, fireEvent, screen } from '@testing-library/react';
 import { period } from './reports.mjs';
 
 // Exercise the real account policy, listeners and React screen with no network.
-const mockTeam = jest.fn(), mockGemini = jest.fn(), mockListen = jest.fn();
+const mockTeam = jest.fn(), mockGemini = jest.fn(), mockListen = jest.fn(), mockWhere=jest.fn(), mockOrder=jest.fn();
 const mockAuth = { currentUser: { uid: 'fixture' } };
 jest.mock('firebase/app', () => ({ initializeApp: () => ({}) }));
 jest.mock('firebase/auth', () => ({
@@ -16,10 +16,10 @@ jest.mock('firebase/functions', () => ({
 jest.mock('firebase/firestore', () => ({
   initializeFirestore: () => ({}), memoryLocalCache: () => ({}),
   doc: (_, path) => path, collection: (_, path) => path, query: path => path,
-  where: () => ({}), limit: () => ({}), onSnapshot: (...args) => mockListen(...args),
+  where: (...args) => mockWhere(...args), orderBy:(...args)=>mockOrder(...args), limit: () => ({}), onSnapshot: (...args) => mockListen(...args),
 }));
 global.CY_READ_CONFIG = {};
-const { watchAccess, watchReports } = require('./live.mjs');
+const { watchAccess, watchReports, watchWorkSource } = require('./live.mjs');
 
 let profile, menu;
 const snapshot = data => ({ exists: () => true, data: () => data, metadata: { fromCache: false } });
@@ -112,4 +112,17 @@ test('a failed question shows one warning, keeps its period and retries without 
     rootSpy.mockRestore();
     root.remove();
   }
+});
+
+test('permission changes query the indexed ISO period, invoices and photos use their native fields',()=>{
+  const access={...accessForUser(),paths:['/admin/permission-change-logs','/payroll/taxinvoice/issue-list','/materials/transactions']};
+  const range={from:'2026-12-01',to:'2026-12-31'};
+  mockWhere.mockClear();mockListen.mockClear();
+  for(const k of ['audit','invoices','photos'])watchWorkSource(access,k,range,()=>{})();
+  expect(mockListen.mock.calls.map(([path])=>path)).toEqual(['audit_logs','tax_invoice_issues','materialPhotoBatches']);
+  expect(mockWhere.mock.calls).toEqual([
+    ['category','==','PERMISSION'],['timestamp','>=','2026-11-30T15:00:00.000Z'],['timestamp','<','2026-12-31T15:00:00.000Z'],
+    ['yearMonth','==','2026-12'],['transactionDate','>=',range.from],['transactionDate','<=',range.to],
+  ]);
+  expect(mockOrder).toHaveBeenCalledWith('timestamp','desc');
 });

@@ -1,4 +1,4 @@
-import {arr, choice, dailyRows, distinct, group, masked, num, sub, sum, table, txt, evidence, field, active, input, proof, dateOf} from './common.mjs';
+import {arr, choice, clean, dailyRows, distinct, group, masked, num, sub, sum, table, txt, evidence, field, active, input, proof, dateOf} from './common.mjs';
 const normalize = v => txt(v).replace(/[\s()㈜-]/g,'').toLowerCase();
 
 function external(c) {
@@ -42,6 +42,7 @@ function external(c) {
     return [r.label,r.direction,...(c.detail?[r.siteName]:[]),new Set(v.map(x=>x.id)).size,sum(v.map(x=>x.unit)),sum(v.map(x=>x.amount))];
   });
   return table('팀|지원 방향|'+(c.detail?'현장|':'')+'일보 수|공수|일보 노무비(원)',items,
+    [owner?options.find(x=>x.id===owner)?.name:'전체 팀',c.direction||'간 곳·온 곳',c.detail?'현장별':'팀별'].map(clean).join(' / ')+'. '+
     '소속 팀과 담당 팀, 시공사 기준입니다. 공수 × 단가를 우선하고 양수 단가가 없으면 일보 금액을 사용합니다. 후청구 경비와 정산 조정은 포함하지 않습니다.'+
     (unresolved?' 소속 확인이 필요한 '+unresolved+'행은 제외했습니다.':''));
 }
@@ -112,7 +113,7 @@ function fileRows(c) {
     const misses=columns.slice(0,5).filter(([,k])=>values[k]==null||String(values[k]).trim()==='').map(col=>col[0]);
     if (!misses.includes('공수') && (num(values.manDay)==null||num(values.manDay)<0)) misses.push('공수 형식');
     const day=dateOf(values.date);
-    if (!day || !/^\d{4}-\d\d-\d\d$/.test(day) || !Number.isFinite(Date.parse(day))||new Date(day).toISOString().slice(0,10)!==day) misses.push('날짜 형식');
+    if (!misses.includes('일자') && (!day || !/^\d{4}-\d\d-\d\d$/.test(day) || !Number.isFinite(Date.parse(day))||new Date(day).toISOString().slice(0,10)!==day)) misses.push('날짜 형식');
     return {...values,day,line:r.__line,sheet:r.__sheet,misses};
   });
   const key=r=>JSON.stringify([r.day,r.siteName,r.teamName,r.workerId||r.workerName]);
@@ -171,7 +172,11 @@ export const register={
     }).filter(r=>!c.narrow||r[3]!=='일치'),'발급번호와 계좌번호는 필요하지 않습니다. 본인이 확인한 성명과 예금주 열을 대조합니다.');
   },
   S023(c) {
-    const candidates=c.local.map(r=>({id:r.__sheet+r.__line,name:field(r,'성명','작업자명','이름'),line:r.__line})).filter(r=>txt(r.name));
+    const candidates=c.local.map(r=>({id:JSON.stringify([r.__sheet,r.__line]),name:field(r,'성명','작업자명','이름'),line:r.__line})).filter(r=>txt(r.name));
+    if(c.candidate!=null){
+      c.fields={...c.fields,person:candidates[c.candidate]?.id||''};
+      if(!c.fields.person)c.missing.push('요청한 순번의 후보 없음');
+    }
     const selected=choice(c,'person','접수 후보',candidates,r=>masked(r.name)+' · '+r.line+'행');
     return evidence(c,'행|대상|동명 인원|진행',candidates.filter(r=>r===selected||(!selected&&!c.narrow)).map(r=>{
       const n=c.data.workers.filter(x=>normalize(x.name)===normalize(r.name)).length;

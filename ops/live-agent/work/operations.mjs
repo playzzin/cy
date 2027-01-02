@@ -1,3 +1,4 @@
+import {getVehicleMonthlyFee,VEHICLE_LEASE_MONTH_PATTERN} from '../../../src/utils/vehicleMonthlyFee.ts';
 import {arr, choice, dailyRows, distinct, group, num, sub, sum, table, txt, active, input, proof, dateOf, monthAfter, plus, closed, pending, field} from './common.mjs';
 
 const assignments=c=>c.data.boards.filter(active).flatMap(b=>arr(b.assignments).filter(active).map(r=>({...r,date:b.date})));
@@ -122,10 +123,12 @@ function chargeRows(c) {
 }
 const net=s=>num(s.sourceSnapshot?.totals?.net??s.summary?.net);
 const confirmed=c=>c.data.settlement.filter(r=>r.confirmedAt);
+const unapproved=r=>!r.status||r.status==='draft'||pending(r);
 export const accounting={
   S029(c) {
-    const list=c.data.expenses.filter(pending);
+    const list=c.data.expenses.filter(r=>active(r)&&unapproved(r));
     const pick=teamSelect(c,list);
+    if(c.team&&(!list.some(r=>teamName(r)===c.team)||pick&&pick.name!==c.team)) c.missing.push('청구 팀 확인 후 전체 팀 또는 대상 팀 선택');
     const filtered=list.filter(r=>(!pick||pick.id===(r.chargeToTeamId||r.teamId))&&(!c.team||teamName(r)===c.team));
     if (c.narrow) return table('청구 팀|신청일|청구액(원)|상태',filtered.map(r=>[teamName(r),r.date||dateOf(r.createdAt),num(r.amount),r.status])
       .sort((a,b)=>b[2]-a[2]),'선택된 팀의 미승인 건을 청구 금액순으로 표시합니다.');
@@ -137,32 +140,46 @@ export const accounting={
     const rows=expenses.map(e=>{
       const docs=journal.filter(t=>t.expenseId===e.id||t.claimId===e.id||t.sourceId===e.id||t.id==='expense_ledger_'+e.id);
       const paid=sum(docs.map(x=>x.amount));
-      return [e.date,teamName(e),e.amount,paid,sub(e.amount,paid),!docs.length?'연결 미확인':paid===num(e.amount)?'일치':'차이'];
+      return [e.date,teamName(e),e.amount,paid,sub(e.amount,paid),!docs.length?(unapproved(e)?'미승인':'연결 미확인'):paid!=null&&paid===num(e.amount)?'일치':'차이'];
     });
     return table('일자|청구팀|경비|전표|차액|검토',rows.filter(r=>!c.narrow||r[5]!=='일치'),'원본 식별자로만 연결합니다. 금액이 같은 다른 거래를 합치지 않습니다.');
   },
   S033:chargeRows,
   S036(c) {
     return table('일자|가맹점|원금|취소액|증빙|차액',c.data.cards.filter(x=>x.cancelledAt||/취소|cancel/i.test(x.status)||num(x.amount)<0||num(x.cancelAmount)>0)
-      .map(x=>[x.date,x.merchant,x.originalAmount??x.amount,x.cancelAmount??(num(x.amount)<0?-x.amount:null),proof(x.evidenceUrl||arr(x.statementAttachmentPaths).length),
-        sub(x.originalAmount??x.amount,x.cancelAmount)]).filter(r=>!c.narrow||r[5]>0),'첨부 유무와 기록된 취소 금액 기준입니다. 취소 원금이 없는 경우 부분 취소로 추정하지 않습니다.');
+      .map(x=>{
+        const original=num(x.originalAmount??(num(x.amount)>0?x.amount:null));
+        const cancelled=num(x.cancelAmount??(num(x.amount)<0?-num(x.amount):null));
+        return [x.date,x.merchant,original,cancelled,proof(x.evidenceUrl||arr(x.statementAttachmentPaths).length),sub(original,cancelled)];
+      }).filter(r=>!c.narrow||r[3]>0&&r[5]>0),'첨부 유무와 기록된 취소 금액 기준입니다. 취소 원금이 없는 경우 부분 취소로 추정하지 않습니다.');
   },
   S035(c) {
-    const car=choice(c,'car','대상 차량',c.data.vehicles,r=>r.name||r.licensePlate||r.vehicleNumber);
+    const car=choice(c,'car','대상 차량',c.data.vehicles.filter(v=>active(v)&&(!v.type||v.type==='LEASE')),r=>r.name||r.licensePlate||r.vehicleNumber);
     const amount=num(input(c,'amount','변경할 월 리스비','number'));
     const bills=c.data.cars.filter(x=>car&&x.vehicleId===car.id&&active(x));
-    return table('차량|시작 월|기존 리스비|제안 리스비|차액',car?[[car.name||car.licensePlate||car.vehicleNumber,c.narrow?monthAfter(c.month):c.month,
-      car.leaseFee??car.monthlyFee,amount,sub(amount,car.leaseFee??car.monthlyFee)]]:[],'기준 월 청구 '+bills.length+'건의 변경 전 검토안입니다.');
+    const month=c.narrow?monthAfter(c.month):c.month;
+    const hasRate=car?.type==='LEASE'&&Object.entries(car.contract?.leaseFeeByStartMonth||{}).some(([m,n])=>
+      VEHICLE_LEASE_MONTH_PATTERN.test(m)&&m<=month&&Number.isSafeInteger(n)&&n>=0);
+    const current=hasRate||num(car?.contract?.monthlyFee)!=null?num(getVehicleMonthlyFee(car,month)):num(car?.leaseFee??car?.monthlyFee);
+    return table('차량|시작 월|기존 리스비|제안 리스비|차액',car?[[car.name||car.licensePlate||car.vehicleNumber,month,
+      current,amount,sub(amount,current)]]:[],'기준 월 청구 '+bills.length+'건 · 제안 시작 월에 유효한 계약 월액과 비교합니다. 기존 금액 미등록 시 차액은 보류합니다.');
   },
   S052(c) {
-    const rows=c.data.income.filter(r=>/대납|daily_advance/.test([r.sourceType,r.description,r.transactionType].join(' '))&&(!c.team||r.teamName===c.team));
+    const items=c.data.income.filter(r=>/대납|daily_advance/.test([r.sourceType,r.description,r.transactionType].join(' ')));
+    const selected=choice(c,'team','대납 팀',distinct(items,r=>r.teamId||r.teamName).map(r=>({id:r.teamId||r.teamName,name:r.teamName})),r=>r.name,true);
+    const rows=items.filter(r=>(!selected||(r.teamId||r.teamName)===selected.id)&&(!c.team||r.teamName===c.team));
+    if(c.narrow)return table('일자|팀|금액(원)|증빙 연결',rows.map(r=>[r.date,r.teamName,num(r.totalAmount),proof(r.sourceId||r.matchedEntryId)]),
+      '원장에 기록된 증빙 연결 유무입니다. 원본 증빙의 내용까지 확인하지 않습니다.');
     return table('팀|건수|금액(원)|연결 증빙 수',group(rows,r=>r.teamId||r.teamName||r.id).map(([,v])=>[v[0].teamName,v.length,
       sum(v.map(x=>x.totalAmount)),v.filter(x=>x.sourceId||x.matchedEntryId).length]),'어제 매입매출장부에 대납으로 표시된 행만 집계했습니다.');
   },
   S094(c) {
-    const changes=[...c.data.roomLogs,...c.data.carLogs].map(r=>[dateOf(r.createdAt),r.teamName,r.actionLabel||r.action,
+    const time=r=>r.createdAt?.toMillis?.()??Date.parse(r.createdAtIso||r.createdAt);
+    const changes=[...c.data.roomLogs,...c.data.carLogs].sort((a,b)=>(time(a)||Infinity)-(time(b)||Infinity)).map(r=>[
+      Number.isFinite(time(r))?new Date(time(r)+32400000).toISOString().slice(0,19).replace('T',' '):dateOf(r.createdAt),r.teamName,r.actionLabel||r.action,
       r.before?.totalAmount??r.beforeSnapshot?.totalAmount,r.after?.totalAmount??r.afterSnapshot?.totalAmount]);
-    return table('일자|팀|작업|변경 전|변경 후',changes.filter(r=>!c.narrow||(r[3]!=null&&r[4]!=null&&r[3]!==r[4])).sort((a,b)=>a[0].localeCompare(b[0])));
+    return table('일시(한국)|팀|작업|변경 전|변경 후',changes.filter(r=>!c.narrow||(r[3]!=null&&r[4]!=null&&r[3]!==r[4])),
+      '등록 시각순입니다. 변경 전후 금액이 모두 있는 이력만 금액 변경으로 판정합니다.');
   },
   S046(c) {
     const rows=confirmed(c).map(r=>{

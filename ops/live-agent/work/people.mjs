@@ -9,14 +9,16 @@ const workerKey=r=>JSON.stringify([r.teamId,r.workerId]);
 const listName=(r,i)=>(r.teamName||'팀 미지정')+' · '+masked(r.workerName||r.name)+' · '+(i+1);
 function wageGap(c) {
   const reports=dailyRows(c.data).filter(r=>r.worker&&r.team).map(r=>({...r,workerId:r.worker,teamId:r.team}));
-  const salary=payouts(c);
+  const salary=payouts(c).filter(r=>r.workerId&&r.teamId);
+  if(!salary.length||!reports.length) return table('팀·대상|일보 공수|급여 공수|차이|검토',[],
+    (!salary.length?'급여':'일보')+'에서 팀과 작업자가 연결된 행을 확인하지 못해 차이 판정을 보류했습니다.');
   const labor=new Map(group(reports,workerKey)), paid=new Map(group(salary,workerKey));
   const keys=new Set([...paid.keys(),...labor.keys()]);
   const result=[...keys].flatMap((k,i)=>{
     const a=paid.get(k)||[], b=labor.get(k)||[];
     const days=sum(b.map(x=>x.unit)), recorded=sum(a.map(x=>x.totalManDay));
     const gap=sub(recorded,days);
-    return gap===0?[]:[[listName(a[0]||b[0],i),days,recorded,gap,!a.length?'급여 누락':!b.length?'일보 누락':gap==null?'공수 확인':'차이']];
+    return gap===0?[]:[[listName(a[0]||b[0],i),days,recorded,gap,!a.length?'급여 미연결':!b.length?'일보 미연결':gap==null?'공수 확인':'차이']];
   });
   return table('팀·대상|일보 공수|급여 공수|차이|검토',c.narrow?result.sort((a,b)=>Math.abs(b[3])-Math.abs(a[3])):result,
     '팀·작업자 ID로 양쪽 원장을 대조합니다. 급여 저장본과 현재 일보의 작성 시점이 다를 수 있습니다.');
@@ -26,13 +28,14 @@ function deductions(c) {
   const lines=payouts(c).map(r=>{
     const matches=distinct(byWorker.get(workerKey(r))||[],w=>JSON.stringify([w.company,w.site]));
     const single=matches.length===1 && matches[0].site && matches[0].company?matches[0]:null;
-    return {company:single?.company,companyName:single?.companyName||'귀속 확인',site:single?.site,
+    const company=matches[0]?.company&&matches.every(m=>m.company===matches[0].company)?matches[0]:null;
+    return {company:company?.company,companyName:company?.companyName||'귀속 확인',site:single?.site,
       siteName:single?.siteName||(matches.length>1?'여러 현장':'연결 확인'),team:r.teamId,teamName:r.teamName,amount:r.totalDeduction};
   });
   const picked=choice(c,'co','건설사',distinct(lines,x=>x.company).map(x=>({id:x.company||'__unknown',name:x.companyName})),x=>x.name,!c.narrow);
   const groups=group(lines.filter(x=>!picked||(x.company||'__unknown')===picked.id),r=>JSON.stringify([r.company,r.site||r.siteName,r.team]));
   return table('건설사|현장|팀|급여 행|공제 합계(원)',groups.map(([,v])=>[v[0].companyName,v[0].siteName,v[0].teamName,v.length,sum(v.map(x=>x.amount))]),
-    '하나의 급여 행을 한 번만 합산합니다. 여러 현장의 공제액을 임의로 나누지 않아 귀속 확인으로 분리합니다.');
+    '급여 행을 한 번만 합산합니다. 한 건설사의 여러 현장은 묶고, 건설사가 여러 곳이면 귀속 확인으로 분리합니다.');
 }
 const digits=v=>txt(v).replace(/\D/g,'');
 function payReview(c) {
@@ -61,7 +64,7 @@ function payReview(c) {
       table('대상|확인 사유',missing.map(x=>[x.label,x.reason]),'위임 지급 대상에서 동의나 서명 기록을 확인할 수 없는 인원 '+missing.length+'명');
   }
   return table('대상|저장 당시|현재 지정|검토',records.filter(x=>x.duplicate||(!c.narrow&&x.changed))
-    .map(x=>[x.label,x.prior,x.intended,x.duplicate?'개인·위임 동일 계좌 후보':'지급 구분 불일치']),'계좌번호는 화면과 파일에 포함하지 않습니다.');
+    .map(x=>[x.label,x.prior,x.intended,x.duplicate?'개인·위임 번호 동일':'지급 구분 불일치']),'두 설정의 번호 일치 여부만 대조합니다. 같은 번호로 중복 지급을 판단할 수 없습니다. 번호는 표시하지 않습니다.');
 }
 function bank(c) {
   const rows=c.local.map(r=>({...r,id:r.__sheet+'-'+r.__line}));
@@ -88,6 +91,7 @@ export const people={
   },
   S049(c) {
     const rows=payouts(c);
+    if(!rows.length)return table('대상|가불 과태료|급여 과태료|대조',[],'선택한 월의 급여 저장본이 없어 대조를 보류했습니다.');
     return table('대상|가불 과태료|급여 과태료|대조',c.data.advances.filter(r=>num(r.fines)>0||num(r.items?.fines)>0).map((r,i)=>{
       const paid=rows.filter(x=>x.workerId&&x.workerId===r.workerId&&x.teamId===r.teamId);
       const fine=sum(paid.flatMap(x=>[x.manualInput?.invoice?.fine,x.manualInput?.labor?.fine]).filter(x=>x!=null));
@@ -152,11 +156,20 @@ export const desk={
     return table('할 일 초안|기한|담당',m?[[m.title||'선택한 메모 확인',c.narrow?plus(c.day,1):due(m),'나']]:[]);
   },
   S069(c) {
-    const rows=c.data.cases.filter(r=>r.createdByUid===c.access.uid&&open(r)).map((r,i)=>{
-      const stated=txt(r.record).match(/(?:기한|기일|마감)\s*[:：]?\s*(\d{4}-\d\d-\d\d)/)?.[1];
-      return [i+1,r.caseType,due(r)||stated,due(r)?'기한 필드':stated?'사건 기록의 기일':'기일 미기재'];
-    }).filter(r=>!r[2]||r[2]>=c.day).sort((a,b)=>(a[2]||'9999').localeCompare(b[2]||'9999'));
-    return table('순번|유형|다음 기한|근거',c.narrow?rows.slice(0,1):rows,'본인이 등록한 사건에 명시된 기한만 대조합니다. 사건 원문은 파일에 포함하지 않습니다.');
+    const cases=c.data.cases.filter(r=>r.createdByUid===c.access.uid&&open(r));
+    const valid=d=>d&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+    let unknown=0;
+    const rows=cases.flatMap((r,i)=>{
+      const explicit=dateOf(r.dueDate||r.deadline);
+      const labels=txt(r.record).matchAll(/(?:기한|기일|마감)(?:일)?\s*[:：]?\s*(\d{4})\s*[년./-]\s*(\d\d?)\s*[월./-]\s*(\d\d?)(?!\d)/g);
+      const dates=valid(explicit)?[explicit]:Array.from(labels,([,y,m,d])=>y+'-'+m.padStart(2,'0')+'-'+d.padStart(2,'0')).filter(valid);
+      if(!dates.length)unknown++;
+      const next=dates.filter(d=>d>=c.day).sort()[0];
+      return next?[[i+1,r.caseType,next,next===explicit?'기한 필드':'사건 기록의 기일']]:[];
+    }).sort((a,b)=>a[2].localeCompare(b[2]));
+    return {...table('순번|유형|다음 기한|근거',c.narrow?rows.filter(r=>r[2]===rows[0][2]):rows,
+      '본인이 등록한 진행 사건에서 오늘 이후 명시된 기한만 정렬합니다. 기한 미확인 '+unknown+'건은 제외했습니다. 사건 원문은 포함하지 않습니다.'),
+      review:unknown&&!rows.length?'기한 미확인 '+unknown+'건':''};
   },
   S072(c) {
     return evidence(c,'자산|원장 수량|제안 수량|변동',c.local.map(r=>{

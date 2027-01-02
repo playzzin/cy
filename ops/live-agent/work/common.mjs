@@ -43,7 +43,7 @@ export function distinct(rows,key) {
 export function choice(c,key,label,rows,display,optional=false) {
   const options=rows.filter(r=>r.id).map((row,i)=>[String(row.id),clean(String(display(row)||'이름 없음'))+' · '+(i+1)]);
   const selected=options.find(([id])=>id===c.fields[key]);
-  c.controls.push({key,label,options,optional});
+  c.controls.push({key,label,options,optional,selected:selected?.[0]||''});
   if (!selected && (!optional||c.fields[key])) c.missing.push(options.length ? label+' 선택' : label+' 원본 없음');
   return selected ? rows.find(r=>String(r.id)===selected[0]) : undefined;
 }

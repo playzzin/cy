@@ -26,14 +26,16 @@ function estimate(c) {
 export const trade={
   S037(c) {
     const lines=[...c.data.inbound.map(r=>({...r,inbound:true})),...c.data.outbound].filter(active);
-    return table('현장|품목|규격|단위|입고|출고|기간 증감|기한 경과',
+    const missing=lines.filter(x=>!x.returnedAt&&!x.returnDueDate).length;
+    return {...table('현장|품목|규격|단위|입고|출고|기간 증감|기한 경과',
       group(lines,txKey).map(([,v])=>{
         const r=v[0], a=v.filter(x=>x.inbound), b=v.filter(x=>!x.inbound);
         const inc=a.length?sum(a.map(x=>x.quantity)):0,out=b.length?sum(b.map(x=>x.quantity)):0;
         const overdue=v.filter(x=>!x.returnedAt&&x.returnDueDate&&x.returnDueDate<c.day);
-        return [r.siteName,r.itemName,r.spec,r.unit,inc,out,sub(inc,out),v.some(x=>x.returnDueDate)?overdue.length:null];
+        return [r.siteName,r.itemName,r.spec,r.unit,inc,out,sub(inc,out),v.some(x=>x.returnDueDate)?overdue.length:'기한 미등록'];
       }).filter(r=>!c.narrow||r[7]>0),
-      '선택 기간의 입고와 출고 차이입니다. 기초 재고 또는 반납 기한이 없는 행은 현재 잔량과 연체를 확정할 수 없습니다.');
+      '기간 입출고 증감입니다. 기초 재고가 없어 현재 잔량은 확정할 수 없습니다. 반납 기한 미등록 '+missing+'건은 연체 판정에서 제외했습니다.'),
+      review:missing?'반납 기한 미등록 '+missing+'건':''};
   },
   S040(c) {
     const sites=distinct(c.data.outbound,r=>r.siteId).map(r=>({id:r.siteId,name:r.siteName}));
@@ -65,10 +67,10 @@ export const trade={
     }).filter(r=>!c.narrow||r[4]!=='일치'),'현장명과 조회 월이 같은 기성과 매출장부를 비교합니다. 세액 포함 여부를 확인하세요.');
   },
   S062(c) {
-    const docs=c.data.invoices, amount=r=>num(r.supplyAmount??r.totalAmount);
-    const partner=r=>r.companyId||r.partnerId||r.supplierRegistrationNumber||r.partnerName;
+    const docs=c.data.invoices.filter(x=>!x.issueStatus||x.issueStatus==='issued'), amount=r=>num(r.supplyAmount);
+    const partner=r=>r.companyId||r.partnerId||txt(r.recipient)||txt(r.partnerName);
     return table('취소일|마이너스 공급가|후보 수|원거래일',docs.filter(r=>amount(r)<0).map(r=>{
-      const same=docs.filter(x=>partner(r)&&partner(x)===partner(r)&&x.issueDate<=r.issueDate&&amount(x)===-amount(r));
+      const same=docs.filter(x=>r.issueDate&&x.issueDate&&partner(r)&&partner(x)===partner(r)&&x.issueDate<=r.issueDate&&amount(x)===-amount(r));
       return [r.issueDate,amount(r),same.length,same.map(x=>x.issueDate).join(', ')||'같은 달 후보 없음'];
     }).filter(r=>!c.narrow||r[2]===2),'같은 거래처와 반대 부호의 공급가를 비교합니다. 원거래 연결은 변경하지 않습니다.');
   },
@@ -122,11 +124,15 @@ function siteRecords(c) {
 export const documents={
   S077:plans,S079:plans,S080:plans,S085:siteRecords,S086:siteRecords,S088:siteRecords,
   S078(c) {
-    const photos=c.data.photos.filter(b=>within(b.transactionDate,c)).flatMap(b=>arr(b.photos).map((p,i)=>{
-      const label=p.process||p.stage||p.category;
-      return [b.transactionDate,b.transactionType==='inbound'?'입고':'출고',i+1,label||'공정 확인 필요'];
+    const photos=c.data.photos.filter(b=>within(b.transactionDate,c)).flatMap((b,n)=>arr(b.photos).map((p,i)=>{
+      const label=txt(p?.process)||txt(p?.stage);
+      return [b.transactionDate,({inbound:'입고',outbound:'출고'})[b.transactionType],n+1,i+1,
+        ({camera:'카메라',gallery:'갤러리'})[p?.source],label||'공정 미등록'];
     }));
-    return table('일자|구분|사진 순번|공정',photos.filter(r=>!c.narrow||r[3]==='공정 확인 필요'),'사진에 저장된 분류에 한합니다. 공정이 없는 사진은 검토 대상으로 남깁니다.');
+    const missing=photos.filter(r=>r[5]==='공정 미등록');
+    return {...table('일자|구분|묶음 순번|사진 순번|출처|공정',c.narrow?missing:photos,
+      '입출고와 촬영 출처는 공정과 구분합니다. 공정 미등록 '+missing.length+'장은 직접 확인해야 합니다.'),
+      review:missing.length?'공정 미등록 '+missing.length+'장':''};
   },
   S087(c) {
     return table('제목|기한|경과일|상태',c.data.homepage.filter(r=>active(r)&&!closed(r)&&!r.answeredAt&&dateOf(r.dueDate)&&dateOf(r.dueDate)<c.day)
@@ -150,8 +156,14 @@ export const audit={
     return evidence(c,'직책|메뉴|영향',changes.filter(k=>!c.narrow||old.has(k)).map(k=>[...JSON.parse(k),old.has(k)?'접근 제외':'접근 추가']));
   },
   S092(c) {
-    return table('일자|구분|변경 내용|사유',c.data.audit.filter(r=>/role|grant|permission|권한|stamp|도장/i.test(r.action)&&(!c.narrow&&!r.deletedAt||!r.reason))
-      .map(r=>[dateOf(r.createdAt),/stamp|도장/i.test(r.action)?'도장':'권한',r.action,r.reason||'사유 없음']));
+    const list=c.data.audit.filter(r=>!r.deletedAt&&(r.category==='PERMISSION'||/role|grant|permission|권한|stamp|도장/i.test(r.action)));
+    const rows=list.map(r=>{
+      let info=r.details;
+      if(typeof info==='string')try{info=JSON.parse(info);}catch{info=null;}
+      const reason=txt(r.reason)||txt(info?.reason)||txt(info?.note);
+      return [dateOf(r.timestamp||r.createdAt),/stamp|도장|직인/i.test(r.action)?'도장':'권한',r.action,reason||'사유 미확인'];
+    });
+    return table('일자|구분|변경 내용|사유',rows.filter(r=>!c.narrow||r[3]==='사유 미확인'),'권한 변경 이력 중 도장·직인 설정으로 명시된 작업을 구분합니다.');
   },
   S095(c) {
     const time=x=>new Date(x.createdAt?.toDate?.()||x.createdAt).getTime();

@@ -1,12 +1,12 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Download, FileSpreadsheet, FileText, RefreshCw, ChevronDown} from 'lucide-react';
 import {watchWorkSource} from './live.mjs';
-import {checkAll} from './work/check.mjs';
+import {checkAll,checkJob} from './work/check.mjs';
 import {monthRange,today} from './reports.mjs';
 import {work,permitted,ledgers} from './work/catalog.mjs';
 import {practiceExamples,practiceGroups} from './work/practiceExamples.ts';
-import {analyze,examples,refine} from './work/engine.mjs';
-import {readAttachment,excelBytes,pdfBytes,saveBytes} from './work/files.mjs';
+import {analyze,examples,refine,followUp} from './work/engine.mjs';
+import {readAttachment,excelBytes,pdfBytes,saveBytes,verifyFiles,bundleFiles} from './work/files.mjs';
 
 export function Picker({access,pick,history,clear}) {
   const [group,choose]=useState('');
@@ -43,18 +43,40 @@ export function Picker({access,pick,history,clear}) {
 export function Exports({report,format}) {
   const [busy,setBusy]=useState('');
   const [state,show]=useState(null);
+  const [prepared,ready]=useState(null);
   const latest=useRef(null);
   useLayoutEffect(()=>{latest.current=report;show(null);return ()=>{latest.current=null;};},[report]);
+  useEffect(()=>{
+    ready(null);
+    if(!format||!report?.rows?.length||report.missing?.length)return;
+    let alive=true;
+    const current=()=>alive&&latest.current===report&&!document.hidden&&navigator.onLine;
+    const prepare=async()=>{
+      try{
+        const files={};
+        if(format!=='pdf')files.xlsx=await excelBytes(report);
+        if(current()&&format!=='xlsx')files.pdf=await pdfBytes(report,undefined,current);
+        if(current())ready({report,format,files});
+      }catch{
+        if(current())ready({report,format,error:true});
+      }
+    };
+    const timer=setTimeout(prepare,300);
+    return ()=>{alive=false;clearTimeout(timer);};
+  },[format,report]);
   if (!report?.rows?.length || report.missing?.length) return null;
   const current=()=>latest.current===report&&!document.hidden&&navigator.onLine;
+  const result=prepared?.report===report&&prepared.format===format?prepared:null;
+  const generating=format&&!result;
   async function get(kind) {
     if (busy||!current()) return;
     setBusy(kind);show(null);
     try {
-      const bytes=kind==='xlsx'?await excelBytes(report):await pdfBytes(report,undefined,current);
+      const bytes=result?.files?.[kind]||(kind==='zip'?await bundleFiles(report,result.files):
+        kind==='xlsx'?await excelBytes(report):await pdfBytes(report,undefined,current));
       if (current()) {
         saveBytes(bytes,report,kind);
-        show({message:(kind==='pdf'?'PDF':'엑셀')+' 다운로드를 요청했습니다.'});
+        show({message:({xlsx:'엑셀',pdf:'PDF',zip:'엑셀과 PDF 묶음'})[kind]+' 다운로드를 요청했습니다.'});
       } else if (latest.current) show({error:true,message:'조회가 갱신되어 저장을 중지했습니다. 결과를 확인하고 다시 눌러 주세요.'});
     } catch (e) {
       if (current()) show({error:true,message:e.message==='size'?'파일이 큽니다. 조회 대상을 좁혀 주세요.':'파일을 생성하지 못했습니다. 자료와 브라우저를 확인해 주세요.'});
@@ -62,11 +84,13 @@ export function Exports({report,format}) {
   }
   const fmt=format||'';
   return <div className="work-files">
-    <span><Download size={16}/> {fmt?'요청하신 형식을 눌러 저장하세요':'현재 결과 저장'} · {report.rows.length.toLocaleString('ko-KR')}행</span>
-    {['xlsx','pdf'].map(kind=><button key={kind} type="button" disabled={!!busy}
+    <span><Download size={16}/> {generating?'요청 파일 생성 중':result?.files?'요청 파일 준비 완료':'현재 결과 저장'} · {report.rows.length.toLocaleString('ko-KR')}행</span>
+    {['xlsx','pdf'].map(kind=><button key={kind} type="button" disabled={!!busy||!!generating}
       className={fmt===kind||fmt==='both'?'primary':''} onClick={()=>get(kind)}>
       {kind==='xlsx'?<FileSpreadsheet size={17}/>:<FileText size={17}/>}{busy===kind?'생성 중':kind==='xlsx'?'엑셀 다운로드':'PDF 다운로드'}
     </button>)}
+    {fmt==='both'&&result?.files&&<button type="button" disabled={!!busy} onClick={()=>get('zip')}>둘 다 받기 (ZIP)</button>}
+    {result?.error&&<small role="alert">자동 생성에 실패했습니다. 각 파일을 따로 받거나 조회 범위를 줄여 보세요.</small>}
     {state&&<small role={state.error?'alert':'status'}>{state.message}</small>}
   </div>;
 }
@@ -114,7 +138,7 @@ function Result({report,job,fields,edit,format,store,restore,preventSave}) {
   return <>
     {!!report.controls.length&&<div className="work-controls">{report.controls.map(x=>
       <label key={x.key}>{x.label}{x.optional?' (선택)':''}
-        {x.options?<select value={fields[x.key]||''} onChange={e=>edit(x.key,e.target.value)}>
+        {x.options?<select value={x.selected} onChange={e=>edit(x.key,e.target.value)}>
           <option value="">{x.options.length?'선택하세요':'항목 없음'}</option>
           {x.options.map(([v,name])=><option key={v} value={v}>{name}</option>)}
         </select>:<input type={x.type} maxLength={200} value={fields[x.key]||''} onChange={e=>edit(x.key,e.target.value)}/>}
@@ -179,6 +203,7 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
   },[job,access,spec,templates,fields,file,results,waiting,blocked,events,problem]);
   function edit(k,value) {
     note(false);
+    if(k==='person'&&job.candidate!=null)go({...job,candidate:undefined,follow:true});
     setFields(prev=>({...prev,[k]:value}));
   }
   function restore(key) {
@@ -191,6 +216,8 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
     note(true);
   };
   const attach=spec.sources.some(k=>['local','attachment'].includes(ledgers[k].filter));
+  const suggestion=followUp(job,report);
+  const multiSite=id==='S040'&&report?.controls?.[0]?.options.length===1;
   return <section className="panel output workbook" aria-label="업무 분석 결과">
     <div className="work-top"><div><small>{examples.get(id).category}　/　{spec.draft?'검토 초안 · 미반영':'조회 전용'}</small>
       <h2>{report?.title||spec.label}</h2></div>
@@ -213,50 +240,66 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
       <div className="work-next"><small>이어서 물어보기</small>
         {job.tabular&&job.tabular.action!=='reset'?<button onClick={()=>run('원래 표 보여줘')}>분석 전 표 보기</button>:
           report?.rows?.some(r=>r.some(Number.isFinite))&&!report.missing.length&&<button onClick={()=>run('요약해줘')}>합계와 평균 요약</button>}
-        <button onClick={()=>run(examples.get(id).next)}>{examples.get(id).next}</button>
-        {id==='S041'&&['간 곳만 보여줘','온 곳만 보여줘','양쪽을 보여줘','현장별로 보여줘','전체 팀'].map(q=>
+        {multiSite?<small>선택 기간에 출고 현장이 한 곳입니다. 두 현장을 비교하려면 월을 변경하세요.</small>:
+          <button onClick={()=>run(suggestion)}>{suggestion}</button>}
+        {file&&['S082','S084','S011'].includes(id)&&['S082','S084','S011'].filter(k=>k!==id).map(k=>
+          <button key={k} onClick={()=>run(examples.get(k).ask)}>같은 파일로 {work[k].label}</button>)}
+        {id==='S041'&&['간 곳만 보여줘','온 곳만 보여줘','양쪽을 보여줘','현장별로 보여줘','전체 팀'].filter(q=>q!==suggestion).map(q=>
           <button key={q} onClick={()=>{if(/전체/.test(q))edit('team','');run(q);}}>{q}</button>)}
       </div>
     </>}
   </section>;
 }
 
-export function CheckPanel({access,base,choose}) {
+export function CheckPanel({access,base,choose,templates}) {
   const [rows,update]=useState([]);
   const [running,start]=useState(false);
   const [error,fail]=useState(false);
   const controller=useRef(null);
-  useLayoutEffect(()=>{start(false);return ()=>{controller.current?.abort();};},[access]);
+  const [month,setMonth]=useState(base.from.slice(0,7));
+  const [audited,mark]=useState(false);
+  const range=monthRange(month);
+  useLayoutEffect(()=>{start(false);update([]);return ()=>{controller.current?.abort();};},[access,month]);
   const stop=()=>{controller.current?.abort();start(false);};
-  const check=async()=>{
+  const check=async(full)=>{
     if(running)return;
     const c=new AbortController();
     controller.current=c;
-    update([]);fail(false);start(true);
+    update([]);fail(false);start(true);mark(full);
     try {
-      await checkAll({access,read:watchWorkSource,base,day:today(),signal:c.signal,
+      await checkAll({access,read:watchWorkSource,base:range,day:today(),signal:c.signal,templates,verify:full?verifyFiles:null,
         notify:list=>{if(!c.signal.aborted)update(list);}});
     }catch{if(!c.signal.aborted)fail(true);}
     finally{if(!c.signal.aborted)start(false);}
   };
   const counts=new Map();
   for(const r of rows) counts.set(r.status,(counts.get(r.status)||0)+1);
+  const columns=['업무','결과','확인 사항','조회 기간','첫 표','후속','파일 재검사'];
+  const line=r=>[r.label,r.status+(r.selected?' · 표본':''),r.reason,r.from+' ~ '+r.to,r.count==null?'—':r.count+'행',r.follow,r.files];
+  const summary={title:'업무 80개 점검',...range,columns,rows:rows.map(line),sources:['로그인 계정 · 조회 전용'],
+    note:audited?'표본은 첫 선택지 기준입니다. 결과가 있는 표를 메모리에서 엑셀과 PDF로 만들고 다시 열었습니다. 업무 판정과 원본 정확성은 별도 확인이 필요합니다.':'조회와 첫 분석을 점검했습니다. 파일은 검사하지 않았습니다.'};
   return <details className="work-check">
     <summary>내 계정으로 80개 업무 점검</summary>
-    <p>{base.from.slice(0,7)} 기준으로 각 예문의 허용 원장을 한 번씩 확인합니다. 예문에 정해진 기간이 있으면 해당 기간을 사용합니다. 파일이나 대상 선택이 필요한 업무는 따로 표시합니다.</p>
+    <p>월별 업무는 선택한 월로, 오늘·이번 주 등은 실제 날짜로 확인합니다. 대화·파일 점검은 필수 선택지의 첫 항목을 표본으로 사용합니다. 금액과 첨부는 임의로 채우지 않습니다.</p>
     <div className="work-bar">
-      <button type="button" onClick={running?stop:check}>{running?'점검 중지':'권한과 조회 점검 시작'}</button>
+      <label>점검 월 <input type="month" value={month} disabled={running} onChange={e=>{if(/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value))setMonth(e.target.value);}}/></label>
+      <button type="button" onClick={running?stop:()=>check(false)}>{running?'점검 중지':'권한과 조회 점검 시작'}</button>
+      {!running&&<button type="button" onClick={()=>check(true)}>대화·파일까지 점검</button>}
       <span role="status">{rows.length} / {practiceExamples.length} {rows.length===practiceExamples.length?'확인 완료':running?'점검 중':''}</span>
     </div>
     {error&&<p role="alert">점검을 마치지 못했습니다. 연결 상태를 확인해 주세요.</p>}
     {!!rows.length&&<>
       <p>{[...counts.entries()].map(([k,n])=>k+' '+n).join(' · ')}</p>
+      {audited&&<p>후속 결과 {rows.filter(r=>/^[1-9]\d*행$/.test(r.follow)).length}개 · 두 파일 재검사 {rows.filter(r=>r.files.includes('PDF')).length}개 · 파일 오류 {rows.filter(r=>r.files==='파일 확인 필요').length}개</p>}
+      {!running&&rows.length===practiceExamples.length&&<Exports report={summary}/>}
       <div className="work-scroll"><table>
-        <thead><tr><th>업무</th><th>결과</th><th>원본·확인 사항</th></tr></thead>
-        <tbody>{rows.map(r=><tr key={r.id}><td><button type="button" onClick={()=>{stop();choose(examples.get(r.id).ask);}}>{r.label}</button></td>
-          <td>{r.status}</td><td>{r.reason}</td></tr>)}</tbody>
+        <thead><tr>{columns.map(h=><th key={h}>{h}</th>)}</tr></thead>
+        <tbody>{rows.map(r=><tr key={r.id}><td><button type="button" onClick={e=>{
+          stop();e.currentTarget.closest('details').open=false;choose({...checkJob(r.id,range,today()),from:r.from,to:r.to});
+        }}>{r.label}</button></td>
+          {line(r).slice(1).map((v,i)=><td key={i}>{v}</td>)}</tr>)}</tbody>
       </table></div>
-      <small>조회와 첫 분석을 확인합니다. 원본 정확성, 첨부 내용과 승인 가능 여부는 점검에 포함되지 않습니다.</small>
+      <small>{summary.note} 업무명을 누르면 같은 기간으로 다시 조회합니다.</small>
     </>}
   </details>;
 }

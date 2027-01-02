@@ -1,12 +1,12 @@
 import {render,screen,act,fireEvent,cleanup,within} from '@testing-library/react';
-import {Workspace} from './Workspace.jsx';
+import {Workspace,CheckPanel,Exports} from './Workspace.jsx';
 import {examples,parseWork} from './work/engine.mjs';
 import {work,ledgers} from './work/catalog.mjs';
 import {monthRange} from './reports.mjs';
 import {watchWorkSource} from './live.mjs';
-import {excelBytes,saveBytes} from './work/files.mjs';
+import {excelBytes,pdfBytes,saveBytes,bundleFiles,verifyFiles} from './work/files.mjs';
 jest.mock('./live.mjs',()=>({watchWorkSource:jest.fn()}));
-jest.mock('./work/files.mjs',()=>({excelBytes:jest.fn(),saveBytes:jest.fn()}));
+jest.mock('./work/files.mjs',()=>({excelBytes:jest.fn(),saveBytes:jest.fn(),pdfBytes:jest.fn(),bundleFiles:jest.fn(),verifyFiles:jest.fn()}));
 const day='2026-12-22',range=monthRange('2026-12');
 const access={uid:'fixture',paths:Object.values(ledgers).flatMap(x=>x.paths),views:['daily'],bills:['room','vehicle']};
 const start=x=>parseWork(x.ask,null,range,day);
@@ -65,4 +65,32 @@ test('a calendar change clears the old results immediately, and cached data cann
   act(()=>callbacks[1]({rows:[row]}));
   act(()=>callbacks[1](null));
   expect(screen.queryByRole('table')).toBeNull();
+});
+
+test('a request for both files prepares them once and hides the stale pair on a result change',async()=>{
+  const report={title:'표',rows:[[2]],missing:[]};
+  excelBytes.mockResolvedValue(new Uint8Array([1]));pdfBytes.mockResolvedValue(new Uint8Array([2]));
+  bundleFiles.mockResolvedValue(new Uint8Array([3]));
+  const view=render(<Exports report={report} format="both"/>);
+  const both=await screen.findByRole('button',{name:/둘 다 받기/});
+  expect(saveBytes).not.toHaveBeenCalled();
+  await act(async()=>fireEvent.click(both));
+  expect(saveBytes).toHaveBeenCalledWith(new Uint8Array([3]),report,'zip');
+  expect(excelBytes).toHaveBeenCalledTimes(1);
+  expect(pdfBytes).toHaveBeenCalledTimes(1);
+  view.rerender(<Exports report={{...report,rows:[[3]]}} format="both"/>);
+  expect(screen.queryByRole('button',{name:/둘 다 받기/})).toBeNull();
+});
+test('batch checks all rows and opens an entry with the month of the check',async()=>{
+  const choose=jest.fn();
+  verifyFiles.mockResolvedValue(1);
+  const {container}=render(<CheckPanel access={access} base={range} choose={choose} templates={[]}/>);
+  fireEvent.click(screen.getByText('내 계정으로 80개 업무 점검'));
+  await act(async()=>fireEvent.click(screen.getByText('대화·파일까지 점검')));
+  expect(await screen.findByText(/80 \/ 80 확인 완료/)).toBeTruthy();
+  expect(container.querySelectorAll('tbody tr').length).toBe(80);
+  expect(verifyFiles).toHaveBeenCalled();
+  expect(saveBytes).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText(work.S053.label));
+  expect(choose).toHaveBeenCalledWith(expect.objectContaining({id:'S053',...range}));
 });

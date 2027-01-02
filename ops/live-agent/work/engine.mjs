@@ -35,6 +35,11 @@ export function parseWork(text, previous, base, day=today()) {
   const next=previous && examples.get(previous.id);
   let follow=!!next && practiceText(next.next)===raw;
   let id=follow ? previous.id : exact.get(raw) || exact.get(q);
+  const ordinal=previous?.id==='S023'&&q.match(/^(첫|한|두|세|네|\d{1,3})번째후보(?:로|만)?(?:접수내용을)?(?:다시)?(?:보여줘|선택해줘)?$/)?.[1];
+  if(ordinal){follow=true;id='S023';}
+  if(['S029','S052'].includes(previous?.id)&&/^(전체팀|선택한팀|그중)(만)?(금액순으로|증빙과함께)?(보여줘)?$/.test(q)){
+    follow=true;id=previous.id;
+  }
   if (!id && (prohibitedRevision(raw)||!q)) return null;
   if (!id && (q.match(new RegExp(when,'g'))?.length>1 || /승인해|삭제해|실제로|송금|보내줘|발송해|주민번호|지급해|수정해|제외|반영해|전송해/.test(q))) return null;
   const range=dates(q,day);
@@ -60,14 +65,25 @@ export function parseWork(text, previous, base, day=today()) {
   }
   if (!id || !examples.has(id)) return null;
   const prev=follow?previous:{}, original=range||prev.from&&{from:prev.from,to:prev.to}||
-    (id==='S001'?period('지난달',day):monthRange(base.from.slice(0,7)));
+    (id==='S001'?period('이번달',day):monthRange(base.from.slice(0,7)));
   const window=range||follow?original:rangeFor(id,original,day);
   const direction=/양쪽|양방향|간곳.*온곳|온곳.*간곳/.test(q)?'':/간곳|지원간/.test(q)?'간 곳':
     /온곳|지원온/.test(q)?'온 곳':prev.direction||'';
   return {...prev,...window,day,id,follow,tabular:undefined,narrow:follow && (!range || !!short && practiceText(next?.next||'')===raw) || !!prev.narrow,
+    candidate:ordinal?(({첫:1,한:1,두:2,세:3,네:4})[ordinal]||Number(ordinal))-1:undefined,
     team:/전체팀|전팀/.test(short)?'':team||prev.team||'',direction,
     detail:/현장별|상세|내역서/.test(q)?true:/팀별|합계/.test(q)?false:!!prev.detail,
     format:out.format||(/pdf/.test(raw)&&id!=='S082'?'pdf':id==='S055'||id==='S084'?'xlsx':'')};
+}
+export function followUp(job,report){
+  const id=job.id, example=examples.get(id).next;
+  const teams=report?.controls?.find(x=>x.key==='team');
+  if(teams?.options?.length&&['S041','S029','S052'].includes(id)){
+    if(id==='S041')return job.direction?'양쪽을 보여줘':job.detail?'팀별로 보여줘':'현장별로 보여줘';
+    const scope=teams.selected?'선택한 팀':'전체 팀';
+    return scope+(id==='S029'?' 금액순으로 보여줘':' 증빙과 함께 보여줘');
+  }
+  return example;
 }
 export function analyze(job, data, access, fields={}, file=null) {
   const spec=work[job.id];
@@ -116,6 +132,10 @@ export function askTable(text) {
 }
 export function refine(report,request) {
   if (!report?.rows?.length || report.missing?.length || !request || request.action==='reset') return report;
+  if (request.action==='stats'&&request.subset?.action==='order') {
+    report=refine(report,request.subset);
+    if(report.missing?.length)return report;
+  }
   const {columns,rows}=report;
   const numeric=columns.map((col,i)=>({i,col,label:col.replace(/\(원\)|\s+/g,'')}))
     .filter(({i,label})=>rows.some(r=>typeof r[i]==='number')&&!/일자|날짜|순번|행번호|원본행|사진순번|개정|비율|버전|연도/.test(label));

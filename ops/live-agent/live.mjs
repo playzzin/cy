@@ -1,7 +1,7 @@
 import { initializeApp } from 'firebase/app';
 import { initializeAuth, inMemoryPersistence, browserPopupRedirectResolver, GoogleAuthProvider,
   signInWithEmailAndPassword, signInWithPopup, signOut } from 'firebase/auth';
-import { initializeFirestore, memoryLocalCache, doc, onSnapshot, collection, query, where, limit, documentId } from 'firebase/firestore';
+import { initializeFirestore, memoryLocalCache, doc, onSnapshot, collection, query, where, limit, documentId, orderBy } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { getPositionMenuView, positionSiteKey } from '../../src/utils/linkedPositionMenus.ts';
 import { hasActiveOfficeRole, isRestrictedTeamLeader } from '../../src/utils/teamWorkflowPolicy.ts';
@@ -230,6 +230,7 @@ export function watchWorkSource(access, key, range, notify) {
     if (!valid()) return;
     const code = String(e?.code).split('/').pop();
     notify({ error: code === 'permission-denied' ? '이 계정의 원장 접근이 거절됐습니다.' :
+      code === 'failed-precondition' ? '조회 인덱스 또는 원장 설정 확인이 필요합니다.' :
       code === 'unauthenticated' ? '본인 계정으로 다시 로그인해 주세요.' :
       code === 'limit' ? '2,500건을 초과해 합계를 보류했습니다. 범위를 좁혀 주세요.' :
       code === 'format' ? '응답 형식이 달라 집계를 중지했습니다.' :
@@ -249,7 +250,9 @@ export function watchWorkSource(access, key, range, notify) {
       case 'date': case 'transactionDate': return between(source.filter);
       case 'yearMonth': return [where('yearMonth','==',month)];
       case 'year': return [where('year','==',Number(month.slice(0,4)))];
-      case 'invoice': return between('issueDate');
+      case 'permissionLog': return [where('category','==','PERMISSION'),
+        where('timestamp','>=',new Date(from+'T00:00:00+09:00').toISOString()),
+        where('timestamp','<',new Date(Date.parse(to+'T00:00:00+09:00')+86400000).toISOString()),orderBy('timestamp','desc')];
       case 'assignee': return [where('assignee','==',access.uid)];
       case 'requester': return [where('createdById','==',access.uid)];
       case 'memoOwner': return [where('userId','==',access.uid)];
