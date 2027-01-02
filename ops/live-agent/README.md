@@ -1,15 +1,15 @@
 # 청연 ERP Gemini 업무 도우미 · 본인 권한 조회 전용
 
-프로젝트 루트에서 `node ops/live-agent/server.cjs`를 실행하고 [운영 자료 조회](http://localhost:3017/reports/ai-workspace)를 연다. 실행 중인 3000번 가상 DEV와 계정 및 작업 데이터가 분리된다. 웹 빌드는 메모리에만 두며 실행 시 운영 Hosting의 공개 Firebase 설정을 확인한다. 이 서버는 이 PC의 루프백 주소에서만 열린다.
+프로젝트 루트에서 `node ops/live-agent/server.cjs`를 실행하고 [운영 자료 조회](http://localhost:3017/reports/ai-workspace)를 연다. 3000번이 비어 있으면 `node ops/live-agent/server.cjs --port=3000`으로 [3000번 조회 화면](http://localhost:3000/reports/ai-workspace)을 직접 실행할 수 있다. 웹 빌드는 메모리에만 두며 실행 시 운영 Hosting의 공개 Firebase 설정을 확인한다. 이 서버는 이 PC의 루프백 주소에서만 열린다.
 
 ## 조회 범위
 
 - 이메일 또는 Google로 본인이 로그인한다. 로그인과 Firestore 캐시는 현재 탭의 메모리에서만 유지된다. 새로고침, 로그아웃 또는 로그인 후 30분이 지나면 다시 인증한다.
-- 기존 직책과 표시되는 메뉴를 확인한다. 사무실의 원본 조회는 Firestore의 로그인 계정 권한과 실시간 구독을 사용한다. 소속 범위 계정은 기존 `getTeamScopedData`에서 1분마다 재조회한다. 거절된 요청을 더 넓은 권한으로 재시도하지 않는다.
+- 기존 직책과 표시되는 메뉴를 확인한다. ERP의 활성 사무실 직책이 있는 경우 작업자 표기가 함께 있어도 Firestore의 로그인 계정 권한과 실시간 구독을 사용한다. 소속 범위 계정은 기존 `getTeamScopedData`에서 1분마다 재조회한다. 거절된 요청을 더 넓은 권한으로 재시도하지 않는다. 조회 오류가 나타나면 결과의 새로고침 버튼으로 Gemini를 다시 호출하지 않고 같은 조건으로 재조회할 수 있다.
 - 화면을 벗어나면 조회를 멈추고 복귀 시 권한과 원본을 다시 읽는다. 한 번에 일보 2,500건을 넘으면 집계를 보여주지 않는다. 조회가 없는 경우와 자료가 0인 경우를 구별한다.
 - 팀별 공수는 일보 작업자의 팀 ID, 현장별 공수는 일보 현장 ID로 묶는다. 작업자 행이 없는 이전 일보는 저장된 총공수를 사용한다. 이름이 같은 다른 팀을 하나로 합치지 않는다. 조건에서 확정 일보만 볼 수 있다.
 - 월 단위 팀별 보기에서 필요한 청구 항목을 선택한다. 팀에 발행된 초안과 확정 청구서를 표시한다. 숙소는 연결된 활성 상세 항목, 차량과 카드는 문서에 기록된 합계 기준이다. 개인 청구는 제외한다. 팀 ID가 다르면 이름이 같아도 결합하지 않는다.
-- 업무 데이터의 생성·수정·삭제, 파일 저장, 승인, 발송을 제공하지 않는다. 3000번의 가상 DEV, 운영 앱, 배포 설정과 권한 규칙은 변경하지 않는다.
+- 업무 데이터의 생성·수정·삭제, 파일 저장, 승인, 발송을 제공하지 않는다. 가상 DEV, 운영 앱, 배포 설정과 권한 규칙은 변경하지 않는다.
 
 ## 질문과 후속 조회
 
@@ -27,4 +27,6 @@
 
 ## 확인
 
-`node --test ops/live-agent/reports.test.mjs ops/live-agent/agent.test.mjs`로 범위·집계·명령·메뉴·서버 제한과 Gemini 요청 및 응답 검증을 합성 자료로 검사한다. 실제 AI 권한과 원장 결과는 본인 로그인 후 같은 기간과 필터로 대조한다.
+- `node --test ops/live-agent/reports.test.mjs ops/live-agent/agent.test.mjs`로 범위·집계·명령·메뉴·서버 제한과 Gemini 요청 및 응답을 검사한다.
+- `node node_modules/react-scripts/scripts/test.js --watchAll=false --runInBand --roots=ops/live-agent --testMatch="**/ops/live-agent/*.test.jsx"`로 직책별 조회 경로와 오류 표시, 재조회를 검사한다.
+- 자동 검사는 합성 자료만 사용한다. 실제 AI 권한과 원장 결과는 본인 로그인 후 같은 기간과 필터로 대조한다.

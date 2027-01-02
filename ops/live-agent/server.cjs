@@ -6,7 +6,6 @@ const webpack = require('webpack');
 const { Volume, createFsFromVolume } = require('memfs');
 const { readProductionSettings } = require('../../scripts/ci-hosting-web-config.cjs');
 
-const port = 3017;
 const route = '/reports/ai-workspace';
 const root = path.resolve(__dirname, '../..');
 const project = 'cyee-9c1e4';
@@ -52,7 +51,14 @@ async function build(settings) {
   return output.readFileSync(path.join(__dirname, 'app.js'));
 }
 
-function createServer(bundle) {
+function createServer(bundle, port = 3017) {
+  if (![3017, 3000].includes(port)) throw Error('지원하지 않는 조회 서버 포트입니다.');
+  const redirects = new Set(['/']);
+  if (port === 3000) {
+    redirects.add('/login');
+    redirects.add(route + '/');
+    redirects.add(route + '?hub=agent&flow=2');
+  }
   const asset = file => fs.readFileSync(path.join(__dirname, file));
   const files = new Map([
     [route, ['text/html; charset=utf-8', asset('index.html')]],
@@ -71,7 +77,7 @@ function createServer(bundle) {
     if (!['localhost:' + port, '127.0.0.1:' + port].includes(req.headers.host) ||
         (req.headers.origin && req.headers.origin !== 'http://' + req.headers.host)) return res.writeHead(403).end();
     if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end();
-    if (req.url === '/') return res.writeHead(302, { Location: route }).end();
+    if (redirects.has(req.url)) return res.writeHead(302, { Location: route }).end();
     const file = files.get(req.url);
     if (!file) return res.writeHead(404).end();
     res.writeHead(200, { 'Content-Type': file[0] });
@@ -79,7 +85,8 @@ function createServer(bundle) {
   });
 }
 async function main() {
-  const server = createServer(await build(await readProductionSettings()));
+  const port = process.argv.includes('--port=3000') ? 3000 : 3017;
+  const server = createServer(await build(await readProductionSettings()), port);
   server.listen(port, '127.0.0.1', () => console.log('청연 ERP 조회 전용 http://localhost:' + port + route));
 }
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

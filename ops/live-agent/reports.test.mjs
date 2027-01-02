@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { account, allowedViews, labels, period, initial, interpret, projectReport, summarize } from './reports.mjs';
+import { account, allowedViews, labels, period, initial, interpret, projectReport, summarize, reportReadError } from './reports.mjs';
 import { createServer } from './server.cjs';
 
 const base = '2027-01-04', all = Object.keys(labels), previous = initial('team', base);
@@ -75,12 +75,20 @@ test('missing values remain unknown, not zero', () => {
   assert.equal(summary({ workers: [{ manDay: '  ' }] }).unknown, 1);
   assert.equal(summary({ workers: [], totalManDay: 1.25 }).partial, true);
 });
-test('loopback server never accepts credentials, mutation endpoints or demo query strings', async t => {
-  const server = createServer(Buffer.from('test'));
+test('scope, permission, session and transport errors are distinct and do not echo server details', () => {
+  assert.match(reportReadError('functions/permission-denied', true), /소속 팀과 작업자/);
+  assert.match(reportReadError('permission-denied', false), /현재 직책/);
+  assert.match(reportReadError('functions/unauthenticated', true), /로그인/);
+  assert.match(reportReadError('unavailable', false), /인터넷/);
+  assert.match(reportReadError('functions/deadline-exceeded', true), /인터넷/);
+  assert.doesNotMatch(reportReadError('secret-detail', true), /secret-detail/);
+});
+for (const port of [3017, 3000]) test('loopback viewer rejects writes, other hosts and demo queries on ' + port, async t => {
+  const server = createServer(Buffer.from('test'), port);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
   const { request } = await import('node:http');
-  const get = (path, method = 'GET', host = 'localhost:3017') => new Promise((resolve, reject) => {
+  const get = (path, method = 'GET', host = 'localhost:' + port) => new Promise((resolve, reject) => {
     request({ hostname: '127.0.0.1', port: server.address().port, path, method, headers: { host } }, res => {
       res.resume();
       resolve(res);
@@ -93,6 +101,11 @@ test('loopback server never accepts credentials, mutation endpoints or demo quer
   assert.deepEqual(csp.match(/cloudfunctions\.net\/[^ ;]+/g), ['cloudfunctions.net/getTeamScopedData', 'cloudfunctions.net/geminiGateway']);
   assert.doesNotMatch(csp, /Write|Commit|generativelanguage|aiAgentWorkHub/);
   assert.equal((await get('/reports/ai-workspace?agentDemo=dev')).statusCode, 404);
+  assert.equal((await get('/app.js', 'GET', 'localhost:' + (port === 3017 ? 3000 : 3017))).statusCode, 403);
+  if (port === 3000) {
+    for (const entry of ['/login', '/reports/ai-workspace/', '/reports/ai-workspace?hub=agent&flow=2'])
+      assert.equal((await get(entry)).headers.location, '/reports/ai-workspace');
+  }
   assert.equal((await get('/app.js', 'GET', 'bad.example')).statusCode, 403);
   assert.equal((await get('/login', 'POST')).statusCode, 405);
   assert.equal((await get('/../.env')).statusCode, 404);

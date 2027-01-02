@@ -4,8 +4,8 @@ import { initializeAuth, inMemoryPersistence, browserPopupRedirectResolver, Goog
 import { initializeFirestore, memoryLocalCache, doc, onSnapshot, collection, query, where, limit } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { getPositionMenuView, positionSiteKey } from '../../src/utils/linkedPositionMenus.ts';
-import { isRestrictedTeamLeader } from '../../src/utils/teamWorkflowPolicy.ts';
-import { account, allowedViews, allowedBills, billHeaders, billKinds, billTotals, projectReport } from './reports.mjs';
+import { hasActiveOfficeRole, isRestrictedTeamLeader } from '../../src/utils/teamWorkflowPolicy.ts';
+import { account, allowedViews, allowedBills, billHeaders, billKinds, billTotals, projectReport, reportReadError } from './reports.mjs';
 
 const app = initializeApp(CY_READ_CONFIG, 'cy-personal-report-read');
 const auth = initializeAuth(app, { persistence: inMemoryPersistence });
@@ -82,8 +82,13 @@ export function watchAccess(uid, update) {
       } catch { return invalid(); }
       if (!views.length) return invalid();
       if (['roles', 'additionalPositions'].some(k => profile[k] != null && !Array.isArray(profile[k]))) return invalid();
-      const scoped = isRestrictedTeamLeader(profile, positions) ||
-        [role.name, profile.accountType, profile.role].some(v => /^(팀장|반장|작업자|일반|worker|foreman|team[_ -]?lead(er)?)$/i.test(v));
+      // As in TeamWorkflowGate, a current office role takes precedence over
+      // legacy worker labels. Choose once, before any report or billing read.
+      const activePositions = positions.filter(p => p && !p.disabled && p.isActive !== false);
+      const scoped = !hasActiveOfficeRole(profile, activePositions) && (
+        isRestrictedTeamLeader(profile, activePositions) ||
+        [role.name, profile.accountType, profile.role].some(v => /^(팀장|반장|작업자|일반|worker|foreman|team[_ -]?lead(er)?)$/i.test(v))
+      );
       update({ uid, title: role.name, views, scoped, bills,
         scope: JSON.stringify([role.id, views, scoped, bills, profile.teamId, profile.companyId]) });
     }, () => { delete current[key]; invalid(); }));
@@ -96,10 +101,11 @@ export function watchReports(access, dates, update) {
   const deliver = state => {
     if (active && auth.currentUser?.uid === access.uid) update(state);
   };
-  const failed = () => deliver({ error: '운영 일보를 읽을 수 없습니다. 계정의 조회 권한과 연결 상태를 확인해 주세요.' });
+  const failed = error => deliver({ error: reportReadError(error?.code, access.scoped) });
+  const invalid = () => deliver({ error: '운영 일보 응답 형식을 확인할 수 없어 집계를 중지했습니다.' });
   function publish(records) {
-    if (!Array.isArray(records) || records.length > maxReports)
-      return deliver({ error: '조회 범위가 너무 크거나 응답을 확인할 수 없습니다. 더 짧은 기간을 선택해 주세요.' });
+    if (records.length > maxReports)
+      return deliver({ error: '일보가 2,500건을 초과했습니다. 더 짧은 기간을 선택해 주세요.' });
     const rows = records.flatMap(({ id, data }) => projectReport(id, data, dates) || []);
     deliver({ rows, time: Date.now() });
   }
@@ -107,12 +113,16 @@ export function watchReports(access, dates, update) {
   if (access.scoped) {
     async function refresh() {
       if (!active || auth.currentUser?.uid !== access.uid) return;
+      let response;
       try {
-        const { data } = await teamRead({ collection: 'daily_reports', filters: { startDate: dates.from, endDate: dates.to } });
-        if (!Array.isArray(data?.rows)) return failed();
-        publish(data.rows.map((row, i) => ({ id: row.id || String(i), data: row })));
-        if (active) timer = setTimeout(refresh, 60000);
-      } catch { failed(); }
+        response = await teamRead({ collection: 'daily_reports', filters: { startDate: dates.from, endDate: dates.to } });
+      } catch (error) { return failed(error); }
+      if (!active || auth.currentUser?.uid !== access.uid) return;
+      const rows = response?.data?.rows;
+      if (!Array.isArray(rows)) return invalid();
+      try { publish(rows.map((row, i) => ({ id: row.id || String(i), data: row }))); }
+      catch { return invalid(); }
+      if (active) timer = setTimeout(refresh, 60000);
     }
     refresh();
   } else {
@@ -121,7 +131,7 @@ export function watchReports(access, dates, update) {
     unsubscribe = onSnapshot(source, { includeMetadataChanges: true }, snap => {
       if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return deliver(null);
       try { publish(snap.docs.map(item => ({ id: item.id, data: item.data() }))); }
-      catch { failed(); }
+      catch { invalid(); }
     }, failed);
   }
   return () => { active = false; clearTimeout(timer); unsubscribe?.(); };

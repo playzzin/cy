@@ -1,4 +1,27 @@
 export const labels = { team: '팀별 공수', site: '현장별 공수', day: '일자별 공수', daily: '출역일보' };
+
+// Never render raw SDK messages (document paths, server details, etc.).
+export function reportReadError(code, scoped) {
+  switch (String(code).split('/').pop()) {
+    case 'permission-denied':
+      return scoped
+        ? '소속 일보 조회가 거절되었습니다. ERP에서 소속 팀과 작업자 연결, 일보 조회 권한을 확인해 주세요.'
+        : '현재 직책으로 운영 일보 조회가 거절되었습니다. ERP에서 일보 조회 권한을 확인해 주세요.';
+    case 'unauthenticated':
+      return '로그인 상태를 확인할 수 없습니다. 로그아웃한 뒤 ERP 계정으로 다시 로그인해 주세요.';
+    case 'failed-precondition':
+      return scoped ? '소속 일보를 조회할 수 없습니다. 연결된 작업자의 소속 팀을 확인해 주세요.'
+        : '운영 일보 조회 설정을 확인해야 합니다. ERP 관리자에게 문의해 주세요.';
+    case 'deadline-exceeded':
+    case 'unavailable':
+      return '운영 일보 서버에 연결할 수 없습니다. 인터넷 연결을 확인하고 새로고침해 주세요.';
+    case 'resource-exhausted':
+      return '운영 일보 조회 한도에 도달했습니다. 잠시 후 새로고침해 주세요.';
+    default:
+      return '운영 일보를 불러오지 못했습니다. 새로고침 후에도 계속되면 ERP 관리자에게 문의해 주세요.';
+  }
+}
+
 const dayMs = 86400000;
 const iso = ms => new Date(ms).toISOString().slice(0, 10);
 export const today = () => iso(Date.now() + 9 * 3600000);

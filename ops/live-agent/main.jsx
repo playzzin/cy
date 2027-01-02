@@ -218,13 +218,14 @@ function Reports({ access, saved }) {
   const problem = result?.error || data.error || charges.error;
   useEffect(() => {
     if (!job?.plan || job.controller.signal.aborted) return;
-    if (problem) { stop(problem); return; }
-    if (!table || charges.waiting) return;
+    if (!problem && (!table || charges.waiting)) return;
+    // Keep the validated selection on a read failure. The result panel owns
+    // the error, and retry reads the same range without another Gemini call.
     active.current = null;
     finish({ plan: job.plan, text: job.text });
     choose(job.plan.query);
     pending(null);
-    write('');
+    if (!problem) write('');
   }, [job, problem, table, charges.waiting]);
   useEffect(() => {
     if (!job?.plan) return;
@@ -306,7 +307,8 @@ function Reports({ access, saved }) {
       </div> : assistant && <div className="suggestions">
         {suggestions.map(q => <button type="button" key={q} onClick={() => run(q)}>{q}<ArrowUpRight size={14}/></button>)}
       </div>}
-      {warning && <Notice>{warning} 아래 표는 이전 조회 조건입니다.</Notice>}
+      {warning && warning !== problem && <Notice>{warning}
+        {!problem && table?.list.length > 0 && ' 아래 표는 이전 조회 조건입니다.'}</Notice>}
     </section>
     {!job && <section aria-label="조회 결과" className="panel output">
       {answer && !warning && table && !charges.waiting && !charges.error &&
@@ -362,7 +364,7 @@ function Reports({ access, saved }) {
       <div className="status">
         <strong>{dateText(from)} – {dateText(to)}</strong>
         <div role="status">{time && <><i/>{access.scoped ? '소속 범위 · 1분 갱신' : '실시간'} · {time}</>}
-          <button aria-label="새로고침" onClick={() => retry(i => i + 1)}><RefreshCw size={16}/></button>
+          <button aria-label="새로고침" onClick={() => { explain(''); retry(i => i + 1); }}><RefreshCw size={16}/></button>
         </div>
       </div>
       {charges.error && <Notice>{charges.error}</Notice>}
