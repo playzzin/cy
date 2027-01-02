@@ -22,7 +22,7 @@ export function documentRequest(q){
   for(const [audience,prefix] of formats){
     if(!prefix.test(q))continue;
     const rest=q.replace(prefix,'');
-    if(/^(?:요약|요약본|자료|보고서|엑셀|세부내역|상세내역|상세|pdf|결산서|문서|과|와|랑|및|하고|도|으로|로|다시|을|를|형식|만들어줘|뽑아줘|정리해줘|바꿔줘|생성해줘|보여줘|,|·)+$/.test(rest)){
+    if(/^(?:요약|요약본|자료|보고서|엑셀|세부내역|상세내역|상세|pdf|결산서|문서|과|와|랑|및|하고|도|으로|로|다시|을|를|형식|만들어줘|뽑아줘|정리해줘|바꿔줘|생성해줘|보여줘|같이|함께|둘다|두개다|두가지다|줘|주세요|만|,|·)+$/.test(rest)){
       return {audience,format:/pdf/.test(rest)&&!/엑셀/.test(rest)?'pdf':/엑셀/.test(rest)&&!/pdf/.test(rest)?'xlsx':'both'};
     }
   }
@@ -45,7 +45,7 @@ export function dialogue(q,prev,base,day,range,short,format){
   const follow=overrides=>({...prev,follow:true,format:output,tabular:undefined,...overrides});
   if(prev?.flow){
     if(/^(?:전체결과|전체점검|전체요약|종합표|처음목록|전체보기|전체목록|원래목록)(?:으로|로|다시|돌아가|보여줘)*$/.test(stripped))return follow({focus:'',issues:false});
-    if(/^(?:문제|오류|누락|이상|확인필요)(?:가있는|항목|있는|인|것|건|만|따로|모아줘|보여줘|정리해줘|골라줘)+$/.test(stripped))return follow({issues:true});
+    if(/^(?:문제|오류|누락|이상|확인필요|확인할|점검할|검토할)(?:알려줘|가있는|항목|있는|인|것|건|만|따로|모아줘|보여줘|정리해줘|골라줘)+$/.test(stripped))return follow({issues:true});
     const selected=stripped.replace(/(?:항목|만|을|를|의|표|로|상세|내역|다시|열어줘|보여줘|알려줘|확인해줘|분석해줘)+$/,'');
     const index=/^(첫|두|세|네|다섯|여섯|일곱|여덟|\d+)번째$/.exec(selected);
     const items=prev.order||workflows[prev.flow].items;
@@ -64,9 +64,10 @@ export function dialogue(q,prev,base,day,range,short,format){
   if(range&&range.from===range.to)return;
   // A complete request may specify the review subset and files in one turn.
   // Match only an explicit trailing filter, never drop a date, team or negation.
-  const onlyIssues=/(?:하고|해서|한뒤|한후|중에서|중)?(?:문제|이상|확인필요|검토후보)(?:가있는|있는)?(?:항목|것|건)?만(?:모아서|모아줘|정리해줘|보여줘|골라줘)?$/;
+  const onlyIssues=/(?:하고|해서|한뒤|한후|중에서|중)?(?:문제|이상|확인필요|검토후보|확인할|점검할|검토할)(?:가있는|있는)?(?:항목|것|건)?만(?:알려줘|모아서|모아줘|정리해줘|보여줘|골라줘)?$/;
   const issues=onlyIssues.test(stripped);
   if(issues)stripped=stripped.replace(onlyIssues,'');
+  if(/^(?:급여|월급)(?:를|을)?(?:분석|검토|점검)(?:해줘|해주세요|해봐|해줄래)?$/.test(stripped))stripped='급여마감';
   for(const [key,regexp] of Object.entries(patterns)){
     if(!regexp.test(stripped))continue;
     if(key==='site'&&!/손익|수익률|매출.*(?:인건비|노무비|경비)/.test(stripped))continue;

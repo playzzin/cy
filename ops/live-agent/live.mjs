@@ -103,6 +103,7 @@ export function watchAccess(uid, update) {
       const teamId = profile.teamId || '';
       const workerIds = [...new Set([profile.workerId,profile.linkedWorkerId,...(Array.isArray(profile.linkedWorkerIds)?profile.linkedWorkerIds:[])].filter(x=>typeof x==='string'&&x))];
       update({ uid, title: role.name, views, scoped, bills, paths, teamId, workerIds,
+        diagnostics:!scoped&&(site==='admin'||paths.includes('/admin/gemini-usage-logs')||paths.includes('/admin/menu-manager')),
         scope: JSON.stringify([uid, role.id, views, scoped, bills, paths, teamId, workerIds]) });
     }, () => { delete current[key]; invalid(); }));
   return () => { stopped = true; stops.forEach(stop => stop()); };

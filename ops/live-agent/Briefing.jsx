@@ -36,25 +36,37 @@ export function signalReport(access,day,readings){
     }catch{return [{...item,state:'점검 보류'}];}
   });
 }
-export default function Briefing({access,run,disabled}){
-  const day=today();
+export function morningSignals(access,signals){
+  const order=/경리|회계|사무/.test(access.title)?['S029','S066','S005','unclosed','late']:
+    /자재|창고/.test(access.title)?['late','S005','unclosed','S029','S066']:
+    /대표|경영|이사/.test(access.title)?['S066','unclosed','S005','S029','late']:['unclosed','S005','S029','late','S066'];
+  const score=s=>(s.count?0:/보류|연결|기한 확인/.test(s.state)?10:20)+order.indexOf(s.code);
+  return [...signals].sort((a,b)=>score(a)-score(b));
+}
+export default function Briefing({access,run,disabled,focus}){
+  const [day,setDay]=useState(today);
+  useEffect(()=>{
+    const tick=setInterval(()=>setDay(today()),30000);
+    return ()=>clearInterval(tick);
+  },[]);
   const [current,update]=useState({});
   useEffect(()=>{
     let active=true;
     const stops=[...new Set(signalsFor(access).flatMap(code=>stepSpec(code).sources))].map(k=>{
       const date=plus(day,-1);
       const range=k==='daily'?{from:date,to:date}:monthRange(day.slice(0,7));
-      const notify=value=>{if(active)update(prev=>({...prev,[k]:value}));};
+      const notify=value=>{if(active)update(prev=>({...prev.day===day?prev:{},day,[k]:value}));};
       try{return watchWorkSource(access,k,range,notify);}
       catch{notify({error:true});return ()=>{};}
     });
     return ()=>{active=false;stops.forEach(off=>off?.());};
   },[access,day]);
-  const signals=signalReport(access,day,current);
+  const signals=morningSignals(access,signalReport(access,day,current.day===day?current:{}));
   if(!signals.length)return null;
   return <section className="morning" aria-label="업무 알림">
-    <b>오늘의 점검</b> <small>{day.slice(5).replace('-','.')}</small>
-    {signals.map(s=><div key={s.code}>{s.label}<strong className={s.count?'attention':''}>{s.state}</strong></div>)}
+    <b>오늘의 브리핑</b> <small>{day.slice(5).replace('-','.')}</small>
+    {signals.map(s=><button className="signal-line" key={s.code} disabled={disabled||!focus||s.state==='조회 중'}
+      onClick={()=>focus(s.code)}>{s.label}<strong className={s.count?'attention':''}>{s.state}</strong></button>)}
     <button disabled={disabled} onClick={()=>run(examplesForFlow.brief)}>업무 브리핑 열기 →</button>
   </section>;
 }

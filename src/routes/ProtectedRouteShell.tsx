@@ -4,6 +4,8 @@ import React from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { doc, onSnapshot } from 'firebase/firestore';
 import DashboardLayout from '../components/layout/DashboardLayout';
+import { LiveDeskLauncher } from '../features/ai-workspace/LiveDeskLauncher';
+import { isLiveDevelopment } from '../config/deploymentEnvironment';
 import AppIntroScreen from '../components/common/AppIntroScreen';
 import MasterDataLoadNotice from '../components/common/MasterDataLoadNotice';
 import ProfileSetup from '../components/auth/ProfileSetup';
@@ -37,6 +39,7 @@ const MigrationRunner: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
 const DashboardLayoutWrapper = () => (
   <DashboardLayout>
+    {isLiveDevelopment && <LiveDeskLauncher />}
     <MasterDataLoadNotice />
     <React.Suspense fallback={<AppIntroScreen message="업무 화면 준비 중" />}>
       <Outlet />

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Swal from 'sweetalert2';
+import {useDeskRange} from '../../features/ai-workspace/LiveDeskLauncher';
 import { useTeamSettlementAccordion } from '../../hooks/useTeamSettlementAccordion';
 import { TeamMobileDisclosure, TeamMobileSummary, useTeamMobile } from '../../components/team-mobile/TeamMobileUI';
 import { TeamSettlementDisclosure } from '../../components/payroll/TeamSettlementDisclosure';
@@ -664,6 +665,7 @@ export const TeamSettlementPage: React.FC<{
   const [teamListRetry, setTeamListRetry] = useState(0);
   const [selectedTeamId, setSelectedTeamId] = useState<string>('');
   const [yearMonth, setYearMonth] = useState<string>(initialMonth ?? buildDefaultYearMonth());
+  useDeskRange(yearMonth,selectedTeamId);
   const scopeKey = `${selectedTeamId}:${yearMonth}`;
   const settlementScope = useRef(scopeKey);
   settlementScope.current = scopeKey;

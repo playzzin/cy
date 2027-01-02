@@ -357,7 +357,7 @@ test('opening detail in the same flow keeps subscriptions and invalidates prepar
   watchWorkSource.mockImplementation((a,k,r,next)=>{observers[k]=next;next({rows:[]});return ()=>{};});
   const view=render(<Workspace {...props} job={job}/>);
   expect(screen.getByText('엑셀 다운로드')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button',{name:/급여와 가불 검토/}));
+  fireEvent.click(within(screen.getByLabelText('검토 항목')).getByRole('button',{name:/급여와 가불 검토/}));
   view.rerender(<Workspace {...props} job={props.go.mock.calls[0][0]}/>);
   expect(watchWorkSource).toHaveBeenCalledTimes(3);
   act(()=>observers.payroll({error:'거절'}));

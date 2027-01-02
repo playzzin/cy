@@ -21,7 +21,7 @@ const policy = [
     ' https://asia-northeast3-' + project + '.cloudfunctions.net/geminiGateway',
 ].join('; ');
 
-async function build(settings) {
+async function build(settings, embedded = false) {
   if (settings.REACT_APP_FIREBASE_PROJECT_ID !== project ||
       settings.REACT_APP_FIREBASE_AUTH_DOMAIN !== project + '.firebaseapp.com') throw Error('운영 프로젝트를 확인해 주세요.');
   const config = {
@@ -34,6 +34,7 @@ async function build(settings) {
     entry: path.join(__dirname, 'main.jsx'), output: { path: __dirname, filename: 'app.js' },
     resolve: { extensions: ['.ts', '.js', '.jsx', '.mjs'] },
     plugins: [new webpack.DefinePlugin({ CY_READ_CONFIG: JSON.stringify(config),
+      CY_DESK_FRAME: JSON.stringify(embedded),
       CY_REPORT_LOGO: JSON.stringify(fs.readFileSync(path.join(root,'public/assets/estimate/cheongyeon-logo.png')).toString('base64')) })],
     module: { rules: [{
       test: /\.(ts|jsx)$/, include: [__dirname, path.join(root, 'src')],
@@ -74,7 +75,7 @@ function createServer(bundle, port = 3017) {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'microphone=(), camera=(), geolocation=()');
+    res.setHeader('Permissions-Policy', 'microphone=(self), camera=(), geolocation=()');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     if (!['localhost:' + port, '127.0.0.1:' + port].includes(req.headers.host) ||
         (req.headers.origin && req.headers.origin !== 'http://' + req.headers.host)) return res.writeHead(403).end();
@@ -92,4 +93,39 @@ async function main() {
   server.listen(port, '127.0.0.1', () => console.log('청연 ERP 조회 전용 http://localhost:' + port + route));
 }
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });
-module.exports = { build, createServer };
+// Only the explicitly enabled live-development shell serves the same-origin
+// frame. The standalone viewer still denies every ancestor and every write.
+function embeddedDesk(settings) {
+  let pending;
+  const assets = new Map([
+    ['/', ['text/html; charset=utf-8', 'index.html']],
+    ['/app.js', ['text/javascript; charset=utf-8']],
+    ['/view.css', ['text/css; charset=utf-8', 'view.css']],
+    ['/font.woff2', ['font/woff2','../../src/assets/fonts/pretendard/PretendardVariable.woff2']],
+    ['/logo.png', ['image/png','../../public/assets/estimate/cheongyeon-logo.png']],
+  ]);
+  return async (req,res) => {
+    if(!/^(localhost|127\.0\.0\.1):\d{1,5}$/.test(req.headers.host||'')||
+      !['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||
+      (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return res.writeHead(403).end();
+    if(req.method!=='GET'&&req.method!=='HEAD')return res.writeHead(405).end();
+    const item=assets.get(req.url);
+    if(!item)return res.writeHead(404).end();
+    res.setHeader('Content-Security-Policy',policy.replace("frame-ancestors 'none'","frame-ancestors 'self'"));
+    res.setHeader('Cache-Control','no-store');
+    res.setHeader('Cross-Origin-Resource-Policy','same-origin');
+    res.setHeader('X-Content-Type-Options','nosniff');
+    res.setHeader('Permissions-Policy','microphone=(self), camera=(), geolocation=()');
+    try{
+      let value;
+      if(!item[1])value=await (pending??=build(settings,true));
+      else {
+        value=fs.readFileSync(path.join(__dirname,item[1]));
+        if(req.url==='/')value=value.toString().replace('"/app.js"','"./app.js"').replace('"/view.css"','"./view.css"');
+        if(req.url==='/view.css')value=value.toString().replace('url(/font.woff2)','url(./font.woff2)');
+      }
+      res.writeHead(200,{'Content-Type':item[0]}).end(value);
+    }catch{pending=null;res.writeHead(503).end();}
+  };
+}
+module.exports = { build, createServer, embeddedDesk };

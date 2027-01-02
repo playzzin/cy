@@ -7,6 +7,7 @@ import {context, table} from './common.mjs';
 import {sourceAnalysis} from './evidence.mjs';
 import {spoken,colloquialId,exampleMatch} from './language.mjs';
 import {relativePeriod} from './memory.mjs';
+import {siteScope,payScope,scopeFollow,takeSite,validSupport,restrictScope,scopedResult} from './scope.mjs';
 import {draftPreview,previewRequest} from './previews.mjs';
 import {linkReports} from './links.mjs';
 import {dialogue,documentRequest} from './dialogue.mjs';
@@ -25,6 +26,9 @@ const when=/지난달|이번달|전월|금월|(?:\d+년)?\d+월(?:\d+일(?!보))
 const output=/(?:[,\s]*(?:그리고|해서|하고|만들고|보여주고|정리하고|결과를|결과|그대로|이걸|이거|그걸|위표를|이표를|해당결과를|파일로)*)?\s*((?:엑셀|xlsx|excel|pdf)(?:과|와|및|랑|,|·|하고|\/|\s)*(?:엑셀|xlsx|excel|pdf)?)\s*(?:파일)?(?:로|으로|도|을|를)?\s*(?:추출|내보내|다운로드|저장|생성|만들어|뽑아|받기|출력)?(?:해)?(?:줘|주세요|줘요)?[.!~]*$/i;
 export function exportRequest(text) {
   const request=spoken(text);
+  const only=request.match(/^(?:이거|이걸|방금결과|현재결과|보고서)?(?:(?:엑셀|xlsx|excel|pdf)(?:은|는)?(?:말고|빼고|대신))?(엑셀|xlsx|excel|pdf)(?:만|로만|만으로|로)?(?:파일)?(?:줘|보여줘|받기|다운로드|만들어줘|뽑아줘|저장해줘|부탁해줘)$/);
+  if(only)return {text:'',format:only[1]==='pdf'?'pdf':'xlsx'};
+  if(/^(?:그럼|지금|그거|이거|파일)?(?:둘다|두개다|두가지다)(?:줘|받기|만들어줘|보여줘|뽑아줘)$/.test(request))return {text:'',format:'both'};
   if (prohibitedRevision(request)||prohibitedRevision(practiceText(text))) return {text};
   const filesOnly=/^(?:이거|이걸|지금표를?|방금결과를?|이결과를?|이표를?|현재결과를?|그대로)?(?:엑셀|xlsx|excel|pdf)(?:이?랑|과|와|및|하고|,|·|\/|\+|로주고|로받고)?(?:엑셀|xlsx|excel|pdf)(?:도|둘다|두개다|두가지다|한번에|같이|함께|모두|묶어서|파일|로|으로|을|를)*(?:줘|받기|다운로드|다운로드해줘|만들어줘|뽑아줘|저장해줘|부탁해줘)?$/;
   if(filesOnly.test(request)&&/엑셀|xlsx|excel/.test(request)&&/pdf/.test(request))return {text:'',format:'both'};
@@ -53,6 +57,24 @@ function dates(q,day) {
   return {from:date,to:date};
 }
 export function parseWork(text, previous, base, day=today()) {
+  const output=exportRequest(text),key=spoken(output.text);
+  const scoped=scopeFollow(key,previous,output.format);
+  if(scoped!==undefined)return scoped;
+  const site=takeSite(key);
+  const q=site?.query||key;
+  if(!exact.has(key)&&!validSupport(q))return null;
+  // Multiple teams and numerical thresholds are not an implicit "all" query.
+  if(!exact.has(key)&&((q.match(/\d+팀/g)||[]).length>1||/\d+(?:,\d+)*(?:만원|원|공수|명|건|%)(?:이상|이하|미만|초과|부터|까지)/.test(q)))return null;
+  const numbered=q.match(/(\d{1,3}팀)(?:만|의)?/);
+  const payTeam=numbered&&/급여마감|급여공수|급여분석/.test(q);
+  const result=parseKnown(payTeam?q.replace(numbered[0],''):site?q:text,previous,base,day);
+  if(!result||site&&!siteScope(result)||payTeam&&!payScope(result))return null;
+  if(result.basisOnly)result.monthCompare=false;
+  if(numbered&&result.team&&!siteScope(result)&&!result.portfolio&&!['S052'].includes(result.id)&&!exact.has(key)&&!result.follow)return null;
+  return site||payTeam?{...result,...(site?{siteName:site.siteName,selectedSiteId:''}:{}),
+    ...(payTeam?{team:numbered[1],selectedTeamId:''}:{}),format:output.format||result.format}:result;
+}
+function parseKnown(text, previous, base, day) {
   const raw=practiceText(text), out=exportRequest(text), q=spoken(out.text);
   const draft=previewRequest(q,previous||base,day);
   if(draft)return draft;
@@ -101,6 +123,10 @@ export function parseWork(text, previous, base, day=today()) {
   const range=dates(periodText,day);
   if(range===null||(!id&&range&&/부터|까지|~|오늘|어제|내일|이번주|지난주/.test(q)))return null;
   const short=q.replace(when,'').replace(/^(?:그중에서|그중|이중|거기서|같은조건으로|다시)/,'');
+  if(/^(?:경비|경비내역)(?:중|에서)?(?:검토|점검|확인)(?:이|할|이필요한|필요한)?(?:것|건|항목)?(?:만)?(?:해줘|보여줘|알려줘)?$/.test(short)){
+    if(range?.from&&range.from===range.to)return null;
+    return {id:'S029',expenseReview:true,day,...(range||monthRange(base.from.slice(0,7))),follow:false,format:out.format||''};
+  }
   if(!id||previous?.flow){
     const route=dialogue(q,previous,base,day,range,short,out.format);
     if(route)return route;
@@ -171,6 +197,13 @@ export function followUp(job,report){
 export function formReply(text,controls){
   const q=practiceText(text).replace(/^(?:그중|여기서|그럼)/,'');
   if(!q||prohibitedRevision(q)||!controls?.length)return;
+  const site=controls.find(c=>c.key==='site'&&c.optional&&c.options);
+  if(site&&/^.{2,40}(?:만|현장)(?:보여줘|조회해줘|바꿔줘)?$/.test(q)){
+    const name=q.replace(/(?:현장)?(?:만|현장)(?:보여줘|조회해줘|바꿔줘)?$/,'');
+    const matches=site.options.filter(([,v])=>practiceText(v.split(' · ')[0]).includes(name));
+    if(matches.length===1)return {key:'site',value:matches[0][0],label:site.label+' 선택'};
+    if(matches.length>1)return {error:'일치하는 현장이 여러 곳입니다. 현장 목록에서 선택해 주세요.'};
+  }
   const pick=q.match(/^(첫|한|두|세|네|다섯|\d{1,4})번째([가-힣]*)?(?:을|를|만|으로|로)?(?:선택해줘|보여줘|해줘|조회해줘)?$/);
   if(pick){
     const n=({첫:1,한:1,두:2,세:3,네:4,다섯:5})[pick[1]]||Number(pick[1]);
@@ -190,12 +223,21 @@ export function formReply(text,controls){
   return {key,value:String(value),label:control.label+' 검토'};
 }
 export function analyze(job, data, access, fields={}, file=null) {
+  return compute(job,data,access,fields,file,true);
+}
+function compute(job,data,access,fields,file,applyScope){
   const spec=reportSpec(job.id,access,data,job);
   if (!examples.has(job.id)||!spec||!access?.uid||spec.sources.some(k=>!permitted(access,k))) throw Error('permission');
   if (spec.sources.some(k=>!Array.isArray(data[k]))) throw Error('incomplete');
   const scoped=Object.fromEntries(spec.sources.map(k=>[k,data[k]]));
   serviceChecks(scoped,job);
-  if(job.flow)return linkReports(job,scoped,access,spec,analyze,file);
+  if(applyScope&&siteScope(job)){
+    const scope=restrictScope(job,scoped);
+    const next=payScope(job)?{...job,team:'',selectedTeamId:''}:job;
+    const report=compute(next,scope.data,access,fields,file,false);
+    return scopedResult(report,scope);
+  }
+  if(job.flow)return linkReports(job,scoped,access,spec,(j,d,a)=>compute(j,d,a,{},null,false),file);
   const c=context(job.id,scoped,{...job,fields,file,access});
   if(job.preview)return {...draftPreview(c),previewOnly:true,title:spec.label,draft:true,controls:c.controls,missing:c.missing,
     sources:spec.sources.map(k=>ledgers[k].name),from:job.from,to:job.to};
@@ -207,7 +249,7 @@ export function analyze(job, data, access, fields={}, file=null) {
     result.review?'근거를 확인할 수 있는 대상이 없습니다.':job.narrow?'추가 조건을 충족하는 행이 없습니다.':'현재 조건과 일치하는 행이 없습니다.');
   const report={...result,emptyMessage,partialSources,emptySources:absent.map(k=>ledgers[k].name),title:spec.label,draft:spec.draft,controls:c.controls,missing:c.missing,
     sources:spec.sources.map(k=>ledgers[k].name),from:job.from,to:job.to};
-  const basis=sourceAnalysis(c,report);
+  const basis=job.expenseReview?null:sourceAnalysis(c,report);
   if(job.basisOnly)return basis||{...report,rows:[],missing:['현재 근거 분석표가 없습니다. 원래 결과에서 조회 조건을 확인해 주세요.']};
   return basis?{...report,basis}:report;
 }

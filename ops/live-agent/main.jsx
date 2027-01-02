@@ -8,20 +8,23 @@ import { executePlan, prepare, validatePlan } from './agent.mjs';
 import { Workspace, Picker, Exports, CheckPanel } from './Workspace.jsx';
 import { parseWork, exportRequest, dailyOutput, askTable } from './work/engine.mjs';
 import { work } from './work/catalog.mjs';
-import {previews} from './work/previews.mjs';
+import {previews,previewFrom} from './work/previews.mjs';
 import {makePlan,workflows,workflowSpec} from './work/planner.mjs';
 import {entryFor,rememberEntry,previousRequest,replayEntry} from './work/memory.mjs';
 import Briefing from './Briefing.jsx';
+import {Voice} from './Voice.jsx';
 import Desk,{QuickStarts,usePreferences} from './Desk.jsx';
 import {ChatLog,MobileTabs} from './Activity.jsx';
 import {clean} from './work/common.mjs';
+import {currentLedger,framed,logo} from './work/entry.mjs';
+import {recipe,isRoutine,usual} from './work/preferences.mjs';
 import { suggestionFor, supportChoices } from './work/recommend.mjs';
 import { initial, interpret, labels, billKinds, monthRange, monthlyTeamView, period, summarize, today } from './reports.mjs';
 
 const n = value => value.toLocaleString('ko-KR', { maximumFractionDigits: 4 });
 const dateText = date => date.replaceAll('-', '.');
 function Brand() {
-  return <div className="brand"><img src="/logo.png" alt="청연이엔지" /><span>ERP</span></div>;
+  return <div className="brand"><img src={logo} alt="청연이엔지" /><span>ERP</span></div>;
 }
 function Notice({ children }) {
   return <div role="alert" className="notice"><TriangleAlert size={18}/>{children}</div>;
@@ -186,8 +189,9 @@ function Answer({ answer, data, sources }) {
   </article>;
 }
 
-function Reports({ access, saved }) {
-  const [base, choose] = useState(() => saved.current?.scope === access.scope
+function Reports({ access, saved,frame }) {
+  const ledger=currentLedger(frame,access);
+  const [base, choose] = useState(() => access.scope && saved.current?.scope === access.scope
     ? saved.current.filters : initial(access.views[0]));
   const [question, write] = useState('');
   const [warning, explain] = useState('');
@@ -197,7 +201,7 @@ function Reports({ access, saved }) {
   const [assistant, toggle] = useState(true);
   const [answer, finish] = useState(null);
   const [job, pending] = useState(null);
-  const resumed = saved.current?.scope===access.scope?saved.current:null;
+  const resumed = access.scope&&saved.current?.scope===access.scope?saved.current:null;
   const [task, selectTask] = useState(resumed?.task||null);
   const [format, suggest] = useState('');
   const [proposal, propose] = useState(null);
@@ -206,7 +210,9 @@ function Reports({ access, saved }) {
   const [history, remember] = useState(resumed?.history||[]);
   const [trail,setTrail]=useState(resumed?.trail||[]);
   const [page,setPage]=useState('chat');
-  const [messages,setMessages]=useState([]);
+  const [messages,setMessages]=useState(resumed?.messages||[]);
+  const [dailyOpen,openDaily]=useState(!!resumed?.dailyOpen);
+  const welcome=!task&&!answer&&!dailyOpen&&!job;
   const respond=useCallback(text=>setMessages(list=>{
     const latest=list.at(-1);
     if(latest&&!latest.me&&latest.text===text)return list;
@@ -214,7 +220,12 @@ function Reports({ access, saved }) {
   }),[]);
   const selectPage=next=>{
     setPage(next);
-    if(window.matchMedia?.('(max-width: 900px)').matches)window.scrollTo({top:0,behavior:'instant'});
+    if(window.matchMedia?.('(max-width: 900px)').matches||window.scrollY>0&&next!=='docs'){
+      window.scrollTo({top:0,behavior:'instant'});
+    }
+    if(next==='docs'&&window.matchMedia?.('(min-width: 901px)').matches){
+      requestAnimationFrame(()=>document.querySelector('.simple-desk.page-docs>.output>.work-files')?.scrollIntoView({block:'nearest'}));
+    }
   };
   const selections=useRef({});
   const keep=()=>{const entry=entryFor(task,selections.current);if(entry)setTrail(items=>rememberEntry(items,entry));};
@@ -225,6 +236,12 @@ function Reports({ access, saved }) {
   const activeForm=useRef(null);
   const add = t => remember(h => [...h.slice(-6), t]);
   function go(t) {
+    if(t.preview){
+      const prior=task?.preview?task.returnTo:entryFor(task,selections.current);
+      const returnTo=task?.preview?prior:prior?replayEntry(prior):null;
+      t=previewFrom(t,returnTo);
+      if(!t){explain('먼저 조회 결과에서 팀과 현장을 확인하고 다시 미리보기를 열어 주세요.');return;}
+    }
     if(!t.audience)t={...t,audience:t.follow&&task?.audience||prefs.value.audience};
     if(t.flow){
       try{t={...t,order:workflowSpec(t,access).order};}
@@ -232,7 +249,7 @@ function Reports({ access, saved }) {
     }
     offerPlan(null);
     keep();
-    selectPage('result');
+    selectPage(t.format&&!t.preview?'docs':'result');
     propose(null);
     const sheetFlow=['S082','S084','S011'];
     if (t.replay||!t.follow&&!(sheetFlow.includes(task?.id)&&sheetFlow.includes(t.id))) reset(i=>i+1);
@@ -253,7 +270,7 @@ function Reports({ access, saved }) {
   const { from, to, view } = requested;
   const request = [from, to, reload].join('/');
   const hasDaily=access.views.length>0;
-  const working = !!task||!hasDaily;
+  const working = !!task||!hasDaily||!dailyOpen&&!answer&&!job?.plan;
   useEffect(() => !working ? watchReports(access, { from, to }, value => receive({ request, value })) : undefined,
     [access, from, to, request, working]);
   const result = !task && response?.request === request ? response.value : null;
@@ -270,9 +287,9 @@ function Reports({ access, saved }) {
   const documentData = useMemo(()=>table&&!charges.error&&!charges.waiting ?
     dailyOutput(filters,table,charges.sources) : null,[table,filters,charges.sources,charges.error,charges.waiting]);
   useEffect(() => {
-    if (!job) saved.current = { scope: access.scope, filters: data.query||base, history, templates, trail,
+    if (!job) saved.current = { scope: access.scope, filters: data.query||base, history, templates, trail, messages, dailyOpen,
       task:task&&!task.preview?{...task,restore:{...selections.current}}:null };
-  }, [job, saved, access.scope, data.query, base, history, templates, task,trail]);
+  }, [job, saved, access.scope, data.query, base, history, templates, task,trail,messages,dailyOpen]);
 
   function stop(message) {
     active.current?.abort();
@@ -302,23 +319,50 @@ function Reports({ access, saved }) {
   }, [job]);
   const change = next => {
     if (active.current) return;
+    openDaily(true);
     if (from !== next.from || to !== next.to) next = { ...next, days: [] };
     explain(''); finish(null); suggest(''); if (task) back();
     choose(monthlyTeamView(next) ? next : { ...next, bills: [] });
   };
-  async function run(text) {
+  async function run(text,contextEntry) {
     if (!text.trim() || active.current) return;
     offerPlan(null);
-    setMessages(list=>[...list.slice(-19),{text:clean(text),me:true}]);
+    const asked=clean(text);
+    setMessages(list=>[...list.slice(-19),{text:asked,me:true}]);
     propose(null);
     explain('');
     const output=exportRequest(text);
+    if(/^(?:보고서|문서)\s*미리\s*(?:보기|보여줘)[.!?]*$/.test(text.trim())){
+      if(task?.preview||warning||proposal||!task&&!documentData?.rows.length){
+        explain('먼저 검토할 분석 결과를 확인해 주세요. 승인 전 제안은 보고서로 만들 수 없습니다.');return;
+      }
+      suggest('');selectPage('docs');write('');return;
+    }
     const historyIndex=previousRequest(output.text);
     if(historyIndex!=null){
       if(!trail[historyIndex]){explain('이 대화에 해당하는 이전 조건이 없습니다.');return;}
       go(replayEntry(trail[historyIndex],output.format));return;
     }
-    const nextTask=parseWork(text,task,task||filters);
+    const repeat=isRoutine(output.text);
+    let nextTask=repeat?usual(prefs.value.routine,access,today(),output.format):parseWork(text,contextEntry?null:task,task||filters);
+    if((warning||proposal)&&(output.format&&!output.text||nextTask?.follow&&nextTask.format||nextTask?.preview&&!task?.preview)){
+      explain('직전 요청의 조건이 적용되지 않았습니다. 조건을 다시 입력하거나 이전 결과로 돌아가 주세요.');return;
+    }
+    if(repeat&&!nextTask){
+      explain('먼저 급여 마감이나 팀별 수익률 등 분석을 연 다음 ‘내 업무’에서 반복 기준을 선택해 주세요.');return;
+    }
+    if(contextEntry){
+      if(!ledger||ledger.error||ledger!==contextEntry||recipe(nextTask)!==ledger.key||nextTask.from!==ledger.from||nextTask.to!==ledger.to){
+        explain('현재 화면의 조건을 다시 확인해 주세요.');return;
+      }
+      nextTask={...nextTask,selectedTeamId:ledger.selectedTeamId,selectedSiteId:ledger.selectedSiteId,fromScreen:true};
+    }
+    if(!nextTask&&/외부\s*(?:지원|노무)/.test(output.text)){
+      explain('외부지원 조건을 모두 적용하지 못했습니다. 현장·팀을 하나씩 고르거나 지원 방향을 지정해 주세요.');return;
+    }
+    if(!nextTask&&task&&/월.*비교/.test(output.text)){
+      explain('급여 마감, 외부지원, 경비 검토와 팀별 수익률은 기준 월과 바로 전 달을 비교할 수 있습니다.');return;
+    }
     if(nextTask&&(nextTask.flow||nextTask.portfolio)&&!nextTask.follow&&!nextTask.replay&&assistant){
       const controller=new AbortController();
       active.current=controller;
@@ -364,7 +408,7 @@ function Reports({ access, saved }) {
     }
     if (output.format && !output.text) {
       if (!task && !documentData?.rows.length) {explain('먼저 조회할 자료를 선택해 주세요.');return;}
-      selectPage('result');suggest(output.format); add(output.format==='both'?'엑셀 · PDF':output.format==='pdf'?'PDF':'엑셀');write('');
+      selectPage('docs');suggest(output.format); add(output.format==='both'?'엑셀 · PDF':output.format==='pdf'?'PDF':'엑셀');write('');
       return;
     }
     text=output.text;
@@ -382,7 +426,7 @@ function Reports({ access, saved }) {
       } catch (e) { explain(e.message); }
       return;
     }
-    write(text);
+    write(asked);
     const controller = new AbortController();
     active.current = controller;
     try {
@@ -426,16 +470,22 @@ function Reports({ access, saved }) {
   ];
 
   const compactPage=warning||proposal||job?'chat':page;
-  return <main className={'report agent-desk page-'+compactPage}>
+  return <main className={'report agent-desk simple-desk page-'+compactPage+(welcome?' at-home':'')}>
     <div className="heading">
-      <div><h1>운영 자료 조회</h1><p>내 계정의 원장으로 분석하고 엑셀과 PDF를 만듭니다.</p></div>
+      <div><h1>{welcome?'어떤 일을 도와드릴까요?':'청연 업무 도우미'}</h1></div>
       <span className="tag"><ShieldCheck size={16}/> 조회 전용</span>
     </div>
-    <MobileTabs page={compactPage} select={selectPage} docs={!!(task||documentData)&&!task?.preview&&!warning&&!proposal&&!job}/>
-    <Desk {...{access,trail,go,run,task,prefs}} disabled={!!job}>
-      {!task&&!job&&<Briefing access={access} run={run}/>}
+    {!welcome&&<MobileTabs page={compactPage} select={selectPage} docs={!!(task||documentData)&&!task?.preview&&!warning&&!proposal&&!job}/>}
+    <Desk {...{access,trail,go,run,task,prefs,format}} disabled={!!job||!!warning}>
+      {welcome&&<Briefing access={access} run={run} focus={focus=>go({flow:'brief',id:workflows.brief.items[0],
+        day:today(),...monthRange(today().slice(0,7)),focus,issues:true,follow:false,format:''})}/>}
     </Desk>
     <section className="panel search" aria-label="업무 대화">
+      {ledger&&!job&&(ledger.error?<p className="privacy">{ledger.error}</p>:
+        <button className="resume-last" onClick={()=>run(ledger.ask,ledger)}>현재 화면 · {ledger.from.slice(0,7)} {ledger.label}
+          {ledger.selectedTeamId?' · 선택 팀':''}{ledger.selectedSiteId?' · 선택 현장':''} 분석</button>)}
+      <details className="desk-settings">
+      <summary><SlidersHorizontal size={16}/>설정 · {assistant?'Gemini':'직접 조회'}</summary>
       <div className="mode">
         <button type="button" aria-pressed={assistant} disabled={!!job} onClick={() => { toggle(true); explain(''); }}>
           <Sparkles size={17}/>Gemini 업무 도우미</button>
@@ -445,6 +495,13 @@ function Reports({ access, saved }) {
       <p className="privacy">{assistant ?
         '원장과 첨부는 이 탭에서 분석합니다. 복합 계획·일보·추천은 허용된 업무 표현으로 Gemini를 호출하며 AI 사용량이 기록됩니다.' :
         '질문을 이 브라우저에서만 해석합니다. 아래에서 기간과 조회 조건을 직접 고를 수 있습니다.'}</p>
+      {access.diagnostics&&<details className="admin-check"><summary>관리자 점검</summary>
+        <CheckPanel key={checkSession} paused={!!job} access={access} base={filters} templates={templates} choose={go} assistant={assistant}/>
+      </details>}
+      </details>
+      <ChatLog history={history} messages={messages} clear={()=>{stop('');back();clearChecks(n=>n+1);remember([]);setMessages([]);setTrail([]);store([]);finish(null);openDaily(false);choose(initial(access.views[0]));}}/>
+      {welcome&&!warning&&!proposal&&<QuickStarts access={access} run={run} month={from.slice(0,7)} favorites={prefs.value.stars}/>}
+      {welcome&&!!trail.length&&<button className="resume-last" onClick={()=>go(replayEntry(trail[0]))}>이어서 하기 · {trail[0].title} <ArrowUpRight size={15}/></button>}
       {!job&&<Picker access={access} pick={q=>{write(q);composer.current?.focus();}}/>}
       {!job&&!!trail.length&&<details className="work-trail">
         <summary>이전 조건으로 다시 조회 · {trail.length}개</summary>
@@ -453,13 +510,12 @@ function Reports({ access, saved }) {
           {i+1}. {title} · {q.from} – {q.to} {[q.direction,q.detail?'현장별':'',q.team|| (q.selectedTeamId?'선택 팀':''),q.basisOnly?'조회 근거':'',q.tabular?.action==='stats'?'요약':q.tabular?.action==='order'?'정렬':''].filter(Boolean).join(' · ')}
         </button>)}
       </details>}
-      <CheckPanel key={checkSession} paused={!!job} access={access} base={filters} templates={templates} choose={go} assistant={assistant}/>
-      <ChatLog history={history} messages={messages} clear={()=>{stop('');back();clearChecks(n=>n+1);remember([]);setMessages([]);setTrail([]);store([]);finish(null);choose(initial(access.views[0]));}}/>
-      {!task&&!job&&!answer&&!warning&&!proposal&&<QuickStarts access={access} run={run} month={from.slice(0,7)}/>}
-      <form onSubmit={e => { e.preventDefault(); void run(question); }}>
+      {welcome&&hasDaily&&<button className="daily-link" onClick={()=>{openDaily(true);selectPage('result');}}>출역일보 열기 <ArrowUpRight size={15}/></button>}
+      <form onSubmit={e => { e.preventDefault(); void run(question); }} onKeyDown={e=>{if(e.key==='Enter'&&e.nativeEvent.isComposing)e.preventDefault();}}>
         {assistant ? <Sparkles size={21}/> : <ChartNoAxesColumn size={23}/>}
         <input ref={composer} value={question} maxLength={160} disabled={!!job} onChange={e => {offerPlan(null);write(e.target.value);}}
-          aria-label="조회할 내용" placeholder={answer||task ? '이어서 질문 · 엑셀과 PDF 둘 다 줘' : hasDaily?'지난달 ' + labels[access.views[0]] + ' 보여줘':'업무 선택 또는 질문'} autoComplete="off" />
+          aria-label="조회할 내용" placeholder={answer||task ? '이어서 질문하세요' : hasDaily?'지난달 ' + labels[access.views[0]] + ' 보여줘':'업무 선택 또는 질문'} autoComplete="off" />
+        <Voice input={composer} disabled={!!job} write={text=>{offerPlan(null);write(text);}}/>
         <button className="primary" aria-label="조회" disabled={!!job || !question.trim()}><ArrowUp size={21}/></button>
       </form>
       {job ? <div className="progress" role="status">
@@ -467,20 +523,23 @@ function Reports({ access, saved }) {
         <strong>{!job.plan ? 'Gemini가 조회 조건을 확인하고 있습니다.' : charges.waiting ?
           '월 청구서와 대조하고 있습니다.' : labels[job.plan.rank === 'none' ? job.plan.query.view : job.plan.rank] + ' 자료를 읽고 있습니다.'}</strong>
         <button onClick={() => stop('조회를 중지했습니다. 이미 보낸 질문은 사용량에 포함될 수 있습니다.')}>중지</button>
-      </div> : !working && assistant && <div className="suggestions">
+      </div> : hasDaily&&!task && assistant && <details className="more-asks"><summary>질문 예시 더보기</summary><div className="suggestions">
         <button type="button" onClick={()=>run('지난달 팀별 매출과 인건비 숙소비 차량비 경비 수익률 분석해줘')}>팀별 수익률과 비용 분석<ArrowUpRight size={14}/></button>
         <button type="button" onClick={()=>run('외부지원 간 곳과 온 곳을 팀별로 분리해줘')}>외부지원 간 곳과 온 곳 비교<ArrowUpRight size={14}/></button>
         {suggestions.map(q => <button type="button" key={q} onClick={() => run(q)}>{q}<ArrowUpRight size={14}/></button>)}
-      </div>}
+      </div></details>}
       {proposal&&<div className="work-next"><small>{proposal.choices?
         '외부지원과 내부지원은 조회 원장이 다릅니다. 원하는 질문을 선택하고 조건을 확인해 주세요.':
         'Gemini 추천 · 아직 실행하지 않았습니다. 조건을 확인해 주세요.'}</small>
         {(proposal.choices||[proposal]).map(p=><button key={p.id} type="button" onClick={()=>{write(p.ask);propose(null);composer.current?.focus();}}>{p.ask}</button>)}</div>}
       {warning && warning !== problem && <Notice>{warning}
         {!problem && table?.list.length > 0 && ' 아래 표는 이전 조회 조건입니다.'}</Notice>}
+      {(warning||proposal)&&(task||table)&&!job&&<button type="button" onClick={()=>{
+        write('');suggest('');propose(null);explain('');offerPlan(null);selectPage('result');
+      }}>이전 결과로 돌아가기</button>}
       {manualPlan&&!job&&<button type="button" onClick={()=>go(manualPlan)}>같은 범위로 직접 분석 · 추가 호출 없음</button>}
     </section>
-    {task&&<Workspace documents={compactPage==='docs'} key={turn} access={access} job={task} format={format} go={go} back={back} activeForm={activeForm} selections={selections} respond={respond} assistant={assistant} preventSave={!!warning||!!job||!!proposal}
+    {task&&<Workspace documents={compactPage==='docs'} key={turn} access={access} job={task} format={format} go={go} back={()=>{back();openDaily(false);finish(null);}} activeForm={activeForm} selections={selections} respond={respond} assistant={assistant&&access.diagnostics} preventSave={!!warning||!!job||!!proposal}
       templates={templates} save={x=>store(ts=>[...ts.slice(-19),x])} run={run}/>}
     {!job && !working && <section aria-label="조회 결과" className="panel output">
       {answer && !warning && table && !charges.waiting && !charges.error &&
@@ -562,7 +621,7 @@ function Reports({ access, saved }) {
   </main>;
 }
 
-function Session({ uid }) {
+function Session({ uid,frame }) {
   const saved = useRef(null);
   const [access, update] = useState(null);
   const [visible, setVisible] = useState(!document.hidden && navigator.onLine);
@@ -577,21 +636,40 @@ function Session({ uid }) {
     const timer = setTimeout(logout, 30 * 60 * 1000);
     return () => { clearTimeout(timer); events.forEach(name => window.removeEventListener(name, change)); };
   }, []);
-  useEffect(() => visible ? watchAccess(uid, next => {
+  const viewing=visible&&(!framed||frame?.open&&frame.uid===uid);
+  useEffect(() => viewing ? watchAccess(uid, next => {
     if (next?.error) saved.current = null;
     update(next);
-  }) : undefined, [uid, visible]);
+  }) : undefined, [uid, viewing]);
+  useEffect(()=>{if(!viewing)update(null);},[viewing]);
   return <>
     <header><Brand/><div>{access?.title}<button type="button" onClick={logout}><LogOut size={16}/>로그아웃</button></div></header>
-    {!visible ? <Waiting>화면과 인터넷 연결이 복구되면 다시 확인합니다.</Waiting> :
+    {framed&&frame?.uid!==uid?<Notice>ERP와 같은 계정으로 다시 로그인해 주세요.</Notice>:
+      !viewing ? <Waiting>화면과 인터넷 연결이 복구되면 다시 확인합니다.</Waiting> :
       !access ? <Waiting>계정과 직책별 메뉴를 확인하고 있습니다.</Waiting> :
       access.error ? <main className="report"><Notice>{access.error}</Notice></main> :
-        <Reports key={access.scope} access={access} saved={saved}/>}
+        <Reports key={access.scope} access={access} saved={saved} frame={frame}/>}
   </>;
 }
 
 function App() {
   const [uid, enter] = useState(null);
-  return uid ? <Session uid={uid}/> : <Login enter={enter}/>;
+  const [frame,setFrame]=useState(null);
+  useEffect(()=>{
+    if(!framed||window.parent===window)return;
+    const send=value=>window.parent.postMessage(value,window.location.origin);
+    const receive=e=>{
+      if(e.origin===window.location.origin&&e.source===window.parent&&e.data?.kind==='cy:context')setFrame(e.data);
+    };
+    const key=e=>{if(e.key==='Escape')send('cy:close');};
+    window.addEventListener('message',receive);
+    window.addEventListener('keydown',key);
+    send('cy:ready');
+    return ()=>{window.removeEventListener('message',receive);window.removeEventListener('keydown',key);};
+  },[]);
+  if(framed&&!frame)return <Waiting>ERP 화면을 확인하고 있습니다.</Waiting>;
+  return uid ? <Session uid={uid} frame={frame}/> : <Login enter={enter}/>;
 }
-createRoot(document.getElementById('root')).render(<App/>);
+export {Reports};
+const mount=document.getElementById('root');
+if(mount)createRoot(mount).render(<App/>);

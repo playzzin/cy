@@ -1,4 +1,4 @@
-import {monthRange} from '../reports.mjs';
+import {monthRange,period} from '../reports.mjs';
 import {resumeKey} from './resume.mjs';
 import {work,permitted} from './catalog.mjs';
 import {workflowSpec,workflows} from './planner.mjs';
@@ -19,23 +19,63 @@ export function canRun(key,access){
 export function preferences(raw,access){
   const list=Array.isArray(raw?.stars)?raw.stars:[];
   const condition=restoreCondition(raw?.condition,access);
-  return {...(condition?{condition:saveCondition(condition,access)}:{}),stars:[...new Set(list.filter(key=>canRun(key,access)))].slice(0,8),
+  const routine=checkedRoutine(raw?.routine,access);
+  return {...(routine?{routine}:{}),...(condition?{condition:saveCondition(condition,access)}:{}),stars:[...new Set(list.filter(key=>canRun(key,access)))].slice(0,8),
     audience:typeof raw?.audience==='string'&&Object.hasOwn(audiences,raw.audience)?raw.audience:'standard'};
 }
+function checkedRoutine(raw,access){
+  if(!raw||!canRun(raw.key,access)||!['current','last','today','lastWeek'].includes(raw.when))return;
+  if(raw.key!=='S041'&&(raw.when==='lastWeek'||(raw.key==='brief')!==(raw.when==='today')))return;
+  const format=['xlsx','pdf','both'].includes(raw.format)?raw.format:'';
+  const audience=Object.hasOwn(audiences,raw.audience)?raw.audience:'standard';
+  if(raw.key==='brief')return {key:'brief',when:'today',format,audience};
+  if(raw.key==='S041')return {key:raw.key,when:raw.when,format,audience,detail:!!raw.detail,
+    direction:['간 곳','온 곳'].includes(raw.direction)?raw.direction:''};
+  if(raw.key==='S029')return {key:raw.key,when:raw.when,format,audience,expenseReview:!!raw.expenseReview,narrow:!!raw.narrow};
+  const condition=restoreCondition(raw.condition,access);
+  if(!condition||recipe(condition)!==raw.key)return;
+  return {key:raw.key,when:raw.when,format,audience,condition:saveCondition(condition,access)};
+}
+export function routineFor(job,access,when,format){
+  if(!job||job.preview||job.documentsOnly||job.flow==='brief'&&(job.focus||job.issues||job.tabular))return;
+  if(!job.flow&&['S041','S029'].includes(job.id)){
+    if(job.team||job.selectedTeamId||job.siteName||job.selectedSiteId||job.basisOnly||job.monthCompare||job.tabular)return;
+    return checkedRoutine({...job,key:job.id,when,format},access);
+  }
+  return checkedRoutine({key:recipe(job),when,format,audience:job.audience,condition:saveCondition(job,access)},access);
+}
+export function usual(raw,access,day,format){
+  const item=checkedRoutine(raw,access);
+  if(!item)return;
+  const month=item.when==='last'?new Date(Date.parse(day.slice(0,7)+'-01')-86400000).toISOString().slice(0,7):day.slice(0,7);
+  if(['S041','S029'].includes(item.key)){
+    const range=item.when==='today'?period('오늘',day):item.when==='lastWeek'?period('지난주',day):monthRange(month);
+    const options=item.key==='S041'?{detail:item.detail,direction:item.direction}:{expenseReview:item.expenseReview,narrow:item.narrow};
+    return {id:item.key,...range,...options,day,follow:false,audience:item.audience,format:format||item.format};
+  }
+  const job=item.key==='brief'?{flow:'brief',id:workflows.brief.items[0],...monthRange(month),day,follow:false}:
+    restoreCondition({...item.condition,month},access,day);
+  return {...job,audience:item.audience,format:format||item.format};
+}
+export const isRoutine=q=>/^(?:(?:늘|항상)하던대로|평소처럼|평소대로|내반복업무|저번처럼)(?:다시)?(?:해줘|분석해줘|보여줘|부탁해)?$/.test(q.replace(/\s+/g,'').replace(/[.!?~]+$/,''));
 export function suggestions(access){
   const keys=/근로자|작업자/.test(access.title)?['S006','S016','S005']:
     /자재/.test(access.title)?['stock','S037','S040','brief']:
     /대표|경영/.test(access.title)?['margin','site','S063','brief']:
     /관리이사|공무/.test(access.title)?['site','cost','margin','brief']:
-    /회계|경리|정산|사무/.test(access.title)?['pay','S049','S029','S062','cost','trade','brief']:
-    /현장|팀장/.test(access.title)?['S013','cost','brief','S029','S040']:['brief','margin','pay','site','stock'];
+    /회계|경리|정산|사무/.test(access.title)?['pay','S041','S029','S049','S062','cost','trade','brief']:
+    /현장|팀장|반장/.test(access.title)?['S010','S013','S029','cost','brief','S040']:['pay','S041','S029','brief','margin','site','stock'];
   return [...new Set([...keys,...Object.keys(workflows),'S005','S029','S040','S099'])].filter(k=>canRun(k,access)).slice(0,4);
+}
+export function starters(access,favorites=[]){
+  const pinned=preferences({stars:favorites},access).stars;
+  return [...new Set([...pinned,...suggestions(access)])].slice(0,3);
 }
 
 // Persist only an allowlisted analysis recipe. Never copy a free-form field,
 // attachment, role name, source record ID, raw prompt or completed result.
 export function saveCondition(job,access){
-  if(!job||job.preview||job.documentsOnly||job.basisOnly||job.tabular||job.team||job.selectedTeamId)return;
+  if(!job||job.preview||job.documentsOnly||job.basisOnly||job.tabular||job.team||job.selectedTeamId||job.siteName||job.selectedSiteId||job.monthCompare)return;
   const key=recipe(job);
   if(!canRun(key,access)||!job.portfolio&&!job.flow||key==='brief')return;
   const month=typeof job.from==='string'&&job.from.slice(0,7);

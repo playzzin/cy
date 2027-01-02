@@ -172,6 +172,7 @@ export function permitted(access, key) {
 export function reportSpec(id,access,data,job){
   if(job?.preview)return previewSpec(job);
   if(job?.flow)return workflowSpec(job,access);
+  if(id==='S029'&&job?.expenseReview)return spec('경비 검토',permitted(access,'office')?'expenses office':'expenses');
   const base=work[id];
   if(id==='S046'&&job?.portfolio)return spec(job.mode==='sales'?'팀별 매출':'팀별 정산 수익률'+(job.mode==='proof'?' · 원장 대조':job.mode==='why'?' · 비용 구조':''),
     job.mode==='sales'?'settlement':'settlement payroll rooms cars expenses'+(job.compare?' priorSettlement':''));

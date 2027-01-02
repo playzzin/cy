@@ -1,4 +1,4 @@
-import {active,arr,choice,dateOf,input,masked,num,siteName,sub,sum,table,txt,within} from './common.mjs';
+import {active,arr,choice,dailyRows,dateOf,input,masked,num,siteName,sub,sum,table,txt,within} from './common.mjs';
 import {monthRange} from '../reports.mjs';
 
 // Deliberately no API client, command builder, approval state or submit callback.
@@ -18,10 +18,22 @@ export function previewRequest(q,base,day){
   if(!preview)return;
   return {id:previews[preview].id,preview,...monthRange(base.from.slice(0,7)),day,format:'',follow:false};
 }
+// Carry resolved IDs, never an ambiguous name, a row index or a typed proposal.
+export function previewFrom(job,returnTo){
+  const pay=job.preview==='slip'&&(returnTo?.flow==='pay'||returnTo?.id==='S053');
+  const settlement=job.preview==='settlement'&&(returnTo?.portfolio||returnTo?.flow==='cost'||returnTo?.id==='S046');
+  const fields=returnTo?.restore;
+  const previewTeamId=(pay||settlement)&&fields?.team||'';
+  const previewSiteId=pay&&fields?.site||'';
+  if((pay||settlement)&&(returnTo.team||returnTo.selectedTeamId)&&!previewTeamId||
+    pay&&(returnTo.siteName||returnTo.selectedSiteId)&&!previewSiteId)return null;
+  return {...job,format:'',returnTo,previewTeamId,previewSiteId};
+}
 export function previewSpec(job){
   const item=previews[job.preview];
   if(!Object.hasOwn(previews,job.preview)||item.id!==job.id||job.flow||job.portfolio||job.basisOnly||job.tabular)throw Error('plan');
-  return {label:item.label+' · 승인 전 미리보기',sources:[item.source],draft:true};
+  const sources=job.preview==='slip'&&job.previewSiteId?[item.source,'daily']:[item.source];
+  return {label:item.label+' · 승인 전 미리보기',sources,draft:true};
 }
 const safeMoney=x=>Number.isSafeInteger(num(x))?num(x):null;
 function proposal(c,label,optional=false){
@@ -78,8 +90,13 @@ export function draftPreview(c){
     }
   }else{
     const slip=c.preview==='slip';
-    const records=slip?list.flatMap(d=>arr(d.rows).filter(x=>d.id&&x.workerId&&x.isValid!==false)
-      .map(x=>({...x,id:JSON.stringify([d.id,x.teamId||d.teamId,x.workerId]),teamName:x.teamName||d.teamName}))):list;
+    const people=slip&&c.previewSiteId&&new Set(dailyRows(c.data)
+      .filter(r=>r.team&&r.worker&&String(r.site)===c.previewSiteId)
+      .map(r=>JSON.stringify([String(r.team),String(r.worker)])));
+    const records=(slip?list.flatMap(d=>arr(d.rows).filter(x=>d.id&&x.workerId&&x.isValid!==false)
+      .map(x=>({...x,id:JSON.stringify([d.id,x.teamId||d.teamId,x.workerId]),teamId:x.teamId||d.teamId,teamName:x.teamName||d.teamName}))):list)
+      .filter(r=>(!c.previewTeamId||String(r.teamId)===c.previewTeamId)&&
+        (!people||people.has(JSON.stringify([String(r.teamId),String(r.workerId)]))));
     const show=r=>[r.teamName,slip?masked(r.workerName||r.name):r.confirmedAt?'확정':'미확정'].filter(Boolean).join(' · ');
     const r=choice(c,'target',slip?'급여 대상':'정산 대상',records,show);
     const value=proposal(c,slip?'제안 실지급액(원)':'제안 순액(원)',slip);

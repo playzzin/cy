@@ -54,6 +54,18 @@ test.each([
   expect(accessForUser().scoped).toBe(scoped);
 });
 
+test('diagnostics require a visible administrative menu and never unlock additional sources',()=>{
+  expect(accessForUser().diagnostics).toBe(false);
+  menu.pos_current.menu.push({path:'/admin/menu-manager',hidden:true});
+  expect(accessForUser().diagnostics).toBe(false);
+  menu.pos_current.menu[1].hidden=false;
+  const active=accessForUser();
+  expect(active.diagnostics).toBe(true);
+  expect(active.paths).not.toContain('/admin/gemini-usage-logs');
+  menu.admin.positionConfig[0].name='팀장';profile.accountType='user';
+  expect(accessForUser().diagnostics).toBe(false);
+});
+
 test('neither disabled profiles nor hidden menus can grant DEV access', () => {
   profile.status = 'suspended';
   expect(accessForUser().error).toBeTruthy();
@@ -88,6 +100,7 @@ test('a failed question shows one warning, keeps its period and retries without 
     fireEvent.change(screen.getByLabelText('이메일'), { target: { value: 'fixture@example.org' } });
     fireEvent.change(screen.getByLabelText('비밀번호'), { target: { value: 'fixture' } });
     fireEvent.click(screen.getByRole('button', { name: '로그인' }));
+    fireEvent.click(await screen.findByRole('button',{name:'출역일보 열기'}));
     await screen.findByText(/현재 직책으로 운영 일보 조회가 거절/);
     fireEvent.change(screen.getByLabelText('조회할 내용'), { target: { value: '이번 달 팀별 공수 보여줘' } });
     fireEvent.click(screen.getByRole('button', { name: '조회' }));

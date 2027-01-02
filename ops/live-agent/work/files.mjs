@@ -251,9 +251,14 @@ export async function pdfBytes(r,makeCanvas=(w,h)=>Object.assign(document.create
 // Audit in memory only. No download, file transfer, model call or ERP write.
 export async function verifyFiles(report,valid,makeCanvas,prepared={}) {
   if(!valid())throw Error('expired');
+  await verifyWorkbook(report,valid,prepared.xlsx||await excelBytes(report));
+  return verifyDocument(report,valid,prepared.pdf||await pdfBytes(report,makeCanvas,valid));
+}
+export async function verifyWorkbook(report,valid,bytes){
+  if(!valid())throw Error('expired');
   validate(report);
   const book=new ExcelJS.Workbook();
-  await book.xlsx.load(prepared.xlsx||await excelBytes(report));
+  await book.xlsx.load(bytes);
   const sheet=book.worksheets[0];
   const overview=book.getWorksheet('보고 요약');
   if(!valid()||sheet?.rowCount!==report.rows.length+5||overview?.getCell('A2').value!==safe(report.title)||
@@ -274,7 +279,12 @@ export async function verifyFiles(report,valid,makeCanvas,prepared={}) {
     return formulas[i].formula!=="SUM('청연 분석'!"+col+"6:"+col+(report.rows.length+5)+")"||
       (formulas[i].result??0)!==m.total;
   }))throw Error('workbook');
-  const doc=await PDFDocument.load(prepared.pdf||await pdfBytes(report,makeCanvas,valid));
+  if(!valid())throw Error('expired');
+}
+export async function verifyDocument(report,valid,bytes){
+  if(!valid())throw Error('expired');
+  validate(report);
+  const doc=await PDFDocument.load(bytes);
   const original=report.pdf?(await PDFDocument.load(report.pdf)).getPageCount():0;
   if(!valid()||doc.getPageCount()<=original+(report.sections||[]).filter(s=>s.rows.length).length||doc.getTitle()!==report.title+' · '+status(report)||doc.getSubject()!==await fingerprint(report)||
      doc.getPages().slice(original).some(p=>!p.node.Contents()))throw Error('document');

@@ -3,6 +3,7 @@ import {Check,ChevronDown,FileText,MessagesSquare,Table2} from 'lucide-react';
 import {highlights,valueText} from './work/presentation.mjs';
 import {pdfBytes} from './work/files.mjs';
 import {reportChecks} from './work/quality.mjs';
+import {logo} from './work/entry.mjs';
 
 export function Steps({sources,loaded,blocked,error,report,waiting}){
   const result=!!report&&!error&&!blocked&&!waiting;
@@ -44,7 +45,7 @@ export function Overview({report,requested=false}){
 export function Preview({report,auto=false}){
   const [open,toggle]=useState(auto);
   const [zoom,changeZoom]=useState(false);
-  useEffect(()=>{if(auto)toggle(true);},[auto]);
+  useEffect(()=>{toggle(auto);},[auto]);
   const [page,show]=useState(null);
   useEffect(()=>{
     if(!open)return;
@@ -61,7 +62,7 @@ export function Preview({report,auto=false}){
     {open&&(page?.report!==report?<p role="status">보고서 첫 장을 준비하고 있습니다.</p>:page.error?<p role="alert">미리보기를 만들 수 없습니다.</p>:
       <figure><div><button type="button" className="zoom-page" aria-pressed={zoom} aria-label={zoom?'문서 축소':'문서 확대'} onClick={()=>changeZoom(!zoom)}>
         <img className="preview-page" src={page.image} alt={report.title+' 보고서 첫 장'}/>
-        <img className="preview-logo" src="/logo.png" alt=""/></button></div>
+        <img className="preview-logo" src={logo} alt=""/></button></div>
         <figcaption>첫 장을 누르면 {zoom?'축소':'확대'}됩니다. 엑셀에 상세 내역과 보고 요약 시트{report.sections?.length?', 점검표 '+report.sections.length+'개':''}가 포함됩니다.</figcaption></figure>)}
   </div>;
 }

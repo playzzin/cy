@@ -34,10 +34,11 @@ function external(c) {
     const r=v[0];
     return [r.label,r.direction,...(c.detail?[r.siteName]:[]),new Set(v.map(x=>x.id)).size,sum(v.map(x=>x.unit)),sum(v.map(x=>x.amount))];
   });
-  return table('팀|지원 방향|'+(c.detail?'현장|':'')+'일보 수|공수|일보 노무비(원)',items,
+  const report=table('팀|지원 방향|'+(c.detail?'현장|':'')+'일보 수|공수|일보 노무비(원)',items,
     [c.missing.length?'지원 팀 확인 필요':owner?options.find(x=>x.id===owner)?.name:'전체 팀',c.direction||'간 곳·온 곳',c.detail?'현장별':'팀별'].map(clean).join(' / ')+'. '+
     '소속 팀과 담당 팀, 시공사 기준입니다. 공수 × 단가를 우선하고 양수 단가가 없으면 일보 금액을 사용합니다. 후청구 경비와 정산 조정은 포함하지 않습니다.'+
     (unresolved?' 소속 확인이 필요한 '+unresolved+'행은 제외했습니다.':''));
+  return unresolved?{...report,unclassified:unresolved}:report;
 }
 function internal(c) {
   const rows=c.data.settlement.filter(s=>s.confirmedAt).flatMap(s=>arr(s.sourceSnapshot?.supportDetails)

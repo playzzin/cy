@@ -129,8 +129,47 @@ function chargeRows(c) {
 const net=s=>num(s.sourceSnapshot?.totals?.net??s.summary?.net);
 const confirmed=c=>c.data.settlement.filter(r=>r.confirmedAt);
 const unapproved=r=>!r.status||r.status==='draft'||pending(r);
+function expenseReview(c){
+  const ledger=c.data.expenses.filter(active);
+  const key=r=>r.chargeToTeamId||r.teamId||r.payerTeamId;
+  const name=r=>teamName(r)||r.payerTeamName;
+  const team=teamChoice(c,'검토 팀',distinct(ledger,key).map(r=>({id:key(r),name:name(r)})));
+  const list=c.missing.length?[]:ledger.filter(r=>!team||team.id===key(r));
+  const duplicates=new Set();
+  for(const fn of [r=>r.sourceRequestId,r=>key(r)&&r.date&&r.siteId&&r.category&&num(r.amount)!=null&&
+      JSON.stringify([key(r),r.date,r.siteId,r.category,num(r.amount)])]){
+    for(const [id,items] of group(list,fn))if(id&&items.length>1)items.forEach(r=>duplicates.add(r));
+  }
+  const vouchers=new Map();
+  for(const entry of arr(c.data.office).filter(x=>active(x)&&x.source==='expense_ledger')){
+    const ids=new Set([entry.expenseId,entry.claimId,entry.sourceId,txt(entry.id).match(/^expense_ledger_(.+)$/)?.[1]]);
+    for(const id of ids)if(id){
+      if(!vouchers.has(id))vouchers.set(id,[]);
+      vouchers.get(id).push(entry.amount);
+    }
+  }
+  const rows=[];
+  for(const r of list){
+    const reasons=[],amount=num(r.amount);
+    if(unapproved(r))reasons.push('미승인');
+    if(amount==null)reasons.push('청구액 확인');
+    if(!arr(r.attachments).some(x=>x?.fullPath||x?.url))reasons.push('증빙 미확인');
+    if(duplicates.has(r))reasons.push('중복 청구 후보');
+    if(c.data.office&&!unapproved(r)){
+      const linked=vouchers.get(r.id);
+      if(!linked)reasons.push('연결 전표 미확인');
+      else if(sum(linked)!==amount)reasons.push('전표 금액 확인');
+    }
+    if(reasons.length)rows.push([r.date,name(r),r.siteName,r.category,amount,reasons.join(' · ')]);
+  }
+  if(c.narrow)rows.sort((a,b)=>(b[4]??-Infinity)-(a[4]??-Infinity));
+  return table('사용일|팀|현장|분류|청구액(원)|확인할 내용',rows,
+    '청구 한 건에 해당하는 이유를 모았습니다. 증빙은 첨부 정보만 확인합니다. 같은 신청 또는 팀·날짜·현장·분류·금액이 같은 건은 중복 후보입니다. '+
+    (c.data.office?'미승인 외에는 원본 번호로 전표를 대조합니다.':'사무실 전표는 조회 권한이 없어 대조에서 제외했습니다.'));
+}
 export const accounting={
   S029(c) {
+    if(c.expenseReview)return expenseReview(c);
     const list=c.data.expenses.filter(r=>active(r)&&unapproved(r));
     const key=r=>r.chargeToTeamId||r.teamId;
     const pick=teamChoice(c,'청구 팀',distinct(list,key).map(r=>({id:key(r),name:teamName(r)})));
