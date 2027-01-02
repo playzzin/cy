@@ -1,5 +1,5 @@
 import React,{useRef,useState} from 'react';
-import type {PracticeScan} from './benchRequest';
+type PracticeScan={id:string;label:string;png:string};
 
 export async function identifyPracticePng(file:File,samples:PracticeScan[]){
   if(!file.size||file.size>512*1024)return;

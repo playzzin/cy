@@ -2,7 +2,12 @@ const assert=require('node:assert/strict');
 module.exports=async({db,ctx,handleWorkHub,now})=>{
   assert.match(process.env.FIRESTORE_EMULATOR_HOST||'',/^127\.0\.0\.1:\d+$/);
   assert.equal(process.env.GCLOUD_PROJECT,'demo-cy-agent-chat');
-  const call=(action,p,params={},user=ctx)=>handleWorkHub({action,job:p.job,...(p.id?{previous:p.id}:{}),...params},user,undefined,()=>now);
+  const {agentCommand,agentKeys}=require('../functions/lib/aiWorkspace/agentLoop');
+  const {currentAgent}=require('../functions/lib/aiWorkspace/positionPolicy');
+  assert(!Object.hasOwn(agentKeys,'agentBench'));
+  await assert.rejects(handleWorkHub({action:'agentBench',job:'S025'},ctx,undefined,()=>now));
+  const call=async(action,p,params={},user=ctx)=>agentCommand(await currentAgent(user),
+    {action,job:p.job,...(p.id?{previous:p.id}:{}),...params},()=>now);
   const open=job=>call('agentBench',{job});
   const field=(p,k,value)=>call('agentBench',p,{field:k,value});
   const refine=p=>call('agentBench',p,{refine:true});

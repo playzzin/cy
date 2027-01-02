@@ -32,16 +32,14 @@ import { hubRequest } from './workHubModel';
 import {checkMonthlySource,createRun,Delivery,prepareAnalysisDelivery,prepareMonthlyDelivery,requestFile,Run,wantsDownload} from './agentDelivery';
 import {retryRead} from './recovery';
 import {pcQuestion} from './pcModel';
-import {FileText,Monitor,Workflow} from 'lucide-react';
+import {FileText,Monitor} from 'lucide-react';
 import {Dictation} from './Dictation';
 import {InquiryPanel} from './InquiryPanel';
 import {Command as BookCommand,workbookCommand,unsupportedBook} from './dailyWorkbook';
-import {BenchPanel} from './BenchPanel';
-import {benchRequest,JobRequest,Review as LabReview} from './benchRequest';
 import {DailyWorkshop} from './DailyWorkshop';
 import {Ask,Inquiry,Waiting,inquiryRequest,repeatCurrentMonth} from './inquiry';
-import {PracticeMenu} from './PracticeMenu';
-import {conversationTask,planRequest} from './agentPlan';
+import {conversationTask} from './agentPlan';
+import {FreefallLink} from './FreefallLink';
 import {reportCommand} from './reportCatalog';
 import { Batch, ChatPlan, ExecutionPlan } from './ExecutionPlan';
 import { MenuDesk } from './MenuDesk';
@@ -60,7 +58,6 @@ const fileUrl = (file: WorkspaceFile) => URL.createObjectURL(new Blob([Uint8Arra
 
 const PCDesk=React.lazy(()=>import('./PCDesk'));
 const ReportDesk=React.lazy(()=>import('./ReportDesk'));
-const AgentPilot=React.lazy(()=>import('./AgentPilot'));
 export function AiWorkspace({ client, features, manage, screen, pcDev }: { client: WorkspaceClient; features?: Feature[]; manage?: boolean; screen?: ScreenContext; pcDev?:boolean }) {
   const [active, setActive] = useState<Selection | undefined>(() => features && !screen ? requestedTask() : undefined);
   const [billing,setBilling]=useState<FollowUp>();
@@ -77,7 +74,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
   const driveAvailable=automatic&&canDrive(features);
   const pcAvailable=driveLab&&pcDev&&driveAvailable&&can('monthlySupport')&&can('support')&&can('export')&&can('save');
   const reportsAvailable=driveLab&&pcDev&&driveAvailable;
-  const [pilot,setPilot]=useState<string|undefined>(()=>reportsAvailable&&!screen&&new URLSearchParams(window.location.search).get('hub')==='agent'?'':undefined);
+  const [freefall,setFreefall]=useState(()=>!screen&&new URLSearchParams(window.location.search).get('hub')==='agent');
   const [reportAsk,setReportAsk]=useState<string|undefined>(()=>reportsAvailable&&!screen&&new URLSearchParams(window.location.search).get('hub')==='reports'?'':undefined);
   const [pc,setPC]=useState<string|undefined>(()=>pcAvailable&&!screen&&new URLSearchParams(window.location.search).get('pc')==='1'?'':undefined);
   const [driving,setDriving]=useState(initialDrive);
@@ -105,7 +102,6 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
   const [result, setResult] = useState<AiResult | null>(null);
   const [pending, setPending] = useState<AiResponse | null>(null);
   const [busy, setBusy] = useState('');
-  const [review,setReview]=useState<LabReview>();
   const [book,setBook]=useState<BookCommand>();
   const [answer,setAnswer]=useState<Inquiry>();
   const [waiting,setWaiting]=useState<Waiting>();
@@ -133,7 +129,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
   useEffect(() => () => { activity.current?.close();halt(); sequence.current++; urls.current.forEach(url => URL.revokeObjectURL(url)); }, [halt]);
   const clearFiles = () => { setDeliveries([]);urls.current.forEach(url => URL.revokeObjectURL(url)); urls.current = []; setFiles([]); };
   const invalidate = useCallback((message:string)=>{
-    setReview(undefined);setBook(undefined);setAnswer(undefined);setWaiting(undefined);
+    setBook(undefined);setAnswer(undefined);setWaiting(undefined);
     if(!message)clearTrace();
     else {
       activity.current?.finish('stopped','요청 종료 · 후속 실행 중단');
@@ -289,50 +285,6 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
       return {...prev,items:prev.items.map((item,i)=>i===prev.selected?{...item,state:'closed',summary}:item)};
     });
   };
-  const example=(value:string)=>{
-    changeText(value);
-    document.getElementById('ai-workspace-question')?.focus();
-  };
-  const workbench=async(value:string,request:JobRequest,action='agentBench')=>{
-    if(inFlight.current||reportLock)return;
-    const id=++sequence.current;
-    inFlight.current=true;
-    clearPause();clearTrace();clearFiles();setPending(null);setExecution(null);setBatch(undefined);setAction(null);
-    setResult(null);setSelected(undefined);setShowSaved(false);setAnswer(undefined);setWaiting(undefined);setEditing(false);
-    setBook(undefined);setBusy('가상 원장을 대조하고 있습니다.');setError('');setQuestion('');
-    if(!request.previous)setReview(undefined);
-    setMessages(prev=>[...prev.slice(-18),{role:'user',text:value}]);
-    try{
-      if(action==='agentBenchFile'){
-        const file=await hubRequest<WorkspaceFile>(action,request);
-        if(id!==sequence.current)return;
-        if(!review?.plan.file||file.verifiedId!==review.id||review.id!==request.previous||
-          !file.fileName.endsWith('.'+review.plan.file)||!file.base64.startsWith(review.plan.file==='pdf'?'JVBER':'UEsD'))
-          throw new Error('파일과 조회 조건을 다시 확인하세요.');
-        const a=document.createElement('a');
-        a.download=file.fileName;
-        a.href=fileUrl(file);
-        try{a.click();}finally{window.setTimeout(()=>URL.revokeObjectURL(a.href),30000);}
-        setMessages(prev=>[...prev,{role:'assistant',text:'조회한 원장을 다시 대조했습니다. '+file.fileName+' 다운로드를 요청했습니다.'}]);
-        return;
-      }
-      let reply=await hubRequest<LabReview>(action,action==='agentBenchApprove'?{...request,confirmed:true}:request);
-      if(id!==sequence.current)return;
-      if(action==='agentBenchApprove'){
-        setReview(reply);
-        reply=await hubRequest<LabReview>('agentBenchRead',request);
-      }
-      if(id!==sequence.current)return;
-      setReview(reply);
-      setMessages(prev=>[...prev,{role:'assistant',text:reply.plan.title+' · '+(reply.verified?'가상 원장 재조회 일치':reply.plan.note)}]);
-    }catch(e){
-      if(id===sequence.current){
-        if(action==='agentBenchApprove')setReview(old=>old?{...old,receipt:old.receipt||'확인 필요',plan:{...old.plan,approval:undefined}}:undefined);
-        else if(action!=='agentBenchRead')setReview(undefined);
-        setError(e instanceof Error?e.message:'처리 결과를 확인할 수 없습니다.');
-      }
-    }finally{if(id===sequence.current){inFlight.current=false;setBusy('');}}
-  };
   const inquire=async(value:string,query:Ask)=>{
     if(inFlight.current||reportLock)return;
     const id=++sequence.current;
@@ -360,31 +312,16 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
     const choice=lastFormat.current;
     lastFormat.current=undefined;
     if(choice&&result?.id===choice.resultId&&reportsAvailable&&automatic&&!driveOnly&&!fresh&&!recall&&!plan&&!saved&&
-      !selected&&!book&&!review&&!answer&&!waiting&&repeatCurrentMonth(value)){
+      !selected&&!book&&!answer&&!waiting&&repeatCurrentMonth(value)){
       saved={id:choice.id,revision:choice.revision,thisMonth:true};
     }
     const planning=automatic&&!saved&&!plan;
     if(reportsAvailable&&planning&&!recall&&!selected&&!driveOnly){
-      const job=benchRequest(value,fresh?undefined:review);
-      if(job?.job==='hold'){
-        setBook(prev=>prev?{...prev,blocked:true}:prev);
-        clearFiles();
-        setQuestion(value);
-        setError('요청한 대상이나 조건을 모두 확인할 수 없어 실행하지 않았습니다. 조건을 바꾸거나 검토를 닫고 새로 요청하세요.');
-        return;}
-      if(job?.refine&&review?.receipt)return workbench(value,{job:review.job,previous:review.id},'agentBenchRead');
-      if(job)return workbench(value,job);
       const workbook=workbookCommand(value,!fresh&&!!book);
       if(!workbook&&(unsupportedBook(value)||(!fresh&&book&&!conversationTask(value)))){
         setBook(prev=>prev?{...prev,blocked:true}:prev);
         setQuestion(value);setError('열과 행에 적용할 조건을 확인할 수 없어 전체 파일 처리를 멈췄습니다.');return;
       }
-      if(review&&!fresh&&!workbook&&!conversationTask(value)){
-        setQuestion(value);
-        setError('이 조건을 앞선 검토에 적용할 수 없습니다. 이어서 물을 예시를 고르거나 검토를 닫고 다시 요청하세요.');
-        return;
-      }
-      setReview(undefined);
       if(workbook){
         clearPause();clearTrace();clearFiles();setExecution(null);setAction(null);setBatch(undefined);setShowSaved(false);
         setResult(null);setPending(null);setQuestion('');setError('');setAnswer(undefined);setWaiting(undefined);
@@ -427,9 +364,6 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
       /^(그중|이중|그결과|여기서|같은조건|그걸|이걸|보고용|엑셀|pdf|팀별로|현장별로|작업자소속팀|소속팀)/i.test(value.replace(/\s/g,''));
     if(!specialist&&!followAnalysis&&pcAvailable&&planning&&!recall&&!selected&&!driveOnly&&pcQuestion(value)){
       setPC(value.trim());setQuestion('');return;
-    }
-    if(!followAnalysis&&reportsAvailable&&planning&&!recall&&!selected&&!driveOnly&&planRequest(value)){
-      setPilot(value.trim());setQuestion('');return;
     }
     if(!specialist&&!followAnalysis&&reportsAvailable&&planning&&!recall&&!selected&&!driveOnly&&reportCommand(value)){
       setReportAsk(value.trim());setQuestion('');return;
@@ -736,9 +670,12 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
   const intake=automatic&&!busy&&(!batch||attach)&&shownPlan?.intake;
   const showManualExport=can('export')&&(!automatic||!result||(result.completeness==='complete'&&!!reportCount(result)));
   const showAmount = result?.plan.report.includeAmount !== false;
-  if(reportsAvailable&&pilot!==undefined&&features)return <React.Suspense fallback={<p role="status">사용 가능한 도구 확인 중…</p>}>
-    <AgentPilot initial={pilot} features={features} intake={value=>{setPilot(undefined);void submit(value,undefined,undefined,undefined,true);}} back={()=>{setPilot(undefined);setReportAsk(undefined);}}/>
-  </React.Suspense>;
+  if(reportsAvailable&&freefall&&features&&!screen)return <section className="ai-workspace" aria-label="Freefall 가상 업무">
+    <header className="ai-workspace__header"><h1>Freefall × Gemini</h1>
+      <button type="button" onClick={()=>setFreefall(false)}>업무 도구로 돌아가기</button></header>
+    <div><p>이 PC의 별도 가상 화면에서 대화로 업무를 요청하세요. 가상 화면과 입력한 문장이 Gemini에 전달됩니다.</p>
+      <FreefallLink/></div>
+  </section>;
   if(reportsAvailable&&reportAsk!==undefined&&features)return <React.Suspense fallback={<p role="status">원본 메뉴 확인 중…</p>}>
     <ReportDesk initial={reportAsk} features={features} back={()=>setReportAsk(undefined)}/>
   </React.Suspense>;
@@ -765,10 +702,7 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
       {features && <span className="cy-agent-label">{automatic?'Gemini · 가상 자료 전용':process.env.REACT_APP_AGENT_LAB === 'true' ? '가상 자료 전용' : '내 직책 권한 적용'}</span>}</div><button type="button" onClick={reset} disabled={managing||!!intake}>새 대화</button></header>
     <div className={'ai-workspace__layout'+(batch&&!intake&&!screen?' cy-series-layout':'')}>
       <aside className="ai-workspace__conversation" aria-label="대화">
-        {reportsAvailable&&!active&&!intake&&!batch&&!selected&&!driveOnly&&
-          <button type="button" className="cy-drive-ask cy-pc-entry" disabled={isBusy} onClick={()=>setPilot('')}>
-            <Workflow size={18}/> Gemini 자율 실행 <small>계획 · 도구 선택 · 원본 검증</small>
-          </button>}
+        {reportsAvailable&&!active&&!intake&&!batch&&!selected&&!driveOnly&&!isBusy&&<FreefallLink/>}
         {reportsAvailable&&!active&&!intake&&!batch&&!selected&&!driveOnly&&
           <button type="button" className="cy-drive-ask cy-pc-entry" disabled={isBusy} onClick={()=>setReportAsk('')}>
             <FileText size={18}/> 보고서·증명서 <small>일보 · 청구 · 자재 · 견적 전환</small>
@@ -828,14 +762,6 @@ export function AiWorkspace({ client, features, manage, screen, pcDev }: { clien
             setMessages(previous=>[...previous,{role:'assistant',text:outcome||'등록 검토를 닫았습니다.',ticket}]);
           }}/> : active ? <MonthlySupport command={active.command} close={back}
           onSend={value=>setMessages(prev=>[...prev.slice(-19),{role:'user',text:value}])}/> : <>
-          {reportsAvailable&&!driveOnly&&!review&&!book&&!answer&&!waiting&&!selected&&!screen&&<PracticeMenu disabled={isBusy} choose={example}/>}
-          {reportsAvailable&&review&&<BenchPanel key={review.id} value={review} busy={isBusy} choose={example}
-            recheck={()=>void workbench('선택한 근거와 검토 권한 재확인',{job:review.job,previous:review.id})}
-            pending={!!question.trim()||!!error}
-            close={()=>{setReview(undefined);setError('');}} change={(field,value)=>void workbench('검토 조건 변경',{job:review.job,previous:review.id,field,value})}
-            output={()=>void workbench('원장 대조 후 파일 받기',{job:review.job,previous:review.id},'agentBenchFile')}
-            approve={()=>void workbench('가상 반영 승인',{job:review.job,previous:review.id},'agentBenchApprove')}
-            read={()=>void workbench('접수 결과 재확인',{job:review.job,previous:review.id},'agentBenchRead')}/>}
           {reportsAvailable&&book&&<DailyWorkshop cmd={book} close={()=>setBook(undefined)}/>}
           {reportsAvailable&&(answer||waiting)&&<InquiryPanel answer={answer} waiting={waiting} busy={isBusy||!!error}
             ask={q=>void submit(q)} pick={(value,label)=>{

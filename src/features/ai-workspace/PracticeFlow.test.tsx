@@ -14,6 +14,25 @@ const ask=(value:string)=>{
   fireEvent.change(screen.getByLabelText('업무 요청'),{target:{value}});
   fireEvent.click(screen.getByRole('button',{name:'요청하기'}));
 };
+test('DEV 가상 에이전트는 로컬 Freefall만 안내하고 기존 요청과 세션은 전달하지 않는다',async()=>{
+  const before=window.location.href;
+  try {
+    window.history.replaceState(null,'','/reports/ai-workspace?hub=agent&flow=2&other=private');
+    const view=render(<AiWorkspace pcDev features={['screenCheck','read','export','workHub','menuActions']} client={{} as WorkspaceClient}/>);
+    const link=screen.getByRole('link',{name:/Freefall/});
+    expect(link).toHaveAttribute('href','http://127.0.0.2:3000/reports/ai-workspace');
+    expect(link).toHaveAttribute('referrerpolicy','no-referrer');
+    expect(screen.queryByText('실습 업무 찾기')).toBeNull();
+    (hubRequest as jest.Mock).mockResolvedValueOnce({drafts:[],items:[],pins:[],recent:[]});
+    fireEvent.click(screen.getByText('업무 도구로 돌아가기'));
+    await screen.findByText('업무를 선택하세요');
+    expect(screen.getByLabelText('업무 요청')).toBeVisible();
+    view.rerender(<AiWorkspace pcDev={false} features={['screenCheck','read','export','workHub','menuActions']} client={{} as WorkspaceClient}/>);
+    expect(screen.queryByRole('link',{name:/Freefall/})).toBeNull();
+  } finally {
+    window.history.replaceState(null,'',before);
+  }
+});
 test('선택한 보고서만 같은 양식으로 다시 읽고 새 업무 뒤에는 선택을 다시 받는다',async()=>{
   const api=hubRequest as jest.Mock;
   api.mockReset().mockResolvedValue({kind:'savedMonth',month:'2027-01',id:'choices',sheet:{

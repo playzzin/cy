@@ -1,0 +1,49 @@
+<!doctype html><html lang="ko"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>청연 ERP · Freefall 체험</title><link rel="stylesheet" href="/desk.css">
+</head><body>
+<header class="top">
+  <div class="brand"><span class="mark">CY</span><b>청연 ERP</b><span class="bar"></span>AI 업무 비서</div>
+  <div class="links"><span class="lab">DEV · 가상 자료</span><button id="reset">＋ 새 대화</button></div>
+</header>
+<main>
+<section class="chat card">
+  <div class="head"><div class="dot" id="dot"></div><strong>Freefall</strong><small id="model">연결 중</small></div>
+  <div id="scroll">
+    <div id="intro">
+      <div class="symbol"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M19 2Q20 18 36 19Q20 20 19 36Q18 20 2 19Q18 18 19 2M32 1Q32 7 39 8Q32 9 32 15Q31 9 25 8Q31 7 32 1" fill="currentColor"/></svg></div>
+      <h1>어떤 업무를 맡길까요?</h1>
+      <p>필요한 자료를 말씀해 주세요. 원장 화면에서 직접 조건을 선택하고 결과를 알려드릴게요.</p>
+      <div class="samples">
+        <button>지난달 외부지원 간 곳을 1팀만 엑셀로 만들어줘</button>
+        <button>경비대장에서 아직 승인 안 된 식대가 얼마야?</button>
+        <button>입고가 덜 된 자재와 남은 수량을 정리해줘</button>
+      </div>
+      <small>예시를 누르면 요청을 직접 수정할 수 있어요.</small>
+    </div>
+    <div id="messages" role="log" aria-live="polite"></div>
+    <div id="result"></div>
+    <div id="memos"></div>
+    <div id="working" role="status" hidden></div>
+  </div>
+  <div class="bottom">
+    <div id="warning" role="alert" hidden></div>
+    <form><textarea aria-label="업무 요청" rows="2" maxlength="400" placeholder="업무를 요청하거나 이어서 질문하세요" required></textarea>
+      <div class="tools"><small>가상 원장 전용</small>
+        <button type="button" id="stop" hidden>■ 중단</button>
+        <button type="submit" id="submit" class="solid" disabled>요청하기 ↑</button>
+      </div>
+    </form>
+    <small class="hint">요청문과 가상 화면만 Gemini에 전송됩니다. 실제 개인정보는 입력하지 마세요.</small>
+  </div>
+</section>
+<section class="monitor card">
+ <div class="head"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M7 21h10M12 17v4"/></svg>
+ <strong>작업 화면</strong><small id="status" aria-live="polite">준비 중</small><button id="expand" disabled>크게 보기</button></div>
+ <div class="stage"><img id="frame" alt="격리된 가상 원장 화면" hidden></div>
+ <div class="log"><strong>실행 기록</strong><span id="count"></span><ol id="steps"></ol></div>
+ <div class="foot">운영 ERP와 PC 화면은 조작하지 않습니다. 메모는 이 대화에만 저장되며 새 대화를 열면 초기화됩니다.</div>
+</section>
+</main>
+<dialog aria-label="작업 화면 확대"><button id="close">닫기 ×</button><div><img id="full" alt="가상 원장 확대 화면"></div></dialog>
+<script src="/desk.js"></script></body></html>

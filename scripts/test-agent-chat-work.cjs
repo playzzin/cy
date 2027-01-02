@@ -4,11 +4,6 @@ const projectId='demo-cy-agent-chat';
 async function run(){
   assert.equal(process.env.GCLOUD_PROJECT,projectId);
   for(const k of ['FIRESTORE_EMULATOR_HOST','FIREBASE_AUTH_EMULATOR_HOST'])assert.match(process.env[k]||'',/^127\.0\.0\.1:\d+$/);
-  if(process.env.CY_AGENT_CONVERSATION==='1'||process.argv.includes('--conversation-worker')){
-    assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:8380');
-    assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST,'127.0.0.1:9399');
-    assert.equal(process.env.FIREBASE_STORAGE_EMULATOR_HOST,'127.0.0.1:9387');
-  }
   admin.initializeApp({projectId});
   const db=admin.firestore(),root=db.doc('server_settings/ai_workspace');
   assert(!(await root.get()).exists);
@@ -28,9 +23,6 @@ async function run(){
   let now=Date.parse('2027-01-01T09:00:00+09:00');
   const menuSeed=require('./seed-agent-menus.cjs');
   await menuSeed.seed(now);
-  if(process.argv.includes('--conversation-worker')){
-    return require('./agent-conversation-worker.cjs')({db,ctx,handleWorkHub});
-  }
   if(process.env.CY_AGENT_ONLY_BENCH==='1'){
     const day=Date.parse('2027-01-12T10:00:00+09:00');
     await require('./seed-agent-operations-lab.cjs').seed(db);
@@ -481,13 +473,7 @@ async function run(){
   await require('./test-agent-loop.cjs')({db,ctx,handleWorkHub});
 }
 if(!process.argv.includes('--inside')){
-  if(process.argv.includes('--conversation'))process.env.CY_AGENT_CONVERSATION='1';
+  if(process.argv.includes('--conversation'))throw Error('Use desktop/freefall/browser_check.py for the new isolated agent.');
   require('./run-agent-document-test.cjs')(projectId);
-}else if(process.env.CY_AGENT_CONVERSATION==='1'&&!process.argv.includes('--conversation-worker')){
-  const test='src/features/ai-workspace/PracticeConversation.emulator.test.tsx';
-  const result=require('node:child_process').spawnSync(process.execPath,[require.resolve('react-scripts/scripts/test.js'),
-    '--watchAll=false','--runInBand','--verbose','--testMatch=**/'+test],{stdio:'inherit',windowsHide:true,env:{...process.env,CI:'true'}});
-  if(result.error)throw result.error;
-  process.exitCode=result.status??1;
 }
 else run().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{if(admin.apps.length)await admin.app().delete();});
