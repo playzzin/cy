@@ -1,6 +1,8 @@
 import {ledgers,work,permitted,reportSpec} from './catalog.mjs';
-import {parseWork,analyze,examples,followUp,emptyReceipt,restoredJob,refine} from './engine.mjs';
+import {parseWork,analyze,examples,followUp,emptyReceipt,restoredJob,refine,askTable} from './engine.mjs';
 import {monthRange} from '../reports.mjs';
+import {shiftMonth} from './memory.mjs';
+import {reportChecks,checkText} from './quality.mjs';
 
 function snapshot(read,access,k,job,signal,ms) {
   return new Promise(resolve=>{
@@ -91,7 +93,7 @@ export async function checkAll({access,read,base,day,signal,notify,timeout=32000
     // apply, without issuing any extra cross-scope or per-document reads.
     const replay=verify&&x.id==='S003'&&restoredJob(templates[0],original.from,'',day);
     const job=replay||original;
-    const spec=reportSpec(job.id,access);
+    const spec=reportSpec(job.id,access,null,job);
     const denied=spec.sources.filter(k=>!permitted(access,k));
     const needed=denied.length?[]:spec.sources.filter(k=>!manual(k));
     for(const k of needed){
@@ -105,7 +107,7 @@ export async function checkAll({access,read,base,day,signal,notify,timeout=32000
     for (const {id,job,spec,denied,needed,replay} of jobs) {
       if(signal.aborted) break;
       let status='분석 가능',reason='',follow='—',files='—',count=null,selected=false,unchanged=false,provided='',alternate='';
-      let basisFiles='—';
+      let basisFiles='—',checks='—',extraFiles='—';
       const names=keys=>keys.map(k=>ledgers[k].name).join(' · ');
       if(denied.length){
         status='메뉴 제한';reason=names(denied);
@@ -115,7 +117,7 @@ export async function checkAll({access,read,base,day,signal,notify,timeout=32000
         for (const k of needed) {
           if(signal.aborted) break;
           const key=keyFor(k,job);
-          if(!cache.has(key)) cache.set(key,await snapshot(read,access,k,job,signal,timeout));
+          if(!cache.has(key)) cache.set(key,await snapshot(read,access,k,k==='priorSettlement'?{...job,...shiftMonth(job.from,-1)}:job,signal,timeout));
           const source=cache.get(key);
           if (source.error) {
             if (!reason) {status='조회 보류';reason=ledgers[k].name+' · '+source.error;}
@@ -132,6 +134,10 @@ export async function checkAll({access,read,base,day,signal,notify,timeout=32000
             const fields=supplied?{[field]:supplied}:{};
             provided=replay?'보관 양식':file?'첨부':supplied?'직접 입력':'';
             const report=replay?refine(analyze(job,data,access,job.restore),job.tabular):inspect(job,data,access,fields,!!verify,file);
+            if(report.rows.length&&!report.missing.length){
+              const audit=reportChecks(report);checks=checkText(audit);
+              if(audit.failures)throw Error('calculation');
+            }
             selected=!!replay||report.controls.some(x=>x.options&&x.selected);
             const empty=needed.filter(k=>work[job.id].sources.includes(k)&&!data[k].length);
             const gap=evidenceGap(job,report,data);
@@ -175,7 +181,7 @@ export async function checkAll({access,read,base,day,signal,notify,timeout=32000
               status='입력 필요';follow='양식 확인 필요';
               reason='양식의 원본 업무와 기준일을 확인하세요.';
             }else if(verify&&count&&!report.missing.length){
-              let output=report;
+              let output=report,zeroReceipt;
               if(!replay){
                 const question=followUp(job,report);
                 if(question!==examples.get(id).next)alternate=question;
@@ -186,6 +192,7 @@ export async function checkAll({access,read,base,day,signal,notify,timeout=32000
                   const revised=inspect(next,data,access,fields,true,file);
                   selected=selected||revised.controls.some(x=>x.options&&x.selected);
                   follow=revised.missing.length?'입력 필요':revised.rows.length+'행';
+                  if(follow==='0행')zeroReceipt=emptyReceipt(revised);
                   if(!revised.missing.length&&revised.rows.length){
                     unchanged=report.rows.length===revised.rows.length&&report.columns.length===revised.columns.length&&
                       report.columns.every((h,i)=>h===revised.columns[i])&&report.rows.every((row,i)=>row.every((v,j)=>v===revised.rows[i][j]));
@@ -197,13 +204,26 @@ export async function checkAll({access,read,base,day,signal,notify,timeout=32000
                 const pages=await verify(output,()=>!signal.aborted);
                 files=(replay||output!==report?'후속':'첫 표')+' · 엑셀 '+output.rows.length+'행 · PDF '+pages+'쪽';
               }catch{files='파일 확인 필요';}
+              // A valid empty filter is not a failed query. Keep its receipt
+              // separate and re-check the original result with a new question.
+              if(!replay&&output===report&&!signal.aborted){
+                try{
+                  const emptyPages=zeroReceipt?await verify(zeroReceipt,()=>!signal.aborted):0;
+                  if(signal.aborted)break;
+                  const counted=refine(report,askTable('몇 건이야'));
+                  if(counted===report||counted.rows[0]?.[1]!==report.rows.length)throw Error('count');
+                  const pages=await verify(counted,()=>!signal.aborted);
+                  extraFiles=(emptyPages?'후속 0행 확인서 · 엑셀 1행 · PDF '+emptyPages+'쪽 / ':'')+
+                    '첫 표 건수 재질문 · 엑셀 1행 · PDF '+pages+'쪽';
+                }catch{extraFiles='파일 확인 필요';}
+              }
             }
-          }catch{status='분석 보류';reason='원장 형식 또는 건수 확인';}
+          }catch(e){status='분석 보류';reason=e.message==='duplicate'?'동일 원본 ID 중복':e.message==='calculation'?'산식 대조 불일치':'원장 형식 또는 건수 확인';}
         }
       }
       // Retain names and outcomes only. Don't keep raw source data, selected people or files.
       if(signal.aborted)break;
-      result.push({id,label:work[id].label,status,reason,from:job.from,to:job.to,follow,files,basisFiles,count,selected,unchanged,provided,alternate,
+      result.push({id,label:work[id].label,status,reason,from:job.from,to:job.to,follow,files,basisFiles,extraFiles,checks,count,selected,unchanged,provided,alternate,
         review:reviews?.get(id)||'미호출'});
       notify(result.slice());
     }

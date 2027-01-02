@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ArrowRight, ArrowUp, ArrowUpRight, CalendarDays, ChartNoAxesColumn, Check,
   ChevronDown, Database, Eye, EyeOff, KeyRound, LoaderCircle, LogOut, RefreshCw,
@@ -8,6 +8,9 @@ import { executePlan, prepare, validatePlan } from './agent.mjs';
 import { Workspace, Picker, Exports, CheckPanel } from './Workspace.jsx';
 import { parseWork, exportRequest, dailyOutput, askTable } from './work/engine.mjs';
 import { work } from './work/catalog.mjs';
+import {entryFor,rememberEntry,previousRequest,replayEntry} from './work/memory.mjs';
+import {ChatLog,MobileTabs} from './Activity.jsx';
+import {clean} from './work/common.mjs';
 import { suggestionFor, supportChoices } from './work/recommend.mjs';
 import { initial, interpret, labels, billKinds, monthRange, monthlyTeamView, period, summarize, today } from './reports.mjs';
 
@@ -195,19 +198,37 @@ function Reports({ access, saved }) {
   const [format, suggest] = useState('');
   const [proposal, propose] = useState(null);
   const [history, remember] = useState(resumed?.history||[]);
+  const [trail,setTrail]=useState(resumed?.trail||[]);
+  const [page,setPage]=useState('chat');
+  const [messages,setMessages]=useState([]);
+  const respond=useCallback(text=>setMessages(list=>{
+    const latest=list.at(-1);
+    if(latest&&!latest.me&&latest.text===text)return list;
+    return [...list.slice(-19),{text}];
+  }),[]);
+  const selectPage=next=>{
+    setPage(next);
+    if(window.matchMedia?.('(max-width: 900px)').matches)window.scrollTo({top:0,behavior:'instant'});
+  };
+  const selections=useRef({});
+  const keep=()=>{const entry=entryFor(task,selections.current);if(entry)setTrail(items=>rememberEntry(items,entry));};
   const [templates, store] = useState(resumed?.templates||[]);
   const [turn, reset] = useState(0);
   const composer = useRef(null);
   const activeForm=useRef(null);
   const add = t => remember(h => [...h.slice(-6), t]);
   function go(t) {
+    keep();
+    selectPage('result');
     propose(null);
     const sheetFlow=['S082','S084','S011'];
-    if (!t.follow&&!(sheetFlow.includes(task?.id)&&sheetFlow.includes(t.id))) reset(i=>i+1);
-    add(work[t.id].label + (t.follow?' · 조건 변경':''));
+    if (t.replay||!t.follow&&!(sheetFlow.includes(task?.id)&&sheetFlow.includes(t.id))) reset(i=>i+1);
+    add((t.portfolio?'팀별 정산 수익률':work[t.id].label) + (t.follow?' · 조건 변경':''));
     suggest(t.format); write(''); explain(''); selectTask(t);
   }
   function back() {
+    keep();
+    selectPage('chat');
     propose(null);
     selectTask(null); suggest(''); write(''); explain(''); retry(i=>i+1);
   }
@@ -235,8 +256,9 @@ function Reports({ access, saved }) {
   const documentData = useMemo(()=>table&&!charges.error&&!charges.waiting ?
     dailyOutput(filters,table,charges.sources) : null,[table,filters,charges.sources,charges.error,charges.waiting]);
   useEffect(() => {
-    if (!job) saved.current = { scope: access.scope, filters: data.query||base, history, templates, task };
-  }, [job, saved, access.scope, data.query, base, history, templates, task]);
+    if (!job) saved.current = { scope: access.scope, filters: data.query||base, history, templates, trail,
+      task:task?{...task,restore:{...selections.current}}:null };
+  }, [job, saved, access.scope, data.query, base, history, templates, task,trail]);
 
   function stop(message) {
     active.current?.abort();
@@ -255,6 +277,7 @@ function Reports({ access, saved }) {
     choose(job.plan.query);
     pending(null);
     if (!problem) {write('');add(labels[job.plan.query.view]);}
+    if(!problem){respond(labels[job.plan.query.view]+' · '+table.list.length+'행 조회');setPage('result');}
   }, [job, problem, table, charges.waiting]);
   useEffect(() => {
     if (!job?.plan) return;
@@ -271,22 +294,30 @@ function Reports({ access, saved }) {
   };
   async function run(text) {
     if (!text.trim() || active.current) return;
+    setMessages(list=>[...list.slice(-19),{text:clean(text),me:true}]);
     propose(null);
     explain('');
     const output=exportRequest(text);
+    const historyIndex=previousRequest(output.text);
+    if(historyIndex!=null){
+      if(!trail[historyIndex]){explain('이 대화에 해당하는 이전 조건이 없습니다.');return;}
+      go(replayEntry(trail[historyIndex],output.format));return;
+    }
     const nextTask=parseWork(text,task,task||filters);
     if(task&&!nextTask&&output.text&&activeForm.current){
       const reply=activeForm.current(output.text);
       if(reply?.error){explain(reply.error);return;}
       if(reply){
+        selectPage('result');
         suggest(output.format);write('');add(reply.label);
         return;
       }
     }
     const tabular=task && (!nextTask||task.id==='S041'&&nextTask.follow) && askTable(output.text);
     if (tabular) {
+      selectPage('result');
       if(['stats','count'].includes(tabular.action))tabular.subset=task.tabular?.action==='order'?task.tabular:task.tabular?.subset;
-      selectTask({...task,tabular});suggest(output.format);write('');
+      keep();selectTask({...task,tabular});suggest(output.format);write('');
       add(tabular.action==='count'?'결과 건수':tabular.action==='stats'?'결과 요약':tabular.action==='order'?'순위 정렬':'분석 전 표');
       return;
     }
@@ -300,7 +331,7 @@ function Reports({ access, saved }) {
     }
     if (output.format && !output.text) {
       if (!task && !documentData?.rows.length) {explain('먼저 조회할 자료를 선택해 주세요.');return;}
-      suggest(output.format); add(output.format==='both'?'엑셀 · PDF':output.format==='pdf'?'PDF':'엑셀');write('');
+      selectPage('result');suggest(output.format); add(output.format==='both'?'엑셀 · PDF':output.format==='pdf'?'PDF':'엑셀');write('');
       return;
     }
     text=output.text;
@@ -342,7 +373,7 @@ function Reports({ access, saved }) {
       const raw = await askGemini(access.uid, prepared.body, controller.signal);
       if (controller.signal.aborted) return;
       const plan = validatePlan(prepared, raw, access);
-      selectTask(null);
+      keep();selectTask(null);
       pending({ text, plan, controller });
       retry(i => i + 1);
     } catch (e) { if (!controller.signal.aborted) stop(e.message); }
@@ -361,12 +392,14 @@ function Reports({ access, saved }) {
       access.views.includes('site') ? '지난주 가장 바쁜 현장 알려줘' : '이번 달 팀별 실인원 알려줘',
   ];
 
-  return <main className="report">
+  const compactPage=warning||proposal||job?'chat':page;
+  return <main className={'report agent-desk page-'+compactPage}>
     <div className="heading">
       <div><h1>운영 자료 조회</h1><p>내 계정의 원장으로 분석하고 엑셀과 PDF를 만듭니다.</p></div>
       <span className="tag"><ShieldCheck size={16}/> 조회 전용</span>
     </div>
-    <section className="panel search">
+    <MobileTabs page={compactPage} select={selectPage}/>
+    <section className="panel search" aria-label="업무 대화">
       <div className="mode">
         <button type="button" aria-pressed={assistant} disabled={!!job} onClick={() => { toggle(true); explain(''); }}>
           <Sparkles size={17}/>Gemini 업무 도우미</button>
@@ -376,13 +409,20 @@ function Reports({ access, saved }) {
       <p className="privacy">{assistant ?
         '원장과 첨부는 이 탭에서 분석합니다. 일보 질문과 업무 추천에는 지정된 업무 단어만 Gemini에 보내며 ERP에 AI 사용량이 기록됩니다.' :
         '질문을 이 브라우저에서만 해석합니다. 아래에서 기간과 조회 조건을 직접 고를 수 있습니다.'}</p>
-      {!job&&<Picker access={access} history={history} pick={q=>{write(q);composer.current?.focus();}}
-        clear={()=>{back();remember([]);store([]);finish(null);choose(initial(access.views[0]));}}/>}
+      {!job&&<Picker access={access} pick={q=>{write(q);composer.current?.focus();}}/>}
+      {!job&&!!trail.length&&<details className="work-trail">
+        <summary>이전 조건으로 다시 조회 · {trail.length}개</summary>
+        <p>현재 권한으로 다시 조회합니다. 첨부와 직접 입력은 다시 확인해 주세요.</p>
+        {trail.map(({query:q,title},i)=><button key={i} onClick={()=>go(replayEntry(trail[i]))}>
+          {i+1}. {title} · {q.from} – {q.to} {[q.direction,q.detail?'현장별':'',q.team|| (q.selectedTeamId?'선택 팀':''),q.basisOnly?'조회 근거':'',q.tabular?.action==='stats'?'요약':q.tabular?.action==='order'?'정렬':''].filter(Boolean).join(' · ')}
+        </button>)}
+      </details>}
       {!job&&<CheckPanel key={from} access={access} base={filters} templates={templates} choose={go} assistant={assistant}/>}
+      <ChatLog history={history} messages={messages} clear={()=>{stop('');back();remember([]);setMessages([]);setTrail([]);store([]);finish(null);choose(initial(access.views[0]));}}/>
       <form onSubmit={e => { e.preventDefault(); void run(question); }}>
         {assistant ? <Sparkles size={21}/> : <ChartNoAxesColumn size={23}/>}
         <input ref={composer} value={question} maxLength={160} disabled={!!job} onChange={e => write(e.target.value)}
-          aria-label="조회할 내용" placeholder={answer||task ? '이어서 질문하거나 엑셀과 PDF를 요청하세요' : hasDaily?'지난달 ' + labels[access.views[0]] + ' 보여줘':'업무를 선택하거나 질문하세요'} autoComplete="off" />
+          aria-label="조회할 내용" placeholder={answer||task ? '후속 질문 · 엑셀 · PDF' : hasDaily?'지난달 ' + labels[access.views[0]] + ' 보여줘':'업무 선택 또는 질문'} autoComplete="off" />
         <button className="primary" aria-label="조회" disabled={!!job || !question.trim()}><ArrowUp size={21}/></button>
       </form>
       {job ? <div className="progress" role="status">
@@ -391,6 +431,7 @@ function Reports({ access, saved }) {
           '월 청구서와 대조하고 있습니다.' : labels[job.plan.rank === 'none' ? job.plan.query.view : job.plan.rank] + ' 자료를 읽고 있습니다.'}</strong>
         <button onClick={() => stop('조회를 중지했습니다. 이미 보낸 질문은 사용량에 포함될 수 있습니다.')}>중지</button>
       </div> : !working && assistant && <div className="suggestions">
+        <button type="button" onClick={()=>run('지난달 팀별 매출과 인건비 숙소비 차량비 경비 수익률 분석해줘')}>팀별 수익률과 비용 분석<ArrowUpRight size={14}/></button>
         <button type="button" onClick={()=>run('외부지원 간 곳과 온 곳을 팀별로 분리해줘')}>외부지원 간 곳과 온 곳 비교<ArrowUpRight size={14}/></button>
         {suggestions.map(q => <button type="button" key={q} onClick={() => run(q)}>{q}<ArrowUpRight size={14}/></button>)}
       </div>}
@@ -401,7 +442,7 @@ function Reports({ access, saved }) {
       {warning && warning !== problem && <Notice>{warning}
         {!problem && table?.list.length > 0 && ' 아래 표는 이전 조회 조건입니다.'}</Notice>}
     </section>
-    {task&&<Workspace key={turn} access={access} job={task} format={format} go={go} back={back} activeForm={activeForm} assistant={assistant} preventSave={!!warning||!!job||!!proposal}
+    {task&&<Workspace key={turn} access={access} job={task} format={format} go={go} back={back} activeForm={activeForm} selections={selections} respond={respond} assistant={assistant} preventSave={!!warning||!!job||!!proposal}
       templates={templates} save={x=>store(ts=>[...ts.slice(-19),x])} run={run}/>}
     {!job && !working && <section aria-label="조회 결과" className="panel output">
       {answer && !warning && table && !charges.waiting && !charges.error &&

@@ -295,7 +295,7 @@ test('lease overrides, audit timestamps, draft charges and credit invoice pairs 
   assert.deepEqual(lease(true).rows[0].slice(2),[250,270,20]);
   const audit=[{category:'PERMISSION',timestamp:'2026-12-19T15:01:00.000Z',action:'직인 변경',details:'{"reason":"검토","name":"테스트"}'}];
   assert.deepEqual(analyze(request('S092'),{audit},access).rows,[['2026-12-20','도장','직인 변경','검토']]);
-  const expenses=['draft','charged','settled'].map(status=>({...sample.expenses[0],status}));
+  const expenses=['draft','charged','settled'].map(status=>({...sample.expenses[0],id:'expense-'+status,status}));
   assert.equal(analyze(request('S029'),{expenses},access).rows[0][1],1);
   const invoices=sample.invoices.map(({supplyAmount,issueDate},i)=>({supplyAmount,issueDate,recipient:'가상',issueStatus:i===2?'deferred':'issued'}));
   assert.equal(analyze(request('S062'),{invoices},access).rows[0][2],1);
@@ -569,7 +569,7 @@ test('typed teams, form choices and all-team follow-ups agree in all three repor
 test('ambiguous advance team names do not merge unrelated IDs or allow a blank receipt',async()=>{
   const {emptyReceipt}=await import('./work/engine.mjs');
   const row={...sample.income[0],teamId:'a',teamName:'1팀',date:day};
-  const data={income:[row,{...row,teamId:'b'}]};
+  const data={income:[row,{...row,id:'sale-b',teamId:'b'}]};
   const report=analyze({...request('S052'),...base,team:'1팀'},data,access);
   assert.equal(report.rows.length,0);assert.match(report.missing.join(''),/팀명/);
   assert.equal(emptyReceipt(report),null);
@@ -692,7 +692,7 @@ test('only different teams in the same verified company provide internal daily e
   const job={...request('S043'),basisOnly:true},data={...sample,settlement:[]};
   assert.equal(analyze(job,data,access).canGroupDays,false);
   data.teams=sample.teams.map(t=>({...t,companyId:'home'}));
-  data.daily=[sample.daily[0],{...sample.daily[0],date:'2027-01-01'},{...sample.daily[0],teamId:'t'}];
+  data.daily=[sample.daily[0],{...sample.daily[0],id:'new-month',date:'2027-01-01'},{...sample.daily[0],id:'same-team',teamId:'t'}];
   assert.deepEqual(analyze(job,data,access).rows,[['1팀','지원팀',1,1.5]]);
   assert.equal(analyze(job,{...data,companies:[{id:'home',name:'청연'}]},access).canGroupDays,false);
   assert.deepEqual(analyze(job,data,{...access,views:[]}).sources,[ledgers.settlement.name]);
@@ -750,4 +750,189 @@ test('a failed or interrupted ledger cannot generate evidence or a report',async
   const results=await checkAll({access,base,day,onlyIds:['S043','S052'],signal:new AbortController().signal,notify:()=>{},
     read:(u,k,j,cb)=>cb(k==='daily'?{error:'조회 거절'}:{rows:[]}),verify:()=>assert.fail('unexpected file')});
   assert.ok(results.every(r=>r.status==='조회 보류'&&r.files==='—'&&r.basisFiles==='—'));
+});
+
+test('per-tab recovery excludes all private fields, expires and has a different key for every user/scope',async()=>{
+  const {checkpoint,resumeKey,persistCheckpoint,readCheckpoint}=await import('./work/resume.mjs');
+  const key=await resumeKey({...access,scope:'sensitive-menu'}),cache=new Map();
+  assert.ok(key&&!key.includes('sensitive'));
+  assert.notEqual(key,await resumeKey({...access,scope:'different'}));
+  assert.notEqual(key,await resumeKey({uid:'different',scope:'sensitive-menu'}));
+  const before=globalThis.sessionStorage;
+  Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:{setItem:(k,v)=>cache.set(k,v),getItem:k=>cache.get(k),removeItem:k=>cache.delete(k)}});
+  try{
+    const mark={ids:['S041','S054'],matches:['S041'],monthly:true,month:'2026-12',at:1000,done:1};
+    assert.ok(persistCheckpoint(key,{...mark,username:'private',raw:sample}));
+    assert.deepEqual(readCheckpoint(key,2000),mark);
+    assert.deepEqual(JSON.parse(cache.get(key)),mark);
+    assert.throws(()=>checkpoint({...mark,matches:['S053']}));
+    assert.equal(readCheckpoint(key,3601000),null);
+    assert.equal(cache.size,0);
+  }finally{Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:before});}
+});
+
+test('phrases for all 80 menu labels accept polite speech, dates and export follow-ups without dropping negatives',()=>{
+  for(const [id] of examples){
+    const job=parseWork('혹시 '+work[id].label+' 좀 보여줄래?',null,base,day);
+    assert.equal(job?.id,id,work[id].label);
+    const next=parseWork('이어서 '+examples.get(id).next,job,base,day);
+    assert.equal(next?.id,id,examples.get(id).next);
+  }
+  assert.equal(parseWork('지난달 승인 안된 경비 목록 뽑아줘',null,base,day).id,'S029');
+  const wage=parseWork('11월 급여랑 출역일보 공수 안맞는 팀 찾아줘 엑셀과 PDF로 만들어줘',null,base,day);
+  assert.deepEqual([wage?.id,wage?.from,wage?.format],['S053','2026-11-01','both']);
+  assert.equal(parseWork('외부지원에서 1팀은 빼줘',null,base,day),null);
+  assert.deepEqual(askTable('그중 공수가 가장 높은 3팀만 보여줄래?'),{action:'order',key:'공수',desc:true,n:3});
+});
+
+test('memory replays only query conditions and rechecks current access, selected ID and period',async()=>{
+  const {entryFor,rememberEntry,replayEntry,previousRequest}=await import('./work/memory.mjs');
+  const job={...request('S041'),...monthRange('2026-01'),selectedTeamId:'t',detail:true,format:'both',tabular:{action:'order',n:3,key:'공수',desc:true}};
+  const prev=parseWork('그전 달도 보여줘',job,base,day);
+  assert.deepEqual([prev.from,prev.to,prev.selectedTeamId,prev.detail,prev.tabular.n,prev.format],['2025-12-01','2025-12-31','t',true,3,'']);
+  assert.equal(parseWork('다음 달로 바꿔줘',prev,base,day).from,job.from);
+  assert.equal(parseWork('다음 달', {...job,from:job.to},base,day),null);
+  const history=rememberEntry(rememberEntry([],entryFor(job)),entryFor(prev));
+  assert.equal(rememberEntry(history,entryFor(job)).length,2);
+  const restored=replayEntry(history[previousRequest('이전 2번째 조건 다시 보여줘')]);
+  assert.equal(restored.from,job.from);
+  assert.equal(restored.format,'');
+  assert.throws(()=>analyze(restored,sample,{...access,views:[]}),/permission/);
+  assert.ok(analyze({...restored,selectedTeamId:'gone'},sample,access).missing.length);
+  assert.equal(previousRequest('이전 업무로 돌아가'),0);
+  assert.equal(previousRequest('이전 업무로 돌아가지마'),undefined);
+});
+
+const marginJob=()=>parseWork('12월 전체 팀별 매출과 인건비, 숙소비, 차량비, 경비를 비교해서 수익률 분석해줘',null,base,'2027-02-10');
+function marginData(){
+  const make=(teamId,rate,yearMonth='2026-12')=>({id:'doc'+teamId,yearMonth,teamName:teamId+'팀',teamId,confirmedAt:day,
+    sales:[{id:'a',amount:1000}],purchases:[{id:'b',amount:100}],additions:[],deductions:[
+      {id:'p',amount:500,origin:'monthly_wage_payroll'},{id:'r',amount:100,origin:'accommodation_billing'},
+      {id:'c',amount:50,origin:'vehicle_billing'},{id:'e',amount:250-rate*10,origin:'team_expense_claim'}]});
+  const bill={issuedToType:'team',status:'confirmed',yearMonth:'2026-12',teamId:'1'};
+  return {settlement:['1','2','3','4'].map((id,i)=>make(id,(i+1)*5)),
+    priorSettlement:[make('1',10,'2026-11'),make('2',5,'2026-11')],
+    payroll:[{...bill,id:'p',rows:[{workerId:'w',grossAmount:500}]}],rooms:[{...bill,id:'r',totalAmount:100}],
+    cars:[{...bill,id:'c',totalAmount:50}],expenses:[{...bill,id:'e',amount:200,status:'approved'}]};
+}
+test('profit analysis joins five ledgers without double deductions and retains the bottom three during month comparison',()=>{
+  const job=marginJob(),data=marginData();
+  assert.equal(job.portfolio,true);
+  const r=analyze(job,data,access);
+  assert.deepEqual(r.rows[0],['1팀','확정',1000,100,850,0,50,5,'4개 일치']);
+  const lowest=parseWork('그중 수익률이 낮은 팀 3개만 골라서 원인을 분석해줘',job,base,day);
+  const compare=parseWork('전월이랑 비교하고 그래프도 넣어줘',lowest,base,'2027-02-02');
+  assert.deepEqual([compare.from,compare.mode,compare.compare,compare.rank.n],['2026-12-01','why',true,3]);
+  const why=analyze(compare,data,access);
+  assert.equal(why.rows.length,3);assert.deepEqual(why.rows[0].slice(-5),['급여',5,'확정',10,-5]);
+  assert.equal(why.rows[2].at(-1),'확인 필요');
+  const proof=analyze(parseWork('원장 대조해줘',compare,base,day),data,access);
+  assert.equal(proof.rows.length,12);assert.ok(proof.rows.slice(0,4).every(r=>r.at(-1)==='일치'));
+  assert.equal(proof.rows[4][5],'확인 필요');
+  assert.throws(()=>analyze(compare,{...data,priorSettlement:undefined},access),/incomplete/);
+  assert.throws(()=>analyze(compare,data,{...access,paths:ledgers.settlement.paths}),/permission/);
+  assert.deepEqual(exportRequest('사장님 보고용 PDF랑 세부내역 엑셀로 만들어줘'),{text:'',format:'both'});
+});
+test('profit rates exclude duplicate settlement items and no-sales cases, retain provisional labels and include ties',()=>{
+  const job=marginJob(),data=marginData();
+  data.settlement[0].sales=[];
+  data.settlement[1].deductions.push(data.settlement[1].deductions[0]);
+  data.settlement[2].confirmedAt=null;
+  data.settlement[3].deductions=data.settlement[2].deductions;
+  const report=analyze(job,data,access);
+  assert.equal(report.rows[0][7],'확인 필요');
+  assert.equal(report.rows[1][1],'항목 확인');
+  assert.equal(report.rows[2][1],'미확정');
+  assert.equal(analyze({...job,rank:{n:1,desc:false}},data,access).rows.length,2);
+});
+
+test('report checks distinguish duplicate IDs from equal values, and refuse a bad delta or a different PDF of the same title',async()=>{
+  const {reportChecks}=await import('./work/quality.mjs');
+  const {verifyFiles}=await import('./work/files.mjs');
+  const r=analyze(marginJob(),marginData(),access);
+  assert.equal(reportChecks(r).checked,8);
+  const tampered=structuredClone(r);tampered.rows[0][6]++;
+  assert.ok(reportChecks(tampered).failures);
+  await assert.rejects(excelBytes(tampered),/calculation/);
+  assert.equal(reportChecks({...r,rows:[...r.rows,r.rows[0]]}).duplicates,1);
+  assert.throws(()=>analyze(request('S041'),{...sample,daily:[sample.daily[0],sample.daily[0]]},access),/duplicate/);
+  const other={...r,rows:r.rows.slice(1)};
+  await assert.rejects(verifyFiles(r,()=>true,createCanvas,{xlsx:await excelBytes(r),pdf:await pdfBytes(other,createCanvas)}),/document/);
+});
+
+test('branded summary and detail have matching totals, a chart and a verified PDF',async()=>{
+  const {highlights}=await import('./work/presentation.mjs'),{verifyFiles}=await import('./work/files.mjs');
+  const r=analyze(marginJob(),marginData(),access);
+  const insight=highlights(r);
+  assert.equal(insight.headline.name,'수익률(%)');assert.equal(insight.headline.total,null);
+  assert.equal(insight.summary.find(x=>x.name==='정산 순액(원)').total,500);
+  const xlsx=await excelBytes(r),pdf=await pdfBytes(r,createCanvas);
+  const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(xlsx);
+  assert.deepEqual(workbook.worksheets.map(w=>w.name),['청연 분석','보고 요약']);
+  const view=workbook.worksheets[1];
+  assert.equal(view.getCell('B9').value,5);assert.match(view.getCell('C9').value,/▰/);
+  assert.equal(await verifyFiles(r,()=>true,createCanvas,{xlsx,pdf}),1);
+  const partial=highlights({...r,rows:[r.rows[0],r.rows[1].map((v,i)=>i===6?'확인 필요':v)]});
+  assert.equal(partial.summary.find(x=>x.name==='정산 순액(원)').total,null);
+});
+
+test('empty follow-up keeps the original, its empty receipt and the count question separate',async()=>{
+  const {checkAll}=await import('./work/check.mjs');
+  const {verifyFiles}=await import('./work/files.mjs');
+  const files=[];
+  const [row]=await checkAll({base,access,day,onlyIds:['S086'],signal:new AbortController().signal,notify:()=>{},
+    read:(user,kind,query,cb)=>{cb({rows:kind==='sites'?[{id:'a',name:'미정'}]:[]});return ()=>{};},
+    verify:(r,valid)=>{files.push(r);return verifyFiles(r,valid,createCanvas);}});
+  assert.equal(row.follow,'0행');
+  assert.match(row.files,/^첫 표/);
+  assert.match(row.extraFiles,/후속 0행 확인서.+첫 표 건수 재질문/);
+  assert.ok(files.some(f=>f.title.includes('조회 확인서')));
+  assert.equal(files.at(-1).rows[0][1],1);
+});
+
+test('explicit graph request retains the cohort and wide currency values are drawn once per PDF cell',async()=>{
+  const current=marginJob(),job=parseWork('전월이랑 비교하고 그래프도 넣어줘',current,base,day);
+  assert.ok(job.chart&&job.compare);
+  assert.equal(parseWork('그래프 보여줘',current,base,day).from,current.from);
+  const calls=[];
+  const r={...base,title:'금액',columns:Array.from({length:13},(_,i)=>'항목'+i),rows:[Array(13).fill(-12345678901)],sources:['검증']};
+  await pdfBytes(r,(w,h)=>{
+    const canvas=createCanvas(w,h),ctx=canvas.getContext('2d'),draw=ctx.fillText.bind(ctx);
+    ctx.fillText=(...args)=>{calls.push(args);draw(...args);};
+    return canvas;
+  });
+  assert.equal(calls.filter(([text,,,width])=>text==='-12,345,678,901'&&width<120).length,13);
+});
+
+test('compare relative to the selected earnings month, reject multiple targets and isolate missing source checks',()=>{
+  const first=marginJob();
+  const before=parseWork('수익률이 낮은 팀 3개만 보여줘',first,base,day);
+  for(const q of ['지난달이랑 비교해줘','전월과 비교해줘','이전달 대비 보여줘']){
+    const next=parseWork(q,before,base,'2027-03-01');
+    assert.deepEqual([next?.from,next?.rank?.n,next?.compare],['2026-12-01',3,true],q);
+  }
+  const compare=parseWork('2026-12 전체 팀 수익률 하위 3팀 전월과 비교해줘',null,base,'2027-03-01');
+  assert.deepEqual([compare?.from,compare?.rank?.n,compare?.compare],['2026-12-01',3,true]);
+  assert.equal(parseWork('2팀과 3팀 수익률 비교해줘',first,base,day),null);
+  assert.equal(parseWork('11월 12월 팀별 수익률 비교해줘',null,base,day),null);
+  const d={...marginData(),settlement:[]};
+  const missing=analyze(compare,d,access);
+  assert.equal(missing.rows.length,0);
+  assert.ok(missing.basis?.separateCounts);
+  const basis=analyze(parseWork('근거 분석해줘',compare,base,day),d,access);
+  assert.ok(basis.basisOnly);assert.match(basis.rows.find(r=>r[0]==='전월 정산')[2],/직전 달/);
+  assert.equal(analyze({...compare,team:'4팀'},d,access).basis,undefined);
+});
+
+test('mixed material units are never aggregated, graphed or ranked together',async()=>{
+  const {highlights}=await import('./work/presentation.mjs');
+  const {reportChecks}=await import('./work/quality.mjs');
+  const table={title:'기간 집계',columns:['품목','단위','입고','출고','기간 증감'],rows:[['가','EA',5,2,3],['나','m',10,3,7]]};
+  assert.equal(highlights(table).chart.length,0);
+  for(const q of ['입고 합계','출고 상위 2개'])assert.match(refine(table,askTable(q)).missing[0],/단위/);
+  assert.equal(reportChecks(table).checked,2);
+  table.rows[1][1]='EA';
+  assert.equal(highlights(table).headline.total,15);
+  table.rows[1][4]=4;
+  assert.equal(reportChecks(table).failures,1);
 });

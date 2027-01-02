@@ -306,3 +306,34 @@ test('missing inputs can lead to a separate evidence export and back within the 
   expect(watchWorkSource).toHaveBeenCalledTimes(2);
   expect(askGemini).not.toHaveBeenCalled();
 });
+
+test('the last answered group is resumed only on explicit action and all sources are reread',async()=>{
+  const key='cy.check.v1.sample';
+  const resume=await import('./work/resume.mjs');
+  const spy=jest.spyOn(resume,'resumeKey').mockResolvedValue(key);
+  try{
+    resume.persistCheckpoint(key,{month:'2026-12',monthly:true,ids:['S041','S043'],matches:['S041'],done:1});
+    askGemini.mockResolvedValue({first:['S043'],next:['S043']});
+    verifyFiles.mockResolvedValue(1);
+    await act(async()=>{render(<CheckPanel access={access} base={range} choose={jest.fn()} templates={[]}/>);});
+    fireEvent.click(screen.getByText('내 계정으로 80개 업무 점검'));
+    expect(askGemini).not.toHaveBeenCalled();
+    await act(async()=>fireEvent.click(screen.getByText('이어서 점검 · Gemini 최대 1회')));
+    expect(askGemini).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(askGemini.mock.calls[0][1].contents[0].parts[0].text).conversations).toEqual([[examples.get('S043').ask,examples.get('S043').next]]);
+    expect(watchWorkSource.mock.calls.map(a=>a[1])).toEqual(expect.arrayContaining(['daily','settlement']));
+    expect(screen.getByText(/이전 일치 1개/)).toBeTruthy();
+    expect(resume.readCheckpoint(key)).toBeNull();
+  }finally{spy.mockRestore();sessionStorage.removeItem(key);}
+});
+
+test('the comparison chart opens with the request and can be collapsed',async()=>{
+  const {Overview}=await import('./Activity.jsx');
+  const report={columns:['팀','수익률(%)'],rows:[['1팀',12],['2팀',8]]};
+  const view=render(<Overview report={report}/>);
+  expect(screen.getByRole('button').getAttribute('aria-expanded')).toBe('false');
+  view.rerender(<Overview report={report} requested/>);
+  expect(screen.getByRole('button').getAttribute('aria-expanded')).toBe('true');
+  fireEvent.click(screen.getByRole('button'));
+  expect(screen.getByRole('button').getAttribute('aria-expanded')).toBe('false');
+});

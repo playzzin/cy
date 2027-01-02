@@ -33,7 +33,8 @@ async function build(settings) {
     mode: 'production', context: root, devtool: false, cache: false, optimization: { minimize: false },
     entry: path.join(__dirname, 'main.jsx'), output: { path: __dirname, filename: 'app.js' },
     resolve: { extensions: ['.ts', '.js', '.jsx', '.mjs'] },
-    plugins: [new webpack.DefinePlugin({ CY_READ_CONFIG: JSON.stringify(config) })],
+    plugins: [new webpack.DefinePlugin({ CY_READ_CONFIG: JSON.stringify(config),
+      CY_REPORT_LOGO: JSON.stringify(fs.readFileSync(path.join(root,'public/assets/estimate/cheongyeon-logo.png')).toString('base64')) })],
     module: { rules: [{
       test: /\.(ts|jsx)$/, include: [__dirname, path.join(root, 'src')],
       loader: 'babel-loader', options: { babelrc: false, configFile: false, presets: [

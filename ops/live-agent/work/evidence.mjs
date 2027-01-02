@@ -60,7 +60,11 @@ function measurements(c){
   const d=c.data;
   const count=(items,filter)=>items.filter(filter).length;
   switch(c.id){
-    case 'S043':case 'S046':case 'S047':
+    case 'S046':
+      if(c.portfolio)return [['정산 대상 팀',new Set(d.settlement.filter(x=>active(x)&&x.teamId&&x.yearMonth===c.month).map(x=>x.teamId)).size,
+        '정산 원본의 매출과 비용 근거가 있어야 수익률을 계산합니다. 다른 원장의 금액으로 대체하지 않습니다.']];
+      return [['확정 정산',count(d.settlement,r=>r.confirmedAt),'확정일이 있는 팀 정산만 대조 가능']];
+    case 'S043':case 'S047':
       return [['확정 정산',count(d.settlement,r=>r.confirmedAt),'확정일이 있는 팀 정산만 대조 가능']];
     case 'S013':case 'S014':case 'S017':case 'S018':case 'S019':
       return [['현장 요청 대상',count(d.shifts,r=>active(r)&&r.siteId&&r.siteId!=='__date_off_duty__'),'휴무와 취소·삭제 건 제외']];
@@ -97,12 +101,12 @@ export function sourceAnalysis(c,report){
   const metrics=measurements(c);
   if(!metrics.length)return;
   // An ambiguous or stale team/site selection cannot expand to all teams or sites.
-  if(['S052','S029'].includes(c.id)&&(c.team||c.selectedTeamId||c.fields.team||c.missing.length))return;
+  if((c.portfolio||['S052','S029'].includes(c.id))&&(c.team||c.selectedTeamId||c.fields.team||c.missing.length))return;
   if(c.id==='S068'&&c.fields.site)return;
   const extra=c.id==='S052'&&c.data.daily?advanceBasis(c):c.id==='S043'&&c.data.daily?internalBasis(c):c.id==='S068'?siteBasis(c):null;
   const origin=Object.keys(c.data).filter(k=>!['events','attachment','local','history'].includes(ledgers[k].filter));
   const counts=['S016','S093'].includes(c.id)?[]:origin.map(k=>[ledgers[k].name,c.data[k].length,
-    ['date','yearMonth','recent','settlement'].includes(ledgers[k].filter)?'조회 기간의 원장 행':ledgers[k].filter==='year'?'조회 연도의 원장 행':'기간과 무관한 허용 범위 전체']);
+    k==='priorSettlement'?'선택 월의 직전 달 원장 행':['date','yearMonth','recent','settlement'].includes(ledgers[k].filter)?'조회 기간의 원장 행':ledgers[k].filter==='year'?'조회 연도의 원장 행':'기간과 무관한 허용 범위 전체']);
   const why=report.missing.join(' · ')||report.review||report.summary||report.emptyMessage;
   const basis=extra||table('구분|건수|집계 범위',[...counts,...metrics],why);
   if(basis.rows.length>20000)return;

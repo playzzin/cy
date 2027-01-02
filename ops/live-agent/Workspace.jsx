@@ -2,6 +2,10 @@ import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Download, FileSpreadsheet, FileText, RefreshCw, ChevronDown} from 'lucide-react';
 import {askGemini,watchWorkSource} from './live.mjs';
 import {requestCount,reviewExamples} from './work/review.mjs';
+import {resumeKey,readCheckpoint,persistCheckpoint} from './work/resume.mjs';
+import {shiftMonth} from './work/memory.mjs';
+import {reportChecks,checkText} from './work/quality.mjs';
+import {Steps,Overview,Preview} from './Activity.jsx';
 import {checkAll,checkJob,reviewFields,selectChecks} from './work/check.mjs';
 import {monthRange,today} from './reports.mjs';
 import {work,permitted,ledgers,reportSpec} from './work/catalog.mjs';
@@ -9,7 +13,7 @@ import {practiceExamples,practiceGroups} from './work/practiceExamples.ts';
 import {analyze,examples,refine,followUp,formReply,emptyReceipt,restoredJob} from './work/engine.mjs';
 import {readAttachment,excelBytes,pdfBytes,saveBytes,verifyFiles,bundleFiles} from './work/files.mjs';
 
-export function Picker({access,pick,history,clear}) {
+export function Picker({access,pick}) {
   const [group,choose]=useState('');
   const [filter,set]=useState('');
   const matches=practiceExamples.filter(x=>(!group||group===x.category)&&
@@ -36,9 +40,6 @@ export function Picker({access,pick,history,clear}) {
         {!matches.length&&<p>해당하는 업무가 없습니다.</p>}
       </div>
     </details>
-    {!!history.length&&<div className="work-history"><span>이 대화</span>
-      {history.map((x,i)=><span key={i}>{x}</span>)}<button type="button" onClick={clear}>새 대화</button>
-    </div>}
   </>;
 }
 
@@ -96,6 +97,7 @@ export function Exports({report,format}) {
     {fmt==='both'&&result?.files&&<button type="button" disabled={!!busy} onClick={()=>get('zip')}>둘 다 받기 (ZIP)</button>}
     {result?.error&&<small role="alert">자동 생성에 실패했습니다. 각 파일을 따로 받거나 조회 범위를 줄여 보세요.</small>}
     {state&&<small role={state.error?'alert':'status'}>{state.message}</small>}
+    <Preview report={report}/>
   </div>;
 }
 
@@ -138,6 +140,7 @@ function Sources({state,keys}) {
 const errors='원장의 형식과 필수 항목을 확인할 수 없어 분석을 보류했습니다.';
 function Result({report,job,fields,edit,format,store,restore,preventSave}) {
   const [limit,more]=useState(50);
+  const audit=useMemo(()=>reportChecks(report),[report]);
   const ready=!report.missing.length;
   const receipt=useMemo(()=>emptyReceipt(report),[report]);
   return <>
@@ -151,11 +154,15 @@ function Result({report,job,fields,edit,format,store,restore,preventSave}) {
     {report.note&&<p>{report.note}</p>}
     {!ready?<p className="work-needed" role="status">{report.missing.join(' · ')}</p>:<>
       {job.id==='S003'&&<button onClick={restore} disabled={preventSave}>이 양식으로 다시 조회</button>}
-      {!!report.rows.length?<>{!preventSave&&job.id!=='S003'&&<Exports report={report} format={format}/>}
+      {!!report.rows.length?<><p className="result-quality">{checkText(audit)}
+        {audit.duplicates>0&&' · 표시값이 같은 행은 원본 확인 전까지 그대로 유지합니다.'}</p>
+        {!audit.failures&&<Overview report={report} requested={job.chart}/>}
+        {audit.failures>0?<p role="alert">계산 또는 형식이 일치하지 않아 파일 생성을 중지했습니다.</p>:
+          !preventSave&&job.id!=='S003'&&<Exports report={report} format={format}/>}
         <div className="work-scroll" tabIndex={0}><table>
           <thead><tr>{report.columns.map((h,i)=><th key={i}>{h}</th>)}</tr></thead>
           <tbody>{report.rows.slice(0,limit).map((row,i)=><tr key={i}>{row.map((v,j)=>
-            <td key={j}>{typeof v==='number'?v.toLocaleString('ko-KR',{maximumFractionDigits:4}):v}</td>)}</tr>)}</tbody>
+            <td key={j} className={typeof v==='number'?'amount':undefined}>{typeof v==='number'?v.toLocaleString('ko-KR',{maximumFractionDigits:4}):v}</td>)}</tr>)}</tbody>
         </table></div>
         {report.rows.length>limit&&<button className="more" onClick={()=>more(limit+50)}>50행 더 보기</button>}
       </>:<>
@@ -198,9 +205,9 @@ function ExampleCheck({id,uid}){
   </details>;
 }
 
-export function Workspace({access,job,format,go,back,templates,save,run,preventSave,activeForm,assistant}) {
+export function Workspace({access,job,format,go,back,templates,save,run,preventSave,activeForm,assistant,selections,respond}) {
   const {id,from,to}=job;
-  const spec=useMemo(()=>reportSpec(id,access),[id,access]);
+  const spec=useMemo(()=>reportSpec(id,access,null,job),[id,access,job.portfolio,job.compare,job.mode]);
   const [fields,setFields]=useState(job.restore||{});
   const [file,setFile]=useState(null);
   const [results,receive]=useState({});
@@ -210,7 +217,7 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
   const denied=spec.sources.filter(k=>!permitted(access,k));
   const blocked=denied.length>0;
   const keys=useMemo(()=>spec.sources.filter(k=>!['local','attachment','history','events'].includes(ledgers[k].filter)),[spec]);
-  const token=[id,from,to,version].join('/');
+  const token=[id,from,to,version,keys.join(',')].join('/');
   const state=results.token===token?results:{};
   const plan=id==='S079'&&state.plans?.rows?.find(r=>r.id===fields.plan&&r.issuedExportId&&r.issuedExportSha256)?.id;
   useEffect(()=>{
@@ -218,7 +225,7 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
     let alive=true;
     const stops=keys.map(k=>{
       const next=value=>{if (alive) receive(prev=>({...prev.token===token?prev:{},token,[k]:value}));};
-      try {return watchWorkSource(access,k,{from,to},next);}
+      try {return watchWorkSource(access,k,k==='priorSettlement'?shiftMonth(from,-1):{from,to},next);}
       catch {next({error:errors});return ()=>{};}
     });
     return ()=>{alive=false;stops.forEach(stop=>stop());};
@@ -238,11 +245,21 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
     try {
       const sources=Object.fromEntries(spec.sources.map(k=>[k,k==='saved'?templates:k==='events'?events?.rows||[]:results[k]?.rows||[]]));
       return refine(analyze(job,sources,access,fields,file),job.tabular);
-    } catch (e) {return {error:e.message==='limit'?'건수가 많아 전체 분석을 보류했습니다. 기간이나 조건을 좁혀 주세요.':errors};}
+    } catch (e) {return {error:e.message==='duplicate'?'같은 원본 ID가 중복되어 합산과 저장을 보류했습니다.':e.message==='limit'?'건수가 많아 전체 분석을 보류했습니다. 기간이나 조건을 좁혀 주세요.':errors};}
   },[job,access,spec,templates,fields,file,results,waiting,blocked,events,problem]);
+  useEffect(()=>{
+    if(!respond)return;
+    if(blocked)return respond('이 업무에 필요한 메뉴 권한을 확인해 주세요.');
+    if(problem||report?.error)return respond('원장 연결과 조회 조건을 확인해 주세요.');
+    if(!report||waiting)return;
+    const message=report.missing.length?report.missing.join(' · '):
+      report.rows.length?report.rows.length+'행 분석'+(format?' · '+({both:'엑셀과 PDF',xlsx:'엑셀',pdf:'PDF'})[format]+' 요청':''):
+      report.summary||report.emptyMessage;
+    respond(report.title+' · '+from+' – '+to+'\n'+message);
+  },[report,waiting,blocked,problem,format,respond,from,to]);
   function edit(k,value) {
     note(false);
-    if(k==='team'&&['S041','S029','S052'].includes(id)){
+    if(k==='team'&&(job.portfolio||['S041','S029','S052'].includes(id))){
       go({...job,team:'',selectedTeamId:value,tabular:undefined,follow:true,format:''});
       return;
     }
@@ -256,6 +273,7 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
     });
   }
   useLayoutEffect(()=>{
+    if(selections)selections.current=Object.fromEntries((report?.controls||[]).filter(x=>x.options&&x.selected).map(x=>[x.key,x.selected]));
     if(!activeForm||!report?.controls)return;
     activeForm.current=text=>{
       const reply=formReply(text,report.controls);
@@ -283,6 +301,8 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
     <div className="work-top"><div><small>{examples.get(id).category}　/　{spec.draft?'검토 초안 · 미반영':'조회 전용'}</small>
       <h2>{report?.title||spec.label}</h2></div>
       <button onClick={back}>{access.views.length?'출역일보로 돌아가기':'업무 목록으로'}</button></div>
+    <Steps sources={keys.length} loaded={keys.filter(k=>state[k]?.rows).length} blocked={blocked}
+      error={problem||report?.error} report={report} waiting={waiting}/>
     <div className="work-bar">
       {id!=='S016'&&<label>기준 월 <input aria-label="업무 기준 월" type="month" value={from.slice(0,7)}
         onChange={e=>{if (e.target.value) go({...job,...monthRange(e.target.value),follow:true});}}/></label>}
@@ -312,14 +332,16 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
           !!report?.rows?.length&&!report.missing.length&&!report.separateCounts&&<button onClick={()=>run('요약해줘')}>결과 요약</button>}
         {report?.canGroupDays&&<button onClick={()=>run(job.basisDaily?'팀별로 보여줘':'일자별로 보여줘')}>{job.basisDaily?'팀별로 보여줘':'일자별로 보여줘'}</button>}
         {!!report?.controls?.some(c=>c.options?.length)&&<small>질문으로도 선택할 수 있습니다. 예시 “첫 번째 {report.controls.find(c=>c.options?.length).label} 선택해줘”</small>}
-        {!job.basisOnly&&(multiSite?<small>선택 기간에 출고 현장이 한 곳입니다. 두 현장을 비교하려면 월을 변경하세요.</small>:
+        {job.portfolio&&!job.basisOnly&&['수익률 낮은 3팀만 보여줘','비용 구조 보여줘','전월과 비교해줘','원장 대조해줘','전체 팀 정산표 보여줘'].map(q=>
+          <button key={q} onClick={()=>run(q)}>{q}</button>)}
+        {!job.basisOnly&&!job.portfolio&&(multiSite?<small>선택 기간에 출고 현장이 한 곳입니다. 두 현장을 비교하려면 월을 변경하세요.</small>:
           <button onClick={()=>run(suggestion)}>{suggestion}</button>)}
         {file&&['S082','S084','S011'].includes(id)&&['S082','S084','S011'].filter(k=>k!==id).map(k=>
           <button key={k} onClick={()=>run(examples.get(k).ask)}>같은 파일로 {work[k].label}</button>)}
         {id==='S041'&&['간 곳만 보여줘','온 곳만 보여줘','양쪽을 보여줘','현장별로 보여줘','전체 팀'].filter(q=>q!==suggestion).map(q=>
           <button key={q} onClick={()=>run(q)}>{q}</button>)}
       </div>
-      {assistant&&!preventSave&&<ExampleCheck key={id} id={id} uid={access.uid}/>}
+      {assistant&&!preventSave&&!job.portfolio&&<ExampleCheck key={id} id={id} uid={access.uid}/>}
     </>}
   </section>;
 }
@@ -337,6 +359,23 @@ export function CheckPanel({access,base,choose,templates,assistant=true}) {
   const [sheet,attach]=useState(null);
   const [supplement,enableInputs]=useState(false);
   const [numbers,setNumbers]=useState('');
+  const [recovery,setRecovery]=useState(null);
+  const recoveryKey=useRef('');
+  useEffect(()=>{
+    let active=true;
+    setRecovery(null);recoveryKey.current='';
+    resumeKey(access).then(key=>{
+      if(!active)return;
+      recoveryKey.current=key;
+      const saved=readCheckpoint(key);
+      if(saved){
+        setMonth(saved.month);setMonthly(saved.monthly);
+        setNumbers(saved.ids.length===practiceExamples.length?'':saved.ids.join(','));
+        setRecovery(saved);
+      }
+    }).catch(()=>{});
+    return ()=>{active=false;};
+  },[access]);
   const chosen=useMemo(()=>selectChecks(numbers),[numbers]);
   const total=chosen.length;
   const range=monthRange(month);
@@ -352,7 +391,12 @@ export function CheckPanel({access,base,choose,templates,assistant=true}) {
     if(!complete){showProgress(null);update([]);}
     else showProgress(p=>({...p,cancelled:true}));
   };
-  const classify=(signal,day,onlyIds,retry=false)=>reviewExamples({signal,day,onlyIds,
+  const saveCheck=value=>{
+    if(persistCheckpoint(recoveryKey.current,value))setRecovery(value);
+    else setRecovery(null);
+  };
+  const canResume=recovery&&!supplement&&recovery.month===month&&monthly===recovery.monthly&&chosen.join()===recovery.ids.join();
+  const classify=(signal,day,onlyIds,retry=false,onBatch)=>reviewExamples({signal,day,onlyIds,onBatch,
     ask:(body,abort)=>askGemini(access.uid,body,abort),
     progress:value=>{if(!signal.aborted)showProgress({...value,retry});}});
   const retryUnmatched=async()=>{
@@ -361,7 +405,11 @@ export function CheckPanel({access,base,choose,templates,assistant=true}) {
     controller.current=c;
     start(true);fail(false);
     try{
-      const results=await classify(c.signal,today(),pending,true);
+      const results=await classify(c.signal,today(),pending,true,current=>{
+        if(c.signal.aborted)return;
+        const matches=rows.filter(r=>current.get(r.id)==='두 질문 일치'||r.review==='두 질문 일치').map(r=>r.id);
+        saveCheck(matches.length===total?null:{ids:chosen,month,monthly,matches,done:total,at:Date.now()});
+      });
       if(c.signal.aborted)return;
       // Never replay the ledger calls, change the checked period or overwrite
       // an earlier match when the gateway stops part way through a retry.
@@ -370,30 +418,56 @@ export function CheckPanel({access,base,choose,templates,assistant=true}) {
     }catch{if(!c.signal.aborted)fail(true);}
     finally{if(!c.signal.aborted)start(false);}
   };
-  const check=async(full,live=false)=>{
+  const check=async(full,live=false,resume=false)=>{
     if(running||!total)return;
+    const saved=resume&&canResume&&readCheckpoint(recoveryKey.current);
+    if(resume&&(!saved||saved.at!==recovery.at)){setRecovery(null);fail(true);return;}
     const c=new AbortController();
     controller.current=c;
     update([]);fail(false);start(true);mark(full);showProgress(null);
     try {
       const day=today();
-      const reviews=live&&assistant?await classify(c.signal,day,chosen):null;
+      const matches=new Set(saved?saved.matches:[]);
+      const record=done=>{
+        if(live&&!c.signal.aborted)saveCheck({ids:chosen,month,monthly,matches:[...matches],done,at:Date.now()});
+      };
+      record(0);
+      const outstanding=chosen.filter(id=>!matches.has(id));
+      const reviews=live&&assistant?await classify(c.signal,day,outstanding,false,current=>{
+        for(const [id,result] of current)if(result==='두 질문 일치')matches.add(id);
+        record(0);
+      }):null;
       if(c.signal.aborted)return;
+      if(saved&&reviews){
+        for(const id of saved.matches)reviews.set(id,'두 질문 일치');
+        showProgress(p=>({...p,started:p?.started||0,total:requestCount(outstanding),answered:p?.answered||0,previous:saved.matches.length}));
+      }
       await checkAll({access,read:watchWorkSource,base:range,day,signal:c.signal,templates,verify:full?verifyFiles:null,
         reviews,monthly,onlyIds:chosen,...(supplement?{sheet,inputs}:{}),
-        notify:list=>{if(!c.signal.aborted)update(list);}});
+        notify:list=>{if(!c.signal.aborted){
+          update(saved?list.map(r=>saved.matches.includes(r.id)?{...r,resumed:true}:r):list);
+          record(list.length);
+        }}});
+      if(live&&!c.signal.aborted&&matches.size===total)saveCheck(null);
     }catch{if(!c.signal.aborted)fail(true);}
     finally{if(!c.signal.aborted)start(false);}
   };
   const counts=new Map();
   for(const r of rows) counts.set(r.status,(counts.get(r.status)||0)+1);
-  const columns=['업무','결과','확인 사항','조회 기간','첫 표','후속','파일 재검사',...(progress?['Gemini 분류']:[]),'근거 분석표'];
+  const columns=['업무','결과','확인 사항','조회 기간','첫 표','후속','파일 재검사',...(progress?['Gemini 분류']:[]),'근거 분석표','첫 표 자체 점검','추가 확인'];
   const line=r=>[r.label,[r.status,r.provided,r.selected?'표본':''].filter(Boolean).join(' · '),r.reason,r.from+' ~ '+r.to,r.count==null?'—':r.count+'행',
-    [r.follow,r.unchanged?'첫 표와 동일':'',r.alternate].filter(Boolean).join(' · '),r.files,...(progress?[r.original?r.review+' · 최초 '+r.original:r.review]:[]),r.basisFiles];
+    [r.follow,r.unchanged?'첫 표와 동일':'',r.alternate].filter(Boolean).join(' · '),r.files,...(progress?[r.resumed?'이전 점검 · '+r.review:r.original?r.review+' · 최초 '+r.original:r.review]:[]),r.basisFiles,r.checks,r.extraFiles];
   const summary={title:(progress?'Gemini ':'')+'업무 '+total+'개 점검',...range,columns,rows:rows.map(line),sources:['로그인 계정 · 조회 전용'],
     note:audited?(progress?'Gemini는 기본 예문 두 개를 분류합니다. ':'')+'표본은 첫 선택지입니다. 다른 질문은 후속 칸에 표시합니다. 조회 확인서는 빈 사유만, 근거 분석표는 원장 범위와 제외 근거를 담습니다. 두 자료는 업무 결과 건수에서 제외합니다.':'조회와 첫 분석을 점검했습니다. 파일은 검사하지 않았습니다.'};
   return <details className="work-check">
     <summary>내 계정으로 80개 업무 점검</summary>
+    {!running&&assistant&&recovery&&!complete&&<div className="resume-check">
+      <strong>{recovery.month} · 중단한 점검 {recovery.ids.length}개</strong>
+      <p>분류 일치 {recovery.matches.length}개 · 원장 점검 {recovery.done}개. 이 탭에서 1시간 동안 업무 코드와 진행 상태만 기억합니다. 원장과 파일은 현재 권한으로 다시 확인합니다. 첨부와 직접 입력은 다시 선택해 주세요.</p>
+      {canResume?<button onClick={()=>check(true,true,true)}>이어서 점검 · Gemini 최대 {requestCount(total-recovery.matches.length)}회</button>:
+        <button onClick={()=>{setMonth(recovery.month);setMonthly(recovery.monthly);setNumbers(recovery.ids.join(','));enableInputs(false);}}>중단한 조건 불러오기</button>}
+      <button onClick={()=>saveCheck(null)}>복구 기록 지우기</button>
+    </div>}
     <div className="work-controls">
       <label>점검할 업무 번호 또는 코드
         <input disabled={running} maxLength={500} autoComplete="off" value={numbers}
@@ -424,7 +498,9 @@ export function CheckPanel({access,base,choose,templates,assistant=true}) {
       {!running&&assistant&&<button type="button" disabled={!total} className="primary" onClick={()=>check(true,true)}>Gemini 포함 {total}개 점검</button>}
       <span role="status">원장·조건 {rows.length} / {total} {complete?'확인 완료':running?'점검 중':''}</span>
     </div>
+    {running&&<progress aria-label="전체 점검 진행" max={total*(progress?2:1)} value={rows.length+(progress?progress.answered+(progress.previous||0):0)}/>}
     {progress&&<p role="status">Gemini {progress.retry?'재검사 ':''}{progress.started} / {progress.total}회 요청 · 유효 응답 {progress.answered}개 업무
+      {progress.previous>0&&' · 이전 일치 '+progress.previous+'개'}
       {progress.cancelled&&' · 재검사 중지, 이전 결과 유지'}
       {rows.length>0&&' · 두 질문 일치 '+rows.filter(r=>r.review==='두 질문 일치').length+'개'}</p>}
     {progress?.error&&<p role="alert">{progress.error} 남은 Gemini 호출을 멈췄습니다. {progress.retry?'원장과 파일 검사 결과는 유지됩니다.':'원장과 파일은 별도로 검사합니다.'}</p>}
@@ -439,7 +515,8 @@ export function CheckPanel({access,base,choose,templates,assistant=true}) {
         {' '}(첫 표와 동일 {rows.filter(r=>r.unchanged).length}개 포함) · 결과표 두 파일 재검사 {rows.filter(r=>/^(후속|첫 표)/.test(r.files)).length}개
         {' '}· 조회 확인서 {rows.filter(r=>r.files.startsWith('조회 확인서')).length}개
         {' '}· 근거 분석표 {rows.filter(r=>r.basisFiles.startsWith('엑셀')).length}개
-        {' '}· 파일 오류 {rows.filter(r=>r.files==='파일 확인 필요'||r.basisFiles==='파일 확인 필요').length}개</p>}
+        {' '}· 첫 표 건수 재질문 {rows.filter(r=>r.extraFiles?.includes('건수 재질문')).length}개
+        {' '}· 파일 오류 {rows.filter(r=>[r.files,r.basisFiles,r.extraFiles].includes('파일 확인 필요')).length}개</p>}
       {!running&&complete&&<Exports report={summary}/>}
       <div className="work-scroll"><table>
         <thead><tr>{columns.map(h=><th key={h}>{h}</th>)}</tr></thead>

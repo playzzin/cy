@@ -2,6 +2,9 @@ import ExcelJS from 'exceljs/dist/exceljs.min.js';
 import JSZip from 'jszip';
 import { PDFDocument, PDFName } from 'pdf-lib';
 import {clean} from './common.mjs';
+import {reportChecks} from './quality.mjs';
+import {addOverview,highlights,valueText} from './presentation.mjs';
+const logo=typeof CY_REPORT_LOGO==='string'?CY_REPORT_LOGO:'';
 
 const safe = x => typeof x==='number' ? x : (/^\s*[=+@-]/.test(x) ? "'"+x : String(x??''));
 const range = r => r.from.replaceAll('-','.')+' – '+r.to.replaceAll('-','.');
@@ -11,7 +14,13 @@ const font = 'Pretendard, "Malgun Gothic", sans-serif';
 function validate(r) {
   if (!r?.rows?.length || r.missing?.length || r.rows.length>20000 ||
     r.rows.some(line=>line.length!==r.columns.length||line.some(x=>typeof x!=='string'&&!Number.isFinite(x)))) throw Error('incomplete');
+  if(reportChecks(r).failures)throw Error('calculation');
 }
+const fingerprint=async r=>{
+  const data=new TextEncoder().encode(JSON.stringify([r.title,r.from,r.to,r.sources,r.note,r.columns,r.rows,r.draft||false]));
+  const digest=await crypto.subtle.digest('SHA-256',data);
+  return Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
+};
 export async function excelBytes(r) {
   validate(r);
   const book=new ExcelJS.Workbook();
@@ -48,6 +57,7 @@ export async function excelBytes(r) {
       if (i%2) cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFF1F6F9'}};
     });
   }
+  addOverview(book,r,logo,safe);
   return book.xlsx.writeBuffer();
 }
 
@@ -115,11 +125,14 @@ function wrap(ctx,value,max) {
   lines.push(line);
   return lines;
 }
-export async function pdfBytes(r,makeCanvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h}),valid=()=>true) {
+export async function pdfBytes(r,makeCanvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h}),valid=()=>true,preview) {
   validate(r);
   if (typeof document!=='undefined') await document.fonts?.ready;
   const doc=await PDFDocument.create();
   doc.setTitle(r.title+' · '+status(r));
+  doc.setSubject(await fingerprint(r));
+  const mark=logo?await doc.embedPng(logo):null;
+  const insight=highlights(r);
   if (r.pdf) {
     const original=await PDFDocument.load(r.pdf);
     if (!original.getPageCount()||original.getPageCount()>150) throw Error('size');
@@ -132,10 +145,10 @@ export async function pdfBytes(r,makeCanvas=(w,h)=>Object.assign(document.create
   const w=1684,h=1190,left=65,usable=w-2*left,canvas=makeCanvas(w,h);
   const ctx=canvas.getContext('2d',{alpha:false});
   const col=usable/r.columns.length;
-  const write=(text,x,y,size,color='#1c3047',weight=500)=>{
+  const write=(text,x,y,size,color='#1c3047',weight=500,maxWidth=w-left-x)=>{
     ctx.font=weight+' '+size+'px '+font;
     ctx.fillStyle=color;
-    ctx.fillText(text,x,y);
+    ctx.fillText(text,x,y,maxWidth);
   };
   const fill=(y,height,color)=>{ctx.fillStyle=color;ctx.fillRect(left,y,usable,height);};
   ctx.font='500 21px '+font;
@@ -146,14 +159,35 @@ export async function pdfBytes(r,makeCanvas=(w,h)=>Object.assign(document.create
   const begin=()=>{
     page++;
     ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);
-    write('청연 ENG     /     '+status(r),left,66,24,'#087771',700);
+    write((mark?'':'청연 ENG     /     ')+status(r),left+(mark?334:0),66,24,'#087771',700);
     write(range(r)+'    ·    '+r.rows.length+'행',w-510,66,23);
     write(r.title,left,126,42,'#142e51',700);
     write(source(r),left,170,22,'#49627b');
     notes.forEach((s,i)=>write(s,left,207+i*29,21,'#49627b'));
     y=203+notes.length*29;
+    if(page===1){
+      fill(y,49,'#e6f4f3');
+      const metric=insight.headline;
+      write(insight.quality,left+12,y+32,21,'#126764',700,700);
+      if(metric)write(metric.name+'   '+(metric.total!=null?'합계 '+valueText(metric.total):'최소 '+valueText(metric.min)+'   최대 '+valueText(metric.max))+
+        (metric.gap?'   미확인 '+metric.gap+'행':''),left+730,y+32,21,'#142e51',700,usable-750);
+      y+=62;
+      if(insight.chart.length>1&&y+hh<695){
+        write('표 순서 앞 '+insight.chart.length+'개 수치  ·  '+metric.name+'  /  막대는 절댓값 기준',left+6,y+22,18,'#546e80',600);
+        y+=32;
+        for(const item of insight.chart){
+          write(item.label,left+6,y+20,18,'#244260',600,395);
+          ctx.fillStyle='#edf3f6';ctx.fillRect(left+420,y+4,820,16);
+          ctx.fillStyle=item.value<0?'#c65840':'#13847f';
+          ctx.fillRect(left+420,y+4,820*Math.abs(item.value)/insight.scale,16);
+          write(valueText(item.value),left+1262,y+20,19,'#142e51',700);
+          y+=27;
+        }
+        y+=12;
+      }
+    }
     fill(y,hh,'#142e51');
-    header.forEach((a,i)=>a.forEach((str,j)=>write(str,left+col*i+12,y+32+j*30,21,'#fff',700)));
+    header.forEach((a,i)=>a.forEach((str,j)=>write(str,left+col*i+12,y+32+j*30,21,'#fff',700,col-22)));
     y+=hh;
   };
   const finish=async()=>{
@@ -162,42 +196,56 @@ export async function pdfBytes(r,makeCanvas=(w,h)=>Object.assign(document.create
     fill(1097,2,'#d0e0e7');
     write('청연 ERP    /    '+status(r),left,1142,20,'#49627b');
     write(String(page),w-120,1142,22,'#087771',700);
-    const image=await doc.embedJpg(canvas.toDataURL('image/jpeg',0.92));
-    doc.addPage([842,595]).drawImage(image,{x:0,y:0,width:842,height:595});
+    const dataURL=canvas.toDataURL('image/jpeg',0.92);
+    if(preview){preview(dataURL);return;}
+    const image=await doc.embedJpg(dataURL);
+    const paper=doc.addPage([842,595]);
+    paper.drawImage(image,{x:0,y:0,width:842,height:595});
+    if(mark)paper.drawImage(mark,{x:left/2,y:551,width:152,height:26.7});
     if (page%3===0) await new Promise(resolve=>setTimeout(resolve,0));
   };
   begin();
   for (const [index,values] of r.rows.entries()) {
     ctx.font='500 21px '+font;
-    const cells=values.map(v=>wrap(ctx,v,col-24));
+    // Fit a complete amount into its cell, including the sign and separators.
+    const cells=values.map(v=>typeof v==='number'?[valueText(v)]:wrap(ctx,v,col-20));
     const count=Math.max(...cells.map(a=>a.length));
     let offset=0;
     while (offset<count) {
-      if (y+Math.min(count-offset,12)*29+19>1088) {await finish();begin();}
+      if (y+Math.min(count-offset,12)*29+19>1088) {await finish();if(preview)return;begin();}
       const lines=Math.min(count-offset,Math.floor((1088-y-19)/29));
       if (!(lines>0)) throw Error('size');
       const rh=lines*29+19;
       fill(y,rh,index%2?'#edf4f7':'#fff');
-      cells.forEach((a,i)=>a.slice(offset,offset+lines).forEach((s,j)=>write(s,left+col*i+12,y+31+j*29,21)));
+      cells.forEach((a,i)=>a.slice(offset,offset+lines).forEach((s,j)=>{
+        const number=typeof values[i]==='number';
+        ctx.textAlign=number?'right':'left';
+        write(s,left+col*i+(number?col-9:10),y+31+j*29,21,'#1c3047',500,col-19);
+        ctx.textAlign='left';
+      }));
       y+=rh;offset+=lines;
     }
   }
   await finish();
+  if(preview)return;
   return doc.save();
 }
 
 // Audit in memory only. No download, file transfer, model call or ERP write.
 export async function verifyFiles(report,valid,makeCanvas,prepared={}) {
   if(!valid())throw Error('expired');
+  validate(report);
   const book=new ExcelJS.Workbook();
   await book.xlsx.load(prepared.xlsx||await excelBytes(report));
   const sheet=book.worksheets[0];
-  if(!valid()||sheet?.rowCount!==report.rows.length+5||
+  const overview=book.getWorksheet('보고 요약');
+  if(!valid()||sheet?.rowCount!==report.rows.length+5||overview?.getCell('A2').value!==safe(report.title)||
+    overview.getCell('A4').value!==highlights(report).quality||
     report.columns.some((h,i)=>sheet.getRow(5).getCell(i+1).value!==h)||
     report.rows.some((line,j)=>line.some((v,i)=>sheet.getRow(j+6).getCell(i+1).value!==safe(v))))throw Error('workbook');
   const doc=await PDFDocument.load(prepared.pdf||await pdfBytes(report,makeCanvas,valid));
   const original=report.pdf?(await PDFDocument.load(report.pdf)).getPageCount():0;
-  if(!valid()||doc.getPageCount()<=original||doc.getTitle()!==report.title+' · '+status(report)||
+  if(!valid()||doc.getPageCount()<=original||doc.getTitle()!==report.title+' · '+status(report)||doc.getSubject()!==await fingerprint(report)||
      doc.getPages().slice(original).some(p=>!p.node.Contents()))throw Error('document');
   return doc.getPageCount();
 }

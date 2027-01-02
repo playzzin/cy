@@ -47,7 +47,7 @@ function validate(group,answer,day){
     return first?.id===id&&follow?.follow&&follow.id===id?'두 질문 일치':'대화 연결 확인';
   });
 }
-export async function reviewExamples({ask,signal,progress=()=>{},day=today(),onlyIds}){
+export async function reviewExamples({ask,signal,progress=()=>{},day=today(),onlyIds,onBatch}){
   // Interleave categories. Do not send the expected IDs, answer keys or row order.
   const allowed=onlyIds===undefined?null:new Set(onlyIds);
   const order=[...examples.values()].filter(x=>!allowed||allowed.has(x.id));
@@ -71,6 +71,7 @@ export async function reviewExamples({ask,signal,progress=()=>{},day=today(),onl
     if(signal.aborted)return results;
     const verdict=validate(group,answer,day);
     group.forEach(({id},i)=>results.set(id,verdict[i]));
+    onBatch?.(new Map(results));
     answered+=verdict.filter(v=>v!=='응답 형식 확인').length;
     progress({started,total,answered});
   }

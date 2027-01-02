@@ -39,6 +39,7 @@ export const ledgers = {
   advances: ledger('가불', 'advance_payments', 'payroll/advance-summary payroll/advance-payment ' + pay, 'yearMonth', true),
   income: ledger('대납·매입매출', 'sales_purchase_workbook_entries', finance + ' payroll/daily-advance-workbook', 'date'),
   settlement: ledger('팀 정산', 'system_configs', settle, 'settlement'),
+  priorSettlement: ledger('전월 정산', 'system_configs', settle, 'settlement'),
   alerts: ledger('정산 점검', 'settlement_alert_states', settle + ' settlement/alerts', 'yearMonth'),
   payroll: ledger('월별 급여', 'monthly_payroll_settlements', pay, 'yearMonth'),
   freelancers: ledger('프리랜서', 'freelancers', 'manpower/freelancer payroll/freelancer payroll/freelancers database/freelancer-db payroll/freelancer-management'),
@@ -166,8 +167,10 @@ export function permitted(access, key) {
 
 // A report may also have independent evidence, but only if every additional
 // ledger is already visible to the signed-in user. Never retry a denied read.
-export function reportSpec(id,access,data){
+export function reportSpec(id,access,data,job){
   const base=work[id];
+  if(id==='S046'&&job?.portfolio)return spec('팀별 정산 수익률'+(job.mode==='proof'?' · 원장 대조':job.mode==='why'?' · 비용 구조':''),
+    'settlement payroll rooms cars expenses'+(job.compare?' priorSettlement':''));
   const extra=id==='S043'?['daily','teams','companies']:
     id==='S052'&&access?.paths?.includes('/payroll/daily-advance-workbook')?['daily','workers','teams']:
     id==='S054'?['payroll','workers','teams']:[];
