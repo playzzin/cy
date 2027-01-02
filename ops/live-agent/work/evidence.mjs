@@ -1,4 +1,4 @@
-import {active,arr,dailyRows,group,masterLookup,nameKey,num,pending,siteName,sum,table,within} from './common.mjs';
+import {active,arr,dailyRows,group,masterLookup,identifySite,num,pending,siteName,sum,table,within} from './common.mjs';
 import {ledgers} from './catalog.mjs';
 import {resolveReportPayType} from '../../../src/utils/payType.ts';
 
@@ -47,7 +47,7 @@ function internalBasis(c){
 function siteBasis(c){
   const docs=c.data.estimates.filter(r=>active(r)&&siteName(r));
   if(!docs.length)return;
-  const missing=group(docs,nameKey).map(([,v])=>{
+  const missing=group(docs,identifySite(docs)).map(([,v])=>{
     const slips=v.filter(x=>x.documentType==='transaction').length;
     return [siteName(v[0]),v.length-slips,slips,slips?'견적서 확인':'거래명세표 확인'];
   }).filter(r=>!r[1]||!r[2]);

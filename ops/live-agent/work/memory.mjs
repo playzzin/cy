@@ -1,13 +1,14 @@
 import {monthRange} from '../reports.mjs';
 import {practiceText} from './practiceText.ts';
+import {workflows} from './planner.mjs';
 import {work} from './catalog.mjs';
 
 // Navigation stores the query, not the result. Fields typed by the user and
 // attachment bytes must be supplied again after leaving the active form.
 export function entryFor(job,fields={},title=''){
-  if(!work[job?.id])return;
-  const {restore,format,follow,...query}=job;
-  return {query,fields:{...fields},title:title||(job.portfolio?'팀별 정산 수익률':work[job.id].label)};
+  if(!work[job?.id]||job.preview)return;
+  const {restore,format,follow,planned,elapsed,marginOrder,...query}=job;
+  return {query,fields:{...fields},title:title||workflows[job.flow]?.name||(job.portfolio?'팀별 정산 수익률':work[job.id].label)};
 }
 export function rememberEntry(entries,entry){
   if(!entry)return entries;

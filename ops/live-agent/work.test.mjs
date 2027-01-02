@@ -936,3 +936,214 @@ test('mixed material units are never aggregated, graphed or ranked together',asy
   table.rows[1][4]=4;
   assert.equal(reportChecks(table).failures,1);
 });
+
+// Release 8–17. All source rows and gateway responses below are synthetic.
+import {examplesForFlow as flowPrompts} from './work/dialogue.mjs';
+import {workflowSpec,planRequest,makePlan,workflows} from './work/planner.mjs';
+import {reportChecks as auditReport} from './work/quality.mjs';
+import {previews} from './work/previews.mjs';
+import {present as layoutFor} from './work/presentation.mjs';
+import {verifyFiles as verifyBook} from './work/files.mjs';
+import {preferences,preferenceKey} from './work/preferences.mjs';
+const flowJob=key=>parseWork(flowPrompts[key],null,base,day);
+
+test('80 workflows × 30 distinct utterances retain task identity and date scope',()=>{
+  const unique=new Set();
+  for(const [id] of examples)for(const intro of ['그럼','혹시','도우미야','부탁인데','제미니야']){
+    for(const verb of ['조회해줘','찾아줘','보여줘','정리해줘','분석해줘','확인해줘']){
+      const text=[intro,work[id].label,verb].join(' ');
+      unique.add(text);
+      const j=parseWork(text,null,base,day);
+      assert.equal(j?.id,id,text);assert.ok(!j.flow&&!j.preview&&!j.follow);
+      assert.equal(j.from,parseWork(work[id].label+' 보여줘',null,base,day).from,text);
+    }
+  }
+  assert.equal(unique.size,2400);
+});
+test('315 compound plans across periods, detail choices, issues, roles, missing and denied sources',()=>{
+  let count=0;
+  for(const [key,text] of Object.entries(flowPrompts))for(let n=1;n<=15;n++)for(let variant=0;variant<3;variant++){
+    const date=new Date(Date.UTC(2025,n,1+n)).toISOString().slice(0,10);
+    const phrase=['도우미야 ','그럼 ','혹시 '][variant]+text+['',' 엑셀로 만들어줘',' PDF로 만들어줘'][variant];
+    const job=parseWork(phrase,null,monthRange(date.slice(0,7)),date);
+    assert.equal(job?.flow,key,phrase);assert.equal(job.day,date);
+    const spec=workflowSpec(job,access),plan=planRequest(job,access);
+    const order=variant===1?spec.order.slice().reverse():spec.order;
+    const requested=plan.resolve({steps:order});
+    const data=Object.fromEntries(spec.sources.map(k=>[k,variant===0?[]:sample[k]||[]]));
+    const r=analyze(requested,data,access);
+    assert.deepEqual(r.sections.map(s=>s.code),order);
+    assert.equal(r.rows.length,order.length);
+    assert.equal(auditReport(r).failures,0,key);
+    const index=n%order.length;
+    const follow=parseWork((index+1)+'번째 항목 보여줘',requested,base,day);
+    assert.equal(follow?.focus,order[index],key);
+    const filtered=parseWork('문제만 보여줘',follow,base,day);
+    const f=analyze(filtered,data,access);
+    assert.equal(f.rows.length,r.sections[index].count);
+    assert.equal(f.from,r.sections[index].from);
+    assert.throws(()=>analyze(requested,{...data,[spec.sources[0]]:null},access),/incomplete/);
+    assert.throws(()=>analyze(requested,data,{...access,uid:''}),/permission/);
+    assert.throws(()=>plan.resolve({steps:order.concat(order[0])}),/plan/);
+    count++;
+  }
+  assert.equal(count,315);
+});
+test('live planner limits content, validates response and propagates cancellation without retry',async()=>{
+  const j={...flowJob('pay'),team:'테스트비밀팀',restore:{amount:'9999999'}};
+  const {body,resolve}=planRequest(j,access);
+  assert.doesNotMatch(JSON.stringify(body),/비밀팀|9999999|2026|@|workerId|payroll|advances|qa/);
+  const steps=workflows.pay.items;
+  for(const bad of [{steps:[...steps,'write']},{steps:steps.slice(1)},{steps,approval:true},{steps:steps.map(()=>steps[0])},null]){
+    assert.throws(()=>resolve(bad),/plan/);
+  }
+  const a=new AbortController();let calls=0;
+  await assert.rejects(makePlan(j,access,async()=>{calls++;a.abort();return {steps};},a.signal),/cancelled/);
+  for(const why of ['timeout','permission','quota','offline','exhausted']){
+    await assert.rejects(makePlan(j,access,async()=>{calls++;throw Error(why);},new AbortController().signal),new RegExp(why));
+  }
+  assert.equal(calls,6);
+  assert.throws(()=>planRequest(j,{...access,views:[]}),/permission/);
+  const limited=workflowSpec(flowJob('brief'),{...access,views:[],paths:['/tasks']});
+  assert.deepEqual(limited.order,['S005']);
+});
+test('same conversation follows 12 instructions through cost, rank, compare, drill-down and file generation',async()=>{
+  let prev=null;
+  const chat=['12월 팀별 매출 보여줘','거기서 인건비랑 경비 빼봐','수익률 낮은 순으로 정리해',
+    '그중 3개 팀만 전월이랑 비교해','박팀장한테 보여줄 자료로 만들어줘','비용 구조 보여줘','원장 대조해줘',
+    '전체 팀 정산표 보여줘','수익률 낮은 3팀만 보여줘','전월과 비교해줘','그래프로 보여줘','대표 보고용 엑셀과 PDF 만들어줘'];
+  for(const [i,q] of chat.entries()){
+    const j=parseWork(q,prev,base,day);
+    assert.ok(j?.portfolio,q);assert.equal(j.from,base.from,q);
+    if(i===1)assert.ok(j.explainCost);
+    if(i===3){assert.equal(j.rank.n,3);assert.ok(j.compare);}
+    if(i===4)assert.equal(j.audience,'team');
+    const r=analyze(j,marginData(),access);
+    assert.equal(auditReport(r).failures,0,q);assert.ok(r.rows.length,q);
+    prev=j;
+  }
+  assert.equal(prev.audience,'executive');assert.equal(prev.format,'both');
+  const r=layoutFor(analyze(prev,marginData(),access),prev.audience);
+  assert.match(r.title,/대표 보고용/);
+  assert.ok(await verifyBook(r,()=>true,createCanvas)>0);
+});
+test('compound reports deliver their exact source-specific tables and verify all Excel tabs and PDF pages',async()=>{
+  for(const key of Object.keys(workflows)){
+    const r=layoutFor(analyze(flowJob(key),sample,access),'team');
+    const bytes=await excelBytes(r);
+    const b=new ExcelJS.Workbook();await b.xlsx.load(bytes);
+    assert.equal(b.worksheets.length,r.sections.length+2);
+    assert.ok(await verifyBook(r,()=>true,createCanvas,{xlsx:bytes})>=1+r.sections.filter(s=>s.rows.length).length);
+    if(key==='pay'){
+      b.worksheets[2].getCell('A5').value='altered';
+      await assert.rejects(verifyBook(r,()=>true,createCanvas,{xlsx:await b.xlsx.writeBuffer()}),/workbook/);
+    }
+  }
+});
+test('ambiguous names are never merged, missing expenses block a margin and overcounted formulas prevent export',async()=>{
+  const a={siteId:'id',siteName:'북측'},data={...sample,income:[{...a,transactionType:'매출',totalAmount:100}],
+    expenses:[{...a,status:'charged',amount:20}],daily:[{...a,date:day,workers:[{amount:30}]}]};
+  const task={...flowJob('site'),focus:'siteMargin'};
+  const r=analyze(task,data,access);
+  assert.equal(r.rows[0][4],50);
+  assert.equal(analyze(task,{...data,expenses:[]},access).rows[0][4],'확인 필요');
+  const other=analyze(task,{...data,income:[{...data.income[0],siteId:''}],expenses:[{...data.expenses[0],siteId:'other'}]},access);
+  assert.equal(other.rows.length,3);assert.ok(other.rows.every(x=>!Number.isFinite(x[4])));
+  const all=analyze(flowJob('site'),data,access);
+  all.sections.find(s=>s.code==='siteMargin').rows[0][4]=99;
+  await assert.rejects(excelBytes(all),/calculation/);
+});
+test('all six preview modes are read-only, target-bound, validate proposals and never persist user fields',async()=>{
+  const data={...sample,estimates:sample.estimates.map(r=>({...r,issueDate:day,total:500})),
+    payroll:sample.payroll.map(r=>({...r,id:'pay'}))};
+  const original=JSON.stringify(data);
+  for(const [key,t] of Object.entries(previews)){
+    const j=parseWork(t.label+' 승인 전 미리보기',null,base,day);
+    assert.equal(j.preview,key);
+    const first=analyze(j,data,access);
+    const fields={workerName:'가상테스트',expenseDate:day,teamLabel:'1팀',amount:'100',target:first.controls.find(c=>c.key==='target')?.options[0]?.[0]};
+    const r=analyze(j,data,access,fields);
+    assert.deepEqual(r.missing,[],key);assert.ok(r.rows.length&&r.draft);
+    await assert.rejects(excelBytes(r),/preview/);
+    await assert.rejects(pdfBytes(r,createCanvas),/preview/);
+    assert.match(r.note,/미반영/);assert.doesNotMatch(JSON.stringify(r.rows),/가상테스트/);
+    if(fields.target)assert.ok(analyze(j,data,access,{...fields,target:'invalid'}).missing.length);
+    if(key!=='worker')for(const amount of ['1.2','-1','2e3','9007199254740992'])
+      assert.ok(analyze(j,data,access,{...fields,amount}).missing.length,key);
+    assert.throws(()=>analyze({...j,id:'S001'},data,access),/plan/);
+    assert.throws(()=>analyze(j,data,{...access,paths:[]}),/permission/);
+    assert.throws(()=>analyze({...j,tabular:{action:'stats'}},data,access),/plan/);
+  }
+  assert.equal(JSON.stringify(data),original);
+  const v=preferences({stars:['pay','pay','bad','S005'],audience:'team',amount:999,text:'비밀',uid:'bad'},access);
+  assert.deepEqual(v,{stars:['pay','S005'],audience:'team'});
+  assert.deepEqual(preferences(v,{...access,paths:[]}).stars,[]);
+  assert.notEqual(await preferenceKey({...access,scope:'a'}),await preferenceKey({...access,scope:'b'}));
+});
+
+test('a worker contract check uses only stable IDs and only the provided attachment',()=>{
+  const job=parseWork('작업자 정보와 근로계약서 필수서류 점검해줘',null,base,day);
+  assert.equal(job?.flow,'people');
+  const source={workers:[{id:'w',name:'동명후보'},{id:'b',name:'동명후보'}],links:[]};
+  const local={headers:['작업자ID','근로계약서'],rows:[{작업자ID:'w',근로계약서:'체결'},{작업자ID:'xx',근로계약서:'체결'}]};
+  const j={...job,focus:'documents'};
+  assert.deepEqual(analyze(j,source,access,{},local).rows.map(x=>x[4]),['체결','미연결']);
+  assert.ok(analyze(j,source,access).rows.every(x=>x[4]==='미첨부'));
+  assert.throws(()=>analyze(j,source,access,{},file),/contract/);
+});
+test('inventory reconciles selected units, rejects unmatched counts and does not invent missing return dates',()=>{
+  const tx={...site,materialId:'m',unit:'EA',quantity:2};
+  const data={inbound:[{...tx,id:'in',quantity:7}],outbound:[{...tx,id:'out'}]};
+  const j=flowJob('stock');
+  const row={현장ID:'s',자재ID:'m',단위:'EA',기초수량:10,실사수량:14,출고ID:'out',반납기한:'2026-12-21'};
+  const local={headers:Object.keys(row),rows:[row]};
+  const view=analyze(j,data,access,{},local);
+  assert.deepEqual(view.sections.find(s=>s.code==='inventory').rows[0].slice(-4),[15,14,-1,'수량 차이']);
+  assert.equal(auditReport(view).failures,0);
+  assert.equal(view.sections.find(s=>s.code==='late').rows.length,1);
+  assert.equal(analyze({...j,focus:'late'},data,access).rows.length,0);
+  row.단위='kg';row.반납기한='2026-02-30';
+  assert.equal(analyze({...j,focus:'inventory'},data,access,{},local).rows[0][7],'확인 필요');
+  assert.equal(analyze({...j,focus:'late'},data,access,{},local).rows.length,0);
+});
+test('billing checks require stable teams and an expense duplicate needs more than an equal amount',()=>{
+  const d=marginData(),e={id:'a',amount:40,chargeToTeamId:'1',date:day,category:'식대',siteId:'s'};
+  const data={...d,office:[],expenses:[...d.expenses,e,{...e,id:'b'},{...e,id:'c',siteId:'z'}]};
+  const job=flowJob('cost'),result=analyze(job,data,access);
+  assert.equal(result.sections.find(s=>s.code==='expenseCopies').rows[0][4],2);
+  const bills=result.sections.find(s=>s.code==='billCheck');
+  assert.ok(bills.rows.slice(0,3).every(x=>x.at(-1)==='일치'));
+  assert.ok(bills.rows.slice(3).every(x=>x.at(-1)==='대조 미확인'));
+});
+test('saved reports discard names, fields, cross-role and invalid filters',async()=>{
+  const {saveCondition,restoreCondition}=await import('./work/preferences.mjs');
+  const report={...marginJob(),restore:{team:'secret'},rank:{n:3,desc:false},compare:true};
+  const stored=saveCondition(report,access);
+  assert.ok(!JSON.stringify(stored).includes('secret'));
+  assert.deepEqual(restoreCondition(stored,access,day).rank,report.rank);
+  assert.equal(restoreCondition(stored,{...access,paths:[]},day),undefined);
+  assert.equal(saveCondition({...report,selectedTeamId:'secret'},access),undefined);
+  assert.equal(restoreCondition({...stored,month:'2026-99'},access,day),undefined);
+});
+
+test('conflicting site identity never joins estimates, progress claims or income',()=>{
+  const estimates=[{...estimate,siteId:'a'},{...estimate,siteId:'b',documentType:'transaction'}];
+  assert.equal(analyze(request('S068'),{estimates},access).rows.length,0);
+  const progress=[{...site,siteId:'a',billingAmount:10},{...site,siteId:'b',billingAmount:20}];
+  const income=[{...site,siteId:'',totalAmount:30,transactionType:'매출'}];
+  assert.ok(analyze(request('S066'),{progress,income},access).rows.every(row=>row[2]==='확인 필요'));
+});
+test('compound PDF pages continue numbering and keep a verifiable read time',async()=>{
+  const report={...analyze(flowJob('cost'),sample,access),readAt:'2026-12-02 12:00:05 KST'};
+  const pages=[];
+  const track=(w,h)=>{
+    const canvas=createCanvas(w,h),ctx=canvas.getContext('2d'),write=ctx.fillText.bind(ctx);
+    ctx.fillText=(s,x,y,...rest)=>{if(y===1142&&x===w-120)pages.push(Number(s));write(s,x,y,...rest);};
+    return canvas;
+  };
+  const pdf=await pdfBytes(report,track);
+  assert.ok(pages.length>1);
+  assert.deepEqual(pages,Array.from({length:pages.length},(_,i)=>i+1));
+  assert.equal(await verifyBook(report,()=>true,createCanvas,{pdf}),pages.length);
+  await assert.rejects(verifyBook({...report,readAt:'different'},()=>true,createCanvas,{pdf}),/document/);
+});

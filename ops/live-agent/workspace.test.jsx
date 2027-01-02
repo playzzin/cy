@@ -188,11 +188,11 @@ test('a named team miss can be replaced by an ordinal and cleared without a new 
   const chosen=props.go.mock.calls[0][0];
   expect(chosen).toMatchObject({team:'',selectedTeamId:'x'});
   view.rerender(panel(chosen));
-  expect(screen.getByRole('combobox').value).toBe('x');
+  expect(screen.getByRole('combobox',{name:/청구 팀/}).value).toBe('x');
   expect(screen.getByRole('table').textContent).toContain('서부');
   expect(screen.getByRole('table').textContent).not.toContain('동부');
   view.rerender(panel(parseWork('전체 팀으로 보여줘',chosen,range,day)));
-  expect(screen.getByRole('combobox').value).toBe('');
+  expect(screen.getByRole('combobox',{name:/청구 팀/}).value).toBe('');
   expect(screen.getByRole('table').textContent).toContain('동부');
   expect(watchWorkSource).toHaveBeenCalledTimes(1);
 });
@@ -336,4 +336,60 @@ test('the comparison chart opens with the request and can be collapsed',async()=
   expect(screen.getByRole('button').getAttribute('aria-expanded')).toBe('true');
   fireEvent.click(screen.getByRole('button'));
   expect(screen.getByRole('button').getAttribute('aria-expanded')).toBe('false');
+});
+
+import Briefing,{signalReport} from './Briefing.jsx';
+import {examplesForFlow} from './work/dialogue.mjs';
+import {MobileTabs} from './Activity.jsx';
+test('briefing subscribes only to permitted signals and releases them without model calls',()=>{
+  const release=jest.fn(),scope={...access,paths:['/tasks'],views:[]};
+  watchWorkSource.mockImplementation((a,k,range,next)=>{next({rows:[]});return release;});
+  const view=render(<Briefing access={scope} run={props.run}/>);
+  expect(watchWorkSource.mock.calls.map(c=>c[1])).toEqual(['tasks','requested']);
+  expect(screen.getByText('원장 0건')).toBeTruthy();
+  view.unmount();expect(release).toHaveBeenCalledTimes(2);expect(askGemini).not.toHaveBeenCalled();
+  expect(signalReport(scope,day,{})[0].state).toBe('조회 중');
+  expect(signalReport(scope,day,{tasks:{error:true}})[0].state).toBe('연결 확인');
+  expect(signalReport(scope,day,{tasks:{rows:[{id:'me',dueDate:day,assignee:scope.uid}]},requested:{rows:[]}})[0].count).toBe(1);
+});
+test('opening detail in the same flow keeps subscriptions and invalidates prepared documents on revocation',()=>{
+  const observers={},job=parseWork(examplesForFlow.pay,null,range,day);
+  watchWorkSource.mockImplementation((a,k,r,next)=>{observers[k]=next;next({rows:[]});return ()=>{};});
+  const view=render(<Workspace {...props} job={job}/>);
+  expect(screen.getByText('엑셀 다운로드')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:/급여와 가불 검토/}));
+  view.rerender(<Workspace {...props} job={props.go.mock.calls[0][0]}/>);
+  expect(watchWorkSource).toHaveBeenCalledTimes(3);
+  act(()=>observers.payroll({error:'거절'}));
+  expect(screen.getByRole('alert').textContent).toContain('거절');
+  expect(screen.queryByRole('table')).toBeNull();expect(screen.queryByText('PDF 다운로드')).toBeNull();
+});
+test('briefing queries yesterday daily, tomorrow shifts, and current month spending even over a year boundary',()=>{
+  const job=parseWork(examplesForFlow.brief,null,range,'2027-01-01');
+  render(<Workspace {...props} job={job}/>);
+  const dates=Object.fromEntries(watchWorkSource.mock.calls.map(([,k,r])=>[k,r]));
+  expect(dates.daily).toEqual({from:'2026-12-31',to:'2026-12-31'});
+  expect(dates.shifts).toEqual({from:'2027-01-02',to:'2027-01-02'});
+  expect(dates.expenses).toEqual(monthRange('2027-01'));
+});
+test('preview does not offer exports, approve, send, request or save and resets on target change',()=>{
+  const job=parseWork('정산 수정 승인 전 미리보기',null,range,day);
+  watchWorkSource.mockImplementation((a,k,r,next)=>{next({rows:['a','b'].map(id=>({id,teamName:id,summary:{net:300}}))});return ()=>{};});
+  const activeForm={};
+  render(<Workspace {...props} activeForm={activeForm} job={job} format="both"/>);
+  act(()=>{activeForm.current('첫 번째 정산 대상 선택해줘');});
+  act(()=>{activeForm.current('금액 400원으로 계산해줘');});
+  expect(screen.getByRole('table').textContent).toContain('100');
+  expect(screen.queryByRole('button',{name:/다운로드|승인|전송|저장|보관/})).toBeNull();
+  act(()=>{activeForm.current('두 번째 정산 대상 선택해줘');});
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.getByRole('spinbutton').value).toBe('');
+  expect(saveBytes).not.toHaveBeenCalled();expect(excelBytes).not.toHaveBeenCalled();expect(askGemini).not.toHaveBeenCalled();
+});
+test('the phone document tab can open a file, but stays disabled for previews',()=>{
+  const select=jest.fn();
+  const view=render(<MobileTabs select={select} page="result" docs={false}/>);
+  expect(screen.getByRole('button',{name:'문서'}).disabled).toBe(true);
+  view.rerender(<MobileTabs select={select} page="result" docs={true}/>);
+  fireEvent.click(screen.getByRole('button',{name:'문서'}));expect(select).toHaveBeenCalledWith('docs');
 });

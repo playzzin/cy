@@ -8,7 +8,11 @@ import { executePlan, prepare, validatePlan } from './agent.mjs';
 import { Workspace, Picker, Exports, CheckPanel } from './Workspace.jsx';
 import { parseWork, exportRequest, dailyOutput, askTable } from './work/engine.mjs';
 import { work } from './work/catalog.mjs';
+import {previews} from './work/previews.mjs';
+import {makePlan,workflows,workflowSpec} from './work/planner.mjs';
 import {entryFor,rememberEntry,previousRequest,replayEntry} from './work/memory.mjs';
+import Briefing from './Briefing.jsx';
+import Desk,{usePreferences} from './Desk.jsx';
 import {ChatLog,MobileTabs} from './Activity.jsx';
 import {clean} from './work/common.mjs';
 import { suggestionFor, supportChoices } from './work/recommend.mjs';
@@ -197,6 +201,8 @@ function Reports({ access, saved }) {
   const [task, selectTask] = useState(resumed?.task||null);
   const [format, suggest] = useState('');
   const [proposal, propose] = useState(null);
+  const prefs=usePreferences(access);
+  const [manualPlan,offerPlan]=useState(null);
   const [history, remember] = useState(resumed?.history||[]);
   const [trail,setTrail]=useState(resumed?.trail||[]);
   const [page,setPage]=useState('chat');
@@ -218,15 +224,22 @@ function Reports({ access, saved }) {
   const activeForm=useRef(null);
   const add = t => remember(h => [...h.slice(-6), t]);
   function go(t) {
+    if(!t.audience)t={...t,audience:t.follow&&task?.audience||prefs.value.audience};
+    if(t.flow){
+      try{t={...t,order:workflowSpec(t,access).order};}
+      catch{explain('현재 계정에서 이 점검을 열 수 없습니다. 업무와 메뉴 권한을 확인하세요.');return;}
+    }
+    offerPlan(null);
     keep();
     selectPage('result');
     propose(null);
     const sheetFlow=['S082','S084','S011'];
     if (t.replay||!t.follow&&!(sheetFlow.includes(task?.id)&&sheetFlow.includes(t.id))) reset(i=>i+1);
-    add((t.portfolio?'팀별 정산 수익률':work[t.id].label) + (t.follow?' · 조건 변경':''));
+    add((previews[t.preview]?.label||workflows[t.flow]?.name||(t.portfolio?'팀별 정산 수익률':work[t.id].label)) + (t.follow?' · 조건 변경':''));
     suggest(t.format); write(''); explain(''); selectTask(t);
   }
   function back() {
+    offerPlan(null);
     keep();
     selectPage('chat');
     propose(null);
@@ -257,7 +270,7 @@ function Reports({ access, saved }) {
     dailyOutput(filters,table,charges.sources) : null,[table,filters,charges.sources,charges.error,charges.waiting]);
   useEffect(() => {
     if (!job) saved.current = { scope: access.scope, filters: data.query||base, history, templates, trail,
-      task:task?{...task,restore:{...selections.current}}:null };
+      task:task&&!task.preview?{...task,restore:{...selections.current}}:null };
   }, [job, saved, access.scope, data.query, base, history, templates, task,trail]);
 
   function stop(message) {
@@ -280,9 +293,9 @@ function Reports({ access, saved }) {
     if(!problem){respond(labels[job.plan.query.view]+' · '+table.list.length+'행 조회');setPage('result');}
   }, [job, problem, table, charges.waiting]);
   useEffect(() => {
-    if (!job?.plan) return;
+    if (!job?.controller) return;
     const timer = setTimeout(() => {
-      if (active.current === job.controller) stop('원장 응답이 늦어 조회를 중지했습니다. 다시 시도해 주세요.');
+      if (active.current === job.controller) stop(job.plan?'원장 응답이 늦어 조회를 중지했습니다. 다시 시도해 주세요.':'Gemini 응답이 늦어 중지했습니다. 다시 시도해 주세요.');
     }, 65000);
     return () => clearTimeout(timer);
   }, [job]);
@@ -294,6 +307,7 @@ function Reports({ access, saved }) {
   };
   async function run(text) {
     if (!text.trim() || active.current) return;
+    offerPlan(null);
     setMessages(list=>[...list.slice(-19),{text:clean(text),me:true}]);
     propose(null);
     explain('');
@@ -304,6 +318,21 @@ function Reports({ access, saved }) {
       go(replayEntry(trail[historyIndex],output.format));return;
     }
     const nextTask=parseWork(text,task,task||filters);
+    if(nextTask&&(nextTask.flow||nextTask.portfolio)&&!nextTask.follow&&!nextTask.replay&&assistant){
+      const controller=new AbortController();
+      active.current=controller;
+      pending({text,controller});
+      try{
+        const planned=await makePlan(nextTask,access,askGemini,controller.signal);
+        if(!controller.signal.aborted){active.current=null;pending(null);go(planned);}
+      }catch(e){
+        if(controller.signal.aborted)return;
+        const blocked=e.message==='permission';
+        stop(blocked?'이 분석에 필요한 메뉴 권한을 확인해 주세요.':e.message==='plan'?'계획의 항목과 순서를 확인하지 못했습니다.':e.message);
+        if(!blocked)offerPlan(nextTask);
+      }
+      return;
+    }
     if(task&&!nextTask&&output.text&&activeForm.current){
       const reply=activeForm.current(output.text);
       if(reply?.error){explain(reply.error);return;}
@@ -312,6 +341,9 @@ function Reports({ access, saved }) {
         suggest(output.format);write('');add(reply.label);
         return;
       }
+    }
+    if(task?.preview&&!nextTask){
+      explain('승인 전 화면 검토만 가능합니다. 제안을 입력하거나 다른 조회 업무를 선택하세요.');return;
     }
     const tabular=task && (!nextTask||task.id==='S041'&&nextTask.follow) && askTable(output.text);
     if (tabular) {
@@ -398,7 +430,10 @@ function Reports({ access, saved }) {
       <div><h1>운영 자료 조회</h1><p>내 계정의 원장으로 분석하고 엑셀과 PDF를 만듭니다.</p></div>
       <span className="tag"><ShieldCheck size={16}/> 조회 전용</span>
     </div>
-    <MobileTabs page={compactPage} select={selectPage}/>
+    <MobileTabs page={compactPage} select={selectPage} docs={!!(task||documentData)&&!task?.preview&&!warning&&!proposal&&!job}/>
+    <Desk {...{access,trail,go,run,task,prefs}} disabled={!!job}>
+      {!task&&!job&&<Briefing access={access} run={run}/>}
+    </Desk>
     <section className="panel search" aria-label="업무 대화">
       <div className="mode">
         <button type="button" aria-pressed={assistant} disabled={!!job} onClick={() => { toggle(true); explain(''); }}>
@@ -407,7 +442,7 @@ function Reports({ access, saved }) {
           직접 조회</button>
       </div>
       <p className="privacy">{assistant ?
-        '원장과 첨부는 이 탭에서 분석합니다. 일보 질문과 업무 추천에는 지정된 업무 단어만 Gemini에 보내며 ERP에 AI 사용량이 기록됩니다.' :
+        '원장과 첨부는 이 탭에서 분석합니다. 복합 계획·일보·추천은 허용된 업무 표현으로 Gemini를 호출하며 AI 사용량이 기록됩니다.' :
         '질문을 이 브라우저에서만 해석합니다. 아래에서 기간과 조회 조건을 직접 고를 수 있습니다.'}</p>
       {!job&&<Picker access={access} pick={q=>{write(q);composer.current?.focus();}}/>}
       {!job&&!!trail.length&&<details className="work-trail">
@@ -421,7 +456,7 @@ function Reports({ access, saved }) {
       <ChatLog history={history} messages={messages} clear={()=>{stop('');back();remember([]);setMessages([]);setTrail([]);store([]);finish(null);choose(initial(access.views[0]));}}/>
       <form onSubmit={e => { e.preventDefault(); void run(question); }}>
         {assistant ? <Sparkles size={21}/> : <ChartNoAxesColumn size={23}/>}
-        <input ref={composer} value={question} maxLength={160} disabled={!!job} onChange={e => write(e.target.value)}
+        <input ref={composer} value={question} maxLength={160} disabled={!!job} onChange={e => {offerPlan(null);write(e.target.value);}}
           aria-label="조회할 내용" placeholder={answer||task ? '후속 질문 · 엑셀 · PDF' : hasDaily?'지난달 ' + labels[access.views[0]] + ' 보여줘':'업무 선택 또는 질문'} autoComplete="off" />
         <button className="primary" aria-label="조회" disabled={!!job || !question.trim()}><ArrowUp size={21}/></button>
       </form>
@@ -441,8 +476,9 @@ function Reports({ access, saved }) {
         {(proposal.choices||[proposal]).map(p=><button key={p.id} type="button" onClick={()=>{write(p.ask);propose(null);composer.current?.focus();}}>{p.ask}</button>)}</div>}
       {warning && warning !== problem && <Notice>{warning}
         {!problem && table?.list.length > 0 && ' 아래 표는 이전 조회 조건입니다.'}</Notice>}
+      {manualPlan&&!job&&<button type="button" onClick={()=>go(manualPlan)}>같은 범위로 직접 분석 · 추가 호출 없음</button>}
     </section>
-    {task&&<Workspace key={turn} access={access} job={task} format={format} go={go} back={back} activeForm={activeForm} selections={selections} respond={respond} assistant={assistant} preventSave={!!warning||!!job||!!proposal}
+    {task&&<Workspace documents={compactPage==='docs'} key={turn} access={access} job={task} format={format} go={go} back={back} activeForm={activeForm} selections={selections} respond={respond} assistant={assistant} preventSave={!!warning||!!job||!!proposal}
       templates={templates} save={x=>store(ts=>[...ts.slice(-19),x])} run={run}/>}
     {!job && !working && <section aria-label="조회 결과" className="panel output">
       {answer && !warning && table && !charges.waiting && !charges.error &&
@@ -503,7 +539,7 @@ function Reports({ access, saved }) {
       </div>
       {charges.error && <Notice>{charges.error}</Notice>}
       {charges.waiting && <Waiting>월별 청구서를 대조하고 있습니다.</Waiting>}
-      {!warning&&!proposal&&documentData&&<Exports report={documentData} format={format}/>}
+      {!warning&&!proposal&&documentData&&<Exports documents={compactPage==='docs'} report={documentData} format={format}/>}
       {table && charges.sources && <TeamCharges sources={charges.sources} filters={filters} table={table}/>}
       {!result ? <Waiting>운영 원장에서 확인 중입니다.</Waiting> : result.error ? <Notice>{result.error}</Notice> :
         !table ? null : !table.list.length ? <div className="waiting">이 조건에 맞는 출역일보가 없습니다.</div> : <>

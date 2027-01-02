@@ -7,6 +7,9 @@ import {context, table} from './common.mjs';
 import {sourceAnalysis} from './evidence.mjs';
 import {spoken,colloquialId,exampleMatch} from './language.mjs';
 import {relativePeriod} from './memory.mjs';
+import {draftPreview,previewRequest} from './previews.mjs';
+import {linkReports} from './links.mjs';
+import {dialogue,documentRequest} from './dialogue.mjs';
 import {portfolioRequest,portfolio} from './portfolio.mjs';
 import {serviceChecks,mixedQuantities,quantityColumn} from './quality.mjs';
 import {reports,register} from './reports.mjs';
@@ -47,14 +50,23 @@ function dates(q,day) {
 }
 export function parseWork(text, previous, base, day=today()) {
   const raw=practiceText(text), out=exportRequest(text), q=spoken(out.text);
+  const draft=previewRequest(q,previous||base,day);
+  if(draft)return draft;
+  if(previous?.preview)previous=null;
   const next=previous && examples.get(previous.id);
+  const layout=previous&&documentRequest(raw);
+  if(layout)return {...previous,...layout,follow:true};
+  if(/^오늘/.test(q)){
+    const brief=dialogue(q,previous,base,day,null,q,out.format);
+    if(brief?.flow==='brief')return brief;
+  }
   const shift=relativePeriod(q,previous);
-  if(shift===null)return null;
+  if(shift===null||shift&&previous?.flow==='brief')return null;
   if(shift&&next)return {...previous,...shift,day,follow:true,format:out.format||''};
   if(next&&/^(?:이결과를?|이표를?|위표를?)?(?:그래프|차트)(?:로|도|를)?(?:보여줘|추가해줘|넣어줘|만들어줘)$/.test(q)){
     return {...previous,chart:true,follow:true,format:out.format||''};
   }
-  if(next&&/^(?:(?:조회|원장|자료)?근거(?:분석표)?(?:도|를)?(?:분석|확인|분석해줘|확인해줘|보여줘)?|왜비었어|왜없어|빈이유알려줘)$/.test(q)){
+  if(next&&!previous.flow&&/^(?:(?:조회|원장|자료)?근거(?:분석표)?(?:도|를)?(?:분석|확인|분석해줘|확인해줘|보여줘)?|왜비었어|왜없어|빈이유알려줘)$/.test(q)){
     return {...previous,follow:true,basisOnly:true,tabular:undefined,format:out.format||''};
   }
   if(next&&previous.basisOnly&&/^(?:업무결과|원래결과|기존조회)(?:로|로돌아가|보여줘|다시보여줘)?$/.test(q)){
@@ -85,7 +97,12 @@ export function parseWork(text, previous, base, day=today()) {
   const range=dates(periodText,day);
   if(range===null||(!id&&range&&/부터|까지|~|오늘|어제|내일|이번주|지난주/.test(q)))return null;
   const short=q.replace(when,'').replace(/^(?:그중에서|그중|이중|거기서|같은조건으로|다시)/,'');
-  if(!id&&(/수익률|정산율|손익|매출대비|수익성/.test(q)||previous?.portfolio)){
+  if(!id||previous?.flow){
+    const route=dialogue(q,previous,base,day,range,short,out.format);
+    if(route)return route;
+    if(previous?.flow&&follow)return null;
+  }
+  if(!id&&(/수익률|정산율|손익|매출대비|수익성|팀별매출|적자/.test(q)||previous?.portfolio)){
     const composite=portfolioRequest(comparison?q.replace(/지난달/,'전월'):q,previous,base,day,range,out.format);
     if(composite)return composite;
     if(comparison||/수익률|정산율|손익|수익성/.test(q))return null;
@@ -99,6 +116,7 @@ export function parseWork(text, previous, base, day=today()) {
     const noun=short.replace(/^에/,'');
     id=exampleMatch(noun,byLabel)||colloquialId(noun);
   }
+  if(previous?.flow==='brief'&&changePeriod)return null;
   if (!id && previous && (changePeriod || (previous.id==='S041'&&short&&(teamScope||filter.test(short))))) {
     follow=true; id=previous.id;
   }
@@ -157,9 +175,9 @@ export function formReply(text,controls){
     if(choices.length!==1||!choices[0].options[n-1])return {error:'선택 항목과 순번을 확인해 주세요. 대상이 여러 종류라면 항목 이름을 함께 적어 주세요.'};
     return {key:choices[0].key,value:choices[0].options[n-1][0],label:choices[0].label+' 선택'};
   }
-  const input=q.match(/^(?:새|제안|변경할월)?(수량|리스비|월리스비|가용인원|첫현장인원|인원)(?:은|는|을|를)?(\d{1,3}(?:,\d{3})+|\d+)(만원|원|개|명)?(?:으로|로)?(?:다시)?(?:계산해줘|비교해줘|보여줘|입력해줘|해줘)?$/);
+  const input=q.match(/^(?:새|제안|변경할월)?(금액|순액|실지급액|합계|수량|리스비|월리스비|가용인원|첫현장인원|인원)(?:은|는|을|를)?(\d{1,3}(?:,\d{3})+|\d+)(만원|원|개|명)?(?:으로|로)?(?:다시)?(?:계산해줘|비교해줘|보여줘|입력해줘|해줘)?$/);
   if(!input)return;
-  const key=({수량:'quantity',리스비:'amount',월리스비:'amount',가용인원:'count',첫현장인원:'split',인원:'count'})[input[1]];
+  const key=({금액:'amount',순액:'amount',실지급액:'amount',합계:'amount',수량:'quantity',리스비:'amount',월리스비:'amount',가용인원:'count',첫현장인원:'split',인원:'count'})[input[1]];
   const control=controls.find(c=>c.type==='number'&&c.key===key);
   const unit=input[3];
   const value=Number(input[2].replaceAll(',',''))*(unit==='만원'?10000:1);
@@ -172,8 +190,11 @@ export function analyze(job, data, access, fields={}, file=null) {
   if (!examples.has(job.id)||!spec||!access?.uid||spec.sources.some(k=>!permitted(access,k))) throw Error('permission');
   if (spec.sources.some(k=>!Array.isArray(data[k]))) throw Error('incomplete');
   const scoped=Object.fromEntries(spec.sources.map(k=>[k,data[k]]));
-  serviceChecks(scoped);
+  serviceChecks(scoped,job);
+  if(job.flow)return linkReports(job,scoped,access,spec,analyze,file);
   const c=context(job.id,scoped,{...job,fields,file,access});
+  if(job.preview)return {...draftPreview(c),previewOnly:true,title:spec.label,draft:true,controls:c.controls,missing:c.missing,
+    sources:spec.sources.map(k=>ledgers[k].name),from:job.from,to:job.to};
   const result=job.portfolio&&job.id==='S046'?portfolio(c):handlers[job.id](c);
   if (result.rows.length>20000) throw Error('limit');
   const absent=(job.portfolio?['settlement']:work[job.id].sources).filter(k=>!data[k].length&&!['local','attachment','events','history','own'].includes(ledgers[k].filter));
@@ -247,6 +268,7 @@ export function askTable(text) {
 }
 export function refine(report,request) {
   if (!report?.rows?.length || report.missing?.length || !request || request.action==='reset') return report;
+  if(report.sections)report={...report,sections:undefined};
   if(report.separateCounts&&request.action==='stats')return {...report,missing:['집계 범위가 서로 겹쳐 합계와 평균을 계산하지 않습니다. 원래 표에서 항목별 건수를 확인하세요.']};
   if (['stats','count'].includes(request.action)&&request.subset?.action==='order') {
     report=refine(report,request.subset);

@@ -1,3 +1,5 @@
+import {previewSpec} from './previews.mjs';
+import {workflowSpec} from './planner.mjs';
 // A source is selected by the task registry, never by a model, attachment or user-supplied path.
 // An ERP menu is necessary but never sufficient. Firestore/callables recheck the signed-in user.
 const ledger = (name, collection, menus, filter = '', scoped = false) =>
@@ -168,9 +170,11 @@ export function permitted(access, key) {
 // A report may also have independent evidence, but only if every additional
 // ledger is already visible to the signed-in user. Never retry a denied read.
 export function reportSpec(id,access,data,job){
+  if(job?.preview)return previewSpec(job);
+  if(job?.flow)return workflowSpec(job,access);
   const base=work[id];
-  if(id==='S046'&&job?.portfolio)return spec('팀별 정산 수익률'+(job.mode==='proof'?' · 원장 대조':job.mode==='why'?' · 비용 구조':''),
-    'settlement payroll rooms cars expenses'+(job.compare?' priorSettlement':''));
+  if(id==='S046'&&job?.portfolio)return spec(job.mode==='sales'?'팀별 매출':'팀별 정산 수익률'+(job.mode==='proof'?' · 원장 대조':job.mode==='why'?' · 비용 구조':''),
+    job.mode==='sales'?'settlement':'settlement payroll rooms cars expenses'+(job.compare?' priorSettlement':''));
   const extra=id==='S043'?['daily','teams','companies']:
     id==='S052'&&access?.paths?.includes('/payroll/daily-advance-workbook')?['daily','workers','teams']:
     id==='S054'?['payroll','workers','teams']:[];

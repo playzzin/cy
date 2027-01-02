@@ -17,16 +17,27 @@ export function highlights(report){
     return {name,i,n:values.length,gap,total,min:Math.min(...values),max:Math.max(...values)};
   }).filter(Boolean);
   const headline=summary.find(x=>x.name==='수익률(%)')||summary.find(x=>/노무비|정산 순액|차액|금액|공수|청구액|매출/.test(x.name))||summary[0];
+  const previous=headline?.name==='수익률(%)'?columns.indexOf('전월(%)'):-1;
   const chart=headline?rows.flatMap((row,i)=>Number.isFinite(row[headline.i])?[{
     label:(i+1)+' · '+(typeof row[0]==='string'?row[0].slice(0,25):'결과 '+(i+1)),
-    value:row[headline.i],index:i
+    value:row[headline.i],index:i,...(previous>=0&&Number.isFinite(row[previous])?{prior:row[previous]}:{})
   }]:[]).slice(0,5):[];
-  const scale=Math.max(1,...chart.map(x=>Math.abs(x.value)));
-  return {quality,summary,headline,chart,scale};
+  const scale=Math.max(1,...chart.map(x=>Math.max(Math.abs(x.value),Math.abs(x.prior||0))));
+  return {quality,summary,headline,chart,scale,compare:previous>=0};
 }
 export const valueText=n=>n==null?'—':n.toLocaleString('ko-KR',{maximumFractionDigits:4});
+export const audiences={standard:'기본',executive:'대표 보고용',team:'팀장용',site:'현장용'};
+export function present(r,audience){
+  if(!Object.hasOwn(audiences,audience)||audience==='standard')return r;
+  const {summary,quality}=highlights(r);
+  const brief=summary.filter(m=>m.total!=null).slice(0,3).map(m=>m.name+' '+valueText(m.total)).join(' · ');
+  const focus=audience==='executive'?'핵심 요약  '+(brief||quality):
+    audience==='team'?'팀 검토  '+quality+' · 대상과 마감 여부를 확인하세요.':'현장 확인  '+r.from+' – '+r.to+' · 일자와 현장별 원본을 대조하세요.';
+  return {...r,title:audiences[audience]+' · '+r.title,note:focus+'  /  '+(r.note||''),audience,
+    sections:r.sections?.map(s=>present(s,audience))};
+}
 export function addOverview(book,report,logo,safe){
-  const {quality,summary,headline,chart}=highlights(report);
+  const {quality,summary,headline,chart,compare,scale}=highlights(report);
   const ws=book.addWorksheet('보고 요약',{pageSetup:{orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:1},
     views:[{showGridLines:false}]});
   ws.columns=[32,16,15,20,20,20].map(width=>({width}));
@@ -51,7 +62,7 @@ export function addOverview(book,report,logo,safe){
   band(2,report.title,'FF102B46','FFFFFFFF',42);
   band(3,report.from+' – '+report.to+'     /     '+(report.draft?'검토 초안 · 미반영':'조회용')+'     /     상세 '+report.rows.length+'행');
   band(4,quality,'FFE1F4F0','FF0D655F');
-  band(5,'조회 자료   '+report.sources.join(' · '),'FFF1F5F9','FF405974',40);
+  band(5,'조회 자료   '+report.sources.join(' · ')+(report.readAt?'  /  '+report.readAt:''),'FFF1F5F9','FF405974',40);
   const note=report.note||'조회 시점 기준';
   band(6,note,'FFF1F5F9','FF405974',Math.min(320,Math.ceil(note.length/49)*20+22));
   let y=8;
@@ -66,8 +77,23 @@ export function addOverview(book,report,logo,safe){
       bar.font={size:10,name:'맑은 고딕',color:{argb:value<0?'FFBF4D39':'FF0C8481'}};
       y++;
     }
+    if(compare){
+      band(++y,'전월 → 기준 월  /  수익률(%) · 막대는 절댓값 기준','FF106D6A','FFFFFFFF');
+      for(const {label,prior,value} of chart){
+        const bar=n=>Number.isFinite(n)?'▰'.repeat(Math.round(8*Math.abs(n)/scale)):'미확인';
+        band(++y,[label,prior??'—',bar(prior),'→',value,bar(value)],'FFF0F6F8');
+      }
+      ++y;
+    }
     ++y;band(y++,['항목','숫자 행','미확인','합계','최소','최대'],'FF102B46','FFFFFFFF');
-    for(const m of summary)band(y++,[m.name,m.n,m.gap,m.total??'—',m.min,m.max],y%2?'FFF1F6FA':'FFFFFFFF');
+    for(const m of summary){
+      band(y,[m.name,m.n,m.gap,m.total??'—',m.min,m.max],y%2?'FFF1F6FA':'FFFFFFFF');
+      if(Number.isFinite(m.total)){
+        const col=book.getWorksheet('청연 분석').getColumn(m.i+1).letter;
+        ws.getCell('D'+y).value={formula:"SUM('청연 분석'!"+col+"6:"+col+(report.rows.length+5)+")",result:m.total};
+      }
+      y++;
+    }
     band(y++,'미확인 값이 있거나 더할 수 없는 항목의 합계는 표시하지 않습니다.','FFECF3F6');
   }
   band(y,'원본 행은 청연 분석 시트에서 확인하세요.','FFE1F4F0','FF0D655F');

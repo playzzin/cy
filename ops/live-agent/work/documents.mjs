@@ -1,7 +1,7 @@
 import {buildWorkbookReceivableRows} from '../../../src/utils/workbookLedgerReceivables.ts';
-import {arr, choice, group, num, sub, sum, table, txt, evidence, active, input, proof, dateOf, within, closed, distinct, siteName, nameKey} from './common.mjs';
+import {arr, choice, group, num, sub, sum, table, txt, evidence, active, input, proof, dateOf, within, closed, distinct, siteName, identifySite} from './common.mjs';
 
-const txKey=x=>JSON.stringify([x.siteId,x.materialId||x.materialKey,x.unit]);
+const txKey=x=>JSON.stringify([x.siteId,x.materialId||x.materialKey,x.spec||'',x.unit]);
 function estimate(c) {
   const list=c.data.estimates.filter(r=>r.documentType!=='transaction'&&active(r));
   const source=choice(c,'estimate','기준 견적',list,r=>[r.issueDate,r.estimateNo,r.projectName].filter(Boolean).join(' · '));
@@ -29,13 +29,13 @@ function estimate(c) {
 export const trade={
   S037(c) {
     const lines=[...c.data.inbound.map(r=>({...r,inbound:true})),...c.data.outbound].filter(active);
-    const missing=lines.filter(x=>!x.returnedAt&&!x.returnDueDate).length;
+    const missing=lines.filter(x=>!x.inbound&&!x.returnedAt&&!x.returnDueDate).length;
     return {...table('현장|품목|규격|단위|입고|출고|기간 증감|기한 경과',
       group(lines,txKey).map(([,v])=>{
         const r=v[0], a=v.filter(x=>x.inbound), b=v.filter(x=>!x.inbound);
         const inc=a.length?sum(a.map(x=>x.quantity)):0,out=b.length?sum(b.map(x=>x.quantity)):0;
-        const overdue=v.filter(x=>!x.returnedAt&&x.returnDueDate&&x.returnDueDate<c.day);
-        return [r.siteName,r.itemName,r.spec,r.unit,inc,out,sub(inc,out),v.some(x=>x.returnDueDate)?overdue.length:'기한 미등록'];
+        const overdue=v.filter(x=>!x.inbound&&!x.returnedAt&&x.returnDueDate&&x.returnDueDate<c.day);
+        return [r.siteName,r.itemName,r.spec,r.unit,inc,out,sub(inc,out),!b.length?'출고 없음':b.some(x=>!x.returnedAt&&!x.returnDueDate)?'기한 미등록':overdue.length];
       }).filter(r=>!c.narrow||r[7]>0),
       '기간 입출고 증감입니다. 기초 재고가 없어 현재 잔량은 확정할 수 없습니다. 반납 기한 미등록 '+missing+'건은 연체 판정에서 제외했습니다.'),
       review:missing?'반납 기한 미등록 '+missing+'건':''};
@@ -51,7 +51,7 @@ export const trade={
   S065:estimate,S067:estimate,
   S068(c) {
     const docs=c.data.estimates.filter(r=>active(r)&&siteName(r));
-    const bySite=group(docs,nameKey).filter(([,v])=>v.some(x=>x.documentType==='transaction')&&v.some(x=>x.documentType!=='transaction'));
+    const bySite=group(docs,identifySite(docs)).filter(([,v])=>v.some(x=>x.documentType==='transaction')&&v.some(x=>x.documentType!=='transaction'));
     const site=choice(c,'site','현장',bySite.map(([id,v])=>({id,name:siteName(v[0])})),r=>r.name,!c.narrow);
     const tx=docs.filter(x=>x.documentType==='transaction').length;
     const summary='현장명 있는 견적 '+(docs.length-tx)+'건 · 거래명세표 '+tx+'건 · 같은 현장 '+bySite.length+'곳';
@@ -62,14 +62,16 @@ export const trade={
       })),summary+'. 견적 관리에서 현장명이 같은 문서의 품목과 합계를 다시 구성합니다.'),summary};
   },
   S066(c) {
-    const claims=group(c.data.progress.filter(active),nameKey);
+    const records=c.data.progress.filter(active),sales=c.data.income.filter(x=>active(x)&&x.transactionType==='매출');
+    const keyOf=identifySite([...records,...sales]);
+    const claims=group(records,keyOf),index=new Map(group(sales,keyOf));
     return table('현장|기성|청구 매출|차이|판정',claims.map(([key,v])=>{
       const name=siteName(v[0]);
       const expected=sum(v.map(x=>x.billingAmount??x.currentAmount??sum(arr(x.progressLines).map(y=>y.currentAmount))));
-      const entries=c.data.income.filter(x=>key&&nameKey(x)===key&&x.transactionType==='매출');
+      const entries=index.get(key)||[];
       const charged=entries.length?sum(entries.map(x=>x.totalAmount)):null;
-      return [name,expected,charged,sub(expected,charged),!entries.length?'미청구 후보':sub(expected,charged)===0?'일치':'차이 확인'];
-    }).filter(r=>!c.narrow||r[4]!=='일치'),'현장명과 조회 월이 같은 기성과 매출장부를 비교합니다. 세액 포함 여부를 확인하세요.');
+      return [name,expected,charged,sub(expected,charged),key.startsWith('unknown:')?'현장 확인 필요':!entries.length?'미청구 후보':expected==null||charged==null?'금액 미확인':sub(expected,charged)!==0?'차이 확인':[...v,...entries].every(x=>x.siteId)?'일치':'현장명 대조 후보'];
+    }).filter(r=>!c.narrow||r[4]!=='일치'),'같은 월의 기성과 매출장부를 현장 ID로 대조합니다. 이름만 같은 건은 후보로 분리합니다. 세액 포함 여부를 확인하세요.');
   },
   S062(c) {
     const docs=c.data.invoices.filter(x=>!x.issueStatus||x.issueStatus==='issued'), amount=r=>num(r.supplyAmount);

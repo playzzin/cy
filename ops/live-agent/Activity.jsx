@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {ArrowRight,Check,ChevronDown,FileText,MessagesSquare,Table2} from 'lucide-react';
+import {Check,ChevronDown,FileText,MessagesSquare,Table2} from 'lucide-react';
 import {highlights,valueText} from './work/presentation.mjs';
 import {pdfBytes} from './work/files.mjs';
 import {reportChecks} from './work/quality.mjs';
@@ -20,10 +20,10 @@ export function Steps({sources,loaded,blocked,error,report,waiting}){
   </ol>;
 }
 export function Overview({report,requested=false}){
-  const {headline,chart,scale}=useMemo(()=>highlights(report),[report]);
+  const {headline,chart,scale,compare}=useMemo(()=>highlights(report),[report]);
   const [expanded,set]=useState(!!requested);
   useEffect(()=>{if(requested)set(true);},[requested,report]);
-  if(!headline||report.separateCounts||chart.length<2)return requested?
+  if(!headline||report.separateCounts||!compare&&chart.length<2)return requested?
     <p role="status">비교 가능한 수치가 둘 이상 있는 표에서 그래프를 볼 수 있습니다.</p>:null;
   return <section className="data-insight">
     <button type="button" aria-expanded={expanded} onClick={()=>set(!expanded)}>
@@ -31,22 +31,25 @@ export function Overview({report,requested=false}){
       <small>그래프 {expanded?'닫기':'보기'}</small><ChevronDown size={15}/>
     </button>
     {expanded&&<div className="metric-bars">
-      <p>표 순서 앞 {chart.length}개 수치 · 막대는 절댓값 기준{headline.gap?' · 미확인 '+headline.gap+'행 제외':''}</p>
-      {chart.map(({index,label,value})=><div key={index}>
+      <p>표 순서 앞 {chart.length}개 수치 · 막대는 절댓값 기준{compare?' · 회색 전월 → 기준 월':''}{headline.gap?' · 미확인 '+headline.gap+'행 제외':''}</p>
+      {chart.map(({index,label,value,prior})=><div key={index}>
         <span>{label}</span><svg viewBox="0 0 200 10" preserveAspectRatio="none" aria-hidden="true">
           <rect width="200" height="10" rx="5" fill="#e4ecf0"/>
-          <rect width={Math.abs(value)*200/scale} height="10" rx="4" fill={value<0?'#b54738':'#097f79'}/>
-        </svg><b>{valueText(value)}</b></div>)}
+          {Number.isFinite(prior)&&<rect width={Math.abs(prior)*200/scale} height="4" rx="2" fill="#728ca8"/>}
+          <rect width={Math.abs(value)*200/scale} y={compare?5:0} height={compare?5:10} rx="3" fill={value<0?'#b54738':'#097f79'}/>
+        </svg><b>{compare&&((Number.isFinite(prior)?valueText(prior):'미확인')+' → ')}{valueText(value)}</b></div>)}
     </div>}
   </section>;
 }
-export function Preview({report}){
-  const [open,toggle]=useState(false);
+export function Preview({report,auto=false}){
+  const [open,toggle]=useState(auto);
+  const [zoom,changeZoom]=useState(false);
+  useEffect(()=>{if(auto)toggle(true);},[auto]);
   const [page,show]=useState(null);
   useEffect(()=>{
     if(!open)return;
     let alive=true;
-    show(null);
+    show(null);changeZoom(false);
     const valid=()=>alive&&!document.hidden&&navigator.onLine;
     pdfBytes(report,undefined,valid,image=>{if(valid())show({image,report});})
       .catch(()=>{if(valid())show({report,error:true});});
@@ -54,10 +57,12 @@ export function Preview({report}){
   },[open,report]);
   return <div className="preview-block">
     <button type="button" aria-expanded={open} onClick={()=>toggle(!open)}><FileText size={16}/>{open?'미리보기 닫기':'문서 미리보기'}</button>
+    {open&&page?.image&&page.report===report&&<button type="button" onClick={()=>changeZoom(!zoom)}>{zoom?'폭에 맞추기':'크게 보기'}</button>}
     {open&&(page?.report!==report?<p role="status">보고서 첫 장을 준비하고 있습니다.</p>:page.error?<p role="alert">미리보기를 만들 수 없습니다.</p>:
-      <figure><div><img className="preview-page" src={page.image} alt={report.title+' 보고서 첫 장'}/>
-        <img className="preview-logo" src="/logo.png" alt=""/></div>
-        <figcaption>PDF 분석 첫 장 · 엑셀은 상세 내역과 보고 요약 두 시트로 구성됩니다.</figcaption></figure>)}
+      <figure><div><button type="button" className="zoom-page" aria-pressed={zoom} aria-label={zoom?'문서 축소':'문서 확대'} onClick={()=>changeZoom(!zoom)}>
+        <img className="preview-page" src={page.image} alt={report.title+' 보고서 첫 장'}/>
+        <img className="preview-logo" src="/logo.png" alt=""/></button></div>
+        <figcaption>첫 장을 누르면 {zoom?'축소':'확대'}됩니다. 엑셀은 상세 내역과 보고 요약{report.sections?.length?' 및 점검표 '+report.sections.length+'개':''}로 구성됩니다.</figcaption></figure>)}
   </div>;
 }
 export function ChatLog({messages,history,clear}){
@@ -72,9 +77,10 @@ export function ChatLog({messages,history,clear}){
     </div>
   </section>;
 }
-export function MobileTabs({page,select}){
+export function MobileTabs({page,select,docs}){
   return <div className="mobile-pages" role="group" aria-label="작업 화면">
     <button aria-pressed={page==='chat'} onClick={()=>select('chat')}><MessagesSquare size={16}/>업무 대화</button>
-    <button aria-pressed={page==='result'} onClick={()=>select('result')}><Table2 size={16}/>분석 결과<ArrowRight size={14}/></button>
+    <button aria-pressed={page==='result'} onClick={()=>select('result')}><Table2 size={16}/>분석 결과</button>
+    <button aria-pressed={page==='docs'} disabled={!docs} onClick={()=>select('docs')}><FileText size={16}/>문서</button>
   </div>;
 }

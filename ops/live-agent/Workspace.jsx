@@ -5,6 +5,9 @@ import {requestCount,reviewExamples} from './work/review.mjs';
 import {resumeKey,readCheckpoint,persistCheckpoint} from './work/resume.mjs';
 import {shiftMonth} from './work/memory.mjs';
 import {reportChecks,checkText} from './work/quality.mjs';
+import {Process,StylePicker,replySummary} from './Process.jsx';
+import {present} from './work/presentation.mjs';
+import {plus} from './work/common.mjs';
 import {Steps,Overview,Preview} from './Activity.jsx';
 import {checkAll,checkJob,reviewFields,selectChecks} from './work/check.mjs';
 import {monthRange,today} from './reports.mjs';
@@ -43,7 +46,7 @@ export function Picker({access,pick}) {
   </>;
 }
 
-export function Exports({report,format}) {
+export function Exports({report,format,documents=false}) {
   const [busy,setBusy]=useState('');
   const [state,show]=useState(null);
   const [prepared,ready]=useState(null);
@@ -97,11 +100,13 @@ export function Exports({report,format}) {
     {fmt==='both'&&result?.files&&<button type="button" disabled={!!busy} onClick={()=>get('zip')}>둘 다 받기 (ZIP)</button>}
     {result?.error&&<small role="alert">자동 생성에 실패했습니다. 각 파일을 따로 받거나 조회 범위를 줄여 보세요.</small>}
     {state&&<small role={state.error?'alert':'status'}>{state.message}</small>}
-    <Preview report={report}/>
+    <Preview report={report} auto={documents}/>
   </div>;
 }
 
 const attachmentHelp={
+  S037:'선택 사항 · 현장ID, 자재ID, 단위, 기초수량, 실사수량 또는 출고ID, 반납기한, 반납일(선택). ID는 텍스트, 날짜는 YYYY-MM-DD.',
+  S091:'선택 사항 · 작업자ID(텍스트), 근로계약서(등록/미등록/체결/미체결)',
   S026:'명함 회사, 사업자 회사',S027:'현장명',S022:'성명, 예금주',S023:'성명',S072:'원장ID, 자산명, 수량',
   S090:'직책, 경로',S024:'성명, 기존계좌, 변경계좌, 증빙계좌',S060:'성명, 기존계좌, 변경계좌, 증빙계좌',
   S079:'선택한 발행본 원본 PDF · 최대 20MB',
@@ -138,7 +143,7 @@ function Sources({state,keys}) {
   }).join('　·　')}</p>;
 }
 const errors='원장의 형식과 필수 항목을 확인할 수 없어 분석을 보류했습니다.';
-function Result({report,job,fields,edit,format,store,restore,preventSave}) {
+function Result({documents,report,job,fields,edit,format,store,restore,preventSave}) {
   const [limit,more]=useState(50);
   const audit=useMemo(()=>reportChecks(report),[report]);
   const ready=!report.missing.length;
@@ -158,7 +163,7 @@ function Result({report,job,fields,edit,format,store,restore,preventSave}) {
         {audit.duplicates>0&&' · 표시값이 같은 행은 원본 확인 전까지 그대로 유지합니다.'}</p>
         {!audit.failures&&<Overview report={report} requested={job.chart}/>}
         {audit.failures>0?<p role="alert">계산 또는 형식이 일치하지 않아 파일 생성을 중지했습니다.</p>:
-          !preventSave&&job.id!=='S003'&&<Exports report={report} format={format}/>}
+          !preventSave&&!job.preview&&job.id!=='S003'&&<Exports documents={documents} report={report} format={format}/>}
         <div className="work-scroll" tabIndex={0}><table>
           <thead><tr>{report.columns.map((h,i)=><th key={i}>{h}</th>)}</tr></thead>
           <tbody>{report.rows.slice(0,limit).map((row,i)=><tr key={i}>{row.map((v,j)=>
@@ -167,8 +172,8 @@ function Result({report,job,fields,edit,format,store,restore,preventSave}) {
         {report.rows.length>limit&&<button className="more" onClick={()=>more(limit+50)}>50행 더 보기</button>}
       </>:<>
         <p className="work-needed">{report.emptyMessage||'조건에 맞는 결과가 없습니다. 원본과 선택 기간을 확인해 주세요.'}</p>
-        {!preventSave&&receipt&&<><small>조회 확인서에는 빈 결과의 사유만 기록합니다.</small>
-          <Exports report={receipt} format={format}/></>}
+        {!preventSave&&!job.preview&&receipt&&<><small>조회 확인서에는 빈 결과의 사유만 기록합니다.</small>
+          <Exports documents={documents} report={receipt} format={format}/></>}
       </>}
       {store&&<button type="button" className="work-store" onClick={store}>이 탭에 분석 조건 보관</button>}
     </>}
@@ -205,9 +210,9 @@ function ExampleCheck({id,uid}){
   </details>;
 }
 
-export function Workspace({access,job,format,go,back,templates,save,run,preventSave,activeForm,assistant,selections,respond}) {
+export function Workspace({documents,access,job,format,go,back,templates,save,run,preventSave,activeForm,assistant,selections,respond}) {
   const {id,from,to}=job;
-  const spec=useMemo(()=>reportSpec(id,access,null,job),[id,access,job.portfolio,job.compare,job.mode]);
+  const spec=useMemo(()=>reportSpec(id,access,null,job),[id,access,job.portfolio,job.compare,job.mode,job.flow,job.documentsOnly,job.order,job.preview]);
   const [fields,setFields]=useState(job.restore||{});
   const [file,setFile]=useState(null);
   const [results,receive]=useState({});
@@ -217,7 +222,8 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
   const denied=spec.sources.filter(k=>!permitted(access,k));
   const blocked=denied.length>0;
   const keys=useMemo(()=>spec.sources.filter(k=>!['local','attachment','history','events'].includes(ledgers[k].filter)),[spec]);
-  const token=[id,from,to,version,keys.join(',')].join('/');
+  const brief=job.flow==='brief'?job.day:'';
+  const token=[id,from,to,brief,version,keys.join(',')].join('/');
   const state=results.token===token?results:{};
   const plan=id==='S079'&&state.plans?.rows?.find(r=>r.id===fields.plan&&r.issuedExportId&&r.issuedExportSha256)?.id;
   useEffect(()=>{
@@ -225,11 +231,12 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
     let alive=true;
     const stops=keys.map(k=>{
       const next=value=>{if (alive) receive(prev=>({...prev.token===token?prev:{},token,[k]:value}));};
-      try {return watchWorkSource(access,k,k==='priorSettlement'?shiftMonth(from,-1):{from,to},next);}
+      const onDay=brief&&(k==='daily'?plus(brief,-1):['shifts','boards'].includes(k)?plus(brief,1):'');
+      try {return watchWorkSource(access,k,onDay?{from:onDay,to:onDay}:k==='priorSettlement'?shiftMonth(from,-1):{from,to},next);}
       catch {next({error:errors});return ()=>{};}
     });
     return ()=>{alive=false;stops.forEach(stop=>stop());};
-  },[keys,token,from,to,access,blocked]);
+  },[keys,token,from,to,access,blocked,brief]);
   useEffect(()=>{
     if (blocked||!plan) return;
     const next=value=>updateEvent({token,plan,value});
@@ -244,8 +251,16 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
     if (waiting || blocked || problem) return null;
     try {
       const sources=Object.fromEntries(spec.sources.map(k=>[k,k==='saved'?templates:k==='events'?events?.rows||[]:results[k]?.rows||[]]));
-      return refine(analyze(job,sources,access,fields,file),job.tabular);
-    } catch (e) {return {error:e.message==='duplicate'?'같은 원본 ID가 중복되어 합산과 저장을 보류했습니다.':e.message==='limit'?'건수가 많아 전체 분석을 보류했습니다. 기간이나 조건을 좁혀 주세요.':errors};}
+      const result=present(refine(analyze(job,sources,access,fields,file),job.tabular),job.audience);
+      const stamps=keys.map(k=>results[k]?.at).filter(Number.isFinite);
+      if(stamps.length){
+        const stamp=t=>new Date(t+32400000).toISOString().slice(0,19).replace('T',' ');
+        const a=stamp(Math.min(...stamps)),b=stamp(Math.max(...stamps));
+        result.readAt=(a===b?a:a+' – '+b)+' KST';
+        if(result.sections)result.sections=result.sections.map(x=>({...x,readAt:result.readAt}));
+      }
+      return result;
+    } catch (e) {return {error:e.message==='inventory'?'실사표 또는 반납 확인표 열 이름을 확인하세요.':e.message==='contract'?'확인표 첫 행에 작업자ID와 근로계약서 열을 넣어 주세요.':e.message==='duplicate'?'같은 원본 ID가 중복되어 합산과 저장을 보류했습니다.':e.message==='limit'?'건수가 많아 전체 분석을 보류했습니다. 기간이나 조건을 좁혀 주세요.':errors};}
   },[job,access,spec,templates,fields,file,results,waiting,blocked,events,problem]);
   useEffect(()=>{
     if(!respond)return;
@@ -255,10 +270,11 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
     const message=report.missing.length?report.missing.join(' · '):
       report.rows.length?report.rows.length+'행 분석'+(format?' · '+({both:'엑셀과 PDF',xlsx:'엑셀',pdf:'PDF'})[format]+' 요청':''):
       report.summary||report.emptyMessage;
-    respond(report.title+' · '+from+' – '+to+'\n'+message);
+    respond(report.title+' · '+from+' – '+to+'\n'+message+(report.rows.length&&!report.missing.length&&!job.preview?'\n'+replySummary(report):''));
   },[report,waiting,blocked,problem,format,respond,from,to]);
   function edit(k,value) {
     note(false);
+    if(job.preview&&k==='target'){setFields({target:value});return;}
     if(k==='team'&&(job.portfolio||['S041','S029','S052'].includes(id))){
       go({...job,team:'',selectedTeamId:value,tabular:undefined,follow:true,format:''});
       return;
@@ -273,7 +289,7 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
     });
   }
   useLayoutEffect(()=>{
-    if(selections)selections.current=Object.fromEntries((report?.controls||[]).filter(x=>x.options&&x.selected).map(x=>[x.key,x.selected]));
+    if(selections)selections.current=job.preview?{}:Object.fromEntries((report?.controls||[]).filter(x=>x.options&&x.selected).map(x=>[x.key,x.selected]));
     if(!activeForm||!report?.controls)return;
     activeForm.current=text=>{
       const reply=formReply(text,report.controls);
@@ -289,36 +305,41 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
   useEffect(()=>{
     if(replay&&format&&!preventSave)go(replay);
   },[replay,format,go,preventSave]);
-  const store=job.basisOnly||['S003','S001'].includes(id)?null:()=>{
+  const store=job.preview||job.flow||job.basisOnly||['S003','S001'].includes(id)?null:()=>{
     save({job:{...job,restore:undefined},fields:Object.fromEntries(report.controls.filter(x=>x.options).map(x=>[x.key,x.selected])),
       from,to,label:spec.label,when:today(),id:crypto.randomUUID()});
     note(true);
   };
-  const attach=spec.sources.some(k=>['local','attachment'].includes(ledgers[k].filter));
+  const attach=['people','stock'].includes(job.flow)||spec.sources.some(k=>['local','attachment'].includes(ledgers[k].filter));
   const suggestion=followUp(job,report);
   const multiSite=id==='S040'&&report?.controls?.[0]?.options.length===1;
   return <section className="panel output workbook" aria-label="업무 분석 결과">
     <div className="work-top"><div><small>{examples.get(id).category}　/　{spec.draft?'검토 초안 · 미반영':'조회 전용'}</small>
       <h2>{report?.title||spec.label}</h2></div>
       <button onClick={back}>{access.views.length?'출역일보로 돌아가기':'업무 목록으로'}</button></div>
+    {job.preview&&<div className="flow-box" role="status"><b>승인 전 · 미반영</b>
+      <p>선택한 원본과 제안만 비교합니다. 승인 요청과 실행 기능은 없습니다.</p>
+      <button onClick={()=>setFields({})}>입력한 제안 지우기</button></div>}
     <Steps sources={keys.length} loaded={keys.filter(k=>state[k]?.rows).length} blocked={blocked}
       error={problem||report?.error} report={report} waiting={waiting}/>
     <div className="work-bar">
-      {id!=='S016'&&<label>기준 월 <input aria-label="업무 기준 월" type="month" value={from.slice(0,7)}
-        onChange={e=>{if (e.target.value) go({...job,...monthRange(e.target.value),follow:true});}}/></label>}
+      {!brief&&id!=='S016'&&<label>기준 월 <input aria-label="업무 기준 월" type="month" value={from.slice(0,7)}
+        onChange={e=>{if (e.target.value) go({...job,...monthRange(e.target.value),follow:!job.preview});}}/></label>}
       {id==='S016'&&<label>휴무 검토일 <input type="date" value={from} onChange={e=>{
         if(e.target.value)go({...job,from:e.target.value,to:e.target.value,follow:true});
       }}/></label>}
-      <span>{from} – {to}</span>
+      <span>{brief?brief+' 기준':from+' – '+to}</span>
+      {!job.preview&&<StylePicker job={job} go={go} disabled={preventSave}/>}
       <button aria-label="원장 새로고침" onClick={()=>retry(v=>v+1)}><RefreshCw size={16}/></button>
     </div>
     {blocked?<p className="notice" role="alert">이 계정에서 {denied.map(k=>ledgers[k].name).join(' · ')} 조회 메뉴가 확인되지 않습니다. 이 업무의 원장을 불러오지 않았습니다.</p>:<>
+      {(job.flow||job.portfolio)&&<Process {...{job,report,access,state,go}} disabled={preventSave}/>}
       <Sources state={state} keys={spec.sources}/>
       {attach&&<Attach id={id} file={file} change={f=>{setFile(f);setFields({});}}/>}
       {problem||report?.error?<p className="notice" role="alert">{problem||report.error}</p>:
         waiting?<p className="waiting" role="status">허용된 원장을 확인하고 있습니다.</p>:<>
           {plan&&!events&&<p role="status">선택한 발행본의 이력을 확인하고 있습니다.</p>}
-          <Result {...{report,job,fields,edit,store,restore,format}} preventSave={preventSave||(id==='S003'&&!replay)}/>
+          <Result {...{documents,report,job,fields,edit,store,restore,format}} preventSave={preventSave||(id==='S003'&&!replay)}/>
           {id==='S003'&&report?.rows?.length>0&&!replay&&<p role="alert">보관한 조건과 선택한 월의 날짜를 확인해 주세요.</p>}
           {saved&&<small>이 탭에 선택 조건을 보관했습니다. 첨부와 직접 입력한 값은 저장하지 않습니다.</small>}
         </>}
@@ -329,19 +350,19 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
           <small>원본 결과가 비었거나 조건이 부족할 때, 조회된 자료와 제외 사유를 별도로 확인합니다.</small>
         </>}
         {job.tabular&&job.tabular.action!=='reset'?<button onClick={()=>run('원래 표 보여줘')}>분석 전 표 보기</button>:
-          !!report?.rows?.length&&!report.missing.length&&!report.separateCounts&&<button onClick={()=>run('요약해줘')}>결과 요약</button>}
+          !!report?.rows?.length&&!report.missing.length&&!job.preview&&!report.separateCounts&&<button onClick={()=>run('요약해줘')}>결과 요약</button>}
         {report?.canGroupDays&&<button onClick={()=>run(job.basisDaily?'팀별로 보여줘':'일자별로 보여줘')}>{job.basisDaily?'팀별로 보여줘':'일자별로 보여줘'}</button>}
         {!!report?.controls?.some(c=>c.options?.length)&&<small>질문으로도 선택할 수 있습니다. 예시 “첫 번째 {report.controls.find(c=>c.options?.length).label} 선택해줘”</small>}
         {job.portfolio&&!job.basisOnly&&['수익률 낮은 3팀만 보여줘','비용 구조 보여줘','전월과 비교해줘','원장 대조해줘','전체 팀 정산표 보여줘'].map(q=>
           <button key={q} onClick={()=>run(q)}>{q}</button>)}
-        {!job.basisOnly&&!job.portfolio&&(multiSite?<small>선택 기간에 출고 현장이 한 곳입니다. 두 현장을 비교하려면 월을 변경하세요.</small>:
+        {!job.basisOnly&&!job.portfolio&&!job.flow&&!job.preview&&(multiSite?<small>선택 기간에 출고 현장이 한 곳입니다. 두 현장을 비교하려면 월을 변경하세요.</small>:
           <button onClick={()=>run(suggestion)}>{suggestion}</button>)}
         {file&&['S082','S084','S011'].includes(id)&&['S082','S084','S011'].filter(k=>k!==id).map(k=>
           <button key={k} onClick={()=>run(examples.get(k).ask)}>같은 파일로 {work[k].label}</button>)}
         {id==='S041'&&['간 곳만 보여줘','온 곳만 보여줘','양쪽을 보여줘','현장별로 보여줘','전체 팀'].filter(q=>q!==suggestion).map(q=>
           <button key={q} onClick={()=>run(q)}>{q}</button>)}
       </div>
-      {assistant&&!preventSave&&!job.portfolio&&<ExampleCheck key={id} id={id} uid={access.uid}/>}
+      {assistant&&!preventSave&&!job.portfolio&&!job.flow&&!job.preview&&<ExampleCheck key={id} id={id} uid={access.uid}/>}
     </>}
   </section>;
 }

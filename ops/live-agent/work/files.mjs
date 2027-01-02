@@ -9,22 +9,30 @@ const logo=typeof CY_REPORT_LOGO==='string'?CY_REPORT_LOGO:'';
 const safe = x => typeof x==='number' ? x : (/^\s*[=+@-]/.test(x) ? "'"+x : String(x??''));
 const range = r => r.from.replaceAll('-','.')+' – '+r.to.replaceAll('-','.');
 const status = r => r.draft ? '검토 초안 · 미반영' : '조회용';
-const source = r => r.sources.join(' · ');
+const source = r => r.sources.join(' · ')+(r.readAt?'    /    조회 '+r.readAt:'');
 const font = 'Pretendard, "Malgun Gothic", sans-serif';
 function validate(r) {
+  if (r?.previewOnly) throw Error('preview');
   if (!r?.rows?.length || r.missing?.length || r.rows.length>20000 ||
     r.rows.some(line=>line.length!==r.columns.length||line.some(x=>typeof x!=='string'&&!Number.isFinite(x)))) throw Error('incomplete');
   if(reportChecks(r).failures)throw Error('calculation');
 }
 const fingerprint=async r=>{
-  const data=new TextEncoder().encode(JSON.stringify([r.title,r.from,r.to,r.sources,r.note,r.columns,r.rows,r.draft||false]));
+  const data=new TextEncoder().encode(JSON.stringify([r.title,r.from,r.to,r.readAt,r.sources,r.note,r.columns,r.rows,r.draft||false,r.sections?.map(s=>[s.title,s.from,s.to,s.sources,s.columns,s.rows,s.note])]));
   const digest=await crypto.subtle.digest('SHA-256',data);
   return Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
 };
 export async function excelBytes(r) {
   validate(r);
   const book=new ExcelJS.Workbook();
-  const sheet=book.addWorksheet('청연 분석',{views:[{state:'frozen',ySplit:5}],pageSetup:{orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0}});
+  dataSheet(book,r,'청연 분석');
+  addOverview(book,r,logo,safe);
+  for(const [i,s] of (r.sections||[]).entries())dataSheet(book,s,detailName(s,i));
+  return book.xlsx.writeBuffer();
+}
+const detailName=(s,i)=>(i+1)+' '+s.title.replace(/[\\/:*?\[\]]/g,' ').slice(0,26);
+function dataSheet(book,r,name){
+  const sheet=book.addWorksheet(name,{views:[{state:'frozen',ySplit:5}],pageSetup:{orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0}});
   const size=r.columns.length;
   const title=[r.title+'    /    '+status(r),range(r)+'    ·    '+r.rows.length+'행','자료    '+source(r),r.note||'조회 시점 기준'];
   const width=v=>Array.from(String(v)).reduce((n,c)=>n+(c.charCodeAt(0)>255?2:1),0);
@@ -57,8 +65,6 @@ export async function excelBytes(r) {
       if (i%2) cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFF1F6F9'}};
     });
   }
-  addOverview(book,r,logo,safe);
-  return book.xlsx.writeBuffer();
 }
 
 export async function readAttachment(file,pdf=false) {
@@ -125,7 +131,7 @@ function wrap(ctx,value,max) {
   lines.push(line);
   return lines;
 }
-export async function pdfBytes(r,makeCanvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h}),valid=()=>true,preview) {
+export async function pdfBytes(r,makeCanvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h}),valid=()=>true,preview,pageOffset=0) {
   validate(r);
   if (typeof document!=='undefined') await document.fonts?.ready;
   const doc=await PDFDocument.create();
@@ -173,14 +179,17 @@ export async function pdfBytes(r,makeCanvas=(w,h)=>Object.assign(document.create
         (metric.gap?'   미확인 '+metric.gap+'행':''),left+730,y+32,21,'#142e51',700,usable-750);
       y+=62;
       if(insight.chart.length>1&&y+hh<695){
-        write('표 순서 앞 '+insight.chart.length+'개 수치  ·  '+metric.name+'  /  막대는 절댓값 기준',left+6,y+22,18,'#546e80',600);
+        write('표 순서 앞 '+insight.chart.length+'개 수치  ·  '+metric.name+'  /  막대는 절댓값 기준'+(insight.compare?'  ·  회색 전월 → 기준 월':''),left+6,y+22,18,'#546e80',600);
         y+=32;
         for(const item of insight.chart){
           write(item.label,left+6,y+20,18,'#244260',600,395);
           ctx.fillStyle='#edf3f6';ctx.fillRect(left+420,y+4,820,16);
           ctx.fillStyle=item.value<0?'#c65840':'#13847f';
-          ctx.fillRect(left+420,y+4,820*Math.abs(item.value)/insight.scale,16);
-          write(valueText(item.value),left+1262,y+20,19,'#142e51',700);
+          ctx.fillRect(left+420,y+(insight.compare?12:4),820*Math.abs(item.value)/insight.scale,insight.compare?9:16);
+          if(Number.isFinite(item.prior)){
+            ctx.fillStyle='#728ca8';ctx.fillRect(left+420,y+2,820*Math.abs(item.prior)/insight.scale,8);
+          }
+          write((insight.compare?(Number.isFinite(item.prior)?valueText(item.prior):'미확인')+' → ':'')+valueText(item.value),left+1262,y+20,19,'#142e51',700,280);
           y+=27;
         }
         y+=12;
@@ -195,7 +204,7 @@ export async function pdfBytes(r,makeCanvas=(w,h)=>Object.assign(document.create
     if (page>200) throw Error('size');
     fill(1097,2,'#d0e0e7');
     write('청연 ERP    /    '+status(r),left,1142,20,'#49627b');
-    write(String(page),w-120,1142,22,'#087771',700);
+    write(String(pageOffset+page),w-120,1142,22,'#087771',700);
     const dataURL=canvas.toDataURL('image/jpeg',0.92);
     if(preview){preview(dataURL);return;}
     const image=await doc.embedJpg(dataURL);
@@ -228,6 +237,14 @@ export async function pdfBytes(r,makeCanvas=(w,h)=>Object.assign(document.create
   }
   await finish();
   if(preview)return;
+  for(const part of r.sections||[]){
+    if(!part.rows.length)continue;
+    if(!valid())throw Error('expired');
+    const child=await PDFDocument.load(await pdfBytes({...part,readAt:r.readAt},makeCanvas,valid,undefined,pageOffset+doc.getPageCount()));
+    if(doc.getPageCount()+child.getPageCount()>200)throw Error('size');
+    for(const p of await doc.copyPages(child,child.getPageIndices()))doc.addPage(p);
+  }
+  if(!valid())throw Error('expired');
   return doc.save();
 }
 
@@ -243,20 +260,36 @@ export async function verifyFiles(report,valid,makeCanvas,prepared={}) {
     overview.getCell('A4').value!==highlights(report).quality||
     report.columns.some((h,i)=>sheet.getRow(5).getCell(i+1).value!==h)||
     report.rows.some((line,j)=>line.some((v,i)=>sheet.getRow(j+6).getCell(i+1).value!==safe(v))))throw Error('workbook');
+  for(const [index,s] of (report.sections||[]).entries()){
+    const ws=book.getWorksheet(detailName(s,index));
+    if(ws?.rowCount!==5+s.rows.length||s.columns.some((x,i)=>ws.getRow(5).getCell(i+1).value!==x)||
+      s.rows.some((row,j)=>row.some((x,i)=>ws.getRow(j+6).getCell(i+1).value!==safe(x))))throw Error('workbook');
+  }
+  const summary=highlights(report).summary;
+  const allowed=summary.filter(m=>Number.isFinite(m.total));
+  const formulas=[];
+  overview.eachRow(row=>row.eachCell(cell=>{if(cell.formula)formulas.push(cell);}));
+  if(formulas.length!==allowed.length||allowed.some((m,i)=>{
+    const col=sheet.getColumn(m.i+1).letter;
+    return formulas[i].formula!=="SUM('청연 분석'!"+col+"6:"+col+(report.rows.length+5)+")"||
+      (formulas[i].result??0)!==m.total;
+  }))throw Error('workbook');
   const doc=await PDFDocument.load(prepared.pdf||await pdfBytes(report,makeCanvas,valid));
   const original=report.pdf?(await PDFDocument.load(report.pdf)).getPageCount():0;
-  if(!valid()||doc.getPageCount()<=original||doc.getTitle()!==report.title+' · '+status(report)||doc.getSubject()!==await fingerprint(report)||
+  if(!valid()||doc.getPageCount()<=original+(report.sections||[]).filter(s=>s.rows.length).length||doc.getTitle()!==report.title+' · '+status(report)||doc.getSubject()!==await fingerprint(report)||
      doc.getPages().slice(original).some(p=>!p.node.Contents()))throw Error('document');
   return doc.getPageCount();
 }
 
 const filename=(r,kind)=>'청연_'+clean(r.title).replace(/[\\/:*?"<>|]/g,'_').slice(0,90)+'_'+r.from+'_'+r.to+(r.draft?'_검토초안':'')+'.'+kind;
 export async function bundleFiles(report,files){
+  if(report.previewOnly)throw Error('preview');
   const zip=new JSZip();
   for(const kind of ['xlsx','pdf'])zip.file(filename(report,kind),files[kind]);
   return zip.generateAsync({type:'uint8array'});
 }
 export function saveBytes(bytes,r,kind) {
+  if(r.previewOnly)throw Error('preview');
   const type=kind==='zip'?'application/zip':kind==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   const url=URL.createObjectURL(new Blob([bytes],{type}));
   const a=document.createElement('a');

@@ -109,3 +109,33 @@ export const parts = (x) => {
 };
 export const field = (r,...keys) => keys.map(k=>r[k]).find(v=>v!==undefined && v!==null && v!=='');
 export const T = (name, rows) => table(name,rows);
+
+// A name-only row can suggest a link to at most one ID. Ambiguous names
+// and unnamed records must never collapse unrelated sites into one total.
+export function identifySite(rows){
+  const ids=new Map(),aliases=new Map();
+  for(const r of rows){
+    const name=nameKey(r);
+    if(!r.siteId||!name)continue;
+    if(!ids.has(name))ids.set(name,new Set());
+    ids.get(name).add(r.siteId);
+    if(!aliases.has(r.siteId))aliases.set(r.siteId,new Set());
+    aliases.get(r.siteId).add(name);
+  }
+  const orphans=new WeakMap();
+  let sequence=0;
+  return r=>{
+    const name=nameKey(r),matches=ids.get(name);
+    const id=r.siteId||(matches?.size===1?[...matches][0]:null);
+    if(id){
+      if(aliases.get(id)?.size>1){
+        if(!orphans.has(r))orphans.set(r,'unknown:'+(++sequence));
+        return orphans.get(r);
+      }
+      return 'id:'+id;
+    }
+    if(name&&!matches)return 'name:'+name;
+    if(!orphans.has(r))orphans.set(r,'unknown:'+(++sequence));
+    return orphans.get(r);
+  };
+}
