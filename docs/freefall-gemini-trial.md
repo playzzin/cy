@@ -1,4 +1,6 @@
-# 청연 ERP의 Freefall 가상 업무 시험
+# 이전 Freefall 전용 화면 시험 기록
+
+아래는 독립 화면을 사용했던 초기 시험 기록이다. 현재 3000번의 실행 방식과 가상 원장, 회귀 검사 결과는 [실제 ERP 메뉴 조작 시험](freefall-erp-screens.md)을 기준으로 확인한다. 아래의 214,000원과 현재 외부지원온곳의 239,000원은 원본 단가가 서로 다르다.
 
 [이 PC에서 가상 업무 열기](http://127.0.0.2:3000/reports/ai-workspace) · [연동 코드](../desktop/freefall) · [사용한 Freefall 원본](https://github.com/walidboulanouar/freefall/tree/fa158a33c32015ba89e0bc81e23e38678ca09824)
 

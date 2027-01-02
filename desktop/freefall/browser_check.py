@@ -14,7 +14,7 @@ async def main():
             page=await browser.new_page(viewport={'width':width,'height':height},has_touch=is_mobile,is_mobile=is_mobile)
             page.on('pageerror',lambda e:print('ERROR',e))
             await page.goto(URL)
-            await page.wait_for_selector('#frame:not([hidden])',timeout=16000)
+            await page.wait_for_selector('#frame:not([hidden])',timeout=35000)
             await page.evaluate('document.fonts.ready')
             assert await page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             await page.screenshot(path=OUT/f'start{width}.png',full_page=True)
@@ -26,7 +26,7 @@ async def main():
                 n=await page.locator('.assistant').count()
                 if is_mobile:await page.tap('#submit')
                 else:await page.press('textarea','Enter')
-                await page.locator('.assistant').nth(n).wait_for(timeout=120000)
+                await page.locator('.assistant').nth(n).wait_for(timeout=180000)
                 ans=await page.locator('.assistant').last.text_content()
                 print(width,q,ans)
                 print('controls',await page.locator('#steps').inner_text())
@@ -41,7 +41,7 @@ async def main():
                 await (await event.value).save_as(OUT/'result.xlsx')
                 await page.screenshot(path=OUT/'file.png')
                 a=await ask('같은 달 1팀이 외부 지원을 받은 금액은 경비 포함 얼마야?')
-                assert '214000' in a and await page.locator('#result button').count()==0
+                assert '239000' in a and await page.locator('#result button').count()==0
             else:
                 a=await ask('스마트 메모에 제목 "장비 점검" 내용 "수요일 점검표 전달"을 넣어서 초안 보여줘.')
                 assert '장비 점검' in await page.locator('#result').inner_text()

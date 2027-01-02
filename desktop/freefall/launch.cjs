@@ -15,12 +15,12 @@ async function main(){
   for(const key of ['PATH','SystemRoot','WINDIR','USERPROFILE','TEMP','TMP','LOCALAPPDATA','APPDATA','PLAYWRIGHT_BROWSERS_PATH','SystemDrive','COMSPEC','PROGRAMFILES','ProgramFiles(x86)'])
     if(process.env[key])env[key]=process.env[key];
   const file=process.argv[2]||'server.py';
-  if(!['server.py','trial.py','unseen.py','original.py','challenge.py'].includes(file)||
+  if(!['server.py','erp_test.py','trial.py','unseen.py','original.py','challenge.py'].includes(file)||
      !fs.existsSync(path.join(__dirname,file)))throw Error('실행 파일을 확인하세요.');
   const child=spawn('python',['-I','-B','-u','-X','utf8',file,...process.argv.slice(3)],{
     cwd:__dirname,stdio:['pipe','inherit','inherit'],windowsHide:true,env});
   child.stdin.end(JSON.stringify({apiKey:config.apiKey,model:config.model,
-    data:require('./fixtures.cjs')(),xlsx:require.resolve('xlsx/dist/xlsx.full.min.js')})+'\n');
+    ...(['trial.py','unseen.py','challenge.py'].includes(file)?{data:require('./fixtures.cjs')(),xlsx:require.resolve('xlsx/dist/xlsx.full.min.js')}:{})})+'\n');
   child.on('exit',code=>process.exitCode=code??1);
 }
 main().catch(e=>{console.error('Freefall 시작 실패',e.message?.includes('확인하세요')?e.message:'설정 또는 의존성을 확인해 주세요.');process.exitCode=1});

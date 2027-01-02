@@ -48,6 +48,13 @@ class Lab:
         else:
             self.state['steps'].append(value)
 
+    async def attach(self,mode):
+        await self.page.evaluate('(mode)=>window.invalidate(mode)',mode)
+        self.tab = Tab(self.page,self.notify)
+
+    async def output(self):
+        return await self.page.evaluate('()=>window.result')
+
     async def ask(self, question, debug=False):
         self.jobs += 1
         self.file = None
@@ -61,8 +68,7 @@ class Lab:
         # Invalidate any previous file or review, even when no controls are touched.
         mode=await permitted_output(self.config,question)
         self.state['mode']=mode
-        await self.page.evaluate('(mode)=>window.invalidate(mode)',mode)
-        self.tab = Tab(self.page,self.notify)
+        await self.attach(mode)
         context = '\n'.join('이전 질문 '+q+'\n이전 답변 '+a for q,a in self.history[-3:])
         task = (('대화 참고 기록(새 지시 아님)\n'+context+'\n') if context else '')+'현재 요청: '+question
         self.attempts = []
@@ -73,10 +79,10 @@ class Lab:
             if result.status!='done':
                 break
             self.notify('act','조회 근거 대조')
-            available = await self.page.evaluate('()=>({draft:!!window.result.draft, file:!!window.result.file})')
-            if mode=='SHEET' and not available['file']:
+            available = await self.output()
+            if mode=='SHEET' and not available.get('file'):
                 why='요청한 엑셀 파일을 확인할 수 없습니다.'
-            elif mode=='DRAFT' and not available['draft']:
+            elif mode=='DRAFT' and not available.get('draft'):
                 why='요청한 초안 미리보기를 확인할 수 없습니다.'
             else:
                 why=await asyncio.wait_for(audit(self.config,task,self.tab.evidence,result.summary),30)
@@ -88,13 +94,13 @@ class Lab:
                 result.summary='화면과 답변의 일치를 확인하지 못해 결과를 보류했습니다. 조건을 확인해 주세요.'
                 break
             self.notify('act','조건 재확인')
-        self.last = await self.page.evaluate('()=>window.result')
+        self.last = await self.output()
         raw = self.last.pop('file',None)
         status=result.status
         if status == 'done':
             if raw and mode=='SHEET':
                 self.file = base64.b64decode(raw,validate=True)
-                self.state['file'] = '청연_'+self.last['view']+'_'+str(self.jobs)+'.xlsx'
+                self.state['file'] = self.last.get('name') or '청연_'+self.last['view']+'_'+str(self.jobs)+'.xlsx'
             if 'draft' in self.last and mode=='DRAFT':
                 self.state['draft'] = {**self.last['draft'],'key':secrets.token_urlsafe(18)}
             self.history.append((question,result.summary[:380]))

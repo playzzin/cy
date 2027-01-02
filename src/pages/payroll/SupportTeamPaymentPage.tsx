@@ -1554,7 +1554,10 @@ const SupportTeamPaymentPage: React.FC<SupportTeamPaymentPageProps> = ({ scope =
     const [selectedSourceTeamId, setSelectedSourceTeamId] = useState<string>('');
     const [selectedSiteId, setSelectedSiteId] = useState<string>('');
     const hideSidebarFilter = true;
-    const activeSourceTeamId = hideSidebarFilter ? '' : selectedSourceTeamId;
+    // The local ERP trial uses the existing team filter without reducing the table width.
+    const labTeamFilter = process.env.NODE_ENV === 'development' &&
+        process.env.REACT_APP_USE_EMULATORS === 'true' && process.env.REACT_APP_AGENT_LAB === 'true';
+    const activeSourceTeamId = (!hideSidebarFilter || labTeamFilter) ? selectedSourceTeamId : '';
     const [monthReport, setMonthReport] = useState<{ month: string; rows: SupportCompanyAggregate[]; expenseError: boolean } | null>(null);
     const refreshExpenses = async () => {
         const claims = await teamExpenseLedgerService.getClaimsByMonth(selectedMonth);
@@ -2804,6 +2807,17 @@ const SupportTeamPaymentPage: React.FC<SupportTeamPaymentPageProps> = ({ scope =
                             </div>
                         </div>
                         <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            {labTeamFilter && (
+                                <select
+                                    aria-label={scopedSidebarFilterLabel}
+                                    value={selectedSourceTeamId}
+                                    onChange={event => setSelectedSourceTeamId(event.target.value)}
+                                    className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold"
+                                >
+                                    <option value="">전체 기준팀</option>
+                                    {sidebarTeams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
+                                </select>
+                            )}
                             <select
                                 value={selectedDirection}
                                 onChange={(e) => setSelectedDirection(e.target.value as any)}

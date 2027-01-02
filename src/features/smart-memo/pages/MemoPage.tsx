@@ -590,17 +590,50 @@ const writeLocalCategories = (items: CategoryRecord[]) => {
     );
 };
 
-function MemoTextInput({value,onChange,border}:{value:string;onChange:(s:string)=>void;border?:string}){
+function MemoTextInput({value,onChange,border,bodyOnly}:{value:string;onChange:(s:string)=>void;border?:string;bodyOnly?:boolean}){
     return (
         <textarea
             value={value}
             onChange={event => onChange(event.target.value)}
             className="min-h-[420px] flex-1 resize-none rounded-lg border border-emerald-200 bg-white p-4 text-base leading-7 text-slate-800 outline-none transition focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-100 lg:min-h-0"
             style={{ borderColor: border }}
-            placeholder={'제목을 첫 줄에 입력하세요.\n다음 줄부터 본문을 입력하세요.'}
-            aria-label="메모 제목과 본문"
+            placeholder={bodyOnly?'메모 내용을 입력하세요.':'제목을 첫 줄에 입력하세요.\n다음 줄부터 본문을 입력하세요.'}
+            aria-label={bodyOnly?'메모 본문':'메모 제목과 본문'}
         />
     );
+}
+
+// Reuse the editor without creating a blank record or arming its normal autosave.
+function MemoPreviewEditor() {
+    const [open, setOpen] = useState(false);
+    const [preview, setPreview] = useState(false);
+    const [title, setTitle] = useState('');
+    const [body, setBody] = useState('');
+    return <>
+        <button type="button" className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white"
+            onClick={() => setOpen(true)}>새 메모 초안</button>
+        {open && <div className="fixed inset-0 z-[9999] grid place-items-center bg-black/50 p-3">
+            <section aria-label="메모 초안" role="dialog" aria-modal="true"
+                className="flex max-h-full w-full max-w-xl flex-col gap-3 overflow-auto rounded-xl bg-white p-5 text-slate-900">
+                <h2 className="font-bold">{preview ? '메모 미리보기' : '새 메모'} · 저장 전</h2>
+                <p className="text-sm">가상 체험용입니다. 자동 저장되지 않습니다.</p>
+                {preview ? <article aria-label="메모 미리보기" className="break-words rounded-lg bg-emerald-50 p-4">
+                    <h3 className="font-bold">{title}</h3><p className="mt-2 whitespace-pre-wrap">{body}</p>
+                </article> : <>
+                    <input aria-label="메모 제목" placeholder="제목" className="rounded-lg border p-3" value={title}
+                        onChange={event => setTitle(event.target.value)} />
+                    <MemoTextInput value={body} onChange={setBody} bodyOnly />
+                </>}
+                <div className="flex justify-end gap-4">
+                    <button type="button" onClick={() => {setOpen(false);setPreview(false);setTitle('');setBody('');}}>초안 닫기</button>
+                    <button type="button" className="rounded-lg bg-emerald-700 px-4 py-2 text-white disabled:opacity-50"
+                        disabled={!title.trim() || !body.trim()} onClick={() => setPreview(!preview)}>
+                        {preview ? '초안 수정' : '초안 미리보기'}
+                    </button>
+                </div>
+            </section>
+        </div>}
+    </>;
 }
 
 export function MemoPage() {
@@ -2668,6 +2701,9 @@ export function MemoPage() {
                         <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
                                 <h1 className="text-2xl font-bold tracking-normal text-slate-950">스마트 메모</h1>
+                                {process.env.NODE_ENV === 'development' && process.env.REACT_APP_USE_EMULATORS === 'true' &&
+                                    process.env.REACT_APP_AGENT_LAB === 'true' && currentUser?.uid === 'cy-agent-demo-dev' &&
+                                    <MemoPreviewEditor />}
                                 {canViewAllMemos && (
                                     <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
                                         DEV · 전체 사용자 메모 조회

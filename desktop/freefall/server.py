@@ -10,7 +10,7 @@ from http import HTTPStatus
 
 DIR = Path(__file__).resolve().parent
 sys.path.insert(0,str(DIR))
-from lab import Lab
+from erp import ErpLab as Lab
 from engine import ROOT
 from playwright.async_api import async_playwright
 

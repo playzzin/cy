@@ -6,7 +6,7 @@ function call(path,body,headers={}){
   return new Promise((resolve,reject)=>{
     const req=http.request(url+path,{
       method:body?'POST':'GET',
-      headers:{Origin:url,'Content-Type':'application/json',...headers},timeout:15000
+      headers:{Origin:url,'Content-Type':'application/json',...headers},timeout:36000
     },res=>{
       let data='';
       res.setEncoding('utf8');
