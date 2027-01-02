@@ -74,6 +74,7 @@ test('a rejected team request never falls back to a whole-office listener', asyn
 });
 
 test('a failed question shows one warning, keeps its period and retries without Gemini', async () => {
+  menu.pos_current.menu.push({path:'/support/vehicles'});
   const plan = { action: 'read', view: 'team', rank: 'none', order: 'none', metric: 'units', selection: 'keep', bills: [] };
   mockGemini.mockResolvedValue({ data: { candidates: [
     { finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(plan) }] } },
@@ -105,6 +106,29 @@ test('a failed question shows one warning, keeps its period and retries without 
     await screen.findByText(/Gemini 조회 완료/);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByText('가상팀')).toBeTruthy();
+    const ask=text=>{
+      fireEvent.change(screen.getByLabelText('조회할 내용'),{target:{value:text}});
+      fireEvent.click(screen.getByRole('button',{name:'조회'}));
+    };
+    mockListen.mockImplementation((path,options,next)=>{
+      const docs=path==='vehicles'?[{id:'v',data:()=>({type:'LEASE',name:'가상 차량',contract:{monthlyFee:260000}})}]:[];
+      next({metadata:{fromCache:false},docs});
+      return ()=>{};
+    });
+    ask('차량 리스비 변경안');
+    await screen.findByLabelText('대상 차량');
+    ask('첫 번째 차량 선택해줘');
+    ask('리스비를 30만원으로 계산해줘');
+    await screen.findByText('40,000');
+    ask('시작 월만 다음 달로 바꿔줘');
+    expect(screen.getByText('40,000')).toBeTruthy();
+    ask('그중 몇 건이야?');
+    expect(screen.getByText('결과 행 수')).toBeTruthy();
+    ask('원래 표 보여줘');
+    expect(screen.getByText('40,000')).toBeTruthy();
+    ask('세 번째 차량 선택해줘');
+    expect(screen.getByRole('alert').textContent).toMatch(/순번/);
+    expect(screen.queryByText('엑셀 다운로드')).toBeNull();
     expect(mockGemini).toHaveBeenCalledTimes(1);
     expect(mockTeam).not.toHaveBeenCalled();
   } finally {

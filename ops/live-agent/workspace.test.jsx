@@ -94,3 +94,35 @@ test('batch checks all rows and opens an entry with the month of the check',asyn
   fireEvent.click(screen.getByText(work.S053.label));
   expect(choose).toHaveBeenCalledWith(expect.objectContaining({id:'S053',...range}));
 });
+
+test('same form takes conversational option and proposed amount without querying again',async()=>{
+  watchWorkSource.mockImplementation((a,key,r,cb)=>{
+    cb({rows:key==='vehicles'?[{id:'car',type:'LEASE',name:'가상 차량',contract:{monthlyFee:250000}}]:[]});
+    return ()=>{};
+  });
+  const activeForm={current:null};
+  const view=render(<Workspace {...props} activeForm={activeForm} job={start(examples.get('S035'))}/>);
+  act(()=>{activeForm.current('첫 번째 대상 차량 선택해줘');});
+  act(()=>{activeForm.current('리스비 28만원으로 계산해줘');});
+  expect(screen.getByText('30,000')).toBeTruthy();
+  expect(screen.getByLabelText('대상 차량').value).toBe('car');
+  expect(activeForm.current('세 번째 차량').error).toBeTruthy();
+  expect(watchWorkSource).toHaveBeenCalledTimes(2);
+  view.unmount();
+  expect(activeForm.current).toBeNull();
+});
+test('do not keep the previous item selection when a user changes the parent estimate',()=>{
+  watchWorkSource.mockImplementation((a,k,r,cb)=>{
+    cb({rows:['a','b'].map(id=>({id,estimateNo:id,items:[{label:id,unitPrice:100,quantity:1,amount:100}]}))});
+    return ()=>{};
+  });
+  render(<Workspace {...props} job={start(examples.get('S065'))}/>);
+  fireEvent.change(screen.getByLabelText('기준 견적'),{target:{value:'a'}});
+  fireEvent.change(screen.getByLabelText('수량을 바꿀 품목'),{target:{value:'1'}});
+  fireEvent.change(screen.getByLabelText('새 수량'),{target:{value:'4'}});
+  expect(screen.getByText('400')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('기준 견적'),{target:{value:'b'}});
+  expect(screen.getByLabelText('수량을 바꿀 품목').value).toBe('');
+  expect(screen.queryByText('400')).toBeNull();
+  expect(screen.queryByText('엑셀 다운로드')).toBeNull();
+});

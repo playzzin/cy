@@ -103,9 +103,14 @@ function wrap(ctx,value,max) {
   const lines=[];
   let line='';
   const text=typeof value==='number'?value.toLocaleString('ko-KR',{maximumFractionDigits:4}):String(value);
-  for (const ch of text) {
-    if (line&&ctx.measureText(line+ch).width>max) {lines.push(line);line='';}
-    line+=ch;
+  for(const word of text.match(/\S+|\s+/g)||[]){
+    if(line&&ctx.measureText(line+word).width>max){lines.push(line.trimEnd());line='';}
+    if(!line&&!word.trim())continue;
+    if(ctx.measureText(word).width<=max)line+=word;
+    else for(const ch of word){
+      if(line&&ctx.measureText(line+ch).width>max){lines.push(line);line='';}
+      line+=ch;
+    }
   }
   lines.push(line);
   return lines;
@@ -182,15 +187,15 @@ export async function pdfBytes(r,makeCanvas=(w,h)=>Object.assign(document.create
 }
 
 // Audit in memory only. No download, file transfer, model call or ERP write.
-export async function verifyFiles(report,valid,makeCanvas) {
+export async function verifyFiles(report,valid,makeCanvas,prepared={}) {
   if(!valid())throw Error('expired');
   const book=new ExcelJS.Workbook();
-  await book.xlsx.load(await excelBytes(report));
+  await book.xlsx.load(prepared.xlsx||await excelBytes(report));
   const sheet=book.worksheets[0];
   if(!valid()||sheet?.rowCount!==report.rows.length+5||
     report.columns.some((h,i)=>sheet.getRow(5).getCell(i+1).value!==h)||
     report.rows.some((line,j)=>line.some((v,i)=>sheet.getRow(j+6).getCell(i+1).value!==safe(v))))throw Error('workbook');
-  const doc=await PDFDocument.load(await pdfBytes(report,makeCanvas,valid));
+  const doc=await PDFDocument.load(prepared.pdf||await pdfBytes(report,makeCanvas,valid));
   const original=report.pdf?(await PDFDocument.load(report.pdf)).getPageCount():0;
   if(!valid()||doc.getPageCount()<=original||doc.getTitle()!==report.title+' · '+status(report)||
      doc.getPages().slice(original).some(p=>!p.node.Contents()))throw Error('document');

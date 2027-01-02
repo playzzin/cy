@@ -10,18 +10,23 @@ const listName=(r,i)=>(r.teamName||'팀 미지정')+' · '+masked(r.workerName||
 function wageGap(c) {
   const reports=dailyRows(c.data).filter(r=>r.worker&&r.team).map(r=>({...r,workerId:r.worker,teamId:r.team}));
   const salary=payouts(c).filter(r=>r.workerId&&r.teamId);
-  if(!salary.length||!reports.length) return table('팀·대상|일보 공수|급여 공수|차이|검토',[],
-    (!salary.length?'급여':'일보')+'에서 팀과 작업자가 연결된 행을 확인하지 못해 차이 판정을 보류했습니다.');
+  if(!salary.length||!reports.length) return {...table('팀·대상|일보 공수|급여 공수|차이|검토',[],
+    (!salary.length?'급여':'일보')+'에서 팀과 작업자가 연결된 행을 확인하지 못해 차이 판정을 보류했습니다.'),review:'비교할 급여 또는 일보 행 미확인'};
   const labor=new Map(group(reports,workerKey)), paid=new Map(group(salary,workerKey));
   const keys=new Set([...paid.keys(),...labor.keys()]);
+  const counts={same:0,changed:0,onlyLabor:0,onlySalary:0,unknown:0};
   const result=[...keys].flatMap((k,i)=>{
     const a=paid.get(k)||[], b=labor.get(k)||[];
     const days=sum(b.map(x=>x.unit)), recorded=sum(a.map(x=>x.totalManDay));
     const gap=sub(recorded,days);
-    return gap===0?[]:[[listName(a[0]||b[0],i),days,recorded,gap,!a.length?'급여 미연결':!b.length?'일보 미연결':gap==null?'공수 확인':'차이']];
+    counts[!a.length?'onlyLabor':!b.length?'onlySalary':gap==null?'unknown':gap===0?'same':'changed']++;
+    return gap===0||(c.narrow&&gap==null)?[]:[[listName(a[0]||b[0],i),days,recorded,gap,!a.length?'급여 미연결':!b.length?'일보 미연결':gap==null?'공수 확인':'차이']];
   });
-  return table('팀·대상|일보 공수|급여 공수|차이|검토',c.narrow?result.sort((a,b)=>Math.abs(b[3])-Math.abs(a[3])):result,
-    '팀·작업자 ID로 양쪽 원장을 대조합니다. 급여 저장본과 현재 일보의 작성 시점이 다를 수 있습니다.');
+  const tally='일치 '+counts.same+'건 · 공수 차이 '+counts.changed+'건 · 급여 미연결 '+counts.onlyLabor+
+    '건 · 일보 미연결 '+counts.onlySalary+'건 · 공수 미확인 '+counts.unknown+'건';
+  return {...table('팀·대상|일보 공수|급여 공수|차이|검토',c.narrow?result.sort((a,b)=>Math.abs(b[3])-Math.abs(a[3])):result,
+    tally+'. 팀·작업자 ID 기준입니다. '+(c.narrow?'양쪽에 공수가 기록된 차이만 절댓값순으로 표시합니다.':'일치 건은 표에서 생략합니다. 미연결은 누락 확정을 뜻하지 않습니다.')),
+    review:counts.unknown||counts.onlySalary||counts.onlyLabor?tally:'',summary:tally};
 }
 function deductions(c) {
   const byWorker=new Map(group(dailyRows(c.data).filter(w=>w.unit>0&&w.worker&&w.team),w=>JSON.stringify([w.team,w.worker])));
@@ -55,9 +60,12 @@ function payReview(c) {
     const duplicate=Boolean(personal&&delegate&&personal===delegate);
     return {id:r.workerId||String(i),label:listName(r,i),prior,intended,reason,duplicate,changed:Boolean(intended&&prior&&prior!==intended)};
   });
-  if (c.id==='S044') return table('대상|저장 당시|현재 지정|근거',records.filter(x=>x.changed)
-    .map(x=>[x.label,x.prior,x.intended,'지급 스냅샷과 현재 설정 차이']),
-    '실제 이체 결과와 다를 수 있습니다. 비교 기준이 부족한 '+records.filter(x=>!x.prior||!x.intended).length+'행은 제외했습니다.');
+  if (c.id==='S044'){
+    const changed=records.filter(x=>x.changed);
+    const note='실제 이체 내역은 포함하지 않습니다. 비교 기준이 부족한 '+records.filter(x=>!x.prior||!x.intended).length+'행은 제외했습니다.';
+    return c.narrow?table('대상|저장 당시|현재 지정|근거',changed.map(x=>[x.label,x.prior,x.intended,'지급 스냅샷과 현재 설정 차이']),note):
+      table('저장 당시|현재 지정|변경 인원',group(changed,r=>r.prior+'-'+r.intended).map(([,v])=>[v[0].prior,v[0].intended,new Set(v.map(x=>x.id)).size]),note);
+  }
   if (c.id==='S057') {
     const missing=distinct(records.filter(x=>(x.intended==='위임'||x.prior==='위임')&&x.reason!=='확인됨'),x=>x.id);
     return c.narrow?table('미확인 사유|인원',group(missing,x=>x.reason).map(([k,v])=>[k,v.length])):
@@ -92,12 +100,14 @@ export const people={
   S049(c) {
     const rows=payouts(c);
     if(!rows.length)return table('대상|가불 과태료|급여 과태료|대조',[],'선택한 월의 급여 저장본이 없어 대조를 보류했습니다.');
-    return table('대상|가불 과태료|급여 과태료|대조',c.data.advances.filter(r=>num(r.fines)>0||num(r.items?.fines)>0).map((r,i)=>{
+    const candidates=c.data.advances.filter(r=>num(r.fines)>0||num(r.items?.fines)>0).map((r,i)=>{
       const paid=rows.filter(x=>x.workerId&&x.workerId===r.workerId&&x.teamId===r.teamId);
       const fine=sum(paid.flatMap(x=>[x.manualInput?.invoice?.fine,x.manualInput?.labor?.fine]).filter(x=>x!=null));
       const expected=num(r.fines??r.items?.fines);
-      return [listName(r,i),expected,fine,fine===expected?'일치':'반영 확인 필요'];
-    }).filter(r=>!c.narrow||r[3]!=='일치'),'가불 원장의 과태료와 저장된 급여의 세금계산서·노무 과태료 합계를 대조합니다.');
+      return [listName(r,i),expected,fine,fine==null?'급여 항목 미확인':fine===expected?'일치':fine<expected?'미반영 후보':'초과 반영 후보'];
+    });
+    return table('대상|가불 과태료|급여 과태료|대조',candidates.filter(r=>!c.narrow||r[3]==='미반영 후보'),
+      '급여 과태료가 가불 과태료보다 작은 경우만 미반영 후보로 봅니다. 급여 항목 미확인 '+candidates.filter(r=>r[2]==null).length+'건은 판정에서 제외했습니다.');
   },
   S091(c) {
     const list=c.data.links.filter(r=>r.entityType==='worker'&&pending(r));
@@ -149,7 +159,7 @@ export const desk={
   S073(c) {
     return table('메모|기한|우선순위|구분',c.data.memos.filter(x=>x.userId===c.access.uid&&open(x)&&within(due(x),c))
       .sort((a,b)=>c.narrow?byDue(a,b):Number(b.priority==='긴급')-Number(a.priority==='긴급')||byDue(a,b))
-      .map(x=>[x.title||'제목 없는 메모',due(x),x.priority,due(x)<c.day?'기한 지남':'이번 주']));
+      .map(x=>[x.title||'제목 없는 메모',due(x),x.priority,due(x)<c.day?'기한 지남':due(x)===c.day?'오늘':'기한 전']));
   },
   S074(c) {
     const m=choice(c,'memo','내 메모',c.data.memos.filter(r=>r.userId===c.access.uid),r=>r.title||dateOf(r.createdAt));
@@ -172,9 +182,14 @@ export const desk={
       review:unknown&&!rows.length?'기한 미확인 '+unknown+'건':''};
   },
   S072(c) {
-    return evidence(c,'자산|원장 수량|제안 수량|변동',c.local.map(r=>{
-      const ledger=c.data.welfare.find(x=>x.id===r.원장ID||x.assetId&&x.assetId===r.자산ID);
-      return [r.자산명,ledger?.quantity,r.수량,sub(r.수량,ledger?.quantity)];
-    }).filter(r=>!c.narrow||r[3]!==0),'본인 참여 복지 원장과 첨부한 원장ID·자산명·수량을 비교합니다.');
+    const rows=c.local.map(r=>{
+      const hits=c.data.welfare.filter(x=>r.원장ID?x.id===r.원장ID:r.자산ID&&x.assetId===r.자산ID);
+      const ledger=hits.length===1?hits[0]:null;
+      const delta=sub(r.수량,ledger?.quantity);
+      return [r.자산명,num(ledger?.quantity),num(r.수량),delta,!hits.length?'미연결':hits.length>1?'복수 후보':delta==null?'수량 미확인':delta===0?'일치':'변동'];
+    });
+    const unknown=rows.filter(r=>r[3]==null).length;
+    return evidence(c,'자산|원장 수량|제안 수량|변동|판정',rows.filter(r=>!c.narrow||r[4]==='변동'),
+      '본인 참여 원장의 고유 항목과 비교합니다. 연결 또는 수량 미확인 '+unknown+'건은 변동 목록에서 제외합니다.');
   },
 };

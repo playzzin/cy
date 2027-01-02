@@ -198,6 +198,7 @@ function Reports({ access, saved }) {
   const [templates, store] = useState(resumed?.templates||[]);
   const [turn, reset] = useState(0);
   const composer = useRef(null);
+  const activeForm=useRef(null);
   const add = t => remember(h => [...h.slice(-6), t]);
   function go(t) {
     const sheetFlow=['S082','S084','S011'];
@@ -273,11 +274,19 @@ function Reports({ access, saved }) {
     explain('');
     const output=exportRequest(text);
     const nextTask=parseWork(text,task,task||filters);
+    if(task&&!nextTask&&output.text&&activeForm.current){
+      const reply=activeForm.current(output.text);
+      if(reply?.error){explain(reply.error);return;}
+      if(reply){
+        suggest(output.format);write('');add(reply.label);
+        return;
+      }
+    }
     const tabular=task && (!nextTask||task.id==='S041'&&nextTask.follow) && askTable(output.text);
     if (tabular) {
-      if(tabular.action==='stats')tabular.subset=task.tabular?.action==='order'?task.tabular:task.tabular?.subset;
+      if(['stats','count'].includes(tabular.action))tabular.subset=task.tabular?.action==='order'?task.tabular:task.tabular?.subset;
       selectTask({...task,tabular});suggest(output.format);write('');
-      add(tabular.action==='stats'?'결과 요약':tabular.action==='order'?'순위 정렬':'분석 전 표');
+      add(tabular.action==='count'?'결과 건수':tabular.action==='stats'?'결과 요약':tabular.action==='order'?'순위 정렬':'분석 전 표');
       return;
     }
     if (nextTask) {go(nextTask);return;}
@@ -382,7 +391,7 @@ function Reports({ access, saved }) {
       {warning && warning !== problem && <Notice>{warning}
         {!problem && table?.list.length > 0 && ' 아래 표는 이전 조회 조건입니다.'}</Notice>}
     </section>
-    {task&&<Workspace key={turn} access={access} job={task} format={format} go={go} back={back} preventSave={!!warning||!!job||!!proposal}
+    {task&&<Workspace key={turn} access={access} job={task} format={format} go={go} back={back} activeForm={activeForm} preventSave={!!warning||!!job||!!proposal}
       templates={templates} save={x=>store(ts=>[...ts.slice(-19),x])} run={run}/>}
     {!job && !working && <section aria-label="조회 결과" className="panel output">
       {answer && !warning && table && !charges.waiting && !charges.error &&

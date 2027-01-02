@@ -16,8 +16,9 @@ function vacancy(c) {
 const key=r=>r.date+'|'+r.siteId+'|'+(r.teamId||r.responsibleTeamId);
 export const operations={
   S013(c) {
-    return table('일자|현장|요청|배정|부족',vacancy(c).filter(r=>!c.narrow||r.gap>0||r.gap==null)
-      .map(r=>[r.date,r.name,r.demand,r.count,r.gap]),'확정보드가 없는 날은 미배정으로 단정하지 않습니다.');
+    const rows=vacancy(c);
+    return table('일자|현장|요청|배정|부족',rows.filter(r=>!c.narrow||r.gap>0)
+      .map(r=>[r.date,r.name,r.demand,r.count,r.gap]),'요청 인원 또는 확정보드 미확인 '+rows.filter(r=>r.gap==null).length+'건은 부족 인원 집계에서 제외합니다.');
   },
   S017(c) {
     const region=input(c,'region','시·도 또는 시·군·구');
@@ -61,10 +62,12 @@ export const operations={
   S016(c) {
     const ids=c.access.workerIds||[];
     if (!ids.length) c.missing.push('본인 작업자 연결 확인');
-    const booked=assignments(c).filter(a=>arr(a.workerIds).some(id=>ids.includes(id)));
-    const off=c.data.shifts.some(r=>active(r)&&arr(r.offDutyWorkerIds).some(id=>ids.includes(id)));
+    const booked=assignments(c).filter(a=>a.date===c.from&&arr(a.workerIds).some(id=>ids.includes(id)));
+    const off=c.data.shifts.some(r=>r.date===c.from&&active(r)&&arr(r.offDutyWorkerIds).some(id=>ids.includes(id)));
+    if(c.narrow)return table('기준일|겹치는 현장|상태',booked.map(a=>[a.date,a.siteName,'기존 배정']),
+      c.data.boards.some(b=>b.date===c.from)?'해당 일자의 본인 배정만 표시합니다.':'해당 날짜의 확정보드가 없어 배정 여부를 확인할 수 없습니다.');
     return table('휴무 희망일|기존 휴무|겹치는 배정',[[c.from,off?'신청 있음':'등록 내역 없음',
-      booked.map(x=>x.siteName).join(', ')||(c.data.boards.length?'배정 없음':'확정보드 없음')]],'다음 주 금요일 기준의 본인 신청안입니다.');
+      booked.map(x=>x.siteName).join(', ')||(c.data.boards.some(b=>b.date===c.from)?'배정 없음':'확정보드 없음')]],c.from+' 기준의 본인 검토안입니다. 휴무를 신청하지 않습니다.');
   },
   S028(c) {
     const sites=distinct([...c.data.daily,...c.data.progress].filter(active),r=>r.siteId).map(x=>({...x,id:x.siteId}));
@@ -142,16 +145,28 @@ export const accounting={
       const paid=sum(docs.map(x=>x.amount));
       return [e.date,teamName(e),e.amount,paid,sub(e.amount,paid),!docs.length?(unapproved(e)?'미승인':'연결 미확인'):paid!=null&&paid===num(e.amount)?'일치':'차이'];
     });
-    return table('일자|청구팀|경비|전표|차액|검토',rows.filter(r=>!c.narrow||r[5]!=='일치'),'원본 식별자로만 연결합니다. 금액이 같은 다른 거래를 합치지 않습니다.');
+    const unknown=rows.filter(r=>r[4]==null).length;
+    return table('일자|청구팀|경비|전표|차액|검토',rows.filter(r=>!c.narrow||(Number.isFinite(r[4])&&r[4]!==0)),
+      '원본 식별자로만 연결합니다. 대조할 전표 또는 금액 미확인 '+unknown+'건은 차액 목록에서 제외합니다.');
   },
   S033:chargeRows,
   S036(c) {
-    return table('일자|가맹점|원금|취소액|증빙|차액',c.data.cards.filter(x=>x.cancelledAt||/취소|cancel/i.test(x.status)||num(x.amount)<0||num(x.cancelAmount)>0)
-      .map(x=>{
-        const original=num(x.originalAmount??(num(x.amount)>0?x.amount:null));
-        const cancelled=num(x.cancelAmount??(num(x.amount)<0?-num(x.amount):null));
-        return [x.date,x.merchant,original,cancelled,proof(x.evidenceUrl||arr(x.statementAttachmentPaths).length),sub(original,cancelled)];
-      }).filter(r=>!c.narrow||r[3]>0&&r[5]>0),'첨부 유무와 기록된 취소 금액 기준입니다. 취소 원금이 없는 경우 부분 취소로 추정하지 않습니다.');
+    // Saving a replacement monthly ledger marks superseded rows CANCELLED.
+    // Match cardFirestoreService.getTransactionsByMonth before checking refunds.
+    const live=c.data.cards.filter(x=>!x.cancelledAt&&!/^(?:cancelled|canceled|취소)$/i.test(x.status));
+    const ignored=c.data.cards.length-live.length;
+    const rows=live.filter(x=>num(x.amount)<0||num(x.cancelAmount)>0).map(x=>{
+      const amount=num(x.amount);
+      const original=num(x.originalAmount??(amount>0?amount:null));
+      const cancelled=num(x.cancelAmount??(amount<0?-amount:null));
+      const gap=original>0&&cancelled>0?sub(original,cancelled):null;
+      const label=gap==null?'원거래 확인':gap<0?'금액 확인':gap===0?'전액 후보':'부분 취소 후보';
+      return [x.date,x.merchant,original,cancelled,proof(x.evidenceUrl||arr(x.statementAttachmentPaths).some(Boolean)),gap,label];
+    });
+    const summary='대장 무효 처리 '+ignored+'행 제외 · 사용 중인 기록 '+live.length+'행 · 취소 금액 후보 '+rows.length+'행';
+    return {...table('일자|가맹점|원금|취소액|증빙|차액|판정',rows.filter(r=>!c.narrow||r[6]==='부분 취소 후보'),
+      summary+'. 음수 거래나 명시된 취소액만 대조합니다. 원금이 없으면 부분 취소로 보지 않습니다. 증빙은 첨부 여부만 확인합니다.'),
+      summary,review:!live.length&&ignored?summary:''};
   },
   S035(c) {
     const car=choice(c,'car','대상 차량',c.data.vehicles.filter(v=>active(v)&&(!v.type||v.type==='LEASE')),r=>r.name||r.licensePlate||r.vehicleNumber);
@@ -165,13 +180,14 @@ export const accounting={
       current,amount,sub(amount,current)]]:[],'기준 월 청구 '+bills.length+'건 · 제안 시작 월에 유효한 계약 월액과 비교합니다. 기존 금액 미등록 시 차액은 보류합니다.');
   },
   S052(c) {
-    const items=c.data.income.filter(r=>/대납|daily_advance/.test([r.sourceType,r.description,r.transactionType].join(' ')));
+    const items=c.data.income.filter(r=>active(r)&&r.date>=c.from&&r.date<=c.to&&/대납|daily_advance/.test([r.sourceType,r.description,r.transactionType].join(' ')));
     const selected=choice(c,'team','대납 팀',distinct(items,r=>r.teamId||r.teamName).map(r=>({id:r.teamId||r.teamName,name:r.teamName})),r=>r.name,true);
     const rows=items.filter(r=>(!selected||(r.teamId||r.teamName)===selected.id)&&(!c.team||r.teamName===c.team));
-    if(c.narrow)return table('일자|팀|금액(원)|증빙 연결',rows.map(r=>[r.date,r.teamName,num(r.totalAmount),proof(r.sourceId||r.matchedEntryId)]),
-      '원장에 기록된 증빙 연결 유무입니다. 원본 증빙의 내용까지 확인하지 않습니다.');
-    return table('팀|건수|금액(원)|연결 증빙 수',group(rows,r=>r.teamId||r.teamName||r.id).map(([,v])=>[v[0].teamName,v.length,
-      sum(v.map(x=>x.totalAmount)),v.filter(x=>x.sourceId||x.matchedEntryId).length]),'어제 매입매출장부에 대납으로 표시된 행만 집계했습니다.');
+    const period=c.from===c.to?c.from:c.from+' ~ '+c.to;
+    const note=period+' 매입매출장부에 대납으로 명시된 행만 집계합니다. 전표 연결만으로 증빙이나 지급 완료를 판단하지 않습니다.';
+    if(c.narrow)return table('일자|팀|금액(원)|원장 연결|증빙 첨부',rows.map(r=>[r.date,r.teamName,num(r.totalAmount),proof(r.sourceId||r.matchedEntryId),proof(r.evidenceUrl||arr(r.attachments).length)]),note);
+    return table('팀|건수|금액(원)|연결 내역 수',group(rows,r=>r.teamId||r.teamName||r.id).map(([,v])=>[v[0].teamName,v.length,
+      sum(v.map(x=>x.totalAmount)),v.filter(x=>x.sourceId||x.matchedEntryId).length]),note);
   },
   S094(c) {
     const time=r=>r.createdAt?.toMillis?.()??Date.parse(r.createdAtIso||r.createdAt);

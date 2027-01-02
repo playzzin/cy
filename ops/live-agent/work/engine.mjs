@@ -12,7 +12,7 @@ import {trade,documents,audit} from './documents.mjs';
 export const handlers={...reports,...register,...operations,...accounting,...people,...desk,...trade,...documents,...audit};
 export const examples=new Map(practiceExamples.map(x=>[x.id,x]));
 const exact=new Map(practiceExamples.flatMap(x=>[x.ask,work[x.id].label,x.id].map(s=>[practiceText(s),x.id])));
-const when=/(지난달|이번달|전월|금월|20\d{2}(?:년|[-.])(?:1[012]|0?[1-9])월?)/;
+const when=/지난달|이번달|전월|금월|(?:\d+년)?\d+월(?:\d+일(?!보))?|\d{4}[-.]\d{1,2}(?:[-.]\d{1,2}|월)?/;
 const output=/(?:[,\s]*(?:그리고|해서|하고|만들고|보여주고|정리하고|결과를|결과|그대로|이걸|이거|그걸|위표를|이표를|해당결과를|파일로)*)?\s*((?:엑셀|xlsx|excel|pdf)(?:과|와|및|랑|,|·|하고|\/|\s)*(?:엑셀|xlsx|excel|pdf)?)\s*(?:파일)?(?:로|으로|도|을|를)?\s*(?:추출|내보내|다운로드|저장|생성|만들어|뽑아|받기|출력)?(?:해)?(?:줘|주세요|줘요)?[.!~]*$/i;
 export function exportRequest(text) {
   if (prohibitedRevision(practiceText(text))) return {text};
@@ -27,28 +27,41 @@ export function exportRequest(text) {
 function dates(q,day) {
   const m=when.exec(q)?.[0];
   if (!m) return;
-  if (m[0]==='2') return monthRange(m.slice(0,4)+'-'+m.slice(5).replace('월','').padStart(2,'0'));
-  return period(({전월:'지난달',금월:'이번달'})[m]||m,day);
+  if (!/^\d/.test(m)) return period(({전월:'지난달',금월:'이번달'})[m]||m,day);
+  const parts=m.match(/^(?:(20\d\d)[년.-])?(1[012]|0?[1-9])(?:[월.-](\d{1,2})일?|월)?$/);
+  if(!parts)return null;
+  // As in the daily report, an omitted year means the latest occurrence in KST.
+  const suffix=parts[2].padStart(2,'0')+(parts[3]?'-'+parts[3].padStart(2,'0'):'');
+  const year=parts[1]||Number(day.slice(0,4))-Number(suffix>day.slice(5));
+  const date=year+'-'+suffix;
+  if(!parts[3])return monthRange(date);
+  if(!Number.isFinite(Date.parse(date))||!new Date(date).toISOString().startsWith(date))return null;
+  return {from:date,to:date};
 }
 export function parseWork(text, previous, base, day=today()) {
   const raw=practiceText(text), out=exportRequest(text), q=practiceText(out.text);
   const next=previous && examples.get(previous.id);
-  let follow=!!next && practiceText(next.next)===raw;
+  let follow=!!next && [raw,q].includes(practiceText(next.next));
   let id=follow ? previous.id : exact.get(raw) || exact.get(q);
+  if(!id&&['S082','S084','S011'].includes(previous?.id)&&/^같은파일로/.test(q)){
+    const target=exact.get(q.slice('같은파일로'.length));
+    if(['S082','S084','S011'].includes(target))id=target;
+  }
   const ordinal=previous?.id==='S023'&&q.match(/^(첫|한|두|세|네|\d{1,3})번째후보(?:로|만)?(?:접수내용을)?(?:다시)?(?:보여줘|선택해줘)?$/)?.[1];
   if(ordinal){follow=true;id='S023';}
   if(['S029','S052'].includes(previous?.id)&&/^(전체팀|선택한팀|그중)(만)?(금액순으로|증빙과함께)?(보여줘)?$/.test(q)){
     follow=true;id=previous.id;
   }
   if (!id && (prohibitedRevision(raw)||!q)) return null;
-  if (!id && (q.match(new RegExp(when,'g'))?.length>1 || /승인해|삭제해|실제로|송금|보내줘|발송해|주민번호|지급해|수정해|제외|반영해|전송해/.test(q))) return null;
+  if (!id && (q.match(new RegExp(when,'g'))?.length>1 || /작년|올해|내년|지지난달|승인해|삭제해|실제로|송금|보내줘|발송해|주민번호|지급해|수정해|제외|반영해|전송해/.test(q))) return null;
   const range=dates(q,day);
+  if(range===null||(!id&&range&&/부터|까지|~|오늘|어제|내일|이번주|지난주/.test(q)))return null;
   const short=q.replace(when,'').replace(/^(?:그중에서|그중|이중|거기서|같은조건으로|다시)/,'');
   const team=short.match(/(\d{1,3}팀)/)?.[1];
   const support=/외부지원|외부노무/.test(short);
   const filter=/^(?:\d{1,3}팀|전체팀|전팀|전체|양쪽|양방향|간곳|온곳|현장별|팀별|상세|합계|공수|금액|만|의|로|으로|을|를|도|다시|해줘|정리해줘|보여줘|알려줘|조회|월별)*$/;
-  if (!id && previous && (range || short) && filter.test(short) &&
-      (previous.id==='S041' || (range && /^(?:로)?(?:다시)?(?:보여줘|조회해줘)?$/.test(short)))) {
+  const changePeriod=range&&/^(?:로|으로|만|도|은|는)?(?:다시)?(?:보여줘|조회해줘|바꿔줘|해줘)?$/.test(short);
+  if (!id && previous && (changePeriod || (previous.id==='S041'&&short&&filter.test(short)))) {
     follow=true; id=previous.id;
   }
   if (!id && support && !/제외|빼|아닌|말고|하지|승인|지급|반영|취소|(\d+)월/.test(short)) id='S041';
@@ -57,19 +70,26 @@ export function parseWork(text, previous, base, day=today()) {
   if (!id && /중복|이중/.test(short)&&/청구/.test(short)&&/숙소/.test(short)&&/차량/.test(short)) id='S033';
   if (!id) {
     const withoutDate=short.replace(/^에/,'');
-    id=exact.get(withoutDate)||exact.get('이번달'+withoutDate)||exact.get('지난달'+withoutDate);
+    id=exact.get(withoutDate)||exact.get('이번달'+withoutDate)||exact.get('지난달'+withoutDate)||
+      (range&&exact.get('어제'+withoutDate));
     if (!id) {
-      const parsed=benchRequest(text,next&&{job:next.id,id:next.id});
+      const parsed=benchRequest(out.text,next&&{job:next.id,id:next.id});
       if (parsed && examples.has(parsed.job)) {id=parsed.job;follow=!!parsed.refine;}
     }
   }
   if (!id || !examples.has(id)) return null;
+  if(range&&range.from===range.to){
+    const filters=work[id].sources.map(k=>ledgers[k].filter);
+    if(!filters.some(f=>['date','transactionDate'].includes(f))||filters.some(f=>['yearMonth','settlement','monthLog'].includes(f)))return null;
+  }
+  if(id==='S016'&&range&&range.from!==range.to)return null;
   const prev=follow?previous:{}, original=range||prev.from&&{from:prev.from,to:prev.to}||
     (id==='S001'?period('이번달',day):monthRange(base.from.slice(0,7)));
   const window=range||follow?original:rangeFor(id,original,day);
   const direction=/양쪽|양방향|간곳.*온곳|온곳.*간곳/.test(q)?'':/간곳|지원간/.test(q)?'간 곳':
     /온곳|지원온/.test(q)?'온 곳':prev.direction||'';
-  return {...prev,...window,day,id,follow,tabular:undefined,narrow:follow && (!range || !!short && practiceText(next?.next||'')===raw) || !!prev.narrow,
+  return {...prev,...window,day,id,follow,tabular:changePeriod?prev.tabular:undefined,
+    narrow:follow && (!range || !!short && [raw,q].includes(practiceText(next?.next||''))) || !!prev.narrow,
     candidate:ordinal?(({첫:1,한:1,두:2,세:3,네:4})[ordinal]||Number(ordinal))-1:undefined,
     team:/전체팀|전팀/.test(short)?'':team||prev.team||'',direction,
     detail:/현장별|상세|내역서/.test(q)?true:/팀별|합계/.test(q)?false:!!prev.detail,
@@ -85,6 +105,30 @@ export function followUp(job,report){
   }
   return example;
 }
+
+// Only resolve a named field of the current form. No free text, identifiers or
+// selections leave the browser. A stale or ambiguous choice requires a new selection.
+export function formReply(text,controls){
+  const q=practiceText(text).replace(/^(?:그중|여기서|그럼)/,'');
+  if(!q||prohibitedRevision(q)||!controls?.length)return;
+  const pick=q.match(/^(첫|한|두|세|네|다섯|\d{1,4})번째([가-힣]*)?(?:을|를|만|으로|로)?(?:선택해줘|보여줘|해줘|조회해줘)?$/);
+  if(pick){
+    const n=({첫:1,한:1,두:2,세:3,네:4,다섯:5})[pick[1]]||Number(pick[1]);
+    const name=(pick[2]||'').replace(/(?:선택해줘|보여줘|조회해줘|해줘)$/,'').replace(/(?:으로|을|를|만|로)$/,'');
+    const choices=controls.filter(c=>c.options&&(!name||practiceText(c.label).includes(name)));
+    if(choices.length!==1||!choices[0].options[n-1])return {error:'선택 항목과 순번을 확인해 주세요. 대상이 여러 종류라면 항목 이름을 함께 적어 주세요.'};
+    return {key:choices[0].key,value:choices[0].options[n-1][0],label:choices[0].label+' 선택'};
+  }
+  const input=q.match(/^(?:새|제안|변경할월)?(수량|리스비|월리스비|가용인원|첫현장인원|인원)(?:은|는|을|를)?(\d{1,3}(?:,\d{3})+|\d+)(만원|원|개|명)?(?:으로|로)?(?:다시)?(?:계산해줘|비교해줘|보여줘|입력해줘|해줘)?$/);
+  if(!input)return;
+  const key=({수량:'quantity',리스비:'amount',월리스비:'amount',가용인원:'count',첫현장인원:'split',인원:'count'})[input[1]];
+  const control=controls.find(c=>c.type==='number'&&c.key===key);
+  const unit=input[3];
+  const value=Number(input[2].replaceAll(',',''))*(unit==='만원'?10000:1);
+  const validUnit=!unit||(key==='amount'?['만원','원'].includes(unit):key==='quantity'?unit==='개':unit==='명');
+  if(!control||!validUnit||!Number.isSafeInteger(value))return {error:'현재 업무의 숫자 항목과 단위를 확인해 주세요.'};
+  return {key,value:String(value),label:control.label+' 검토'};
+}
 export function analyze(job, data, access, fields={}, file=null) {
   const spec=work[job.id];
   if (!examples.has(job.id)||!spec||!access?.uid||spec.sources.some(k=>!permitted(access,k))) throw Error('permission');
@@ -92,7 +136,10 @@ export function analyze(job, data, access, fields={}, file=null) {
   const c=context(job.id,data,{...job,fields,file,access});
   const result=handlers[job.id](c);
   if (result.rows.length>20000) throw Error('limit');
-  return {...result,title:spec.label,draft:spec.draft,controls:c.controls,missing:c.missing,
+  const absent=spec.sources.filter(k=>!data[k].length&&!['local','attachment','events','history','own'].includes(ledgers[k].filter));
+  const emptyMessage=result.emptyMessage||(absent.length?absent.map(k=>ledgers[k].name).join(' · ')+' 원장에 조회된 자료가 없습니다.':
+    result.review?'근거를 확인할 수 있는 대상이 없습니다.':job.narrow?'추가 조건을 충족하는 행이 없습니다.':'현재 조건과 일치하는 행이 없습니다.');
+  return {...result,emptyMessage,title:spec.label,draft:spec.draft,controls:c.controls,missing:c.missing,
     sources:spec.sources.map(k=>ledgers[k].name),from:job.from,to:job.to};
 }
 
@@ -119,7 +166,9 @@ export function dailyOutput(filters, data, sources) {
 // Follow-ups act on the displayed rows. They cannot select another ledger or run a write.
 const measures=/공수|금액|청구액|노무비|차이|차액|합계|인원|건수|공제|수량|입고|출고|변동|잔액|급여|매출|부족|지급액|가불|총액|토큰|요청수|실인원|일보수/;
 export function askTable(text) {
-  const q=practiceText(text).replace(/^(?:그중에서|그중|여기서|이결과에서|이표에서|이중|그결과의)/,'')
+  const raw=practiceText(text).replace(/^(?:그중에서|그중|여기서|이결과에서|이표에서|이중|그결과의)/,'');
+  if(/^(?:총|전체)?(?:몇건|몇개|몇행|행수|건수)(?:이야|야|인가요|알려줘|보여줘)?$/.test(raw))return {action:'count'};
+  const q=raw
     .replace(/(?:을|를|으로|로|만)?(?:정리해줘|분석해줘|계산해줘|정렬해줘|보여줘|알려줘|얼마야|몇개야|몇건이야|해줘)$/,'');
   if (/^(?:분석|요약|요약해줘|합계|총합|전체합계|총액|총합계|통계|몇건|행수|평균)$/.test(q))
     return {action:'stats'};
@@ -132,17 +181,19 @@ export function askTable(text) {
 }
 export function refine(report,request) {
   if (!report?.rows?.length || report.missing?.length || !request || request.action==='reset') return report;
-  if (request.action==='stats'&&request.subset?.action==='order') {
+  if (['stats','count'].includes(request.action)&&request.subset?.action==='order') {
     report=refine(report,request.subset);
     if(report.missing?.length)return report;
   }
   const {columns,rows}=report;
+  if(request.action==='count')return {...report,...table('대상|결과 행 수',[[report.title,rows.length]],'현재 조건의 전체 결과 행 수입니다. '+report.note),title:report.title+' · 건수'};
   const numeric=columns.map((col,i)=>({i,col,label:col.replace(/\(원\)|\s+/g,'')}))
-    .filter(({i,label})=>rows.some(r=>typeof r[i]==='number')&&!/일자|날짜|순번|행번호|원본행|사진순번|개정|비율|버전|연도/.test(label));
+    .filter(({i,label})=>rows.some(r=>typeof r[i]==='number')&&!/일자|날짜|순번|행번호|원본행|^행$|사진순번|개정|비율|버전|연도/.test(label));
   const key=request.key;
   const exact=numeric.filter(x=>x.label===key);
   const matches=exact.length?exact:numeric.filter(x=>!key||x.label.includes(key)||key==='금액'&&x.col.endsWith('(원)'));
   const suffix=key?' · '+key:'';
+  if(!key&&!matches.length&&request.action==='stats')return refine(report,{action:'count'});
   if (!matches.length || (key&&matches.length>1)) return {...report,missing:['숫자 열을 하나로 지정해 주세요. '+numeric.map(x=>x.col).join(' · ')]};
   const header=report.title+' · ';
   if (request.action==='stats') {

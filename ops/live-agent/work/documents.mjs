@@ -1,3 +1,4 @@
+import {buildWorkbookReceivableRows} from '../../../src/utils/workbookLedgerReceivables.ts';
 import {arr, choice, group, num, sub, sum, table, txt, evidence, active, input, proof, dateOf, within, closed, distinct} from './common.mjs';
 
 const txKey=x=>JSON.stringify([x.siteId,x.materialId||x.materialKey,x.unit]);
@@ -8,7 +9,11 @@ function estimate(c) {
   const source=choice(c,'estimate','기준 견적',list,r=>[r.issueDate,r.estimateNo,r.projectName].filter(Boolean).join(' · '));
   if (c.id==='S067') {
     const proposed=input(c,'supplier','새 공급자 상호');
-    return table('견적|현장|기존 공급자|변경안',source?[[source.estimateNo,siteName(source),source.supplierName||source.supplier?.name,proposed]]:[]);
+    const before=txt(source?.supplierName)||txt(source?.supplier?.name);
+    if(c.narrow)return table('항목|기존 값|제안 값|비교',source&&before!==proposed?
+      [['공급자 상호',before,proposed,before?'변경 제안':'기존 상호 미확인']]:[],
+      before===proposed?'기존 상호와 같습니다.':'선택한 견적의 상호만 비교합니다. 원본 공급자 정보는 유지합니다.');
+    return table('견적|현장|기존 공급자|변경안',source?[[source.estimateNo,siteName(source),before,proposed]]:[]);
   }
   const items=arr(source?.items).map((x,i)=>({...x,id:String(i+1)}));
   const line=choice(c,'item','수량을 바꿀 품목',items,r=>r.label||r.description);
@@ -75,12 +80,25 @@ export const trade={
     }).filter(r=>!c.narrow||r[2]===2),'같은 거래처와 반대 부호의 공급가를 비교합니다. 원거래 연결은 변경하지 않습니다.');
   },
   S063(c) {
-    const sale=choice(c,'sale','대상 매출',c.data.income.filter(x=>x.transactionType==='매출'),r=>r.date+' '+r.partnerName+' '+r.totalAmount);
+    const sales=c.data.income.filter(x=>x.transactionType==='매출'&&active(x));
+    const sale=choice(c,'sale','대상 매출',sales.filter(x=>num(x.totalAmount)>0),r=>r.date+' '+r.partnerName+' '+r.totalAmount);
     const memo=input(c,'memo','검토 메모');
-    const linked=sale?c.data.income.filter(r=>r.matchedEntryId===sale.id):[];
-    const paid=sale?.paymentAmount??sum(linked.map(r=>r.paymentAmount));
-    return table('거래일|거래처|매출|입금|잔액|연결 행|제안 메모',sale?[[sale.date,sale.partnerName,sale.totalAmount,paid,sub(sale.totalAmount,paid),linked.length,memo]]:[],
-      '선택한 기간 내 연결 기록과 원장 금액을 유지합니다.');
+    const note='선택한 기간의 매출과 직접 연결된 기록만 원장 계산식으로 대조합니다. 다른 달의 입금과 미연결 거래는 제외합니다.';
+    const header='거래일|거래처|매출|정산 반영액|잔액|연결 행|제안 메모';
+    if(!sale)return table(header,[],note);
+    const linked=sales.filter(r=>r.id!==sale.id&&r.matchedEntryId===sale.id);
+    const entries=[sale,...linked].map(x=>({...x,totalAmount:num(x.totalAmount),paymentAmount:num(x.paymentAmount),
+      createdAt:txt(x.createdAt)||dateOf(x.createdAt)}));
+    const valid=entries.every(x=>x.paymentAmount!=null&&x.totalAmount!=null);
+    const row=valid&&buildWorkbookReceivableRows(entries,{startDate:c.from,endDate:c.to,transactionType:'매출'}).find(x=>x.id===sale.id);
+    const balance=row?row.outstandingAmount:null;
+    const reason=valid&&row?note:note+' 일부 금액 또는 날짜를 확인할 수 없어 잔액을 보류합니다.';
+    if(c.narrow){
+      const details=entries.map((r,i)=>[r.date,i===0?'기준 매출':r.sourceType==='advanceUsage'?'선수금 사용':
+        r.totalAmount<0?'매출 조정':r.paymentAmount>0?'연결 입금':'연결 자료',r.totalAmount,r.paymentAmount,i===0?balance:'—']);
+      return table('거래일|구분|매출·조정액|입금·사용액|연결 반영 후 잔액',details,reason+' 연결 '+linked.length+'행을 기준 매출 아래에 표시합니다.');
+    }
+    return table(header,[[sale.date,sale.partnerName,num(sale.totalAmount),sub(sale.totalAmount,balance),balance,linked.length,memo]],reason);
   },
 };
 
@@ -115,11 +133,17 @@ function siteRecords(c) {
   if (c.id==='S085') return table('현장|수정일|사진 수|사진 변경일',rows.filter(r=>within(dateOf(r.updatedAt),c)&&(!c.narrow||within(dateOf(r.photosUpdatedAt),c)))
     .sort((a,b)=>dateOf(b.updatedAt).localeCompare(dateOf(a.updatedAt))).map(r=>[r.name,dateOf(r.updatedAt),photos(r),dateOf(r.photosUpdatedAt)]),
     '회사소개와 연결된 현장 원장 기준입니다. 사진 변경일이 없는 경우 변경 여부를 단정하지 않습니다.');
-  return table('현장|시작|종료|공개 승인 사진|검토',rows.filter(r=>(!c.narrow||approved(r))&&(photos(r)||r.startDate)).map(r=>{
+  const reviewed=rows.map(r=>{
     const n=arr(r.photos).filter(x=>typeof x==='object'&&approved(x)).length;
-    return [r.name,r.startDate,r.endDate,n,approved(r)&&n&&r.startDate&&r.endDate?
-      (c.id==='S086'?r.name+' · '+r.startDate+' ~ '+r.endDate:'공개 전 최종 검토'):'승인 근거 확인 필요'];
-  }),'사진 URL만 있거나 승인 시점이 없으면 게시 대상으로 확정하지 않습니다.');
+    const missing=[!r.startDate||!r.endDate?'공사기간':null,!approved(r)?'공개 승인':null,!n?photos(r)?'사진 승인':'사진':null].filter(Boolean);
+    return {eligible:!missing.length,row:[r.name,r.startDate,r.endDate,n,missing.length?missing.join(' · ')+' 미확인':
+      c.id==='S086'?r.name+' · '+r.startDate+' ~ '+r.endDate:'공개 전 최종 검토']};
+  });
+  const eligible=reviewed.filter(x=>x.eligible);
+  const summary='공사기간과 공개·사진 승인 확인 '+eligible.length+'곳 · 확인 필요 '+(rows.length-eligible.length)+'곳';
+  return {...table('현장|시작|종료|공개 승인 사진|검토',(c.narrow?eligible:reviewed).map(x=>x.row),
+    summary+'. 사진 주소나 조감도만으로 공개 승인을 판단하지 않습니다.'),summary,
+    review:eligible.length<rows.length?summary:''};
 }
 export const documents={
   S077:plans,S079:plans,S080:plans,S085:siteRecords,S086:siteRecords,S088:siteRecords,
@@ -186,8 +210,10 @@ export const audit={
   },
   S099(c) {
     const config=new Set(c.data.menus.map(r=>r.path)), current=new Set(c.access.paths);
-    return table('경로|노출 범위',[...new Set([...config,...current])].filter(k=>config.has(k)!==current.has(k)&&(!c.narrow||current.has(k)))
-      .map(k=>[k,current.has(k)?'내 운영 메뉴만':'다른 직책 구성에만 있음']),'직책 구성과 로그인 메뉴 기준입니다.');
+    const diff=[...new Set([...config,...current])].filter(k=>config.has(k)!==current.has(k)&&(!c.narrow||current.has(k)));
+    const summary='구성 '+config.size+'개 · 내 메뉴 '+current.size+'개 · '+(c.narrow?'내 메뉴에만 있음 ':'차이 ')+diff.length+'개';
+    return {...table('경로|노출 범위',diff.map(k=>[k,current.has(k)?'내 운영 메뉴만':'다른 직책 구성에만 있음']),summary+'. 직책 구성과 로그인 메뉴 경로 기준입니다.'),
+      summary,emptyMessage:config.size?(c.narrow?'내 메뉴에만 보이는 경로가 없습니다.':'비교한 두 경로 목록이 일치합니다.'):'구성 목록을 확인할 수 없습니다.'};
   },
   S098(c) {
     return table('메뉴|환경|검사',c.data.ownMenus.flatMap(r=>(c.narrow?['PC','모바일 390px']:['PC']).map(device=>[r.path,device,

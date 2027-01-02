@@ -62,6 +62,7 @@ const sample={
 function run(job) {
   const data=Object.fromEntries(work[job.id].sources.map(k=>[k,sample[k]||[]]));
   const fields={};
+  if(job.id==='S052')data.income=sample.income.map(x=>({...x,date:job.from}));
   const invoke=()=>analyze(job,data,access,fields,job.id==='S023'?{...file,rows:[sheet,{...sheet,__line:3}]}:file);
   for(let i=0;i<4;i++){
     for(const x of invoke().controls) if(!x.optional||x.key==='region') fields[x.key]=x.options?x.options[0]?.[0]:
@@ -327,4 +328,115 @@ test('a summary of the ranked subset and the two files in its download agree',as
   await book.xlsx.load(await archive.file(names.find(n=>n.endsWith('.xlsx'))).async('uint8array'));
   assert.equal(book.worksheets[0].getCell('D6').value,300000);
   assert.equal((await PDFDocument.load(await archive.file(names.find(n=>n.endsWith('.pdf'))).async('uint8array'))).getPageCount(),1);
+});
+
+test('superseded monthly rows are not refunds and a negative amount alone is not partial cancellation',()=>{
+  const cards=[
+    {status:'CANCELLED',amount:1200},{cancelledAt:day,amount:-20},{status:'ACTIVE',amount:400},
+    {status:'ACTIVE',amount:-30},{amount:-45,originalAmount:45},{originalAmount:80,cancelAmount:55}
+  ];
+  const report=analyze(request('S036'),{cards},access);
+  assert.deepEqual(report.rows.map(r=>r.at(-1)),['원거래 확인','전액 후보','부분 취소 후보']);
+  assert.match(report.note,/무효 처리 2행/);
+  assert.deepEqual(analyze({...request('S036'),narrow:true},{cards},access).rows,[report.rows[2]]);
+  assert.equal(analyze(request('S036'),{cards:cards.slice(0,2)},access).rows.length,0);
+});
+test('payroll matching counts include exact matches while the ranked comparison excludes unlinked rows',()=>{
+  const data={...sample,payroll:[{...membership,rows:[{workerId:'w',totalManDay:1.5}]}]};
+  const result=analyze(request('S053'),data,access);
+  assert.match(result.note,/일치 1건 · 공수 차이 0건 · 급여 미연결 1건/);
+  assert.equal(result.rows.length,1);
+  assert.equal(analyze({...request('S053'),narrow:true},data,access).rows.length,0);
+  assert.equal(run({...request('S053'),narrow:true}).rows.length,1);
+  assert.equal(run(request('S044')).rows[0][2],1);
+  assert.match(run({...request('S044'),narrow:true}).rows[0][3],/스냅샷/);
+});
+test('unverified sources cannot prove a delta, missed charge or understaffing',()=>{
+  for(const [id,data] of [['S032',{office:[]}],['S013',{boards:[]}],['S049',{payroll:[{...membership,rows:[{workerId:'other'}]}]}]]){
+    assert.equal(analyze({...request(id),narrow:true},{...sample,...data},access).rows.length,0,id);
+  }
+  const data={welfare:[{id:'a',quantity:2},{id:'b',assetId:'z',quantity:3},{id:'c',assetId:'z',quantity:2}],uploads:[]};
+  const attached={rows:[{원장ID:'x',수량:10},{자산ID:'z',수량:1},{원장ID:'a',수량:5},{원장ID:'a',수량:2}]};
+  const result=analyze({...request('S072'),narrow:true},data,access,{},attached);
+  assert.equal(result.rows.length,1);assert.equal(result.rows[0][3],3);
+  assert.match(result.note,/미확인 2건/);
+});
+test('selected sales combine direct payments and offsets once with no spillover from other invoices',()=>{
+  const entry={id:'a',date:day,partnerName:'상호',transactionType:'매출',totalAmount:1500,paymentAmount:0};
+  const income=[entry,{...entry,id:'b',matchedEntryId:'a',totalAmount:0,paymentAmount:200},
+    {...entry,id:'c',matchedEntryId:'a',totalAmount:-100},{...entry,id:'d',matchedEntryId:'another',totalAmount:0,paymentAmount:900}];
+  const get=narrow=>analyze({...request('S063'),narrow},{income},access,{sale:'a',memo:'검토'});
+  assert.deepEqual(get(false).rows[0].slice(2,6),[1500,300,1200,2]);
+  assert.deepEqual(get(true).rows.map(r=>r[1]),['기준 매출','연결 입금','매출 조정']);
+  assert.equal(get(true).rows[0].at(-1),1200);
+  assert.equal(get(true).rows[1].at(-1),'—');
+  assert.equal(entry.paymentAmount,0);
+  assert.deepEqual(run({...request('S067'),narrow:true}).columns,['항목','기존 값','제안 값','비교']);
+});
+test('dialog picks only named current options and numeric draft fields, preserving units and restraints',async()=>{
+  const {formReply}=await import('./work/engine.mjs');
+  const fields=[{key:'car',label:'대상 차량',options:[['a'],['b']]},{key:'amount',label:'월 리스비',type:'number'}];
+  assert.equal(formReply('두 번째 대상 차량 선택해줘',fields).value,'b');
+  assert.equal(formReply('리스비를 100만원으로 계산해줘',fields).value,'1000000');
+  assert.equal(formReply('수량 5개로 다시 계산해줘',[{key:'quantity',type:'number'}]).value,'5');
+  assert.ok(formReply('수량 5개로 계산해줘',fields).error);
+  assert.ok(formReply('리스비 5개',fields).error);
+  assert.ok(formReply('첫 번째',fields.concat(fields)).error);
+  assert.ok(formReply('여덟 번째가 아닌 첫 번째',fields)===undefined);
+  assert.equal(formReply('리스비 5만원으로 저장해줘',fields),undefined);
+  assert.equal(formReply('금액 송금해줘',fields),undefined);
+  assert.equal(parseWork('같은 파일로 중복·누락 행 점검',request('S082'),base,day).id,'S084');
+  const next=parseWork('누락 행만 따로 뽑아줘 엑셀과 PDF로 만들어줘',request('S084'),base,day);
+  assert.ok(next.follow&&next.narrow&&next.format==='both');
+  assert.equal(refine(run(request('S041')),{...askTable('그중 몇 건이야?'),subset:askTable('공수 상위 1팀')}).rows[0][1],1);
+});
+test('two-file check validates the exact bytes served and rejects stale workbook or PDF',async()=>{
+  const {verifyFiles}=await import('./work/files.mjs');
+  const r=run(request('S041'));
+  const pair={xlsx:await excelBytes(r),pdf:await pdfBytes(r,createCanvas)};
+  assert.equal(await verifyFiles(r,()=>true,null,pair),1);
+  await assert.rejects(verifyFiles({...r,rows:r.rows.slice(0,1)},()=>true,null,pair),/workbook/);
+  await assert.rejects(verifyFiles(r,()=>true,null,{...pair,pdf:await pdfBytes(run(request('S010')),createCanvas)}),/document/);
+});
+
+test('a selected month replaces relative wording and does not treat an entry link as a receipt',()=>{
+  const first=analyze({...request('S052'),...base},sample,access);
+  assert.match(first.note,/2026-12-01 ~ 2026-12-31/);
+  assert.doesNotMatch(first.note,/어제/);
+  const next=analyze({...request('S052'),...base,narrow:true},{income:[{...sample.income[0],sourceId:'linked'}]},access);
+  assert.deepEqual(next.rows[0].slice(-2),['있음','미확인']);
+});
+test('site publication review shows missing evidence without treating images as approved',()=>{
+  const sites=[{id:'a',name:'미정'},{id:'b',name:'사진',approved:true,photos:['원본 경로'],startDate:day,endDate:day}];
+  for(const id of ['S086','S088']){
+    const report=analyze(request(id),{sites},access);
+    assert.equal(report.rows.length,2);
+    assert.match(report.review,/확인 필요 2곳/);
+    assert.equal(analyze({...request(id),narrow:true},{sites},access).rows.length,0);
+  }
+});
+
+test('a Korean month without a year uses the latest calendar occurrence and preserves the selected subset',()=>{
+  const today='2027-01-02', jan=monthRange('2027-01');
+  const ask=(text,job=null)=>parseWork(text,job,jan,today);
+  const salary=ask('12월 공수와 급여 차이 알려줘');
+  assert.deepEqual([salary.id,salary.from,salary.to],['S053','2026-12-01','2026-12-31']);
+  const advance=ask('12월 대납 내역을 팀별로 정리해줘');
+  assert.deepEqual([advance.id,advance.from,advance.to],['S052','2026-12-01','2026-12-31']);
+  for(const q of ['11월도','11월로 바꿔줘','11월만 보여줘'])assert.equal(ask(q,advance).from,'2026-11-01');
+  const job=ask('12월 외부지원 간 곳만 현장별로 보여줘');
+  const tabular=askTable('노무비 상위 3개');
+  assert.equal(tabular.n,3);
+  const changed=ask('11월로 다시 조회해줘 엑셀과 PDF로 만들어줘',{...job,tabular});
+  assert.deepEqual([changed.from,changed.direction,changed.detail,changed.tabular,changed.format],['2026-11-01','간 곳',true,tabular,'both']);
+  assert.equal(ask('1월로 바꿔줘',changed).from,'2027-01-01');
+});
+
+test('never expand a single day to a month or silently accept invalid and conflicting dates',()=>{
+  const ask=q=>parseWork(q,null,base,'2027-01-02');
+  for(const date of ['12월 3일','2026년 12월 3일','2026-12-03','2026.12.03']){
+    const report=ask(date+' 외부지원 내역 보여줘');
+    assert.deepEqual([report.from,report.to],['2026-12-03','2026-12-03']);
+  }
+  for(const q of ['12월 3일 급여 공수 차이','13월 급여 공수 차이','2026-02-29 외부지원 내역','11월부터 12월까지 외부지원 내역','작년 11월 외부지원 내역','2026년 13월 외부지원 내역','1월 2월 급여 공수 차이'])assert.equal(ask(q),null,q);
 });

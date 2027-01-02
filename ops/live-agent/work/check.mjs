@@ -35,7 +35,6 @@ function evidenceGap(job,report,data){
   if(report.review)return report.review;
   if(job.id==='S077'&&report.rows.some(r=>r[5]==='발행본 미확인'))return '도면 발행 기록 미확인';
   if(job.id==='S085'&&report.rows.length&&report.rows.every(r=>r[3]==='확인 필요'))return '사진 변경일 미확인';
-  if(job.id==='S053'&&report.rows.length&&report.rows.every(r=>typeof r[3]!=='number'))return '작업자별 대조 가능한 공수 없음';
   if(job.id==='S043'&&data.settlement.length&&!data.settlement.some(x=>x.confirmedAt))return '확정 정산 없음';
   if(job.id==='S036'&&report.rows.length&&report.rows.every(r=>typeof r[5]!=='number'))return '취소 원금 또는 취소액 미확인';
   return '';
@@ -71,7 +70,7 @@ export async function checkAll({access,read,base,day,signal,notify,timeout=32000
   try {
     for (const {job,spec,denied,needed} of jobs) {
       if(signal.aborted) break;
-      let status='분석 가능',reason='',follow='—',files='—',count=null,selected=false;
+      let status='분석 가능',reason='',follow='—',files='—',count=null,selected=false,unchanged=false;
       const names=keys=>keys.map(k=>ledgers[k].name).join(' · ');
       if(denied.length){
         status='메뉴 제한';reason=names(denied);
@@ -101,20 +100,25 @@ export async function checkAll({access,read,base,day,signal,notify,timeout=32000
             else if (gap){status='근거 확인';reason=gap;}
             else if (report.missing.length){status='입력 필요';reason=report.missing.join(' · ');}
             else if (empty.length){status='부분 자료';reason=names(empty)+' 0건';}
-            else if (!report.rows.length){status='조건 일치 0건';}
+            else if (!report.rows.length){status='조건 일치 0건';reason=report.summary||report.emptyMessage;}
             else if (spec.sources.every(k=>manual(k)||k==='ownMenus')){status='안내·로컬';}
-            if (!reason) reason=spec.draft?'초안 전용':names(spec.sources);
+            if (!reason) reason=report.summary||(spec.draft?'초안 전용':names(spec.sources));
             if(!report.missing.length)count=report.rows.length;
             if(verify&&count){
               const q=followUp(job,report);
               const next=parseWork(q,job,job,day);
               let output=report;
-              if(!next||!next.follow||next.id!==job.id||next.from!==job.from||next.to!==job.to)follow='조건 확인';
+              if(job.id==='S040'&&report.controls[0]?.options.length<2)follow='두 번째 현장 없음';
+              else if(!next||!next.follow||next.id!==job.id||next.from!==job.from||next.to!==job.to)follow='조건 확인';
               else{
                 const revised=inspect(next,data,access,fields,true);
                 selected=Object.keys(fields).length>0;
                 follow=revised.missing.length?'입력 필요':revised.rows.length+'행';
-                if(!revised.missing.length&&revised.rows.length)output=revised;
+                if(!revised.missing.length&&revised.rows.length){
+                  unchanged=report.rows.length===revised.rows.length&&report.columns.length===revised.columns.length&&
+                    report.columns.every((h,i)=>h===revised.columns[i])&&report.rows.every((row,i)=>row.every((v,j)=>v===revised.rows[i][j]));
+                  output=revised;
+                }
               }
               try{
                 const pages=await verify(output,()=>!signal.aborted);
@@ -126,7 +130,7 @@ export async function checkAll({access,read,base,day,signal,notify,timeout=32000
       }
       // Retain names and outcomes only. Don't keep raw source data, selected people or files.
       if(signal.aborted)break;
-      result.push({id:job.id,label:spec.label,status,reason,from:job.from,to:job.to,follow,files,count,selected});
+      result.push({id:job.id,label:spec.label,status,reason,from:job.from,to:job.to,follow,files,count,selected,unchanged});
       notify(result.slice());
     }
   }finally{cache.clear();}
