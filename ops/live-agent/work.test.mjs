@@ -260,6 +260,7 @@ test('diagnostic month is consistent, unable to prove is distinct, file failure 
   assert.equal(row('S078').status,'근거 확인');
   assert.equal(row('S041').files,'파일 확인 필요');
   assert.equal(row('S041').follow,'2행');
+  assert.equal(row('S041').alternate,'현장별로 보여줘');
   assert.equal(row('S003').selected,true);
   assert.equal(row('S023').files,'—');
   assert.match(row('S053').files,/PDF 1쪽/);
@@ -532,4 +533,103 @@ test('one explicit workbook can cover all eleven attachment flows, isolated from
   assert.equal(calls.includes('events'),false);
   assert.equal(checks.find(r=>r.id==='S079').provided,'');
   assert.doesNotMatch(JSON.stringify(checks),/가상후보|20000000[123]/);
+});
+
+test('typed teams, form choices and all-team follow-ups agree in all three reports',()=>{
+  for(const id of ['S041','S029','S052']){
+    const job={...request(id),...base};
+    const missing=parseWork('그중 9팀만 보여줘',job,base,day);
+    const data={...sample,income:[{...sample.income[0],date:day}]};
+    assert.ok(missing?.follow,id);
+    const invalid=analyze(missing,data,access);
+    assert.ok(invalid.missing.length,id);
+    assert.equal(invalid.rows.length,0,id);
+    const chosen={...missing,team:'',selectedTeamId:'t'};
+    const next=parseWork('2026년 11월',chosen,base,day);
+    assert.equal(next.selectedTeamId,'t',id);
+    const valid=analyze(chosen,data,access);
+    assert.deepEqual(valid.missing,[],id);
+    assert.equal(valid.controls.find(c=>c.key==='team').selected,'t',id);
+    const named=parseWork('1팀만 보여줘',{...chosen,selectedTeamId:'u'},base,day);
+    assert.equal(analyze(named,data,access,{team:'u'}).controls[0].selected,'t',id);
+    for(const text of ['전체 팀','전체 팀으로 보여줘','모든 팀으로 다시 보여줘 엑셀과 PDF로 만들어줘']){
+      const all=parseWork(text,chosen,base,day);
+      assert.equal(all.team,'');assert.equal(all.selectedTeamId,'');
+      assert.equal(all.from,base.from);assert.equal(all.id,id);
+      const restored=analyze(all,data,access,{team:'stale'});
+      assert.deepEqual(restored.missing,[],id);
+      assert.equal(restored.controls[0].selected,'');
+      assert.deepEqual(restored.rows,analyze(job,data,access).rows,id);
+      if(text.includes('엑셀'))assert.equal(all.format,'both');
+    }
+    const stale=analyze({...chosen,selectedTeamId:'unknown'},data,access);
+    assert.ok(stale.missing.length);assert.equal(stale.rows.length,0);
+  }
+});
+test('ambiguous advance team names do not merge unrelated IDs or allow a blank receipt',async()=>{
+  const {emptyReceipt}=await import('./work/engine.mjs');
+  const row={...sample.income[0],teamId:'a',teamName:'1팀',date:day};
+  const data={income:[row,{...row,teamId:'b'}]};
+  const report=analyze({...request('S052'),...base,team:'1팀'},data,access);
+  assert.equal(report.rows.length,0);assert.match(report.missing.join(''),/팀명/);
+  assert.equal(emptyReceipt(report),null);
+});
+test('support direction without a company scope requires local clarification',async()=>{
+  const {supportChoices,suggestionFor}=await import('./work/recommend.mjs');
+  const q='지원 간 곳과 온 곳의 노무를 팀 기준으로 나눈 표가 필요해';
+  assert.deepEqual(supportChoices(q).map(x=>x.id),['S041','S043']);
+  assert.equal(suggestionFor(q),undefined);
+  for(const text of ['외부'+q,'내부'+q,q+' 승인해줘',q+' 하지마','변경 요청'])assert.equal(supportChoices(text),undefined);
+});
+test('retry sends only unresolved built-in examples, validates both turns and records wrong codes safely',async()=>{
+  const {reviewExamples,requestCount}=await import('./work/review.mjs');
+  assert.equal(requestCount(21),3);
+  const signal=new AbortController().signal;
+  let count=0,progress;
+  const result=await reviewExamples({signal,day,onlyIds:['S041','S041','private','S043'],progress:p=>{progress=p;},ask:async body=>{
+    count++;
+    const prompt=JSON.parse(body.contents[0].parts[0].text);
+    assert.equal(prompt.conversations.length,2);
+    assert.deepEqual(prompt.conversations.map(([q])=>q),['S041','S043'].map(id=>examples.get(id).ask));
+    assert.doesNotMatch(JSON.stringify(body),/private/);
+    assert.equal(body.generationConfig.responseJsonSchema.properties.next.maxItems,2);
+    return {first:['S043','S043'],next:['S041','S041']};
+  }});
+  assert.equal(count,1);
+  assert.deepEqual(progress,{started:1,total:1,answered:2});
+  assert.equal(result.get('S041'),'첫 질문 불일치 (S043)');
+  assert.equal(result.get('S043'),'후속 불일치 (S041)');
+  const invalid=await reviewExamples({signal,day,onlyIds:['S041'],progress:p=>{progress=p;},
+    ask:async()=>({first:['PrivateID'],next:['S041']})});
+  assert.equal(invalid.get('S041'),'응답 형식 확인');assert.equal(progress.answered,0);
+  await reviewExamples({signal,day,onlyIds:[],ask:()=>{count++;}});
+  assert.equal(count,1);
+});
+
+test('reopened template in a batch verifies actual restored rows, never the one-line template label',async()=>{
+  const {checkAll}=await import('./work/check.mjs');
+  const reports=[],reads=[];
+  const template={id:'a',label:'기준',when:day,job:{...request('S041'),detail:true,selectedTeamId:'t'},fields:{team:'t'}};
+  const check=async (saved,account=access)=>{
+    reports.length=0;reads.length=0;
+    const result=await checkAll({access:account,base,day,templates:[saved],signal:new AbortController().signal,
+      read:(a,k,j,cb)=>{reads.push(k);cb({rows:sample[k]||[]});return ()=>{};},
+      verify:async r=>{reports.push(r);return 1;},notify:()=>{}});
+    assert.equal(result.length,80);
+    return result.find(r=>r.id==='S003');
+  };
+  const restored=await check(template);
+  assert.equal(restored.count,1);assert.equal(restored.follow,'2행');
+  assert.match(restored.files,/후속 · 엑셀 2행/);
+  assert.equal(restored.label,work.S003.label);
+  assert.ok(reports.some(r=>r.title===work.S041.label&&r.columns.includes('현장')&&r.rows.length===2));
+  assert.ok(!reports.some(r=>r.title===work.S003.label));
+  const blocked=await check(template,{...access,views:[]});
+  assert.equal(blocked.status,'메뉴 제한');assert.equal(blocked.files,'—');
+  assert.ok(!reads.includes('daily'));
+  const stale=await check({...template,job:{...template.job,selectedTeamId:'gone'}});
+  assert.equal(stale.status,'입력 필요');assert.equal(stale.files,'—');
+  const illegal=await check({...template,job:request('S003')});
+  assert.equal(illegal.files,'—');assert.equal(illegal.status,'입력 필요');
+  assert.ok(!reads.includes('events'));
 });

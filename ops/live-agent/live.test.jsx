@@ -129,6 +129,12 @@ test('a failed question shows one warning, keeps its period and retries without 
     ask('세 번째 차량 선택해줘');
     expect(screen.getByRole('alert').textContent).toMatch(/순번/);
     expect(screen.queryByText('엑셀 다운로드')).toBeNull();
+    const before=mockListen.mock.calls.length;
+    ask('11월 지원 간 곳과 온 곳의 노무를 팀 기준으로 나눈 표가 필요해 엑셀과 PDF로 만들어줘');
+    expect(screen.getByText(/외부지원과 내부지원은 조회 원장이 다릅니다/)).toBeTruthy();
+    fireEvent.click(screen.getByText(/11월 외부지원 간 곳과 온 곳을 팀별로/));
+    expect(screen.getByLabelText('조회할 내용').value).toBe('11월 외부지원 간 곳과 온 곳을 팀별로 분리해줘 엑셀과 PDF로');
+    expect(mockListen).toHaveBeenCalledTimes(before);
     expect(mockGemini).toHaveBeenCalledTimes(1);
     expect(mockTeam).not.toHaveBeenCalled();
   } finally {
@@ -149,4 +155,20 @@ test('permission changes query the indexed ISO period, invoices and photos use t
     ['yearMonth','==','2026-12'],['transactionDate','>=',range.from],['transactionDate','<=',range.to],
   ]);
   expect(mockOrder).toHaveBeenCalledWith('timestamp','desc');
+});
+
+test('Gemini incomplete, hidden and malformed responses fail closed with a precise non-sensitive reason',async()=>{
+  const {askGemini}=require('./live.mjs');
+  const invoke=(finishReason,text)=>{
+    mockGemini.mockResolvedValueOnce({data:{candidates:[{finishReason,content:{parts:[{thought:true,text:'secret'}, {text}]}}]}});
+    return askGemini('fixture',{},new AbortController().signal);
+  };
+  await expect(invoke('MAX_TOKENS','{}')).rejects.toThrow(/길이 제한/);
+  await expect(invoke('OTHER','{}')).rejects.toThrow(/끝내지/);
+  await expect(invoke('STOP','')).rejects.toThrow(/비어/);
+  await expect(invoke('STOP','x'.repeat(1600))).rejects.toThrow(/길이/);
+  for(const text of ['["x"]','{"x":','{"x":"a"} {"x":"b"}','answer {"x":"a"}']){
+    await expect(invoke('STOP',text)).rejects.toThrow(/JSON/);
+  }
+  await expect(invoke('STOP','```json\n{"first":["S041"],"next":["S041"]}\n```')).resolves.toEqual({first:['S041'],next:['S041']});
 });

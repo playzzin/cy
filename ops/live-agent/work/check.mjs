@@ -1,5 +1,5 @@
 import {ledgers,work,permitted} from './catalog.mjs';
-import {parseWork,analyze,examples,followUp,emptyReceipt} from './engine.mjs';
+import {parseWork,analyze,examples,followUp,emptyReceipt,restoredJob,refine} from './engine.mjs';
 import {monthRange} from '../reports.mjs';
 
 function snapshot(read,access,k,job,signal,ms) {
@@ -70,21 +70,26 @@ export async function checkAll({access,read,base,day,signal,notify,timeout=32000
   monthly=false,inputs={},sheet=null,reviews=null}) {
   const remaining=new Map(),cache=new Map();
   const jobs=Array.from(examples.values(),x=>{
-    const job=checkJob(x.id,base,day,monthly);
-    const spec=work[x.id];
+    const original=checkJob(x.id,base,day,monthly);
+    // The first saved template is the same selection offered in the dialog.
+    // Plan its sources up front so the *current* permissions, month and limits
+    // apply, without issuing any extra cross-scope or per-document reads.
+    const replay=verify&&x.id==='S003'&&restoredJob(templates[0],original.from,'',day);
+    const job=replay||original;
+    const spec=work[job.id];
     const denied=spec.sources.filter(k=>!permitted(access,k));
     const needed=denied.length?[]:spec.sources.filter(k=>!manual(k));
     for(const k of needed){
       const key=keyFor(k,job);
       remaining.set(key,(remaining.get(key)||0)+1);
     }
-    return {job,spec,denied,needed};
+    return {id:x.id,job,spec,denied,needed,replay};
   });
   const result=[];
   try {
-    for (const {job,spec,denied,needed} of jobs) {
+    for (const {id,job,spec,denied,needed,replay} of jobs) {
       if(signal.aborted) break;
-      let status='분석 가능',reason='',follow='—',files='—',count=null,selected=false,unchanged=false,provided='';
+      let status='분석 가능',reason='',follow='—',files='—',count=null,selected=false,unchanged=false,provided='',alternate='';
       const names=keys=>keys.map(k=>ledgers[k].name).join(' · ');
       if(denied.length){
         status='메뉴 제한';reason=names(denied);
@@ -105,25 +110,34 @@ export async function checkAll({access,read,base,day,signal,notify,timeout=32000
         if(signal.aborted) break;
         if(!reason){
           try{
-            const file=verify?sheetFor(job.id,sheet):null;
-            const field=verify&&reviewFields[job.id]?.[0];
+            const file=verify&&!replay?sheetFor(job.id,sheet):null;
+            const field=verify&&!replay&&reviewFields[job.id]?.[0];
             const supplied=field&&typeof inputs[job.id]==='string'&&inputs[job.id].trim();
             const fields=supplied?{[field]:supplied}:{};
-            provided=file?'첨부':supplied?'직접 입력':'';
-            const report=inspect(job,data,access,fields,!!verify,file);
-            selected=report.controls.some(x=>x.options&&x.selected);
+            provided=replay?'보관 양식':file?'첨부':supplied?'직접 입력':'';
+            const report=replay?refine(analyze(job,data,access,job.restore),job.tabular):inspect(job,data,access,fields,!!verify,file);
+            selected=!!replay||report.controls.some(x=>x.options&&x.selected);
             const empty=needed.filter(k=>!data[k].length);
             const gap=evidenceGap(job,report,data);
-            if (empty.length&&!report.rows.length){status='원장 0건';reason=names(empty);}
-            else if (gap){status='근거 확인';reason=gap;}
-            else if (report.missing.length){status='입력 필요';reason=verify&&sheet&&sheetTasks.includes(job.id)&&!file?
+            if (empty.length&&!report.rows.length){
+              status='원장 0건';
+              reason=[names(empty),...report.missing].join(' · ');
+            }
+            else if (gap){status='근거 확인';reason=[gap,...report.missing].join(' · ');}
+            else if (report.missing.length){status='입력 필요';reason=verify&&!replay&&sheet&&sheetTasks.includes(job.id)&&!file?
               '첨부의 업무별 필수 열 확인':report.missing.join(' · ');}
             else if (empty.length){status='부분 자료';reason=names(empty)+' 0건';}
             else if (!report.rows.length){status='조건 일치 0건';reason=report.summary||report.emptyMessage;}
             else if (spec.sources.every(k=>manual(k)||k==='ownMenus')){status='안내·로컬';}
             if (!reason) reason=report.summary||(spec.draft?'초안 전용':names(spec.sources));
             if(!report.missing.length)count=report.rows.length;
-            if(verify&&count===0){
+            const emptyResult=count===0;
+            if(replay){
+              reason=spec.label+' 재조회 · '+reason;
+              follow=count===null?'입력 필요':count+'행';
+              count=1;
+            }
+            if(verify&&emptyResult){
               const receipt=emptyReceipt(report);
               if(receipt){
                 try{
@@ -131,28 +145,31 @@ export async function checkAll({access,read,base,day,signal,notify,timeout=32000
                   files='조회 확인서 · 엑셀 1행 · PDF '+pages+'쪽';
                 }catch{files='파일 확인 필요';}
               }
-            }else if(verify&&count&&job.id==='S003'){
-              follow='양식 선택 후 재조회';
-              reason='보관 조건 확인 · 원본은 대화에서 재조회';
-            }else if(verify&&count){
-              const q=followUp(job,report);
-              const next=parseWork(q,job,job,day);
+            }else if(verify&&count&&id==='S003'&&!replay){
+              status='입력 필요';follow='양식 확인 필요';
+              reason='양식의 원본 업무와 기준일을 확인하세요.';
+            }else if(verify&&count&&!report.missing.length){
               let output=report;
-              if(job.id==='S040'&&report.controls[0]?.options.length<2)follow='두 번째 현장 없음';
-              else if(!next||!next.follow||next.id!==job.id||next.from!==job.from||next.to!==job.to)follow='조건 확인';
-              else{
-                const revised=inspect(next,data,access,fields,true,file);
-                selected=selected||revised.controls.some(x=>x.options&&x.selected);
-                follow=revised.missing.length?'입력 필요':revised.rows.length+'행';
-                if(!revised.missing.length&&revised.rows.length){
-                  unchanged=report.rows.length===revised.rows.length&&report.columns.length===revised.columns.length&&
-                    report.columns.every((h,i)=>h===revised.columns[i])&&report.rows.every((row,i)=>row.every((v,j)=>v===revised.rows[i][j]));
-                  output=revised;
+              if(!replay){
+                const question=followUp(job,report);
+                if(question!==examples.get(id).next)alternate=question;
+                const next=parseWork(question,job,job,day);
+                if(job.id==='S040'&&report.controls[0]?.options.length<2)follow='두 번째 현장 없음';
+                else if(!next||!next.follow||next.id!==job.id||next.from!==job.from||next.to!==job.to)follow='조건 확인';
+                else{
+                  const revised=inspect(next,data,access,fields,true,file);
+                  selected=selected||revised.controls.some(x=>x.options&&x.selected);
+                  follow=revised.missing.length?'입력 필요':revised.rows.length+'행';
+                  if(!revised.missing.length&&revised.rows.length){
+                    unchanged=report.rows.length===revised.rows.length&&report.columns.length===revised.columns.length&&
+                      report.columns.every((h,i)=>h===revised.columns[i])&&report.rows.every((row,i)=>row.every((v,j)=>v===revised.rows[i][j]));
+                    output=revised;
+                  }
                 }
               }
               try{
                 const pages=await verify(output,()=>!signal.aborted);
-                files=(output===report?'첫 표':'후속')+' · 엑셀 '+output.rows.length+'행 · PDF '+pages+'쪽';
+                files=(replay||output!==report?'후속':'첫 표')+' · 엑셀 '+output.rows.length+'행 · PDF '+pages+'쪽';
               }catch{files='파일 확인 필요';}
             }
           }catch{status='분석 보류';reason='원장 형식 또는 건수 확인';}
@@ -160,8 +177,8 @@ export async function checkAll({access,read,base,day,signal,notify,timeout=32000
       }
       // Retain names and outcomes only. Don't keep raw source data, selected people or files.
       if(signal.aborted)break;
-      result.push({id:job.id,label:spec.label,status,reason,from:job.from,to:job.to,follow,files,count,selected,unchanged,provided,
-        review:reviews?.get(job.id)||'미호출'});
+      result.push({id,label:work[id].label,status,reason,from:job.from,to:job.to,follow,files,count,selected,unchanged,provided,alternate,
+        review:reviews?.get(id)||'미호출'});
       notify(result.slice());
     }
   }finally{cache.clear();}

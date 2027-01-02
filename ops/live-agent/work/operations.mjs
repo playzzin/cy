@@ -1,5 +1,5 @@
 import {getVehicleMonthlyFee,VEHICLE_LEASE_MONTH_PATTERN} from '../../../src/utils/vehicleMonthlyFee.ts';
-import {arr, choice, dailyRows, distinct, group, num, sub, sum, table, txt, active, input, proof, dateOf, monthAfter, plus, closed, pending, field} from './common.mjs';
+import {arr, choice, dailyRows, distinct, group, num, sub, sum, table, txt, active, input, proof, dateOf, monthAfter, plus, closed, pending, field, teamChoice} from './common.mjs';
 
 const assignments=c=>c.data.boards.filter(active).flatMap(b=>arr(b.assignments).filter(active).map(r=>({...r,date:b.date})));
 const needs=c=>c.data.shifts.filter(r=>active(r)&&r.siteId&&r.siteId!=='__date_off_duty__');
@@ -89,7 +89,6 @@ export const operations={
 };
 
 const teamName=r=>r.chargeToTeamName||r.teamName;
-const teamSelect=(c,rows,optional=true)=>choice(c,'team','청구 팀',distinct(rows,r=>r.chargeToTeamId||r.teamId).map(r=>({id:r.chargeToTeamId||r.teamId,name:teamName(r)})),r=>r.name,optional);
 function chargeRows(c) {
   const lines=[];
   for (const [kind,list] of [['숙소',c.data.rooms],['차량',c.data.cars]]) {
@@ -133,9 +132,9 @@ const unapproved=r=>!r.status||r.status==='draft'||pending(r);
 export const accounting={
   S029(c) {
     const list=c.data.expenses.filter(r=>active(r)&&unapproved(r));
-    const pick=teamSelect(c,list);
-    if(c.team&&(!list.some(r=>teamName(r)===c.team)||pick&&pick.name!==c.team)) c.missing.push('청구 팀 확인 후 전체 팀 또는 대상 팀 선택');
-    const filtered=list.filter(r=>(!pick||pick.id===(r.chargeToTeamId||r.teamId))&&(!c.team||teamName(r)===c.team));
+    const key=r=>r.chargeToTeamId||r.teamId;
+    const pick=teamChoice(c,'청구 팀',distinct(list,key).map(r=>({id:key(r),name:teamName(r)})));
+    const filtered=c.missing.length?[]:list.filter(r=>!pick||pick.id===key(r));
     if (c.narrow) return table('청구 팀|신청일|청구액(원)|상태',filtered.map(r=>[teamName(r),r.date||dateOf(r.createdAt),num(r.amount),r.status])
       .sort((a,b)=>b[2]-a[2]),'선택된 팀의 미승인 건을 청구 금액순으로 표시합니다.');
     return table('청구 팀|건수|청구액(원)|기준',group(filtered,r=>r.chargeToTeamId||r.teamId||r.id).map(([,v])=>[teamName(v[0]),v.length,sum(v.map(x=>x.amount)),'청구 대상'])
@@ -184,8 +183,9 @@ export const accounting={
   },
   S052(c) {
     const items=c.data.income.filter(r=>active(r)&&r.date>=c.from&&r.date<=c.to&&/대납|daily_advance/.test([r.sourceType,r.description,r.transactionType].join(' ')));
-    const selected=choice(c,'team','대납 팀',distinct(items,r=>r.teamId||r.teamName).map(r=>({id:r.teamId||r.teamName,name:r.teamName})),r=>r.name,true);
-    const rows=items.filter(r=>(!selected||(r.teamId||r.teamName)===selected.id)&&(!c.team||r.teamName===c.team));
+    const key=r=>r.teamId||r.teamName;
+    const selected=teamChoice(c,'대납 팀',distinct(items,key).map(r=>({id:key(r),name:r.teamName})));
+    const rows=c.missing.length?[]:items.filter(r=>!selected||key(r)===selected.id);
     const period=c.from===c.to?c.from:c.from+' ~ '+c.to;
     const note=period+' 매입매출장부에 대납으로 명시된 행만 집계합니다. 전표 연결만으로 증빙이나 지급 완료를 판단하지 않습니다.';
     if(c.narrow)return table('일자|팀|금액(원)|원장 연결|증빙 첨부',rows.map(r=>[r.date,r.teamName,num(r.totalAmount),proof(r.sourceId||r.matchedEntryId),proof(r.evidenceUrl||arr(r.attachments).length)]),note);

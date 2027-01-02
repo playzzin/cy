@@ -1,7 +1,7 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Download, FileSpreadsheet, FileText, RefreshCw, ChevronDown} from 'lucide-react';
 import {askGemini,watchWorkSource} from './live.mjs';
-import {batchCount,reviewExamples} from './work/review.mjs';
+import {batchCount,requestCount,reviewExamples} from './work/review.mjs';
 import {checkAll,checkJob,reviewFields} from './work/check.mjs';
 import {monthRange,today} from './reports.mjs';
 import {work,permitted,ledgers} from './work/catalog.mjs';
@@ -143,7 +143,7 @@ function Result({report,job,fields,edit,format,store,restore,preventSave}) {
     {!!report.controls.length&&<div className="work-controls">{report.controls.map(x=>
       <label key={x.key}>{x.label}{x.optional?' (선택)':''}
         {x.options?<select value={x.selected} onChange={e=>edit(x.key,e.target.value)}>
-          <option value="">{x.options.length?'선택하세요':'항목 없음'}</option>
+          <option value="">{x.options.length?(x.key==='team'&&x.optional&&!report.missing.length?'전체 팀':'선택하세요'):'항목 없음'}</option>
           {x.options.map(([v,name])=><option key={v} value={v}>{name}</option>)}
         </select>:<input type={x.type} maxLength={200} value={fields[x.key]||''} onChange={e=>edit(x.key,e.target.value)}/>}
       </label>)}</div>}
@@ -167,7 +167,37 @@ function Result({report,job,fields,edit,format,store,restore,preventSave}) {
   </>;
 }
 
-export function Workspace({access,job,format,go,back,templates,save,run,preventSave,activeForm}) {
+function ExampleCheck({id,uid}){
+  const controller=useRef(null);
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState('');
+  useLayoutEffect(()=>()=>controller.current?.abort(),[]);
+  const example=examples.get(id);
+  async function check(){
+    if(controller.current)return;
+    const c=new AbortController();
+    controller.current=c;
+    setBusy(true);setMessage('');
+    let error;
+    try{
+      const answers=await reviewExamples({onlyIds:[id],signal:c.signal,
+        ask:(body,signal)=>askGemini(uid,body,signal),progress:p=>{error=p.error;}});
+      if(!c.signal.aborted)setMessage(error||answers.get(id)||'응답 미확인');
+    }catch{if(!c.signal.aborted)setMessage('분류 확인을 마치지 못했습니다.');}
+    finally{if(!c.signal.aborted){setBusy(false);controller.current=null;}}
+  }
+  return <details className="work-check">
+    <summary>이 업무의 Gemini 분류 확인</summary>
+    <p>기본 예문 2개만 묻습니다. 내 질문과 원장 값은 보내지 않습니다. AI 사용량과 호출 기록이 남습니다.</p>
+    <p>{example.ask} → {example.next}</p>
+    <div className="work-bar">
+      <button type="button" disabled={busy} onClick={check}>{busy?'분류 확인 중':'이 업무만 Gemini로 확인 (1회)'}</button>
+      {message&&<span role="status">{message}</span>}
+    </div>
+  </details>;
+}
+
+export function Workspace({access,job,format,go,back,templates,save,run,preventSave,activeForm,assistant}) {
   const {id,from,to}=job;
   const spec=work[id];
   const [fields,setFields]=useState(job.restore||{});
@@ -211,6 +241,10 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
   },[job,access,spec,templates,fields,file,results,waiting,blocked,events,problem]);
   function edit(k,value) {
     note(false);
+    if(k==='team'&&['S041','S029','S052'].includes(id)){
+      go({...job,team:'',selectedTeamId:value,tabular:undefined,follow:true,format:''});
+      return;
+    }
     if((k==='person'&&job.candidate!=null)||job.tabular)go({...job,candidate:undefined,tabular:undefined,follow:true,format:''});
     setFields(prev=>{
       const next={...prev,[k]:value};
@@ -237,7 +271,7 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
     if(replay&&format&&!preventSave)go(replay);
   },[replay,format,go,preventSave]);
   const store=['S003','S001'].includes(id)?null:()=>{
-    save({job:{...job,restore:undefined},fields:Object.fromEntries(report.controls.filter(x=>x.options).map(x=>[x.key,fields[x.key]])),
+    save({job:{...job,restore:undefined},fields:Object.fromEntries(report.controls.filter(x=>x.options).map(x=>[x.key,x.selected])),
       from,to,label:spec.label,when:today(),id:crypto.randomUUID()});
     note(true);
   };
@@ -276,8 +310,9 @@ export function Workspace({access,job,format,go,back,templates,save,run,preventS
         {file&&['S082','S084','S011'].includes(id)&&['S082','S084','S011'].filter(k=>k!==id).map(k=>
           <button key={k} onClick={()=>run(examples.get(k).ask)}>같은 파일로 {work[k].label}</button>)}
         {id==='S041'&&['간 곳만 보여줘','온 곳만 보여줘','양쪽을 보여줘','현장별로 보여줘','전체 팀'].filter(q=>q!==suggestion).map(q=>
-          <button key={q} onClick={()=>{if(/전체/.test(q))edit('team','');run(q);}}>{q}</button>)}
+          <button key={q} onClick={()=>run(q)}>{q}</button>)}
       </div>
+      {assistant&&!preventSave&&<ExampleCheck key={id} id={id} uid={access.uid}/>}
     </>}
   </section>;
 }
@@ -299,7 +334,32 @@ export function CheckPanel({access,base,choose,templates,assistant=true}) {
     start(false);update([]);showProgress(null);fail(false);
     return ()=>{controller.current?.abort();};
   },[access,month,monthly,assistant,inputs,sheet,supplement]);
-  const stop=()=>{controller.current?.abort();start(false);showProgress(null);update([]);};
+  const complete=rows.length===practiceExamples.length;
+  const pending=complete&&progress?rows.filter(r=>r.review!=='두 질문 일치').map(r=>r.id):[];
+  const stop=()=>{
+    controller.current?.abort();
+    start(false);
+    if(!complete){showProgress(null);update([]);}
+    else showProgress(p=>({...p,cancelled:true}));
+  };
+  const classify=(signal,day,onlyIds)=>reviewExamples({signal,day,onlyIds,
+    ask:(body,abort)=>askGemini(access.uid,body,abort),
+    progress:value=>{if(!signal.aborted)showProgress({...value,retry:!!onlyIds});}});
+  const retryUnmatched=async()=>{
+    if(running||!assistant||!pending.length)return;
+    const c=new AbortController();
+    controller.current=c;
+    start(true);fail(false);
+    try{
+      const results=await classify(c.signal,today(),pending);
+      if(c.signal.aborted)return;
+      // Never replay the ledger calls, change the checked period or overwrite
+      // an earlier match when the gateway stops part way through a retry.
+      update(old=>old.map(r=>results.has(r.id)?
+        {...r,original:r.original||r.review,review:results.get(r.id)}:r));
+    }catch{if(!c.signal.aborted)fail(true);}
+    finally{if(!c.signal.aborted)start(false);}
+  };
   const check=async(full,live=false)=>{
     if(running)return;
     const c=new AbortController();
@@ -307,9 +367,7 @@ export function CheckPanel({access,base,choose,templates,assistant=true}) {
     update([]);fail(false);start(true);mark(full);showProgress(null);
     try {
       const day=today();
-      const reviews=live&&assistant?await reviewExamples({signal:c.signal,day,
-        ask:(body,signal)=>askGemini(access.uid,body,signal),
-        progress:value=>{if(!c.signal.aborted)showProgress(value);}}):null;
+      const reviews=live&&assistant?await classify(c.signal,day):null;
       if(c.signal.aborted)return;
       await checkAll({access,read:watchWorkSource,base:range,day,signal:c.signal,templates,verify:full?verifyFiles:null,
         reviews,monthly,...(supplement?{sheet,inputs}:{}),
@@ -321,12 +379,13 @@ export function CheckPanel({access,base,choose,templates,assistant=true}) {
   for(const r of rows) counts.set(r.status,(counts.get(r.status)||0)+1);
   const columns=['업무','결과','확인 사항','조회 기간','첫 표','후속','파일 재검사',...(progress?['Gemini 분류']:[])];
   const line=r=>[r.label,[r.status,r.provided,r.selected?'표본':''].filter(Boolean).join(' · '),r.reason,r.from+' ~ '+r.to,r.count==null?'—':r.count+'행',
-    r.follow+(r.unchanged?' · 첫 표와 동일':''),r.files,...(progress?[r.review]:[])];
+    [r.follow,r.unchanged?'첫 표와 동일':'',r.alternate].filter(Boolean).join(' · '),r.files,...(progress?[r.original?r.review+' · 최초 '+r.original:r.review]:[])];
   const summary={title:progress?'Gemini 업무 80개 점검':'업무 80개 점검',...range,columns,rows:rows.map(line),sources:['로그인 계정 · 조회 전용'],
-    note:audited?(progress?'Gemini는 예문 두 개의 업무 분류만 검증합니다. ':'')+'표본은 첫 선택지입니다. 첨부·직접 입력과 원장을 구분합니다. 빈 결과는 사유만 담은 조회 확인서로 검사합니다. 파일 검사는 원본 정확성을 보증하지 않습니다.':'조회와 첫 분석을 점검했습니다. 파일은 검사하지 않았습니다.'};
+    note:audited?(progress?'Gemini는 기본 예문 두 개를 분류합니다. ':'')+'표본은 첫 선택지입니다. 다른 질문으로 조회한 경우 후속 칸에 표시합니다. 빈 결과는 사유만 담은 확인서로 검사합니다. 파일 검사는 원본 정확성을 보증하지 않습니다.':'조회와 첫 분석을 점검했습니다. 파일은 검사하지 않았습니다.'};
   return <details className="work-check">
     <summary>내 계정으로 80개 업무 점검</summary>
     <p>월별 업무는 선택한 월로, 오늘·이번 주 등은 실제 날짜로 확인합니다. 대화·파일 점검은 필수 선택지의 첫 항목을 표본으로 사용합니다. 금액과 첨부는 임의로 채우지 않습니다.</p>
+    {templates.length>0&&<p>이 탭에서 처음 보관한 양식도 현재 권한으로 다시 조회합니다. 첨부와 직접 입력은 양식에 적용하지 않습니다.</p>}
     <label className="review-option"><input disabled={running} type="checkbox" checked={monthly} onChange={e=>setMonthly(e.target.checked)}/>부족 인원·대납·메모도 선택한 월 전체로 조회</label>
     <label className="review-option"><input disabled={running} type="checkbox" checked={supplement} onChange={e=>{
       enableInputs(e.target.checked);attach(null);setInputs({});
@@ -345,11 +404,16 @@ export function CheckPanel({access,base,choose,templates,assistant=true}) {
       <button type="button" onClick={running?stop:()=>check(false)}>{running?'점검 중지':'권한과 조회 점검 시작'}</button>
       {!running&&<button type="button" onClick={()=>check(true)}>대화·파일까지 점검</button>}
       {!running&&assistant&&<button type="button" className="primary" onClick={()=>check(true,true)}>Gemini 포함 80개 점검</button>}
-      <span role="status">{rows.length} / {practiceExamples.length} {rows.length===practiceExamples.length?'확인 완료':running?'점검 중':''}</span>
+      <span role="status">원장·조건 {rows.length} / {practiceExamples.length} {complete?'확인 완료':running?'점검 중':''}</span>
     </div>
-    {progress&&<p role="status">Gemini {progress.started} / {batchCount}회 요청 · 응답 {progress.answered}개 업무
+    {progress&&<p role="status">Gemini {progress.retry?'재검사 ':''}{progress.started} / {progress.total}회 요청 · 유효 응답 {progress.answered}개 업무
+      {progress.cancelled&&' · 재검사 중지, 이전 결과 유지'}
       {rows.length>0&&' · 두 질문 일치 '+rows.filter(r=>r.review==='두 질문 일치').length+'개'}</p>}
-    {progress?.error&&<p role="alert">{progress.error} 남은 Gemini 호출을 멈췄습니다. 원장과 파일은 별도로 검사합니다.</p>}
+    {progress?.error&&<p role="alert">{progress.error} 남은 Gemini 호출을 멈췄습니다. {progress.retry?'원장과 파일 검사 결과는 유지됩니다.':'원장과 파일은 별도로 검사합니다.'}</p>}
+    {!running&&assistant&&pending.length>0&&<div className="work-next">
+      <button type="button" onClick={retryUnmatched}>Gemini 미확인 {pending.length}개만 재검사 (최대 {requestCount(pending.length)}회)</button>
+      <small>불일치·보류·미호출 예문만 분류합니다. 사용량이 기록되며 원장 조회와 파일 검사는 반복하지 않습니다.</small>
+    </div>}
     {error&&<p role="alert">점검을 마치지 못했습니다. 연결 상태를 확인해 주세요.</p>}
     {!!rows.length&&<>
       <p>{[...counts.entries()].map(([k,n])=>k+' '+n).join(' · ')}</p>

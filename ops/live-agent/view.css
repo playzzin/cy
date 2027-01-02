@@ -183,6 +183,8 @@ thead th{word-break:keep-all}
 
 .work-picker{margin:10px 0 14px;min-width:0}
 .work-check{margin:-6px 0 15px;color:#47627d;font-size:14px}
+.workbook>.work-check{margin:18px 0 0;padding-top:14px;border-top:1px solid var(--line)}
+.work-check .work-next button,.search>.work-next button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .work-check summary{cursor:pointer;width:fit-content;font-weight:600}
 .work-check p{margin-top:8px}
 .review-option{display:flex;align-items:center;gap:8px;margin:12px 0;line-height:1.45}

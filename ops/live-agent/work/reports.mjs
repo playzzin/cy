@@ -1,4 +1,4 @@
-import {arr, choice, clean, dailyRows, distinct, group, masked, num, sub, sum, table, txt, evidence, field, active, input, proof, dateOf} from './common.mjs';
+import {arr, choice, clean, dailyRows, distinct, group, masked, num, sub, sum, table, txt, evidence, field, active, input, proof, dateOf, teamChoice} from './common.mjs';
 const normalize = v => txt(v).replace(/[\s()㈜-]/g,'').toLowerCase();
 
 function external(c) {
@@ -28,21 +28,14 @@ function external(c) {
       label:owner?.name||(direction==='간 곳'?r.teamName:r.targetName)});
   }
   const options=distinct(lines,r=>r.owner).map(r=>({id:r.owner,name:r.label}));
-  const sel=choice(c,'team','지원 팀',options,r=>r.name,true);
-  let owner=sel?.id;
-  if (c.team) {
-    const named=options.filter(x=>normalize(x.name)===normalize(c.team));
-    if (named.length!==1) c.missing.push('팀명을 확인하고 지원 팀 선택');
-    else if (owner && owner!==named[0].id) c.missing.push('선택한 팀과 요청한 팀이 다릅니다. 지원 팀 선택을 해제하세요.');
-    else owner=named[0].id;
-  }
-  const filtered=lines.filter(r=>(!owner||owner===r.owner)&&(!c.direction||r.direction===c.direction));
+  const owner=teamChoice(c,'지원 팀',options)?.id;
+  const filtered=c.missing.length?[]:lines.filter(r=>(!owner||owner===r.owner)&&(!c.direction||r.direction===c.direction));
   const items=group(filtered,x=>JSON.stringify([x.owner,x.direction,c.detail?x.site:''])).map(([,v])=>{
     const r=v[0];
     return [r.label,r.direction,...(c.detail?[r.siteName]:[]),new Set(v.map(x=>x.id)).size,sum(v.map(x=>x.unit)),sum(v.map(x=>x.amount))];
   });
   return table('팀|지원 방향|'+(c.detail?'현장|':'')+'일보 수|공수|일보 노무비(원)',items,
-    [owner?options.find(x=>x.id===owner)?.name:'전체 팀',c.direction||'간 곳·온 곳',c.detail?'현장별':'팀별'].map(clean).join(' / ')+'. '+
+    [c.missing.length?'지원 팀 확인 필요':owner?options.find(x=>x.id===owner)?.name:'전체 팀',c.direction||'간 곳·온 곳',c.detail?'현장별':'팀별'].map(clean).join(' / ')+'. '+
     '소속 팀과 담당 팀, 시공사 기준입니다. 공수 × 단가를 우선하고 양수 단가가 없으면 일보 금액을 사용합니다. 후청구 경비와 정산 조정은 포함하지 않습니다.'+
     (unresolved?' 소속 확인이 필요한 '+unresolved+'행은 제외했습니다.':''));
 }

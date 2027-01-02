@@ -8,7 +8,7 @@ import { executePlan, prepare, validatePlan } from './agent.mjs';
 import { Workspace, Picker, Exports, CheckPanel } from './Workspace.jsx';
 import { parseWork, exportRequest, dailyOutput, askTable } from './work/engine.mjs';
 import { work } from './work/catalog.mjs';
-import { suggestionFor } from './work/recommend.mjs';
+import { suggestionFor, supportChoices } from './work/recommend.mjs';
 import { initial, interpret, labels, billKinds, monthRange, monthlyTeamView, period, summarize, today } from './reports.mjs';
 
 const n = value => value.toLocaleString('ko-KR', { maximumFractionDigits: 4 });
@@ -201,6 +201,7 @@ function Reports({ access, saved }) {
   const activeForm=useRef(null);
   const add = t => remember(h => [...h.slice(-6), t]);
   function go(t) {
+    propose(null);
     const sheetFlow=['S082','S084','S011'];
     if (!t.follow&&!(sheetFlow.includes(task?.id)&&sheetFlow.includes(t.id))) reset(i=>i+1);
     add(work[t.id].label + (t.follow?' · 조건 변경':''));
@@ -290,6 +291,13 @@ function Reports({ access, saved }) {
       return;
     }
     if (nextTask) {go(nextTask);return;}
+    const choices=supportChoices(output.text);
+    if(choices){
+      const period=output.text.match(/(?:20\d{2}\s*년\s*)?\d{1,2}\s*월(?:\s*\d{1,2}\s*일)?|20\d\d-\d{2}(?:-\d\d)?|지난달|이번달|저번달/)?.[0];
+      const suffix={xlsx:' 엑셀로',pdf:' PDF로',both:' 엑셀과 PDF로'}[output.format]||'';
+      propose({choices:choices.map(item=>({...item,ask:(period?period+' ':'')+item.ask+suffix}))});
+      return;
+    }
     if (output.format && !output.text) {
       if (!task && !documentData?.rows.length) {explain('먼저 조회할 자료를 선택해 주세요.');return;}
       suggest(output.format); add(output.format==='both'?'엑셀 · PDF':output.format==='pdf'?'PDF':'엑셀');write('');
@@ -386,12 +394,14 @@ function Reports({ access, saved }) {
         <button type="button" onClick={()=>run('외부지원 간 곳과 온 곳을 팀별로 분리해줘')}>외부지원 간 곳과 온 곳 비교<ArrowUpRight size={14}/></button>
         {suggestions.map(q => <button type="button" key={q} onClick={() => run(q)}>{q}<ArrowUpRight size={14}/></button>)}
       </div>}
-      {proposal&&<div className="work-next"><small>Gemini 추천 · 아직 실행하지 않았습니다. 조건을 확인해 주세요.</small>
-        <button type="button" onClick={()=>{write(proposal.ask);propose(null);composer.current?.focus();}}>{proposal.ask}</button></div>}
+      {proposal&&<div className="work-next"><small>{proposal.choices?
+        '외부지원과 내부지원은 조회 원장이 다릅니다. 원하는 질문을 선택하고 조건을 확인해 주세요.':
+        'Gemini 추천 · 아직 실행하지 않았습니다. 조건을 확인해 주세요.'}</small>
+        {(proposal.choices||[proposal]).map(p=><button key={p.id} type="button" onClick={()=>{write(p.ask);propose(null);composer.current?.focus();}}>{p.ask}</button>)}</div>}
       {warning && warning !== problem && <Notice>{warning}
         {!problem && table?.list.length > 0 && ' 아래 표는 이전 조회 조건입니다.'}</Notice>}
     </section>
-    {task&&<Workspace key={turn} access={access} job={task} format={format} go={go} back={back} activeForm={activeForm} preventSave={!!warning||!!job||!!proposal}
+    {task&&<Workspace key={turn} access={access} job={task} format={format} go={go} back={back} activeForm={activeForm} assistant={assistant} preventSave={!!warning||!!job||!!proposal}
       templates={templates} save={x=>store(ts=>[...ts.slice(-19),x])} run={run}/>}
     {!job && !working && <section aria-label="조회 결과" className="panel output">
       {answer && !warning && table && !charges.waiting && !charges.error &&

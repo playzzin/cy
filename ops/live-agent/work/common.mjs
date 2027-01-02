@@ -47,6 +47,20 @@ export function choice(c,key,label,rows,display,optional=false) {
   if (!selected && (!optional||c.fields[key])) c.missing.push(options.length ? label+' 선택' : label+' 원본 없음');
   return selected ? rows.find(r=>String(r.id)===selected[0]) : undefined;
 }
+// A typed team number is a name, never an index into a list. Keep the
+// selector, the visible table and any export on the same unambiguous ID.
+export function teamChoice(c,label,options) {
+  let id=c.selectedTeamId ?? c.fields.team;
+  if(c.team){
+    const name=s=>txt(s).replace(/\s+/g,'');
+    const named=options.filter(x=>x.id&&name(x.name)===name(c.team));
+    if(named.length!==1 || (id && String(named[0].id)!==id)){
+      c.missing.push('팀명을 확인하고 '+label+' 선택');
+      id='';
+    }else id=String(named[0].id);
+  }
+  return choice({...c,fields:{...c.fields,team:id}},'team',label,options,x=>x.name,true);
+}
 export function input(c,key,label,type='text',optional=false) {
   c.controls.push({key,label,type,optional});
   const v=txt(c.fields[key]);

@@ -29,12 +29,21 @@ export async function askGemini(uid, body, signal) {
     throw Error('ERP의 Gemini 연결을 확인할 수 없습니다. 직접 조회로 전환하거나 다시 시도해 주세요.');
   }
   if (!current()) throw Error('로그인 상태가 변경되어 조회를 중지했습니다.');
-  const candidate = response.data?.candidates?.[0];
-  if (candidate?.finishReason === 'STOP' && Array.isArray(candidate.content?.parts)) {
-    const answer = candidate.content.parts.filter(p => !p.thought).map(p => p.text || '').join('');
-    try { if (answer.length < 1500) return JSON.parse(answer); } catch { /* reject incomplete plans */ }
-  }
-  throw Error('Gemini가 조회 조건을 확정하지 못했습니다. 기간과 대상을 다시 알려 주세요.');
+  const candidate = response?.data?.candidates?.[0];
+  if (candidate?.finishReason === 'MAX_TOKENS') throw Error('Gemini 응답이 길이 제한으로 중단되었습니다.');
+  if (candidate?.finishReason !== 'STOP') throw Error('Gemini가 응답을 끝내지 못했습니다.');
+  const parts = candidate.content?.parts;
+  const answer = Array.isArray(parts) ? parts.filter(p=>p && !p.thought && typeof p.text==='string').map(p=>p.text).join('').trim() : '';
+  if (!answer) throw Error('Gemini의 최종 응답이 비어 있습니다.');
+  if (answer.length >= 1500) throw Error('Gemini 응답이 허용된 분류 길이를 넘었습니다.');
+  // Accept only one complete JSON object, with or without a single code fence.
+  // The caller still enforces its own schema, catalog and permission checks.
+  const fenced = /^```json\s+([\s\S]*?)\s*```$/i.exec(answer);
+  try {
+    const result=JSON.parse(fenced ? fenced[1] : answer);
+    if (result && typeof result==='object' && !Array.isArray(result)) return result;
+  } catch { /* do not include the response in the error */ }
+  throw Error('Gemini 응답이 올바른 JSON 형식이 아닙니다.');
 }
 export async function login(email, password) {
   const { user } = email

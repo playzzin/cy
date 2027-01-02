@@ -12,9 +12,15 @@ const terms=('외부지원 내부지원 노무 간곳 온곳 사용량 실패 �
   '공정 홈페이지 회사소개 시공실적 공개 실적 답변 기한 도장 변경사유 동기화 업로드 장애 설계 예외 차이 차액 비교 대조 '+
   '열 연결 엑셀 가져오기 집계 미지급 취소 증감 분석 분류 통계 지급 지급액 단가').split(' ');
 const nouns=s=>[...new Set(terms.filter(k=>k.length>=2&&s.includes(k)))];
+const disallowed=q=>prohibitedRevision(q)||/송금|삭제해|전송해|승인해|공개해|저장해|발송해|비번|주민번호|비밀번호|보내줘|중단|하지마/.test(q);
+export function supportChoices(text){
+  const q=practiceText(text);
+  if(disallowed(q)||/내부|외부/.test(q)||!/지원|노무/.test(q)||!/간곳|온곳/.test(q))return;
+  return ['S041','S043'].map(id=>examples.get(id));
+}
 export function suggestionFor(text) {
   const q=practiceText(text);
-  if (prohibitedRevision(q)||/송금|삭제해|전송해|승인해|공개해|저장해|발송해|비번|주민번호|비밀번호|보내줘|중단|하지마/.test(q)) return;
+  if (disallowed(q)||supportChoices(text)) return;
   const words=nouns(q);
   if (words.length<2) return;
   const options=[...examples.values()].map(x=>{

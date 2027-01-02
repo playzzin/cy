@@ -49,7 +49,8 @@ export function parseWork(text, previous, base, day=today()) {
   }
   const ordinal=previous?.id==='S023'&&q.match(/^(첫|한|두|세|네|\d{1,3})번째후보(?:로|만)?(?:접수내용을)?(?:다시)?(?:보여줘|선택해줘)?$/)?.[1];
   if(ordinal){follow=true;id='S023';}
-  if(['S029','S052'].includes(previous?.id)&&/^(전체팀|선택한팀|그중)(만)?(금액순으로|증빙과함께)?(보여줘)?$/.test(q)){
+  const teamScope=/^(?:그중)?(?:전체팀|전팀|모든팀|선택한팀|\d{1,3}팀)(?:만|으로|로)?(?:다시)?(?:보여줘|조회해줘|바꿔줘)?$/.test(q);
+  if(['S029','S052'].includes(previous?.id)&&(teamScope||/^(전체팀|선택한팀|그중)(만)?(금액순으로|증빙과함께)?(보여줘)?$/.test(q))){
     follow=true;id=previous.id;
   }
   if (!id && (prohibitedRevision(raw)||!q)) return null;
@@ -58,10 +59,11 @@ export function parseWork(text, previous, base, day=today()) {
   if(range===null||(!id&&range&&/부터|까지|~|오늘|어제|내일|이번주|지난주/.test(q)))return null;
   const short=q.replace(when,'').replace(/^(?:그중에서|그중|이중|거기서|같은조건으로|다시)/,'');
   const team=short.match(/(\d{1,3}팀)/)?.[1];
+  const allTeams=/전체팀|전팀|모든팀/.test(short);
   const support=/외부지원|외부노무/.test(short);
-  const filter=/^(?:\d{1,3}팀|전체팀|전팀|전체|양쪽|양방향|간곳|온곳|현장별|팀별|상세|합계|공수|금액|만|의|로|으로|을|를|도|다시|해줘|정리해줘|보여줘|알려줘|조회|월별)*$/;
+  const filter=/^(?:\d{1,3}팀|전체팀|전팀|모든팀|전체|양쪽|양방향|간곳|온곳|현장별|팀별|상세|합계|공수|금액|만|의|로|으로|을|를|도|다시|해줘|정리해줘|보여줘|알려줘|조회|월별)*$/;
   const changePeriod=range&&/^(?:로|으로|만|도|은|는)?(?:다시)?(?:보여줘|조회해줘|바꿔줘|해줘)?$/.test(short);
-  if (!id && previous && (changePeriod || (previous.id==='S041'&&short&&filter.test(short)))) {
+  if (!id && previous && (changePeriod || (previous.id==='S041'&&short&&(teamScope||filter.test(short))))) {
     follow=true; id=previous.id;
   }
   if (!id && support && !/제외|빼|아닌|말고|하지|승인|지급|반영|취소|(\d+)월/.test(short)) id='S041';
@@ -89,9 +91,9 @@ export function parseWork(text, previous, base, day=today()) {
   const direction=/양쪽|양방향|간곳.*온곳|온곳.*간곳/.test(q)?'':/간곳|지원간/.test(q)?'간 곳':
     /온곳|지원온/.test(q)?'온 곳':prev.direction||'';
   return {...prev,...window,day,id,follow,tabular:changePeriod?prev.tabular:undefined,
-    narrow:follow && (!range || !!short && [raw,q].includes(practiceText(next?.next||''))) || !!prev.narrow,
+    narrow:follow && !teamScope && (!range || !!short && [raw,q].includes(practiceText(next?.next||''))) || !!prev.narrow,
     candidate:ordinal?(({첫:1,한:1,두:2,세:3,네:4})[ordinal]||Number(ordinal))-1:undefined,
-    team:/전체팀|전팀/.test(short)?'':team||prev.team||'',direction,
+    team:allTeams?'':team||prev.team||'',selectedTeamId:team||allTeams?'':prev.selectedTeamId,direction,
     detail:/현장별|상세|내역서/.test(q)?true:/팀별|합계/.test(q)?false:!!prev.detail,
     format:out.format||(/pdf/.test(raw)&&id!=='S082'?'pdf':id==='S055'||id==='S084'?'xlsx':'')};
 }

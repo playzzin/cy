@@ -173,3 +173,93 @@ test('stop cancels later model batches, pending responses and every related read
   expect(askGemini).toHaveBeenCalledTimes(1);
   expect(askGemini.mock.calls[0][2].aborted).toBe(true);
 });
+
+test('a named team miss can be replaced by an ordinal and cleared without a new read',()=>{
+  const activeForm={current:null},job={...start(examples.get('S029')),team:'1팀'};
+  watchWorkSource.mockImplementation((a,k,r,next)=>{
+    next({rows:[{id:'e1',teamId:'x',teamName:'서부',amount:100},{id:'e2',teamId:'y',teamName:'동부',amount:200}]});
+    return ()=>{};
+  });
+  const panel=task=><Workspace {...props} activeForm={activeForm} job={task}/>;
+  const view=render(panel(job));
+  expect(screen.getByText(/팀명을 확인하고/)).toBeTruthy();
+  expect(screen.queryByRole('table')).toBeNull();
+  act(()=>{activeForm.current('첫 번째 청구 팀 선택해줘');});
+  const chosen=props.go.mock.calls[0][0];
+  expect(chosen).toMatchObject({team:'',selectedTeamId:'x'});
+  view.rerender(panel(chosen));
+  expect(screen.getByRole('combobox').value).toBe('x');
+  expect(screen.getByRole('table').textContent).toContain('서부');
+  expect(screen.getByRole('table').textContent).not.toContain('동부');
+  view.rerender(panel(parseWork('전체 팀으로 보여줘',chosen,range,day)));
+  expect(screen.getByRole('combobox').value).toBe('');
+  expect(screen.getByRole('table').textContent).toContain('동부');
+  expect(watchWorkSource).toHaveBeenCalledTimes(1);
+});
+test('only missed classifications are retried, preserving the first result without further reads or exports',async()=>{
+  const answer=body=>JSON.parse(body.contents[0].parts[0].text).conversations.map(([q])=>[...examples.values()].find(x=>x.ask===q).id);
+  askGemini.mockImplementation(async(uid,body)=>{
+    const ids=answer(body);
+    return {first:ids.map(id=>id==='S041'?'S043':id),next:ids};
+  });
+  verifyFiles.mockResolvedValue(1);
+  render(<CheckPanel access={access} base={range} choose={jest.fn()} templates={[]}/>);
+  fireEvent.click(screen.getByText('내 계정으로 80개 업무 점검'));
+  await act(async()=>fireEvent.click(screen.getByText('Gemini 포함 80개 점검')));
+  expect(screen.getByText(/두 질문 일치 79개/)).toBeTruthy();
+  const readCount=watchWorkSource.mock.calls.length,fileCount=verifyFiles.mock.calls.length;
+  const retry=()=>screen.getByText(/Gemini 미확인 1개만 재검사/);
+  expect(retry().textContent).toContain('최대 1회');
+  let finish;
+  askGemini.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+  fireEvent.click(retry());
+  fireEvent.click(screen.getByText('점검 중지'));
+  await act(async()=>finish({first:['S041'],next:['S041']}));
+  expect(screen.getByText(/이전 결과 유지/)).toBeTruthy();
+  askGemini.mockImplementationOnce(async()=>({first:['S041'],next:['S041']}));
+  await act(async()=>fireEvent.click(retry()));
+  expect(askGemini).toHaveBeenCalledTimes(10);
+  expect(answer(askGemini.mock.calls[9][1])).toEqual(['S041']);
+  expect(screen.getByText(/두 질문 일치 80개/)).toBeTruthy();
+  expect(screen.getByText('두 질문 일치 · 최초 첫 질문 불일치 (S043)')).toBeTruthy();
+  expect(screen.queryByText(/Gemini 미확인/)).toBeNull();
+  expect(watchWorkSource).toHaveBeenCalledTimes(readCount);
+  expect(verifyFiles).toHaveBeenCalledTimes(fileCount);
+});
+test('a failure in request seven offers the twenty unverified tasks, not a full rerun',async()=>{
+  let n=0;
+  askGemini.mockImplementation(async(uid,body)=>{
+    if(++n===7)throw Error('응답 중단');
+    const first=JSON.parse(body.contents[0].parts[0].text).conversations.map(([q])=>[...examples.values()].find(x=>x.ask===q).id);
+    return {first,next:first};
+  });
+  render(<CheckPanel access={access} base={range} choose={jest.fn()} templates={[]}/>);
+  fireEvent.click(screen.getByText('내 계정으로 80개 업무 점검'));
+  await act(async()=>fireEvent.click(screen.getByText('Gemini 포함 80개 점검')));
+  expect(screen.getByText(/유효 응답 60개/)).toBeTruthy();
+  expect(screen.getAllByText('미호출')).toHaveLength(10);
+  expect(screen.getAllByText('호출 실패')).toHaveLength(10);
+  await act(async()=>fireEvent.click(screen.getByText('Gemini 미확인 20개만 재검사 (최대 2회)')));
+  expect(n).toBe(9);
+  expect(screen.getByText(/두 질문 일치 80개/)).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('one report can check only the two public questions without resending its private context',async()=>{
+  askGemini.mockResolvedValue({first:['S041'],next:['S041']});
+  const job={...start(examples.get('S041')),selectedTeamId:'private-team',detail:true};
+  const view=render(<Workspace {...props} job={job} assistant/>);
+  const reads=watchWorkSource.mock.calls.length;
+  fireEvent.click(screen.getByText('이 업무의 Gemini 분류 확인'));
+  expect(askGemini).not.toHaveBeenCalled();
+  await act(async()=>fireEvent.click(screen.getByText('이 업무만 Gemini로 확인 (1회)')));
+  expect(screen.getByText('두 질문 일치')).toBeTruthy();
+  expect(askGemini).toHaveBeenCalledTimes(1);
+  const body=askGemini.mock.calls[0][1];
+  expect(JSON.stringify(body)).not.toContain('private-team');
+  const x=examples.get('S041');
+  expect(JSON.parse(body.contents[0].parts[0].text).conversations).toEqual([[x.ask,x.next]]);
+  expect(watchWorkSource).toHaveBeenCalledTimes(reads);
+  view.rerender(<Workspace {...props} job={job} assistant={false}/>);
+  expect(screen.queryByText('이 업무의 Gemini 분류 확인')).toBeNull();
+});
