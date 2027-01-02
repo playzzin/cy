@@ -56,6 +56,7 @@ test('직접 원본 조회는 DEV 실습에서만 표시하고 기존 원본 동
   expect(api).toHaveBeenCalledWith('menuReport',{path:report.path,scope:empty});
   expect(saveAs).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button',{name:/원본 .*기능 보기/}));
+  expect(await screen.findByRole('link',{name:/^원본/})).toHaveAttribute('href',expect.stringContaining(report.path));
   expect(screen.queryByRole('region',{name:'메뉴 보고서'})).toBeNull();
 });
 test('원본 합계와 권한, 팀, 경로, 파일 증명이 일치할 때만 결과를 인정한다',async()=>{

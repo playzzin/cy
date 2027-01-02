@@ -69,7 +69,10 @@ describe('메뉴별 도우미',()=>{
     click('요청하기');
     await screen.findByRole('heading',{name:/제목·버튼/});
     expect(calls()).toEqual([{action:'list'},{action:'screenCheck'}]);
+    api.mockResolvedValueOnce(initial);
     click('새 대화');
+    await screen.findByText(/전용 도구가 연결되지 않은/);
+    expect(calls()).toEqual([{action:'list'},{action:'screenCheck'},{action:'list'}]);
     expect(window.location.search).toBe('?intake=worker&query=private');
     expect(inspect).not.toHaveBeenCalled();
   });
